@@ -102,7 +102,8 @@ class Run:
 
 def upkeep(run: Run) -> str:
     """The library upkeep job: users, review decisions, rescan, merges, playlists, slskd's share, hearts,
-    the hourly snapshot and the daily purge; the covers of a Covers switch when they wait (covers.resync)."""
+    the hourly snapshot and the daily purge (and the database's statistics); the covers of a Covers switch when
+    they wait (covers.resync)."""
     con = run.connect()
     try:
         parts = []
@@ -148,6 +149,7 @@ def upkeep(run: Run) -> str:
         if db.get_meta(con, "purged") != today:
             if gone := filing.purge(run.paths):
                 parts.append(f"purged {', '.join(gone)}")
+            con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
             with con:
                 db.set_meta(con, "purged", today)
         if covers.resync_due(con):  # the Covers switch changed (or a library from before it): those files

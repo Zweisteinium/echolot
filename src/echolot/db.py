@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 49
+VERSION = 50
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -144,6 +144,7 @@ CREATE TABLE list_songs (
 CREATE INDEX list_songs_song ON list_songs(song_key);
 CREATE INDEX songs_file ON songs(file);  -- the songs of a file (tags, shared files, merges)
 CREATE INDEX songs_stem ON songs(stem);
+CREATE INDEX songs_isrc ON songs(upper(replace(isrc, '-', '')));  -- one recording's songs (recordings.link_isrc)
 CREATE VIEW wanted AS SELECT * FROM songs WHERE key IN (SELECT song_key FROM list_songs);
 CREATE TABLE list_history (         -- every song a list ever had (first and last seen)
     list_key TEXT NOT NULL,
@@ -583,6 +584,7 @@ MIGRATIONS = {
         "source TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, mtime INTEGER NOT NULL, checked TEXT NOT NULL)"
     ],
     49: ["ALTER TABLE song_releases ADD COLUMN listed TEXT"],  # what the list's release is (covers as listed)
+    50: ["CREATE INDEX IF NOT EXISTS songs_isrc ON songs(upper(replace(isrc, '-', '')))"],  # link_isrc
 }
 
 
@@ -596,11 +598,21 @@ def play_url(songs: str = "s") -> str:
     )
 
 
+PRAGMAS = (
+    "PRAGMA foreign_keys = ON",
+    "PRAGMA synchronous = NORMAL",  # in WAL mode: a commit waits for no fsync; a power cut may lose the last ones only
+    "PRAGMA cache_size = -32768",  # KiB
+    "PRAGMA mmap_size = 268435456",  # reads from the pages the OS caches, shared by every connection
+    "PRAGMA temp_store = MEMORY",  # the temporary tables of a query (an IN list of a user's songs)
+)
+
+
 def connect(path: Path) -> sqlite3.Connection:
     # one connection per request or job; FastAPI may open and use it on different threads
     con = sqlite3.connect(path, timeout=30, check_same_thread=False)
     con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
+    for pragma in PRAGMAS:
+        con.execute(pragma)
     return con
 
 

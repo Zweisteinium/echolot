@@ -68,7 +68,7 @@ def test_version_12_is_migrated(tmp_path: Path) -> None:
     assert "kind" in columns(con, "origins")
     assert {"path", "song_key", "state", "source", "size", "mtime", "checked"} <= columns(con, "lyrics")
     assert {"events_path", "events_song"} <= {r[1] for r in con.execute("PRAGMA index_list(events)")}
-    assert {"songs_file", "songs_stem"} <= {r[1] for r in con.execute("PRAGMA index_list(songs)")}
+    assert {"songs_file", "songs_stem", "songs_isrc"} <= {r[1] for r in con.execute("PRAGMA index_list(songs)")}
     plan = " ".join(
         str(r[-1]) for r in con.execute("EXPLAIN QUERY PLAN SELECT * FROM songs WHERE file = ? OR stem = ?", ("a", "b"))
     )
@@ -255,6 +255,19 @@ def test_the_list_songs_get_their_times(tmp_path: Path) -> None:
     con.close()
 
 
+def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
+    """Every connection: WAL without an fsync per commit, temporary tables in memory, reads memory-mapped. A
+    song's other releases by ISRC (recordings.link_isrc) are a lookup, not a pass over all songs."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    pragmas = [con.execute(f"PRAGMA {p}").fetchone()[0] for p in ("journal_mode", "synchronous", "temp_store")]
+    assert pragmas == ["wal", 1, 2] and con.execute("PRAGMA mmap_size").fetchone()[0] > 0
+    sql = "EXPLAIN QUERY PLAN SELECT key FROM songs WHERE upper(replace(isrc, '-', '')) = ?"
+    assert "songs_isrc" in " ".join(str(r[-1]) for r in con.execute(sql, ("GBAYE0601498",)))
+    con.close()
+
+
 def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     """Before its schema changes the database is copied into backups/ (an update by `docker compose pull`
     gets one too), once per version within an hour; the newest ten of these are kept, other files stay."""
@@ -263,7 +276,7 @@ def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    con.execute("ALTER TABLE song_releases DROP COLUMN listed")  # (the last step)
+    con.execute("DROP INDEX songs_isrc")  # (the last step)
     con.execute(f"PRAGMA user_version = {db.VERSION - 1}")
     con.close()
     backups = tmp_path / "backups"
@@ -282,7 +295,7 @@ def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     assert (backups / "echolot-hand-made.db").exists() and len(list(backups.glob("echolot-2026*-v40.db"))) == 9
     con = db.connect(path)
     con.execute(f"PRAGMA user_version = {db.VERSION - 1}")
-    con.execute("ALTER TABLE song_releases DROP COLUMN listed")  # (the last step)
+    con.execute("DROP INDEX songs_isrc")  # (the last step)
     con.close()
     db.init(path)
     assert len(list(backups.glob(f"echolot-*-v{db.VERSION - 1}.db"))) == 1  # one this hour already
