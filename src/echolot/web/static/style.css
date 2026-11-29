@@ -220,7 +220,11 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .stack { display: grid; gap: 0.75rem; }
 .stack label { display: grid; gap: 0.25rem; font-weight: 500; }
 .narrow-form { max-width: 24rem; }
-.crumb { justify-self: start; margin-bottom: -0.4rem; font-size: var(--fs-sm); color: var(--muted); }
+/* the link up to the page above the title: a thin chevron like How it works', a larger target than it looks */
+.crumb { justify-self: start; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem 0.35rem 0;
+  margin: -0.35rem 0 -0.75rem; font-size: var(--fs-sm); color: var(--muted); }
+.crumb::before { content: ""; width: 0.38rem; height: 0.38rem; margin-left: 0.15rem; border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px; transform: rotate(45deg); }
 .crumb:hover { color: var(--accent); text-decoration: none; }
 
 /* ------------------------------------------------------------------ components */
