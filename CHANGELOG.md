@@ -2,6 +2,32 @@
 
 What changed in each release, newest first. CI publishes a version's section as its release notes.
 
+## 0.16.2 (2026-11-29)
+
+Lyrics as soon as a song arrives, and a calmer layout.
+
+### New
+
+- **Lyrics on arrival.** A new song gets its lyrics as soon as it is in the library. The Lyrics job now runs
+  every hour and does the rest.
+
+### Improved
+
+- A playlist deleted or made private on Spotify now says so under Jobs. Echolot keeps its songs and asks
+  Spotify again every hour, not every few minutes.
+- List pages are a little wider. The file column gives way first, so artists and titles stay on one line
+  where they fit.
+- How it works stays in place when it opens.
+- The link back above a page title is a thin chevron, and easier to tap.
+- The Lyrics job looks at 500 files a run instead of 400.
+
+### Fixed
+
+- A stopped run of Covers after the switch no longer counts as done. The next run does the rest.
+- The info marks beside songs have one size and one cursor.
+- The ··· beside a title no longer wraps onto a line of its own.
+- The Missing and Review tables fit narrow screens.
+
 ## 0.16.1 (2026-11-27)
 
 Covers as your lists show them, and lyrics for the whole library.
