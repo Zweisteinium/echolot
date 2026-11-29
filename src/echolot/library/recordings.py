@@ -75,6 +75,8 @@ def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
         "AND NOT o.close_match AND upper(replace(o.isrc, '-', '')) = upper(replace(s.isrc, '-', '')) "
         "WHERE s.file IS NULL AND s.link IS NULL AND coalesce(s.isrc, '') != '' GROUP BY s.key"
     ).fetchall()
+    if not rows:
+        return 0
     entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
     n = 0
     for r in rows:
@@ -205,28 +207,36 @@ EDIT_REASON = "probably the same recording as {path} in another edit (audio {sha
 EDIT_RE = re.compile(r"probably the same recording as (?P<path>.+) in another edit \(audio [\d.]+\)")
 
 
+Named = dict[str, list[tuple[str, set[str], catalog.Entry]]]  # title key -> (song key, artist keys, its file)
+
+
+def named(con: sqlite3.Connection, cat: catalog.Catalog, titles: set[str] | None = None) -> Named:
+    """The songs with a library file (not unreleased ones) by their title's key (one of `titles`), for
+    other_edits: built once for many songs (merge_edits), not a pass over all songs for each."""
+    entries = {e.path: e for e in cat.entries}
+    out: Named = {}
+    sql = "SELECT key, artist, artists, title, file FROM songs WHERE file IS NOT NULL AND service != ?"
+    for r in con.execute(sql, (catalog.LOCAL,)):
+        if titles is not None and rules.title_key(r["title"]) not in titles:
+            continue
+        if (e := entries.get(r["file"])) is not None:
+            keys = {k for a in [r["artist"], *json.loads(r["artists"] or "[]")] for k in rules.artist_keys(a)}
+            out.setdefault(rules.title_key(r["title"]), []).append((r["key"], keys, e))
+    return out
+
+
 def other_edits(
-    cat: catalog.Catalog, want: Want, seconds: float, own: str = "", con: sqlite3.Connection | None = None
+    cat: catalog.Catalog, want: Want, seconds: float, own: str = "", songs: Named | None = None
 ) -> list[catalog.Entry]:
     """Library files named as the song (any of its artists, its title), or of songs so named (a collaboration
-    filed under its other artist), more than 3 s off `seconds`: maybe another edit; not `own`."""
+    filed under its other artist; `songs`: named), more than 3 s off `seconds`: maybe another edit; not
+    `own`."""
     if rules.mix_cut(want.title):
         return []
     found = [e for a in dict.fromkeys([want.artist, *want.artists]) for e in cat.find(a, want.title, 0)]
-    if con is not None:
-        ours, tk = {k for a in [want.artist, *want.artists] for k in rules.artist_keys(a)}, rules.title_key(want.title)
-        entries = {e.path: e for e in cat.entries}
-        for r in con.execute(
-            "SELECT artist, artists, title, file FROM songs WHERE file IS NOT NULL AND key != ? AND service != ?",
-            (want.key, catalog.LOCAL),
-        ):
-            names = [r["artist"], *json.loads(r["artists"] or "[]")]
-            if (
-                r["file"] in entries
-                and rules.title_key(r["title"]) == tk
-                and ours & {k for a in names for k in rules.artist_keys(a)}
-            ):
-                found.append(entries[r["file"]])
+    if songs is not None:
+        ours = {k for a in [want.artist, *want.artists] for k in rules.artist_keys(a)}
+        found += [e for key, keys, e in songs.get(rules.title_key(want.title), []) if key != want.key and ours & keys]
     hits = {e.path: e for e in found if e.path != own and abs(e.duration - seconds) > 3}
     return sorted(hits.values(), key=catalog.Entry.rank, reverse=True)
 
@@ -238,7 +248,7 @@ def another_edit(
     alike they are (identity.alike); None when none is the same recording (ALIKE)."""
     seconds = audio.probe(src)[0]
     best = None
-    for e in other_edits(cat, want, seconds, own, con):
+    for e in other_edits(cat, want, seconds, own, named(con, cat) if con is not None else None):
         share = identity.alike(src, paths.tracks / e.path)
         if share >= ALIKE and (best is None or share > best[1]):
             best = (e, share)
@@ -253,19 +263,22 @@ def merge_edits(con: sqlite3.Connection, paths: Paths) -> list[str]:
     from echolot.library import review
 
     checked = json.loads(db.get_meta(con, "edits_checked", "{}"))
-    cat = catalog.Catalog.from_db(con)
-    entries = {e.path: e for e in cat.entries}
     rows = con.execute(
         "SELECT * FROM wanted s WHERE service = 'youtube' AND file IS NOT NULL AND NOT EXISTS "
         "(SELECT 1 FROM songs o WHERE o.file = s.file AND o.service != 'youtube')"
     ).fetchall()
+    if not rows:
+        return []
+    cat = catalog.Catalog.from_db(con)
+    entries = {e.path: e for e in cat.entries}
+    songs = named(con, cat, {rules.title_key(r["title"]) for r in rows})
     done = []
     for row in rows:
         own = entries.get(row["file"])
         if own is None:
             continue
         want = Want.of(row)
-        for e in other_edits(cat, want, own.duration, own.path, con):
+        for e in other_edits(cat, want, own.duration, own.path, songs=songs):
             pair = f"{own.path}|{e.path}"
             if pair not in checked:
                 checked[pair] = round(identity.alike(paths.tracks / own.path, paths.tracks / e.path), 3)

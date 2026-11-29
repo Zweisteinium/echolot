@@ -55,7 +55,8 @@ def test_other_edits_by_name_any_length(env) -> None:
     rubik = Want("Electro-Light", "Rubik", 201, "youtube:r")
     cat = catalog.Catalog.from_db(con)
     assert recordings.other_edits(cat, rubik, 201) == []
-    assert [e.path for e in recordings.other_edits(cat, rubik, 201, con=con)] == ["Distrion/Distrion - Rubik.flac"]
+    found = recordings.other_edits(cat, rubik, 201, songs=recordings.named(con, cat))
+    assert [e.path for e in found] == ["Distrion/Distrion - Rubik.flac"]
 
 
 def test_merge_links_a_sure_edit_and_retires_the_copy(env, monkeypatch: pytest.MonkeyPatch) -> None:
