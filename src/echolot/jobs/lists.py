@@ -13,7 +13,6 @@ import re
 import shutil
 import sqlite3
 import time
-import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1005,18 +1004,10 @@ def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
 
 def _sc_meta(s: Source, info: dict[str, Any]) -> tuple[str, str | None]:
     """Name and cover of a SoundCloud list: a set keeps its own title and artwork; likes get
-    'SoundCloud Likes' and the profile picture (SoundCloud has no likes cover)."""
+    'SoundCloud Likes' and Echolot's likes cover (SoundCloud has none)."""
     if s.url.rstrip("/").endswith("/likes"):
         user = s.url.rstrip("/").rsplit("/", 2)[-2]
-        title = "SoundCloud Likes" if s.name == "SoundCloud Likes" else f"{user} – SoundCloud Likes"
-        try:
-            req = urllib.request.Request(s.url.rsplit("/likes", 1)[0], headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                page = r.read().decode("utf-8", "replace")
-            m = re.search(r"https://i1\.sndcdn\.com/avatars-[^\"'\s]+?-t500x500\.(?:jpg|png)", page)
-            return title, m.group(0) if m else None
-        except OSError:
-            return title, None
+        return "SoundCloud Likes" if s.name == "SoundCloud Likes" else f"{user} – SoundCloud Likes", sc_api.LIKES_IMAGE
     thumbs = [t.get("url") for t in info.get("thumbnails") or [] if t.get("url")]
     cover = None
     if thumbs:

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from echolot.services import navidrome
 
 log = logging.getLogger(__name__)
+STATIC = Path(__file__).resolve().parents[1] / "web" / "static"  # Echolot's own covers (/static/...)
 OURS = re.compile(
     r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|Spotify Liked Songs|SoundCloud Likes|echolot-wished|"
     r"echolot-unreleased-[0-9a-f]+)"
@@ -59,14 +60,18 @@ def _m3u(folder: Path, name: str, title: str, files: list[str]) -> bool:
 def _cover(
     con: sqlite3.Connection, folder: Path, name: str, key: str, url: str | None, saved: str | None
 ) -> str | None:
-    """The list's cover as <name>.jpg/png (fetched again only when its address changed)."""
+    """The list's cover as <name>.jpg/png (fetched again only when its address changed; one of Echolot's own,
+    /static/..., from its folder)."""
     have = [e for e in ("jpg", "png") if (folder / f"{name}.{e}").exists()]
     if not url or (saved == url and have):
         return have[0] if have else None
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = r.read()
+        if url.startswith("/static/"):
+            data = (STATIC / url.removeprefix("/static/")).read_bytes()
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = r.read()
     except OSError as e:
         log.info("cover of %s not fetched: %s", name, e)
         return have[0] if have else None

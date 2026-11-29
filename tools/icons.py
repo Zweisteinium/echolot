@@ -1,6 +1,7 @@
 """Draw Echolot's icon: a dot and three rings like a sonar ping, dark blue in the middle, fading and
 lighter outwards. Writes the SVG (header, README) and, from the same geometry, favicon.ico (16, 32, 48 px)
-and apple-touch-icon.png (180 px on white). numpy and the standard library only.
+and apple-touch-icon.png (180 px on white). Also the cover of SoundCloud likes (SoundCloud has none): a
+white heart on its orange, like Spotify's Liked Songs. numpy and the standard library only.
 
   uv run python tools/icons.py
 """
@@ -51,6 +52,29 @@ def render(size: int, pad: float = 0.0, background: str | None = None) -> np.nda
     return np.dstack([colour, a * 255]).round().clip(0, 255).astype(np.uint8)
 
 
+LIKES = ("#d93a00", "#ff5500", "#ffb37a")  # SoundCloud Orange (#FF5500) darker to lighter, top left to bottom right
+HEART = 0.36  # the heart's width, as a share of the cover's
+
+
+def likes_cover(size: int, ss: int = 3) -> np.ndarray:
+    """RGBA pixels of SoundCloud likes' cover, `ss` x `ss` supersampled: the orange as a diagonal gradient, a
+    white heart in the middle, the icon's: a square on its corner (half diagonal d) and a circle on each upper
+    side, 2.41 d wide, from d below its middle to 1.21 d above."""
+    n = size * ss
+    c = (np.arange(n, dtype=np.float32) + 0.5) / n
+    x, y = np.meshgrid(c, c)
+    t = ((x + y) / 2)[..., None]
+    dark, mid, light = (_rgb(h).astype(np.float32) for h in LIKES)
+    rgb = np.where(t < 0.5, dark + (mid - dark) * (t * 2), mid + (light - mid) * (t * 2 - 1))
+    d = HEART / (1 + 2**0.5)
+    u, v = x - 0.5, 0.5 - y + 0.1035 * d  # (v up; the heart's middle on the cover's)
+    lobes = np.minimum((u + d / 2) ** 2, (u - d / 2) ** 2) + (v - d / 2) ** 2 <= d * d / 2
+    heart = (np.abs(u) + np.abs(v) <= d) | lobes
+    rgb = np.where(heart[..., None], np.float32(255), rgb)
+    colour = rgb.reshape(size, ss, size, ss, 3).mean(axis=(1, 3))
+    return np.dstack([colour, np.full((size, size), 255, np.float32)]).round().clip(0, 255).astype(np.uint8)
+
+
 def png(pixels: np.ndarray) -> bytes:
     height, width, _ = pixels.shape
     raw = b"".join(b"\x00" + row.tobytes() for row in pixels)
@@ -80,4 +104,5 @@ if __name__ == "__main__":
     (STATIC / "echolot.svg").write_text(svg())
     (STATIC / "favicon.ico").write_bytes(ico({s: png(render(s)) for s in (16, 32, 48)}))
     (STATIC / "apple-touch-icon.png").write_bytes(png(render(180, pad=0.14, background="#ffffff")))
-    print("wrote", ", ".join(p for p in ("echolot.svg", "favicon.ico", "apple-touch-icon.png")))
+    (STATIC / "soundcloud-likes.png").write_bytes(png(likes_cover(640)))
+    print("wrote", ", ".join(p for p in ("echolot.svg", "favicon.ico", "apple-touch-icon.png", "soundcloud-likes.png")))

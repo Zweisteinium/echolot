@@ -107,7 +107,7 @@ def _soundcloud_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[d
     me = soundcloud.me(token)
     user = me["user"]
     likes = {"key": f"soundcloud:{user}/likes", "service": "soundcloud", "url": "likes", "name": "SoundCloud Likes"}
-    cards = [likes | {"owner": "you", "songs": me["likes"], "image": me["avatar"], "kind": "own"}]
+    cards = [likes | {"owner": "you", "songs": me["likes"], "image": soundcloud.LIKES_IMAGE, "kind": "own"}]
     for p in soundcloud.sets(token):
         try:
             _, url = sources.parse_url(p["url"])

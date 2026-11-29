@@ -25,6 +25,7 @@ TOKEN = "soundcloud.token"  # TOKEN:<user id>: one login per user
 REFRESH = "soundcloud.refresh_token"  # REFRESH:<user id>: the browser's cookie oauth_refresh_token, works once
 RENEW_BEFORE = 3600  # s before a token expires that it is renewed
 RETRY_AFTER = 900  # s after a renewal failed (SoundCloud not reachable) before the next try
+LIKES_IMAGE = "/static/soundcloud-likes.png"  # the likes' cover (SoundCloud has none: tools/icons.py draws it)
 
 log = logging.getLogger(__name__)
 _renewing = threading.Lock()  # one renewal at a time: a second with the same refresh token would be refused

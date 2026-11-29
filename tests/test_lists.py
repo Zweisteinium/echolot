@@ -379,6 +379,20 @@ def test_playlists(run: Run) -> None:
     con.close()
 
 
+def test_a_cover_of_echolots_own_is_copied(run: Run) -> None:
+    """A cover Echolot ships (/static/..., as the SoundCloud likes') comes from its folder, not the web."""
+    lists.fetch_spotify(run)
+    con = run.connect()
+    with con:
+        con.execute("UPDATE lists SET cover_url = ? WHERE key = 'spotify:likes:1'", (sc_api.LIKES_IMAGE,))
+    folder = run.paths.playlists
+    folder.mkdir()
+    playlists.write(con, folder)
+    con.close()
+    shipped = (playlists.STATIC / "soundcloud-likes.png").read_bytes()
+    assert shipped.startswith(b"\x89PNG") and (folder / "owner" / "Spotify Liked Songs.png").read_bytes() == shipped
+
+
 class FakeYtDlp:
     asked: ClassVar[list[str]] = []  # meta() calls
     fetched: ClassVar[list[str]] = []  # the tracks download() was given
@@ -433,6 +447,8 @@ def test_soundcloud(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
         con.execute("SELECT cover_url FROM lists WHERE key = 'soundcloud:someone/sets/trance'").fetchone()[0]
         == "https://i/x-t500x500.jpg"
     )
+    likes = con.execute("SELECT cover_url FROM lists WHERE key = 'soundcloud:someone/likes'").fetchone()[0]
+    assert likes == sc_api.LIKES_IMAGE  # (SoundCloud has no likes cover)
     con.close()
     library(run)
     assert lists.soundcloud(run) == "2 lists, 2 changed; 0 new songs"  # nothing downloaded twice

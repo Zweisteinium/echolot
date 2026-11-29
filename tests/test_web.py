@@ -12,7 +12,7 @@ from echolot.config import Settings
 from echolot.jobs import schedule
 from echolot.library import filing, history
 from echolot.library.filing import Paths
-from echolot.services import spotify
+from echolot.services import soundcloud, spotify
 from echolot.settings import options
 from echolot.web import cache, create_app, pages, stats
 from echolot.web import sources as sources_web
@@ -363,6 +363,19 @@ def test_found_cards_by_kind(client: TestClient, monkeypatch) -> None:
     assert "By others" in html and "Collaborative" in html
     assert html.count('data-kind="own"') == 2 and 'data-kind="other"' in html and "· collaborative" in html
     assert html.count('class="pl-note"') == 1  # only on the one Spotify withholds
+    sources_web._found.clear()
+
+
+def test_soundcloud_likes_have_their_cover(client: TestClient, monkeypatch) -> None:
+    """SoundCloud has no likes cover: Echolot's own (soundcloud.LIKES_IMAGE), not the profile picture."""
+    monkeypatch.setattr(soundcloud, "token_of", lambda con, vault, uid: "token")
+    me = {"user": "me", "avatar": "https://i1.sndcdn.com/a.jpg", "likes": 9}
+    monkeypatch.setattr(soundcloud, "me", lambda token: me)
+    monkeypatch.setattr(soundcloud, "sets", lambda token: [])
+    sources_web._found.clear()
+    html = client.get("/sources/found/soundcloud").text
+    assert f'src="{soundcloud.LIKES_IMAGE}"' in html and "sndcdn" not in html
+    assert client.get(soundcloud.LIKES_IMAGE).headers["content-type"] == "image/png"
     sources_web._found.clear()
 
 
