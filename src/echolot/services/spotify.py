@@ -98,6 +98,9 @@ class SpotifyNotFound(SpotifyError):
     """404: gone, or one of Spotify's own playlists (the API withholds them: embedded reads them)."""
 
 
+GONE = "Spotify no longer shows it. It was deleted or made private."  # a playlist neither the API nor its embed has
+
+
 class SpotifyResting(SpotifyError):
     """Spotify asked to wait (429): no requests until `until`."""
 
@@ -114,14 +117,18 @@ _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*
 
 def embedded(pid: str) -> dict[str, Any]:
     """name, image, owner and track ids of a public playlist as Spotify's embed shows it, without the API
-    (which withholds Spotify's own playlists, as This Is or editorial ones). A long one may be cut short."""
+    (which withholds Spotify's own playlists, as This Is or editorial ones). A long one may be cut short. A
+    playlist that is gone or private: SpotifyNotFound (the embed answers its "Page not found" with HTTP 200)."""
     req = urllib.request.Request(EMBED + pid, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             found = _NEXT_DATA.search(r.read().decode(errors="replace"))
-        entity = json.loads(found.group(1) if found else "")["props"]["pageProps"]["state"]["data"]["entity"]
+        page = json.loads(found.group(1) if found else "")["props"]["pageProps"]
+        if page.get("status") == 404:
+            raise SpotifyNotFound(GONE)
+        entity = page["state"]["data"]["entity"]
     except urllib.error.HTTPError as e:
-        raise (SpotifyNotFound("not found") if e.code == 404 else SpotifyError(f"Spotify: HTTP {e.code}")) from e
+        raise (SpotifyNotFound(GONE) if e.code == 404 else SpotifyError(f"Spotify: HTTP {e.code}")) from e
     except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
         raise SpotifyError(f"Spotify's embed not readable: {e}") from e
     uris = [str(t.get("uri") or "") for t in entity.get("trackList") or []]

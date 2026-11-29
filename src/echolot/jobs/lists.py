@@ -186,14 +186,27 @@ def fetch_spotify(run: "Run") -> str:
         con.close()
 
 
+GONE_AGAIN = datetime.timedelta(hours=1)  # a list Spotify no longer shows (spotify.GONE) is asked again after this
+
+
+def _gone_lately(con: sqlite3.Connection, key: str) -> bool:
+    """Spotify said less than GONE_AGAIN ago that the list is gone (meta "gone:<list>": when)."""
+    since = db.get_meta(con, f"gone:{key}")
+    return bool(since) and datetime.datetime.fromisoformat(since) > datetime.datetime.now() - GONE_AGAIN
+
+
 def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
-    """fetch_spotify's work, with Spotify not resting."""
-    done, read, failed, seen, tried = 0, 0, [], set(), set()
+    """fetch_spotify's work, with Spotify not resting. A list Spotify no longer shows keeps its last listing
+    and is asked again hourly (GONE_AGAIN), not every run."""
+    done, read, failed, seen, tried, gone = 0, 0, [], set(), set(), set()
 
     def read_list(sp: spotify.Spotify, s: sources.Source, known: dict[str, dict], likes: str | None) -> None:
         nonlocal done, read
-        run.say(f"synchronizing: {_name(con, s)}")
         tried.add(s.key)
+        if _gone_lately(con, s.key):
+            gone.add(s.key)
+            return
+        run.say(f"synchronizing: {_name(con, s)}")
         try:
             if _fetch_spotify_list(con, sp, s, known, likes):
                 read += 1
@@ -201,9 +214,15 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
             done += 1
             seen.add(s.key)
             availability.list_readable(con, s.key, True)
+            if db.get_meta(con, f"gone:{s.key}"):
+                with con:
+                    con.execute("DELETE FROM meta WHERE key = ?", (f"gone:{s.key}",))
         except spotify.SpotifyResting:
             raise
         except spotify.SpotifyError as e:
+            if isinstance(e, spotify.SpotifyNotFound):
+                with con:
+                    db.set_meta(con, f"gone:{s.key}", datetime.datetime.now().isoformat(timespec="seconds"))
             log.warning("spotify %s: %s (keeping the last listing)", s.key, e)
             failed.append(f"{s.title or s.key}: {e}")
             availability.list_readable(con, s.key, False, str(e))
@@ -246,6 +265,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
             for s in public:
                 read_list(app, s, {}, None)
     message = f"{done} lists, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
+    message += f", {len(gone)} gone from Spotify, asked again hourly" if gone else ""
     unread = sum(1 for s in sources.followed(con) if s.service == "spotify" and s.key not in tried)
     return message + (f", {unread} not read (no follower connected to Spotify)" if unread else "")
 

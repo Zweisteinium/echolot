@@ -1,5 +1,6 @@
 """Reading the lists at their source (lists.py) and writing the playlists (playlists.py)."""
 
+import datetime
 import json
 import os
 import threading
@@ -201,6 +202,49 @@ def test_a_playlist_the_api_withholds_is_read_embedded(run: Run, monkeypatch: py
         con.execute("UPDATE lists SET fetched_at = '2000-01-01T00:00:00' WHERE key = 'spotify:playlist:BBB222'")
     assert lists.fetch_spotify(run) == "3 lists, 0 changed" and len(embeds) == 2  # the same songs: no tracks asked
     assert not any("BBB222" in c or c.startswith("tracks") for c in FakeSpotify.calls)
+    con.close()
+
+
+def test_a_playlist_gone_from_spotify_is_asked_again_hourly(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deleted or made private: neither the API nor the embed has it. It keeps its last listing, says why, and
+    is asked again an hour later, not every run; once readable again, it is read as before."""
+    embeds: list[str] = []
+
+    class Gone(FakeSpotify):
+        def playlist(self, pid: str) -> dict:
+            if pid == "BBB222" and gone:
+                FakeSpotify.calls.append(f"playlist {pid}")
+                raise spotify.SpotifyNotFound("not found")
+            return super().playlist(pid)
+
+    def embedded(pid: str) -> dict:
+        embeds.append(pid)
+        raise spotify.SpotifyNotFound(spotify.GONE)
+
+    monkeypatch.setattr(spotify, "Spotify", Gone)
+    monkeypatch.setattr(spotify, "embedded", embedded)
+    gone = False
+    lists.fetch_spotify(run)
+    con = run.connect()
+    listed = "SELECT song_key FROM list_songs WHERE list_key = 'spotify:playlist:BBB222'"
+    before = [r[0] for r in con.execute(listed)]
+    gone = True
+    with con:
+        con.execute("UPDATE lists SET snapshot = 'snap0' WHERE key = 'spotify:playlist:BBB222'")  # changed: read
+    message = lists.fetch_spotify(run)
+    assert message == f"2 lists, 0 changed, failed: Renamed: {spotify.GONE}" and embeds == ["BBB222"]
+    assert [r[0] for r in con.execute(listed)] == before  # the last listing stays
+    FakeSpotify.calls = []
+    assert lists.fetch_spotify(run) == "2 lists, 0 changed, 1 gone from Spotify, asked again hourly"
+    assert embeds == ["BBB222"] and "playlist BBB222" not in FakeSpotify.calls
+    an_hour_ago = (datetime.datetime.now() - lists.GONE_AGAIN).isoformat(timespec="seconds")
+    with con:
+        db.set_meta(con, "gone:spotify:playlist:BBB222", an_hour_ago)
+    assert lists.fetch_spotify(run).endswith(f"failed: Renamed: {spotify.GONE}") and len(embeds) == 2
+    with con:
+        db.set_meta(con, "gone:spotify:playlist:BBB222", an_hour_ago)
+    gone = False
+    assert lists.fetch_spotify(run) == "3 lists, 1 changed" and not db.get_meta(con, "gone:spotify:playlist:BBB222")
     con.close()
 
 

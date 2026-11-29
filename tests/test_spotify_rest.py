@@ -109,3 +109,8 @@ def test_a_playlist_is_read_from_its_embed(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(spotify.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(b"<html></html>"))
     with pytest.raises(spotify.SpotifyError, match="embed not readable"):
         spotify.embedded("37i9")
+    gone = json.dumps({"props": {"pageProps": {"status": 404, "title": "Page not found"}}})  # (with HTTP 200)
+    page = f'<html><script id="__NEXT_DATA__" type="application/json">{gone}</script></html>'
+    monkeypatch.setattr(spotify.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(page.encode()))
+    with pytest.raises(spotify.SpotifyNotFound, match="deleted or made private"):
+        spotify.embedded("47Tl")
