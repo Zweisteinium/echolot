@@ -2,12 +2,15 @@
 as Echolot. Several entries may share a song, each with its own length: `get` answers the one of that length
 (within 2 s), `search` all of a title. Entries are anyone's: library/lyrics checks each before it is used."""
 
+import contextlib
 import http.client
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from typing import Any
 
 from echolot import __version__
@@ -17,6 +20,17 @@ UA = {"User-Agent": f"Echolot/{__version__} (self-hosted music library)"}
 TIMEOUT = 20  # s: an entry LRCLIB has not cached yet may be looked up elsewhere first
 SPACING = 1.0  # s at least between two requests (LRCLIB is run by volunteers)
 _last = {"at": 0.0}
+_local = threading.local()  # .timeout: this thread's, while quick()
+
+
+@contextlib.contextmanager
+def quick(timeout: float) -> Iterator[None]:
+    """Questions from this thread wait at most `timeout` s each (a file just filed: jobs.lyrics.arrived)."""
+    _local.timeout = timeout
+    try:
+        yield
+    finally:
+        _local.timeout = None
 
 
 class LrclibError(RuntimeError):
@@ -29,7 +43,8 @@ def _get(path: str, params: dict[str, Any]) -> Any:
         time.sleep(wait)
     url = f"{API}/{path}?{urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, '')})}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=TIMEOUT) as r:
+        request = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(request, timeout=getattr(_local, "timeout", None) or TIMEOUT) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):  # none, or a question LRCLIB does not take: that song's answer, not a failure

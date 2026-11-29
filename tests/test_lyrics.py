@@ -14,9 +14,10 @@ import pytest
 from echolot import db
 from echolot.config import Settings
 from echolot.jobs import lyrics as job
+from echolot.jobs.lyrics import arrived as arrived_now  # (the conftest's arrivals fixture stands in for it)
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
-from echolot.library import audio, catalog, lyrics
+from echolot.library import audio, catalog, filing, lyrics
 from echolot.services import lrclib
 from echolot.settings.vault import Vault
 
@@ -309,6 +310,86 @@ def test_close_matches_and_files_to_confirm_get_no_lyrics(library: Settings, mon
     con.close()
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: None)
     assert run_job(library)[0] == "1 none on LRCLIB"  # confirmed: asked
+
+
+def just_filed(settings: Settings) -> tuple[Path, filing.Paths, str]:
+    """First Song as filing leaves it: written a moment ago, its files row from before the tags."""
+    p = settings.library_dir / "Artist A" / "Artist A - First Song.mp3"
+    os.utime(p, None)
+    return p, filing.Paths(settings.library_dir.parent), "Artist A/Artist A - First Song.mp3"
+
+
+def test_a_file_just_filed_gets_its_lyrics_at_once(library: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No waiting for the file to settle (filing is done with it), each question to LRCLIB given QUICK
+    seconds; noted as the job notes it, so the job does not ask again."""
+    p, paths, rel = just_filed(library)
+    timeouts: list[float] = []
+
+    def find(song, length: float, album: str | None = None) -> lyrics.Lyrics:
+        timeouts.append(lrclib._local.timeout)
+        return lyrics.Lyrics("synced", SYNCED, "lrclib:7")
+
+    monkeypatch.setattr(lyrics, "find", find)
+    con = db.connect(library.db_path)
+    assert job.look_up(con, paths, rel) == "synced" and timeouts == [job.QUICK] and audio.read_lyrics(p) == SYNCED
+    assert lrclib._local.timeout is None  # (the job's questions get their usual time again)
+    row = con.execute("SELECT state, source, size, mtime FROM lyrics WHERE path = ?", (rel,)).fetchone()
+    assert (row["state"], row["source"]) == ("synced", "lrclib:7")
+    assert (row["size"], row["mtime"]) == (p.stat().st_size, int(p.stat().st_mtime))
+    assert job.look_up(con, paths, rel) == "kept" and len(timeouts) == 1  # has them now: LRCLIB not asked
+    con.close()
+    monkeypatch.setattr(job, "QUIET", 0)
+    rescan(library)
+    assert run_job(library)[0] == "nothing to do" and len(timeouts) == 1
+
+
+def test_a_file_just_filed_lrclib_fails_on_or_review_holds_waits_for_the_job(
+    library: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LRCLIB failing on a file just filed notes nothing: the job asks the same day. One filed as probable
+    waits until Review confirms it is the song."""
+    _, paths, rel = just_filed(library)
+
+    def down(*a, **k):
+        raise lrclib.LrclibError("LRCLIB not reachable: timed out")
+
+    monkeypatch.setattr(lyrics, "find", down)
+    con = db.connect(library.db_path)
+    assert job.look_up(con, paths, rel) == "failed"
+    assert not con.execute("SELECT 1 FROM lyrics").fetchone()
+    with con:
+        con.execute(
+            "INSERT INTO events (ts, action, path, song, matched) VALUES ('2026-11-29T10:00:00', 'new', ?, "
+            "'spotify:s1', 'probable')",
+            (rel,),
+        )
+    monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("a file to confirm is not asked about"))
+    assert job.look_up(con, paths, rel) == "waits in Review"
+    with con:
+        con.execute("DELETE FROM events")
+    con.close()
+    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "find", lambda *a, **k: None)
+    rescan(library)
+    assert run_job(library)[0] == "1 none on LRCLIB"
+
+
+def test_files_just_filed_are_looked_up_beside(library: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """arrived only queues the file: one thread of its own looks it up, so filing does not wait for LRCLIB."""
+    _, paths, rel = just_filed(library)
+    asked = threading.Event()
+    monkeypatch.setattr(lyrics, "find", lambda *a, **k: asked.wait(5) and lyrics.Lyrics("plain", "la la", "lrclib:8"))
+    con = db.connect(library.db_path)
+    started = time.monotonic()
+    arrived_now(con, paths, rel)
+    assert time.monotonic() - started < 1 and not con.execute("SELECT 1 FROM lyrics").fetchone()
+    asked.set()
+    for _ in range(100):
+        if row := con.execute("SELECT state FROM lyrics WHERE path = ?", (rel,)).fetchone():
+            break
+        time.sleep(0.05)
+    assert row and row["state"] == "plain"
+    con.close()
 
 
 def test_an_unwritable_file_is_noted_and_a_replaced_one_waits(

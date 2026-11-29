@@ -444,7 +444,9 @@ def test_the_tags_follow_the_songs_own_release(settings: Settings) -> None:
     con.close()
 
 
-def test_a_song_filed_is_tagged_as_its_own_release(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_song_filed_is_tagged_as_its_own_release(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, arrivals: list[str]
+) -> None:
     """Filing (acquire.finish) finds the song's own release first, then tags the file as it."""
     from echolot.jobs import acquire
     from echolot.library.filing import Want
@@ -474,6 +476,7 @@ def test_a_song_filed_is_tagged_as_its_own_release(settings: Settings, monkeypat
     con.close()
     now = tagging.read(p)
     assert audio.picture(p) == SONG and now["album"] == "New Song (Single)" and now["facts"]["date"] == "2018-05-04"
+    assert arrivals == [rel]  # then its lyrics, beside (jobs.lyrics.arrived)
 
 
 def test_a_picture_comes_as_uploaded(monkeypatch: pytest.MonkeyPatch) -> None:

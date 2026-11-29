@@ -3,15 +3,23 @@ surely are its own, embedded where Navidrome and other players read them (synced
 with lyrics of its own keeps them. One LRCLIB has none for is asked again after AGAIN (LRCLIB grows); a file
 changed in the last QUIET seconds waits (it may be being filed or tagged); one that changes later is looked
 at again. The newest files first, at most PER_RUN a run; LRCLIB failing FAILURES times in a row ends it. A
-file LRCLIB failed on is asked again the next day, so it can't hold up the others run after run."""
+file LRCLIB failed on is asked again the next day, so it can't hold up the others run after run.
+
+A file just filed is looked up right away (arrived, from acquire.finish), by a thread of its own so filing doesn't
+wait: one at a time, each question to LRCLIB given QUICK seconds. One LRCLIB fails on then, and one that waits in
+Review (it may be another song), is left to the job."""
 
 import datetime
+import logging
+import queue
 import sqlite3
+import threading
 import time
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from echolot import db
 from echolot.library import audio, catalog, filing, lyrics, review
 from echolot.services import lrclib
 
@@ -25,6 +33,9 @@ QUIET = 600  # s
 FAILURES = 3
 WRITTEN = ("synced", "plain")  # states of lyrics Echolot wrote
 ANSWERS = (*WRITTEN, "instrumental", "none")  # what LRCLIB answered
+QUICK = 8  # s: LRCLIB's time for each question about a file just filed (arrived)
+
+log = logging.getLogger(__name__)
 
 
 def run(run: "Run") -> str:
@@ -42,7 +53,7 @@ def run(run: "Run") -> str:
                 break
             run.say(f"{run.of(n, len(todo))}: {row['path']}", n - 1, len(todo))
             try:
-                outcome = _one(run, con, row)
+                outcome = _one(run.paths.tracks, con, row)
             except OSError as e:  # (audio.write_lyrics: a full or read-only disk)
                 run.note(f"The library can't be written ({e.strerror}): the rest waits for the next run")
                 break
@@ -63,12 +74,14 @@ def run(run: "Run") -> str:
     return _message(counts, run.left)
 
 
-def due(con: sqlite3.Connection) -> list[sqlite3.Row]:
+def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:
     """The files to look at, the newest first: never looked at, changed since, or without lyrics on LRCLIB (or
     unreadable) a while ago. One song per file (a Spotify one first: its names and album are the release's),
-    never one that took the file as a close match (another version: its names would find the wrong lyrics)."""
+    never one that took the file as a close match (another version: its names would find the wrong lyrics).
+    `path`: only that file."""
     again = (datetime.date.today() - AGAIN).isoformat()
     kinds = " OR ".join(f"lower(f.path) LIKE '%.{k}'" for k in KINDS)
+    one = " AND f.path = ?" if path else ""
     rows = con.execute(
         "SELECT f.path, f.size, f.mtime, f.duration, s.key, s.service, s.artist, s.artists, s.title, s.album, "
         "s.artist_alias, r.album AS own_album, l.state, l.size AS seen_size, l.mtime AS seen_mtime "
@@ -76,21 +89,22 @@ def due(con: sqlite3.Connection) -> list[sqlite3.Row]:
         "LEFT JOIN lyrics l ON l.path = f.path "
         f"WHERE ({kinds}) AND s.service != ? AND f.duration > 0 AND NOT s.close_match AND (l.path IS NULL "
         "OR l.size != f.size OR l.mtime != f.mtime OR (l.state IN ('none', 'unreadable') AND l.checked < ?) "
-        "OR (l.state = 'failed' AND l.checked < ?)) ORDER BY f.mtime DESC, s.service != 'spotify', s.key",
-        (catalog.LOCAL, again, datetime.date.today().isoformat()),
+        f"OR (l.state = 'failed' AND l.checked < ?)){one} ORDER BY f.mtime DESC, s.service != 'spotify', s.key",
+        (catalog.LOCAL, again, datetime.date.today().isoformat(), *([path] if path else [])),
     ).fetchall()
     seen: set[str] = set()
     return [r for r in rows if not (r["path"] in seen or seen.add(r["path"]))]
 
 
-def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row) -> str:
+def _one(tracks: Path, con: sqlite3.Connection, row: sqlite3.Row, arrived: bool = False) -> str:
     """Look at one file; what came of it (synced, plain, instrumental, none, own, kept, failed, or why it
-    waits)."""
-    path = run.paths.tracks / row["path"]
+    waits). `arrived`: just filed and tagged (arrived), so not waiting for it to settle; LRCLIB failing on it
+    is not noted (the job asks the same day)."""
+    path = tracks / row["path"]
     now = _size_mtime(path)
     if now is None:
         return "gone"
-    if time.time() - now[1] < QUIET or now != (row["size"], row["mtime"]):
+    if not arrived and (time.time() - now[1] < QUIET or now != (row["size"], row["mtime"])):
         return "waits"  # being filed or tagged, or changed since the library's last scan (Echolot's lyrics too)
     have = audio.read_lyrics(path)
     if have is None:
@@ -103,7 +117,8 @@ def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row) -> str:
     try:
         found = lyrics.find(row, row["duration"], row["own_album"])
     except lrclib.LrclibError:
-        _note(con, row, "failed", "", now)  # asked again tomorrow (due)
+        if not arrived:
+            _note(con, row, "failed", "", now)  # asked again tomorrow (due)
         return "failed"
     if found is None or found.kind == "instrumental":
         _note(con, row, found.kind if found else "none", found.source if found else "", now)
@@ -118,6 +133,49 @@ def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row) -> str:
         return "unreadable"
     _note(con, row, found.kind, found.source, after)
     return found.kind
+
+
+_arrivals: queue.Queue[tuple[Path, filing.Paths, str]] = queue.Queue()  # (database, paths, file) for _look_ups
+_thread: list[threading.Thread] = []
+_starting = threading.Lock()
+
+
+def arrived(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> None:
+    """A file just filed and tagged (`rel`, in the library): its lyrics are looked up beside (_look_ups)."""
+    database = con.execute("PRAGMA database_list").fetchone()[2]
+    if not database:  # (a database in memory: no other connection reaches it)
+        return
+    _arrivals.put((Path(database), paths, rel))
+    with _starting:
+        if not (_thread and _thread[0].is_alive()):
+            _thread[:] = [threading.Thread(target=_look_ups, name="lyrics-arrived", daemon=True)]
+            _thread[0].start()
+
+
+def _look_ups() -> None:
+    """The files that arrived, one at a time; what is left when Echolot stops waits for the job."""
+    while True:
+        database, paths, rel = _arrivals.get()
+        try:
+            con = db.connect(database)
+            try:
+                outcome = look_up(con, paths, rel)
+            finally:
+                con.close()
+            log.info("lyrics of %s: %s", rel, outcome)
+        except Exception:
+            log.exception("lyrics of %s", rel)
+
+
+def look_up(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> str:
+    """The lyrics of a file just filed (_one), unless it waits in Review; what came of it."""
+    row = next(iter(due(con, rel)), None)
+    if row is None:
+        return "nothing to do"  # no file for lyrics, a close match, or one looked at already
+    if rel in {i.event["path"] for i in review.items(con, paths.music)["filed"]}:
+        return "waits in Review"
+    with lrclib.quick(QUICK):
+        return _one(paths.tracks, con, row, arrived=True)
 
 
 def _size_mtime(path: Path) -> tuple[int, int] | None:

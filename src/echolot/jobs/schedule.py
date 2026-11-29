@@ -97,11 +97,12 @@ JOBS = [
             "Checks your FLACs for a lossy source. Start it with Run now.",
             "Runs the two checks every download gets: the spectrum and lossprint. A few seconds per file, at low "
             "priority. A fake FLAC counts as lossy, so FLAC upgrade looks for a better one. Off on the schedule."),
-    JobInfo("lyrics", "Lyrics", "pictures", 30, 10,
+    JobInfo("lyrics", "Lyrics", "pictures", 60, 10,
             "Adds lyrics from LRCLIB, synced where it has them.",
             "Keeps only lyrics that surely are the song's: same artist, title and version, as long as the file. They "
-            "are embedded in the file, so Navidrome and other players show them. A file's own lyrics stay. Songs "
-            "without lyrics are asked again after a month."),
+            "are embedded in the file, so Navidrome and other players show them. A new song gets them as it "
+            "arrives. This job does the rest. A file's own lyrics stay. Songs without lyrics are asked again after "
+            "a month."),
     # not on the Jobs page, so never scheduled (rules)
     JobInfo("bandcamp", "Bandcamp offers", "web", None, 60,
             "Finds Bandcamp offers of your lossy SoundCloud songs.",
@@ -214,7 +215,7 @@ TASKS = [
         ("lyrics",),
         (("Run now", ("lyrics",), "Look for lyrics now"),),
         maintenance=True,
-        about="Embeds each song's lyrics when they surely are the song's, so Navidrome and other players show them. Synced lyrics scroll along. A file's own lyrics stay.",
+        about="Embeds each song's lyrics when they surely are the song's, so Navidrome and other players show them. Synced lyrics scroll along. A new song gets them as it arrives. A file's own lyrics stay.",
     ),
     Task(
         "covers",

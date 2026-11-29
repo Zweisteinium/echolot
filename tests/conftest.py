@@ -132,6 +132,17 @@ def figures_computed_each_time(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def arrivals(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A file filed in a test is not looked up for lyrics beside (jobs.lyrics.arrived: its thread would outlive
+    the test); the files that would be, in order."""
+    from echolot.jobs import lyrics
+
+    filed: list[str] = []
+    monkeypatch.setattr(lyrics, "arrived", lambda con, paths, rel: filed.append(rel))
+    return filed
+
+
+@pytest.fixture(autouse=True)
 def no_lossprint(monkeypatch: pytest.MonkeyPatch) -> None:
     """lossprint acts as not installed, even where it is (as in the image)."""
     monkeypatch.setattr("echolot.library.audio.lossprint", lambda path: None)
