@@ -66,6 +66,24 @@ def test_songs_matched_to_library_files(con) -> None:
     assert songs["soundcloud:1002"]["unavailable"].startswith("not downloadable")
 
 
+def test_matching_again_writes_only_what_changed(con) -> None:
+    """The upkeep matches every few minutes, mostly to the same files: no row is written then (and the WAL
+    stays small); a change is."""
+    catalog.match_songs(con)
+    before = con.total_changes
+    catalog.match_songs(con)
+    assert con.total_changes == before
+    with con:
+        con.execute("UPDATE songs SET file = NULL WHERE key = 'spotify:s1'")
+        con.execute("UPDATE files SET tier = NULL")
+    before = con.total_changes
+    catalog.match_songs(con)
+    files = con.execute("SELECT count(*) FROM files").fetchone()[0]
+    assert con.total_changes - before == 1 + files  # the song and every file's tier, back
+    back = con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]
+    assert back == "Artist A/Artist A - First Song.mp3"
+
+
 def test_files_and_quality(con) -> None:
     quality = dict(con.execute("SELECT path, quality FROM files").fetchall())
     assert quality == {

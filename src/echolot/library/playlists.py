@@ -94,25 +94,19 @@ def user_folders(con: sqlite3.Connection) -> dict[int, str]:
     return {r["id"]: (n if names.count(n) == 1 else f"{n} ({r['id']})") for r, n in zip(rows, names, strict=True)}
 
 
+# a list's files in its order: each song's best copy, as catalog.match_songs found it (the upkeep's step before)
+FILES = "SELECT s.file FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE list_key = ? ORDER BY position"
+
+
 def write(con: sqlite3.Connection, folder: Path) -> str:
     """Write every playlist that changed, each user's in their folder; delete the files of lists no
     longer shown."""
     folder.mkdir(parents=True, exist_ok=True)
-    cat = catalog.Catalog.from_db(con)
     lists = {r["key"]: r for r in con.execute("SELECT * FROM lists")}
     folders = user_folders(con)
     keep: set[str] = set()  # relative to the folder: <user>/<name>.<ext>
     missing: dict[str, int] = {}
     written = 0
-
-    def best(r: sqlite3.Row) -> str | None:
-        if r["service"] == catalog.LOCAL:  # an unreleased song: its own file (catalog.match_songs), never one by names
-            return r["file"]
-        hits = cat.song(r["artist"], r["title"], r["length"], json.loads(r["artists"] or "[]"),
-                        json.loads(r["link"] or "null"))  # fmt: skip
-        e = hits[0] if hits else cat.by_stem.get(r["stem"] or "")
-        return e.path if e else None
-
     for uid in sources.owners(con):
         if uid not in folders:
             continue  # the lists nobody owns yet, or an account gone from Navidrome
@@ -126,12 +120,7 @@ def write(con: sqlite3.Connection, folder: Path) -> str:
             if not row["fetched"]:  # not listed yet: its old files stay
                 continue
             mine.mkdir(exist_ok=True)
-            songs = con.execute(
-                "SELECT s.* FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE ls.list_key = ? "
-                "ORDER BY ls.position",
-                (s.key,),
-            ).fetchall()
-            files = [best(r) for r in songs]
+            files = [r["file"] for r in con.execute(FILES, (s.key,))]
             written += _m3u(mine, name, row["title"], [f for f in files if f])
             missing[f"{folders[uid]}/{name}.m3u"] = files.count(None)
             _cover(con, mine, name, s.key, row["cover_url"], row["cover_file"])

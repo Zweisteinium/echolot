@@ -250,24 +250,28 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
 
 
 def match_songs(con: sqlite3.Connection) -> str:
-    """Set each file's quality tier and each song's best library copy (an unreleased song: its own file)."""
+    """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
+    what changed is written (the upkeep matches every few minutes, mostly to the same)."""
     cat = Catalog.from_db(con)
-    songs = con.execute("SELECT key, service, artist, title, length, stem, artists, link FROM songs").fetchall()
+    songs = con.execute("SELECT key, service, artist, title, length, stem, artists, link, file FROM songs").fetchall()
     found: list[tuple[str | None, str]] = []
-    for key, service, artist, title, length, stem, artists, link in songs:
+    changed: list[tuple[str | None, str]] = []
+    for key, service, artist, title, length, stem, artists, link, had in songs:
         if service == LOCAL:
             best = cat.by_stem.get(stem or "")
-            found.append((best.path if best and unreleased(best.path) else None, key))
-            continue
-        hits = cat.song(artist, title, length, json.loads(artists or "[]"), json.loads(link or "null"))
-        best = hits[0] if hits else cat.by_stem.get(stem or "")  # SoundCloud: its own download
-        best = None if best and unreleased(best.path) else best
-        found.append((best.path if best else None, key))
+            best = best if best and unreleased(best.path) else None
+        else:
+            hits = cat.song(artist, title, length, json.loads(artists or "[]"), json.loads(link or "null"))
+            best = hits[0] if hits else cat.by_stem.get(stem or "")  # SoundCloud: its own download
+            best = None if best and unreleased(best.path) else best
+        found.append((path := best.path if best else None, key))
+        if path != had:
+            changed.append((path, key))
+    tiers = {path: (quality, tier) for path, quality, tier in con.execute("SELECT path, quality, tier FROM files")}
+    retiered = [(e.quality, e.tier, e.path) for e in cat.entries if tiers.get(e.path) != (e.quality, e.tier)]
     with con:
-        con.executemany(
-            "UPDATE files SET quality = ?, tier = ? WHERE path = ?", [(e.quality, e.tier, e.path) for e in cat.entries]
-        )
-        con.executemany("UPDATE songs SET file = ? WHERE key = ?", found)
+        con.executemany("UPDATE files SET quality = ?, tier = ? WHERE path = ?", retiered)
+        con.executemany("UPDATE songs SET file = ? WHERE key = ?", changed)
     have = sum(1 for path, _ in found if path)
     return f"{have} of {len(songs)} songs in the library"
 

@@ -9,6 +9,7 @@ or "Fire" and "Fire II", are different songs. A DJ-mix cut ("Song - Mixed", "Son
 itself, at any length.
 """
 
+import functools
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -49,6 +50,7 @@ def first_artist(a: str | None) -> str:
     return _ARTIST_SEP.split((a or "").strip())[0].strip()
 
 
+@functools.lru_cache(maxsize=1 << 18)  # (the library's names come by again and again: catalog, matching, merges)
 def artist_key(a: str | None) -> str:
     return re.sub(r"[\W_]+", "", fold(a).replace("&", "and"))
 
@@ -127,6 +129,7 @@ def same_feat(a: str | None, b: str | None) -> bool:
     return not fa or not fb or bool(fa & fb)
 
 
+@functools.lru_cache(maxsize=1 << 18)
 def title_key(t: str | None) -> str:
     s = fold(t).replace("&", " and ")
     prev = None
