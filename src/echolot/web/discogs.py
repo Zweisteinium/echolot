@@ -48,11 +48,11 @@ def _rows(con: sqlite3.Connection, uid: int | None) -> tuple[dict[str, job.Album
 
 
 def to_add(con: sqlite3.Connection, uid: int | None) -> int | None:
-    """The page's default row count; None while Discogs is off."""
+    """The page's default row count (the sidebar's, so from the albums' keys alone); None while Discogs is off."""
     if not _on(con):
         return None
-    albums, rows = _rows(con, uid)
-    return sum(1 for k, r in rows.items() if k in albums and r["state"] != "listed")
+    keys = cache.get(con, job.album_keys, uid)
+    return sum(1 for (album,) in con.execute("SELECT album FROM discogs WHERE state != 'listed'") if album in keys)
 
 
 def _store(row: sqlite3.Row) -> dict[str, Any] | None:

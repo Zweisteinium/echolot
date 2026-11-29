@@ -6,6 +6,7 @@ streaming-only release) is read for the suggestion: label, catalogue number, UPC
 page's Check asks for one list's releases never looked at, or all again. Nothing is submitted."""
 
 import datetime
+import functools
 import json
 import logging
 import re
@@ -66,8 +67,21 @@ def same_title(a: str, b: str) -> str:
     return "close" if _core(a) and _core(a) == _core(b) else ""
 
 
+@functools.lru_cache(maxsize=1 << 16)  # (the sidebar's count asks for every album of the lists: album_keys)
 def album_key(artist: str, title: str) -> str:
     return f"{words(artist)}|{words(title)}"
+
+
+def album_keys(con: sqlite3.Connection, uid: int | None = None) -> set[str]:
+    """The keys of albums() (of all lists, a user's: those they follow), without the albums: what the count of
+    releases to add needs."""
+    sql = (
+        "SELECT DISTINCT s.artist, s.album FROM songs s JOIN list_songs ls ON ls.song_key = s.key "
+        "WHERE s.service = 'spotify' AND s.file IS NOT NULL AND s.album > ''"
+    )
+    if uid is not None:
+        sql += " AND ls.list_key IN (SELECT key FROM sources WHERE user_id = ? AND enabled)"
+    return {album_key(artist, album) for artist, album in con.execute(sql, () if uid is None else (uid,))}
 
 
 def albums(con: sqlite3.Connection, list_key: str | None = None, uid: int | None = None) -> dict[str, Album]:

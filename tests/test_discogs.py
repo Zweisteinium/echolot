@@ -165,6 +165,17 @@ def test_a_check_looks_at_a_lists_releases_once(library: Settings, monkeypatch: 
     assert "discogs" not in TASK_OF and BY_NAME["discogs"].default is None  # not on the Jobs page, no schedule
 
 
+def test_the_sidebar_count_needs_the_albums_keys_only(library: Settings) -> None:
+    """album_keys (the sidebar's count of releases to add) are albums' keys, for everyone and for a user."""
+    con = db.connect(library.db_path)
+    try:
+        for uid in (None, 1, 2):
+            assert job.album_keys(con, uid) == set(job.albums(con, uid=uid))
+        assert job.album_keys(con)
+    finally:
+        con.close()
+
+
 def test_off_by_default_and_a_refused_token_stops(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     con = db.connect(settings.db_path)
     assert not options.get(con, options.Discogs).enabled
