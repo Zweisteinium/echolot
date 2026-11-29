@@ -481,7 +481,7 @@ def test_spotify_has_nothing_better(
     con.close()
     page = owner.get("/lists/spotify:likes:1").text
     assert (
-        'class="icon-button spotify-best"' in page
+        '<button type="button" class="spotify-best"' in page
         and "Spotify has nothing better: Spotify&#39;s stream is no better" in page
     )
     assert "1 Spotify has nothing better of" in owner.get("/recordings/new").text

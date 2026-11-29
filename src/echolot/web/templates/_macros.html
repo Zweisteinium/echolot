@@ -14,13 +14,16 @@
 <th class="hide-narrow">Artist</th><th>Title</th><th class="num hide-narrow">Length</th>
 {%- endmacro %}
 
+{# the word joiner keeps the button on the title's last line; Chromium skips it with some fonts (DejaVu Sans), the
+   nowrap span not #}
 {% macro song_more(key, title) -%}
-&#8288;<button type="button" class="icon-button song-more" hx-get="/song?key={{ key|urlencode }}" hx-target="#song-panel-body" title="About this song" aria-label="About {{ title }}">{{ icon('more', 16) }}</button>
+<span class="nowrap">&#8288;<button type="button" class="icon-button song-more" hx-get="/song?key={{ key|urlencode }}" hx-target="#song-panel-body" title="About this song" aria-label="About {{ title }}">{{ icon('more', 16) }}</button></span>
 {%- endmacro %}
 
+{# a short artist or title stays on one line on a wide screen (style.css, td.short) #}
 {% macro song_cells(s, mark='') -%}
-<td class="hide-narrow">{{ s.artist }}</td>
-      <td>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
+<td class="hide-narrow{{ ' short' if (s.artist or '')|length <= 30 }}">{{ s.artist }}</td>
+      <td{% if (s.title or '')|length <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
       <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
 {%- endmacro %}
 
@@ -60,13 +63,13 @@
 {%- endmacro %}
 
 {# why a song is not offered for recording (recording.marks); with `can`, best and original are buttons
-   to try again. The word joiner keeps the mark on the title's last line #}
+   to try again. The word joiner keeps the mark on the title's last line (see song_more) #}
 {% macro song_mark(key, m, can) -%}
-{%- if m and m.kind == 'best' and can %}&#8288;<button type="button" class="icon-button spotify-best" title="{{ m.why }}. Click to try recording it again." aria-label="{{ m.why }}. Try again."
-  hx-post="/songs/{{ key|urlencode }}/spotify-again" hx-swap="outerHTML" hx-confirm="Offer this song for recording again?">{{ icon('info', 13) }}</button>
-{%- elif m and m.kind == 'original' and can %}&#8288;<button type="button" class="icon-button spotify-best" title="{{ m.why }}. Click to search for a better copy again." aria-label="{{ m.why }}. Search again."
-  hx-post="/songs/{{ key|urlencode }}/origin-again" hx-swap="outerHTML" hx-confirm="Search for a better copy of this song again?">{{ icon('info', 13) }}</button>
-{%- elif m %}&#8288;<span class="spotify-best tip" tabindex="0" role="button" title="{{ m.why }}" aria-label="{{ m.why }}">{{ icon('clock' if m.kind == 'lately' else 'info', 13) }}</span>
+{%- if m and m.kind == 'best' and can %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" title="{{ m.why }}. Click to try recording it again." aria-label="{{ m.why }}. Try again."
+  hx-post="/songs/{{ key|urlencode }}/spotify-again" hx-swap="outerHTML" hx-confirm="Offer this song for recording again?">{{ icon('info', 13) }}</button></span>
+{%- elif m and m.kind == 'original' and can %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" title="{{ m.why }}. Click to search for a better copy again." aria-label="{{ m.why }}. Search again."
+  hx-post="/songs/{{ key|urlencode }}/origin-again" hx-swap="outerHTML" hx-confirm="Search for a better copy of this song again?">{{ icon('info', 13) }}</button></span>
+{%- elif m %}<span class="nowrap">&#8288;<span class="spotify-best tip" tabindex="0" role="button" title="{{ m.why }}" aria-label="{{ m.why }}">{{ icon('clock' if m.kind == 'lately' else 'info', 13) }}</span></span>
 {%- endif %}
 {%- endmacro %}
 
@@ -80,9 +83,10 @@
 {%- if l and l.url %}<a class="pill accent-pill" href="{{ l.url }}" target="_blank" rel="noopener" title="{{ ('A file on ' ~ l.site ~ ' (Echolot fetches it)') if l.fetch else ('A free download on Hypeddit: Echolot gets it from the Buy page') if l.site == 'Hypeddit' else ('A free download on ' ~ l.site ~ ': the file for a follow, a repost or an email, only you can give') }}{{ ': “' ~ l.label ~ '”' if l.label }}">Free · {{ l.site }}</a>{% endif %}
 {%- endmacro %}
 
-{# a lead line, the rest folded under "How it works" (remembered: base.html, data-remember) #}
+{# a lead line, the rest folded under "How it works" (remembered: base.html, data-remember). The text sits after
+   the details, not in it, so the toggle keeps its place when it opens #}
 {% macro how(id, lead) -%}
-<div class="intro"><p class="lead">{{ lead }}</p><details class="how" data-remember="how-{{ id }}"><summary>How it works</summary><div class="how-body">{{ caller() }}</div></details></div>
+<div class="intro"><p class="lead">{{ lead }}</p><details class="how" data-remember="how-{{ id }}"><summary>How it works</summary></details><div class="how-body">{{ caller() }}</div></div>
 {%- endmacro %}
 
 

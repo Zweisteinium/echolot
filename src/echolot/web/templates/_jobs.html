@@ -92,7 +92,7 @@
 <div id="jobs" hx-get="/jobs" hx-trigger="every {{ '1s' if changing else '3s' if running else '30s' }}[document.visibilityState === 'visible']" hx-swap="morph">
   <div class="page-head">
     <div class="page-title"><h1>Jobs {% if paused %}<span class="pill bad-pill">Paused</span>{% endif %}</h1>
-      <p class="lead">Echolot runs these on their schedule. {{ icon('info', 13) }} tells what each one does.</p></div>
+      <p class="lead">Echolot runs these on their schedule. {{ icon('info', 16) }} tells what each one does.</p></div>
     {% if user.admin %}
     <div class="actions"><form method="post" action="/jobs/pause" hx-post="/jobs/pause" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}
       {% if paused %}<button class="primary">Resume</button>{% else %}<input type="hidden" name="paused" value="1"><button title="No job starts on its schedule. Running ones end after their songs in progress.">Pause all</button>{% endif %}

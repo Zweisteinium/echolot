@@ -44,16 +44,16 @@
   </div>
   {% call how('review-decisions', 'Their decisions change the library for everyone who has the song.') %}<em>Take back</em> undoes a decision. A Perfect or Close match goes back to Please confirm. A No match is lifted, and its file comes back while <code>replaced/</code> still has it.{% endcall %}
   {% if others %}
-  <table class="rows">
+  <table class="rows row-blocks">
     <thead><tr><th>Song</th><th>Decision</th><th>By</th><th>When</th><th>Result</th><th></th></tr></thead>
     {% for d in others %}
     <tr{% if d.overridden %} class="muted"{% endif %}>
-      <td>{{ d.artist }} – {{ d.title }}</td>
+      <td class="lead-cell">{{ d.artist }} – {{ d.title }}</td>
       <td>{{ labels.get(d.decision, d.decision) }}{% if d.decision == 'close' and d.name %} <span class="muted small">as {{ d.name }}</span>{% endif %}</td>
       <td>{{ d.user }}</td>
       <td class="small nowrap" title="{{ d.decided }}">{{ d.decided|ago }}</td>
       <td class="small">{{ d.result or ('in a few minutes' if not d.applied else '') }}{% if d.overridden %} · taken back by {{ d.overridden.split(' ')[0] }}{% endif %}</td>
-      <td>{% if not d.overridden %}<form method="post" action="/review/{{ d.event_id }}/override" onsubmit="return confirm('Take back this decision?')">{{ csrf_input }}<button>Take back</button></form>{% endif %}</td>
+      <td class="row-action">{% if not d.overridden %}<form method="post" action="/review/{{ d.event_id }}/override" onsubmit="return confirm('Take back this decision?')">{{ csrf_input }}<button>Take back</button></form>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

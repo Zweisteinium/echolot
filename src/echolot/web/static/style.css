@@ -45,7 +45,7 @@
   --gap: 1rem;
   --side: 14rem;             /* the sidebar; a rail of icons is --rail */
   --rail: 4rem;
-  --page: 1360px;
+  --page: 1480px;
   color-scheme: light dark;
 }
 
@@ -365,7 +365,7 @@ dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 
 .icon { flex: none; vertical-align: -3px; }
-.tip { cursor: help; }
+.tip:not(a) { cursor: help; }  /* a link with a hint is still a link */
 .tip-bubble { position: absolute; z-index: 70; max-width: min(22rem, calc(100vw - 16px)); padding: 0.5rem 0.7rem;
   font-size: var(--fs-sm); line-height: 1.45; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-sm); box-shadow: var(--lift); text-wrap: pretty; animation: appear 0.12s ease-out; }
@@ -531,6 +531,11 @@ dialog#song-panel { width: min(40rem, calc(100vw - 2rem)); }
 [data-lists] .card-head input[type="search"] { width: min(100%, 18rem); }
 .file { color: var(--muted); font-size: var(--fs-sm); max-width: 28rem; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
+/* a list's file column gives way first: cut to one line, its narrowest is a letter (break-all) */
+td.file-cell .file { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; white-space: normal;
+  word-break: break-all; }
+/* a short artist or title (song_cells) on one line where the table has the room for it */
+@media (min-width: 1300px) { td.short { white-space: nowrap; } }
 table.lists { table-layout: fixed; }
 table.lists col.c-num { width: 5.5rem; }
 table.lists col.c-bar { width: 34%; }
@@ -1108,7 +1113,8 @@ html:has(.login-page) { scrollbar-gutter: auto; }
 .spotify-best { display: inline-flex; vertical-align: -1.5px; margin-left: 0.3rem; padding: 0.1rem; border-radius: 50%;
   color: var(--muted); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 button.spotify-best { border: 0; }
-button.spotify-best:hover, button.spotify-best:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tip.spotify-best { cursor: pointer; }  /* a click shows why, like the buttons beside it */
+.spotify-best:hover, .spotify-best:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 @keyframes record-pulse { 50% { opacity: 0.35; } }
 dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 .record-form h2 { display: flex; align-items: center; gap: 0.45rem; }
@@ -1155,13 +1161,19 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 .connect-recorder ul { margin: 0.75rem 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
 
 /* ------------------------------------------------------------------ small screens */
+/* what was tried and a row's buttons wrap before the Missing tables outgrow their card */
+@media (max-width: 960px) {
+  table.missing td.tried { min-width: 10rem; }
+  .tried summary { white-space: normal; }
+  .tried .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }
+  td.row-actions { white-space: normal; }
+  td.row-actions > * { margin-block: 0.15rem; }
+}
 @media (max-width: 720px) {
   .field { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 0.9rem 1rem; }
   .hide-narrow { display: none; }
   .show-narrow { display: block; }
-  table.missing td.tried { min-width: 10rem; }
-  .tried summary, .tried .pill { white-space: normal; }
   .recorders .rename { flex-wrap: wrap; gap: 0.15rem 0.5rem; }
   .recorders .rename input { width: 100%; min-width: 6rem; }
   .recorders td:last-child button { padding: 0.32rem 0.55rem; }
@@ -1343,8 +1355,8 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
 .how > summary::after { content: ""; width: 0.35rem; height: 0.35rem; margin-bottom: 0.15rem; border: solid currentColor;
   border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 0.15s; }
 .how[open] > summary::after { transform: rotate(-135deg); margin: 0.2rem 0 0; }
-.how[open] { flex-basis: 100%; }
-.how-body { margin-top: 0.4rem; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); background: var(--track);
+.how:not([open]) + .how-body { display: none; }
+.how-body { flex-basis: 100%; margin-top: 0.25rem; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); background: var(--track);
   color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; text-wrap: pretty; }
 
 /* small screens: tighter job cards; .row-blocks tables become blocks */
