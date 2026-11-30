@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import add_music, qbar, share %}
 {% from "_icons.html" import icon %}
-{% from "_chart.html" import donut_chart %}
 {% block title %}Library · Echolot{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -38,54 +37,40 @@
   </div>
 </section>
 <section class="card stats" data-stats>
-  <div class="stats-main">
-    <div class="growth-panels loading graphs-wait" id="graphs" data-graphs data-range=""><p class="muted growth-empty" data-graphs-note>Loading the graphs…</p></div>
-    <div class="quality-side" data-rings>
-      <div class="side-head">
-        <div class="side-label">Quality</div>
-        <div class="segmented small-seg" role="radiogroup" aria-label="The ring shows">
-          <label title="Files in the music folder, by quality"><input type="radio" name="ring" value="files" checked> Files</label>
-          <label title="Songs on the lists, by the quality of their file"><input type="radio" name="ring" value="songs"> Songs</label>
-          <label title="Songs on the lists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
-        </div>
+  <div class="growth-panels loading graphs-wait" id="graphs" data-graphs data-range=""><p class="muted growth-empty" data-graphs-note>Loading the graphs…</p></div>
+  <div class="quality-band" data-rings>
+    <div class="side-head">
+      <div class="side-label">Quality</div>
+      <div class="segmented small-seg" role="radiogroup" aria-label="The bar shows">
+        <label title="Files in the music folder, by quality"><input type="radio" name="ring" value="files" checked> Files</label>
+        <label title="Songs on the lists, by the quality of their file"><input type="radio" name="ring" value="songs"> Songs</label>
+        <label title="Songs on the lists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
       </div>
-      <div class="rings">
-      {% for view, ring, counts, flac, fakes in (('files', rings.files, o.tiers, o.lossless, o.file_fakes), ('songs', rings.songs, o.song_tiers, o.song_tiers[0][2], o.song_fakes)) %}
-      <div class="quality-split" data-ring="{{ view }}"{% if view != 'files' %} hidden{% endif %}>
-        {{ donut_chart(ring, share(flac, ring.total), 'FLAC') }}
-        <table class="legend-table">
-          <tbody>
-          {% for k, label, n in counts %}
-          <tr class="q-{{ k }}{{ ' dim' if not n }}" title="{{ tier_hints[k] }}">
-            <td class="sw"><span class="swatch" aria-hidden="true"></span></td>
-            <td>{{ label }}</td>
-            <td class="num">{{ n|num }}</td>
-            <td class="num muted">{{ share(n, ring.total) }}</td>
-          </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        <p class="muted small ring-note">{% if view == 'files' %}{{ ring.total|num }} files {{ 'of your songs' if o.scoped else 'in the music folder' }}.{% else %}{{ ring.total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists.{% endif %}{% if fakes %} {{ fakes|num }} fake FLAC{{ 's' if fakes != 1 }} counted as lossy.{% endif %}</p>
-      </div>
-      {% endfor %}
-      {% set obtainable = rings.best.total - best[-1][2] %}
-      <div class="quality-split" data-ring="best" hidden>
-        {{ donut_chart(rings.best, share(best[0][2], obtainable), 'at their best') }}
-        <table class="legend-table">
-          <tbody>
-          {% for k, label, n in best %}
-          <tr class="q-{{ k }}{{ ' dim' if not n }}" title="{{ best_hints[k] }}">
-            <td class="sw"><span class="swatch" aria-hidden="true"></span></td>
-            <td>{{ label }}</td>
-            <td class="num">{{ n|num }}</td>
-            <td class="num muted">{{ share(n, obtainable) if k != 'gone' else '' }}</td>
-          </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        <p class="muted small ring-note">{{ rings.best.total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists. The shares leave out the songs that seem wiped off the internet.</p>
-      </div>
-      </div>
+    </div>
+    <div class="quality-views">
+    {% for view, counts, fakes in (('files', o.tiers, o.file_fakes), ('songs', o.song_tiers, o.song_fakes)) %}
+    {% set total = counts|sum(attribute=2) %}
+    <div class="quality-split" data-ring="{{ view }}"{% if view != 'files' %} hidden{% endif %}>
+      {{ qbar(counts, large=True) }}
+      <ul class="quality-legend">
+        {% for k, label, n in counts %}
+        <li class="q-{{ k }}{{ ' dim' if not n }}" title="{{ tier_hints[k] }}"><span class="swatch" aria-hidden="true"></span>{{ label }} <b>{{ n|num }}</b> <span class="muted">{{ share(n, total) }}</span></li>
+        {% endfor %}
+      </ul>
+      <p class="muted small ring-note">{% if view == 'files' %}{{ total|num }} files {{ 'of your songs' if o.scoped else 'in the music folder' }}.{% else %}{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists.{% endif %}{% if fakes %} {{ fakes|num }} fake FLAC{{ 's' if fakes != 1 }} counted as lossy.{% endif %}</p>
+    </div>
+    {% endfor %}
+    {% set total = best|sum(attribute=2) %}
+    {% set obtainable = total - best[-1][2] %}
+    <div class="quality-split" data-ring="best" hidden>
+      {{ qbar(best, large=True) }}
+      <ul class="quality-legend">
+        {% for k, label, n in best %}
+        <li class="q-{{ k }}{{ ' dim' if not n }}" title="{{ best_hints[k] }}"><span class="swatch" aria-hidden="true"></span>{{ label }} <b>{{ n|num }}</b>{% if k != 'gone' %} <span class="muted">{{ share(n, obtainable) }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      <p class="muted small ring-note">{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists. The shares leave out the songs that seem wiped off the internet.</p>
+    </div>
     </div>
   </div>
 </section>

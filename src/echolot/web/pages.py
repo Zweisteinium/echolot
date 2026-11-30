@@ -28,17 +28,12 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     o = cache.get(con, stats.overview, uid)
     lists = cache.get(con, stats.lists, uid)  # Quality by list
     record = bool(recording.recordable(con, [r["key"] for r in lists]))  # Add music: Record
-    rings = {
-        "files": charts.donut(o["tiers"], size=160, width=22),
-        "songs": charts.donut(o["song_tiers"], size=160, width=22),
-        "best": charts.donut(best := cache.get(con, stats.best_tiers, uid), size=160, width=22),
-    }
+    best = cache.get(con, stats.best_tiers, uid)
     return page(
         request,
         "overview.html",
         nav="library",
         o=o,
-        rings=rings,
         best=best,
         best_hints={k: hint for k, _, hint in stats.BEST_TIERS},
         tier_hints=stats.TIER_HINTS,

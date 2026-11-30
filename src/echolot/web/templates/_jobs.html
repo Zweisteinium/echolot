@@ -1,6 +1,6 @@
 {# the jobs card, a card per task. Polled while something runs and morphed in, so
    scrolling, selections and open infos/logs stay (base.html, data-info) -#}
-{% from "_icons.html" import icon -%}
+{% from "_icons.html" import echo, icon -%}
 {% set STEP_ICONS = {'sync': 'spotify', 'soundcloud': 'soundcloud', 'youtube': 'youtube', 'search_new': 'soulseek', 'sweep': 'soulseek'} -%}
 {% macro show(line, step='') -%}
 {% set pieces = line|facts(step) -%}
@@ -53,7 +53,7 @@
       <button type="button" class="info-toggle" data-info="job-about-{{ task.name }}" aria-controls="job-about-{{ task.name }}" aria-expanded="false" aria-label="What {{ task.label }} does" title="What it does">{{ icon('info', 16) }}</button>
     </div>
     <div class="job-status">
-      <span class="job-state {{ style }}">{% if t.running and not stopping %}<span class="echo" aria-hidden="true"><i></i><i></i><i></i></span>{% endif %}{{ state }}</span>
+      <span class="job-state {{ style }}">{% if t.running and not stopping %}{{ echo() }}{% endif %}{{ state }}</span>
       {% if not t.running and t.next %}{% set due = t.next|until %}<span class="job-next">{{ 'next when resumed' if paused else due if due == 'due now' else 'next ' ~ due }}</span>{% endif %}
     </div>
     <div class="job-actions">

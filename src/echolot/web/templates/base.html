@@ -337,6 +337,7 @@
       const mute = document.querySelector("[data-mute]");
       const show = () => {
         volume.value = Math.round(player.volume * 100);
+        volume.style.setProperty("--v", `${volume.value}%`);  // (the track's fill)
         volume.nextElementSibling.textContent = player.muted ? "muted" : `${volume.value} %`;
         mute.firstElementChild.hidden = player.muted;
         mute.lastElementChild.hidden = !player.muted;

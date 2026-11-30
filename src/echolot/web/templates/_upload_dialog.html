@@ -1,6 +1,6 @@
 {# the upload dialog: opened by hx-get="/missing/upload[?song=<key>]" hx-target="#upload-body", or for
    unreleased songs by hx-get="/unreleased/upload[?list=<key>]" (web/unreleased.py); data-post: where files go #}
-{% from "_icons.html" import sprite %}
+{% from "_icons.html" import echo, sprite %}
 {{ sprite(['upload']) }}
 <dialog id="upload" class="modal" aria-label="Upload files"><div id="upload-body"></div></dialog>
 <script>
@@ -46,7 +46,7 @@
       tr.className = "upload-row pending";
       tr.innerHTML = '<td class="upload-file"><div class="name"></div><span class="ph short"></span></td>' +
         '<td><span class="ph"></span><span class="ph short"></span></td>' +
-        '<td><div class="sonar-ph"><span class="echo ping" aria-hidden="true"><i></i><i></i><i></i></span><span class="ph"></span></div><span class="ph short"></span></td>' +
+        '<td><div class="sonar-ph">{{ echo('ping') }}<span class="ph"></span></div><span class="ph short"></span></td>' +
         '<td class="row-action"><button type="button" class="icon-button" data-drop-row title="Leave this file out">×</button></td>';
       tr.querySelector(".name").textContent = tr.querySelector(".name").title = file.name;
       body.querySelector("[data-rows]").append(tr);

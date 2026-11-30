@@ -55,3 +55,8 @@
 {% macro use(name, size=16) -%}
 <svg class="icon" width="{{ size }}" height="{{ size }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"></use></svg>
 {%- endmacro %}
+{# a running job's echo, like the logo: a dot and two rings that light up outwards (style.css .echo); a vector, so
+   it stays centred and even at any size and display scaling #}
+{% macro echo(cls='') -%}
+<svg class="echo{{ ' ' ~ cls if cls }}" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="2"/><circle cx="7" cy="7" r="3.25"/><circle cx="7" cy="7" r="6.25"/></svg>
+{%- endmacro %}
