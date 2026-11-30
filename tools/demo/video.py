@@ -8,6 +8,10 @@ import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 
 def ffmpeg(*args: str, out: int | None = None) -> subprocess.Popen | None:
@@ -99,9 +103,22 @@ def mp4(master: Clip, out: Path, crf: int = 16) -> Path:
     return out
 
 
+CORNER = 0.0075  # the WebP's rounded corners, a share of its width: 14 px at 1920, about 6 px as the README shows it
+
+
+def corners(width: int, height: int, share: float = CORNER) -> "Image.Image":
+    """An alpha mask with rounded corners, smooth at the edge (drawn four times as large, then scaled down)."""
+    from PIL import Image, ImageDraw
+
+    big = Image.new("L", (width * 4, height * 4), 0)
+    ImageDraw.Draw(big).rounded_rectangle((0, 0, width * 4 - 1, height * 4 - 1), round(width * share * 4), fill=255)
+    return big.resize((width, height), Image.Resampling.LANCZOS)
+
+
 def webp(master: Clip, out: Path, width: int, fps: int, quality: int = 82, method: int = 6) -> Path:
     """An animated WebP (loops), frame by frame from the lossless master through libwebp's animation encoder;
-    every frame lossy at the same quality, keyframes as libwebp decides."""
+    every frame lossy at the same quality, keyframes as libwebp decides. Its corners are rounded (transparent:
+    the page shows through, light or dark)."""
     from PIL import Image, _webp
 
     probe = subprocess.run(
@@ -137,11 +154,13 @@ def webp(master: Clip, out: Path, width: int, fps: int, quality: int = 82, metho
     )
     enc = _webp.WebPAnimEncoder((width, height), 0, 0, False, 3, 5, False, 0)  # size, bg, loop, min, kmin, kmax, mixed
     step, n = 1000 / fps, 0
-    size = width * height * 3
+    size, mask = width * height * 3, corners(width, height)
     while chunk := proc.stdout.read(size):
         if len(chunk) < size:
             break
-        enc.add(Image.frombytes("RGB", (width, height), chunk).getim(), round(n * step), False, quality, 100, method)
+        frame = Image.frombytes("RGB", (width, height), chunk)
+        frame.putalpha(mask)  # (alpha stays lossless: alpha_quality 100)
+        enc.add(frame.getim(), round(n * step), False, quality, 100, method)
         n += 1
     proc.wait()
     enc.add(None, round(n * step), False, quality, 100, 0)
