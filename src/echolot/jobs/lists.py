@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
-from echolot.library import audio, catalog, filing, recordings, rules, tagging
+from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging
 from echolot.library.filing import Want
 from echolot.services import soundcloud as sc_api
 from echolot.services import spotify, ytdlp
@@ -482,13 +482,27 @@ def youtube(run: "Run") -> str:
                 failed.append(f"{s.title or s.key}: {e}")
                 availability.list_readable(con, s.key, False, str(e))
         after = acquire.unsearched(con)
+        linked = _link(run, con, sp)
     finally:
         con.close()
     if after:
         run.after.add("search_new")
     new = len(after - before)
     message = f"{done} lists, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
+    message += f", {linked} found on Spotify for recording" if linked else ""
     return message + (f"; {new} new songs to search" if new else "")
+
+
+def _link(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify | None) -> int:
+    """The tracks that play the lists' new songs from elsewhere here (spotify_links.refresh), so they can be
+    recorded at once."""
+    if sp is None or run.stop.is_set():
+        return 0
+    try:
+        return spotify_links.refresh(con, sp, options.get(con, options.Spotify).market, run.stop)
+    except spotify.SpotifyError as e:
+        log.info("spotify links: %s", e)
+        return 0
 
 
 def _fetch_youtube_list(
@@ -528,6 +542,8 @@ def _fetch_youtube_list(
             with con:
                 if _song(con, key, "youtube", **meta):
                     known.add(key)
+            if key in known and (meta.get("spotify") or {}).get("id"):
+                spotify_links.keep(con, key, meta["spotify"], "names")  # (refresh asks whether it plays here)
             if old is not None and old["file"]:
                 _rename_file(con, run, old, meta)
     if run.stop.is_set():
@@ -548,19 +564,23 @@ def _fetch_youtube_list(
     return True
 
 
-LOOKUP = "2"  # version of _on_spotify: a new one looks up again the songs it did not find
+LOOKUP = "3"  # version of _on_spotify: a new one looks up again the songs it did not find
 
 
 def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: dict[str, Any]) -> None:
-    """A YouTube song found on Spotify now: its file (its own) takes the song's new names, so the song keeps it."""
+    """A YouTube song found on Spotify now: its file (its own) takes the song's new names, so the song keeps it;
+    one whose length no longer fits (a video cut from the release) by a link to it, as a Review decision makes
+    (until a better copy comes)."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (old["file"], old["key"])).fetchone():
         return
     entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == old["file"]), None)
     if entry is not None and (run.paths.tracks / entry.path).is_file():
         dest = filing.rename(con, run.paths, entry, meta["artist"], meta["title"], "named as on Spotify")
         rel = dest.relative_to(run.paths.tracks).as_posix()
+        cut = not rules.same_length(entry.duration, meta["length"])
+        link = json.dumps([meta["artist"], meta["title"], entry.duration]) if cut else None
         with con:
-            con.execute("UPDATE songs SET file = ? WHERE key = ?", (rel, old["key"]))
+            con.execute("UPDATE songs SET file = ?, link = coalesce(?, link) WHERE key = ?", (rel, link, old["key"]))
         if tags := tagging.for_file(con, rel, dest, old["key"]):
             tagging.write(dest, tags)  # all of Spotify's names and facts
 
@@ -592,11 +612,13 @@ def _youtube_song(con: sqlite3.Connection, sp: spotify.Spotify | None, t: dict[s
     album = (hit.get("album") or {}).get("name") or t["album"]
     found = {"artist": names[0], "title": hit["name"], "album": album, "length": hit["duration_ms"] / 1000}
     found |= {"artists": json.dumps(names), "isrc": (hit.get("external_ids") or {}).get("isrc")}
-    return meta | found | spotify.release_facts(hit)
+    return meta | found | spotify.release_facts(hit) | {"spotify": hit}  # (the track: spotify_links)
 
 
 PARTS = re.compile(r"\s+[-–—|]\s+(?![^\(\[]*[\)\]])")  # "Artist - Title": a dash between spaces, not in brackets
-VERSION = re.compile(r"\b(?:remix|mix|edit|bootleg|vip|rework|flip|extended|live|cover|remake|version)\b", re.I)
+VERSION = re.compile(
+    r"\b(?:remix|mix|edit|bootleg|vip|rework|flip|extended|live|cover|remake|version|sped|slowed|nightcore)\b", re.I
+)
 DECORATION = re.compile(r"\s*[\(\[\{]([^\)\]\}]*)[\)\]\}]|\s+official\s+(?:music\s+)?(?:video|audio)\b", re.I)
 
 
@@ -627,8 +649,8 @@ def _on_spotify(sp: spotify.Spotify, t: dict[str, Any], artists: list[str], titl
     """Spotify's track of a YouTube song: by its artist and title, then by the words of the video (and of
     its last two parts: a label's upload), then both without featured artists ("Channel - Artist - Title
     (feat. X)" finds "Artist - Title"); one that is the song (_same_song) whose length fits the video's:
-    the same for the release's audio, within 5 s for an upload, an official video up to a minute longer
-    (an intro, a scene at the end)."""
+    the same for the release's audio, within 5 s for an upload, an official video up to a minute longer (an
+    intro, a scene at the end) or shorter (a cut: NCS's videos are often edits of the release)."""
     queries = [f"track:{_plain(title)} artist:{artists[0]}", _words(t["title"])]
     if len(parts := PARTS.split(_plain(t["title"]))) > 2:
         queries.append(_words(" ".join(parts[-2:])))
@@ -639,7 +661,7 @@ def _on_spotify(sp: spotify.Spotify, t: dict[str, Any], artists: list[str], titl
         time.sleep(0.25)  # gently: a new list asks for each song
         for hit in sp.search(q):
             longer = t["length"] - (hit.get("duration_ms") or 0) / 1000
-            limit = {"atv": (-3, 3), "omv": (-3, 60)}.get(t["kind"], (-5, 5))
+            limit = {"atv": (-3, 3), "omv": (-60, 60)}.get(t["kind"], (-5, 5))
             fits = not t["length"] or limit[0] <= longer <= limit[1]
             if hit.get("artists") and hit.get("name") and fits and _same_song(hit, artists, title, words):
                 return hit

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from echolot import __version__, db
-from echolot.library import filing, recording, review, upload
+from echolot.library import filing, recording, review, spotify_links, upload
 from echolot.settings import auth, options
 from echolot.web import stats
 from echolot.web.common import DB, back, page
@@ -111,11 +111,15 @@ def record_again(request: Request, con: DB, list_key: Annotated[str, Form(alias=
     return _dialog(request, con, list_key or None, f"{n} song{'s' if n != 1 else ''} offered for recording again.")
 
 
+NOT_RECORDABLE = "Not one of your lists with songs on Spotify."
+
+
 def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3.Row | None:
-    """The Spotify list of a Record dialog (None: all the user's lists); 404 if it is not one of theirs."""
+    """The list of a Record dialog (None: all the user's lists); 404 if it is not one of theirs with songs
+    Spotify plays (recording.recordable)."""
     lst = stats.get_list(con, key, stats.scope(request.state.user)) if key else None
-    if key and (lst is None or lst["service"] != "spotify"):
-        raise HTTPException(404, "Not one of your Spotify lists.")
+    if key and (lst is None or not recording.recordable(con, [key])):
+        raise HTTPException(404, NOT_RECORDABLE)
     return lst
 
 
@@ -151,10 +155,10 @@ def record_start(
     user, htmx = request.state.user, request.headers.get("HX-Request") == "true"
     where = f"/lists/{list_key}" if list_key else "/library"
     lst = stats.get_list(con, list_key, stats.scope(user)) if list_key else None
-    if list_key and (lst is None or lst["service"] != "spotify"):
+    if list_key and (lst is None or not recording.recordable(con, [list_key])):
         if htmx:
-            raise HTTPException(404, "Not one of your Spotify lists.")
-        return back("/library", error="Not one of your Spotify lists.")
+            raise HTTPException(404, NOT_RECORDABLE)
+        return back("/library", error=NOT_RECORDABLE)
     try:
         old = recording.active(con, recording.device(con, user.id, recorder)["id"])
         recording.start(con, user.id, recorder, list_key or None, below)
@@ -357,10 +361,15 @@ def _check_and_file(
         if f.error:
             return "rejected", f"not audio: {f.error}", "", ""
         tier = f.tier
-        fit = upload.fit(con, f, song, paths.tracks)
+        # a song from elsewhere: the track Spotify plays it as, found by names or ISRC (its preview, when the
+        # song has no ISRC of its own); like a relink that may be another recording, your copy counts too
+        link = spotify_links.get(con, item["song_key"])
+        ref = {**dict(song), "isrc": link["isrc"]} if link and not song["isrc"] else song
+        fit = upload.fit(con, f, ref, paths.tracks)
         plays = recording.unsure(con, item["song_key"], item["uri"] or "")
         listed = recording.as_listed(con, item["song_key"], item["uri"] or "")
-        why, note = upload.recorded_different(fit, listed, bool(plays))
+        why, note = upload.recorded_different(fit, listed, bool(plays) or link is not None)
+        plays = plays or (f"{link['artist']} – {link['title']}" if link else "")
         if why:  # blocked until Try again
             detail = f"{recording.DIFFERENT}: {why}" + (f" (Spotify plays it as {plays})" if plays else "")
             recording.block(con, item["song_key"], item["uri"], "other", detail)
@@ -368,8 +377,10 @@ def _check_and_file(
         copy = upload.compare(paths, f, song)
         if copy is not None and not copy.better:
             return "not_better", copy.why, tier, f.source
-        # Spotify plays another release that may be another recording, and no copy or preview tells: you do
+        # Spotify plays another release that may be another recording (or a song from elsewhere as the track found
+        # for it), and no copy or preview tells: you do
         doubt = bool(plays) and upload.needs(song) and not upload.heard_same(fit)
+        unsure = recording.found(link["how"]) if link else recording.DOUBT
         lines = upload.import_files(
             con,
             paths,
@@ -378,7 +389,7 @@ def _check_and_file(
             {f.n: song["key"]},
             source="mitschnitt",
             data=request.app.state.settings.data_dir,
-            review={f.n: (plays.replace(" – ", " - ", 1), recording.DOUBT)} if doubt else None,  # 'Artist - Title'
+            review={f.n: (plays.replace(" – ", " - ", 1), unsure)} if doubt else None,  # 'Artist - Title'
         )
         line, key = lines[0] if lines else ("not imported", None)
         if key is None:
@@ -451,8 +462,8 @@ def api_export(request: Request, con: DB, below: str = "lossless") -> Response:
     user = request.state.user
     key = request.query_params.get("list") or None
     lst = stats.get_list(con, key, stats.scope(user)) if key else None
-    if key and (lst is None or lst["service"] != "spotify"):
-        raise HTTPException(404, "Not one of your Spotify lists.")
+    if key and (lst is None or not recording.recordable(con, [key])):
+        raise HTTPException(404, NOT_RECORDABLE)
     try:
         data = recording.export(con, user.id, user.name, _base(request), key, below)
     except recording.RecordingError as e:

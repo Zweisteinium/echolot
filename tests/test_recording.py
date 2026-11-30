@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from echolot import db
 from echolot.config import Settings
 from echolot.jobs import availability
-from echolot.library import audio, filing, recording, review, upload
+from echolot.library import audio, filing, recording, review, spotify_links, upload
 from echolot.settings import auth, sources
 from echolot.web import create_app, stats
 
@@ -759,7 +759,7 @@ def test_a_session_started_from_the_dialog(app: FastAPI, login: Callable[..., Te
     connect(owner, app)
     hx = {"HX-Request": "true", "HX-Current-URL": "https://testserver/library"}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=hx)
-    assert r.status_code == 200 and 'id="recording"' in r.text and "All Spotify lists" in r.text
+    assert r.status_code == 200 and 'id="recording"' in r.text and "All your lists" in r.text
     assert (r.headers["HX-Retarget"], r.headers["HX-Reswap"]) == ("#recording", "outerHTML")
     assert json.loads(r.headers["HX-Trigger"]) == {"recording-started": ""}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=hx)
@@ -915,3 +915,79 @@ def test_songs_played_as_another_song_are_offered_again(app: FastAPI, login: Cal
     wrong_song(2)  # played as another song again: left out again
     assert "spotify:s1" not in recordable()
     assert owner.post("/recordings/again", data={"list": "spotify:nope"}).status_code == 404
+
+
+LOCKED = {"id": "x1002", "name": "Locked (Radio Edit)", "artists": [{"name": "Label"}, {"name": "Guest"}]}
+LOCKED |= {"album": {"name": "Locked EP"}, "duration_ms": 251000, "external_ids": {"isrc": "gbx1002"}}
+
+
+def test_a_song_from_elsewhere_records_as_its_spotify_track(app: FastAPI, login: Callable[..., TestClient]) -> None:
+    """A song from elsewhere (SoundCloud's, which SoundCloud hands out to nobody) with a track on Spotify is
+    recorded as that track, under its names; its list gets Record. Spotify having nothing better holds it while
+    the link plays that track; without a track it is no song to record."""
+    owner = login(app)
+    likes = "soundcloud:someone/likes"
+    assert owner.get("/recordings/new", params={"list": likes}).status_code == 404
+    assert "record-button" not in owner.get(f"/lists/{likes}").text
+    con = db.connect(app.state.settings.db_path)
+    assert [t.key for t in recording.candidates(con, 1)] == ["spotify:s1", "spotify:s2"]
+    spotify_links.keep(con, "soundcloud:1002", LOCKED, "names")
+    track = next(t for t in recording.candidates(con, 1) if t.key == "soundcloud:1002")
+    uri, title = "spotify:track:x1002", "Locked (Radio Edit)"
+    assert (track.uri, track.artist, track.artists, track.length) == (uri, "Label", ["Label", "Guest"], 251)
+    assert (track.title, track.album, track.isrc, track.have) == (title, "Locked EP", "GBX1002", "missing")
+    assert [t.key for t in recording.candidates(con, 1, likes)] == ["soundcloud:1002"]
+    assert recording.recordable(con, [likes, "soundcloud:someone/sets/trance"]) == {likes}
+    assert "Record “SoundCloud Likes”" in owner.get("/recordings/new", params={"list": likes}).text
+    assert "record-button" in owner.get(f"/lists/{likes}").text
+
+    recording.block(con, "soundcloud:1002", None, "lossy")  # as the device found
+    assert recording.blocks(con)["soundcloud:1002"]["uri"] == "spotify:track:x1002"
+    assert "soundcloud:1002" not in [t.key for t in recording.candidates(con, 1)]
+    row = {"key": "soundcloud:1002", "file": None, "close_match": 0, "quality": None}
+    rows = [row | {"unavailable": "not downloadable on SoundCloud (DRM)", "state": None}]  # (SoundCloud's)
+    assert recording.marks(con, 1, rows)["soundcloud:1002"].kind == "best"
+    spotify_links.keep(con, "soundcloud:1002", LOCKED | {"id": "x1002b"}, "isrc")  # another release now
+    assert [t.uri for t in recording.candidates(con, 1, likes)] == ["spotify:track:x1002b"]
+    spotify_links.keep(con, "soundcloud:1002", None, "isrc")  # none plays here
+    assert recording.candidates(con, 1, likes) == [] and not recording.recordable(con, [likes])
+    assert spotify_links.get(con, "soundcloud:1002") is None
+    con.close()
+
+
+def test_a_song_from_elsewhere_nothing_confirms_waits_in_review(
+    app: FastAPI, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recording of a song from elsewhere is checked against its track's preview (by the track's ISRC: the
+    song has none) and your copy. With neither to tell, it waits in Review, named as Spotify plays it."""
+    settings = app.state.settings
+    paths = filing.Paths(settings.library_dir.parent)
+    con = db.connect(settings.db_path)
+    spotify_links.keep(con, "soundcloud:1002", LOCKED, "names")
+    checked: list[str] = []
+
+    def prepare(path: Path, keep_hires: bool = False) -> audio.Prepared:  # (no ffmpeg)
+        return audio.Prepared(path, False, {"verdict": "ok"})
+
+    def fit(con, f, song, tracks) -> upload.Fit:
+        checked.append(song["isrc"])
+        return upload.Fit(0)  # no preview
+
+    monkeypatch.setattr(audio, "prepare", prepare)
+    monkeypatch.setattr(upload, "fit", fit)
+    owner = login(app)
+    device = as_device(app, connect(owner, app))
+    owner.post("/recordings", data={"recorder": 1, "below": "missing", "list": "soundcloud:someone/likes"})
+    item = poll(device)["item"]
+    handed = (item["key"], item["uri"], item["title"])
+    assert handed == ("soundcloud:1002", "spotify:track:x1002", "Locked (Radio Edit)")
+    flac = {"file": ("rec.flac", (Path(__file__).parent / "fixtures/audio/silence.flac").read_bytes(), "audio/flac")}
+    body = device.post(f"/api/recorder/items/{item['id']}/file", files=flac).json()
+    assert checked == ["GBX1002"]
+    played = "Label – Locked (Radio Edit)"
+    assert body["result"] == "filed" and body["detail"].endswith(f"waits in Review (Spotify plays it as {played})")
+    [waiting] = review.items(con, paths.music, 1)["filed"]
+    e = waiting.event
+    assert (e["song"], e["matched"], e["found"]) == ("soundcloud:1002", "probable", "Label - Locked (Radio Edit)")
+    assert e["audio"] == recording.found("names") and "by its names and length" in e["audio"]
+    con.close()

@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 50
+VERSION = 51
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -347,7 +347,7 @@ CREATE TABLE recordings (           -- recording sessions on a device
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     recorder_id INTEGER NOT NULL REFERENCES recorders(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
-    list_key TEXT,                  -- NULL: all the user's Spotify lists
+    list_key TEXT,                  -- NULL: all the user's lists
     below TEXT NOT NULL,            -- what it records (recording.BELOW)
     state TEXT NOT NULL,            -- running, paused, done, stopped
     reason TEXT NOT NULL DEFAULT '',  -- paused: by_user, took_over (the user played Spotify)
@@ -377,6 +377,15 @@ CREATE TABLE spotify_best (         -- songs Spotify has nothing better of than 
                                     -- recorded (its best, not lossless, is the library's copy now)
     detail TEXT NOT NULL DEFAULT '',
     since TEXT NOT NULL
+);
+CREATE TABLE spotify_links (        -- a song from elsewhere (YouTube; SoundCloud later) on Spotify: the track that
+                                    -- plays it here, for recording it (library/spotify_links)
+    song_key TEXT PRIMARY KEY,
+    track_id TEXT,                  -- NULL: no release of it plays here (looked for again after spotify_links.AGAIN)
+    plays TEXT,                     -- JSON: its names as Spotify shows them (artist, artists, title, album, length, isrc)
+    how TEXT NOT NULL,              -- names (its names and length: jobs/lists._on_spotify), isrc (a release of its ISRC)
+    found TEXT NOT NULL,            -- when it was found, or last looked for
+    checked TEXT                    -- when Spotify last said it plays here; NULL: not asked yet
 );
 CREATE TABLE stars (                -- the hearts Echolot gave in Navidrome (library/stars)
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -585,6 +594,10 @@ MIGRATIONS = {
     ],
     49: ["ALTER TABLE song_releases ADD COLUMN listed TEXT"],  # what the list's release is (covers as listed)
     50: ["CREATE INDEX IF NOT EXISTS songs_isrc ON songs(upper(replace(isrc, '-', '')))"],  # link_isrc
+    51: [  # songs from elsewhere on Spotify, for recording
+        "CREATE TABLE IF NOT EXISTS spotify_links (song_key TEXT PRIMARY KEY, track_id TEXT, plays TEXT, "
+        "how TEXT NOT NULL, found TEXT NOT NULL, checked TEXT)"
+    ],
 }
 
 

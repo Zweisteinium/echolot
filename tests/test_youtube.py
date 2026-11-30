@@ -1,15 +1,18 @@
 """YouTube playlists as a source (jobs/lists.youtube): links, reading a list (names from Spotify where it
 has them, dead videos kept) and searching a YouTube song (its own video first)."""
 
+import shutil
 import threading
 from pathlib import Path
 
 import pytest
 
+from echolot import db
 from echolot.config import Settings
 from echolot.jobs import acquire, lists
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
+from echolot.library import catalog, spotify_links
 from echolot.library.filing import Want
 from echolot.services import spotify, ytdlp
 from echolot.services import youtube as youtube_api
@@ -44,23 +47,30 @@ def test_links() -> None:
         sources.check({"youtube": {"likes": True}})
 
 
+SONG_A = {"id": "sA", "name": "Song A", "artists": [{"name": "Artist A"}], "duration_ms": 201000}
+TUNE = {"id": "sT", "name": "Tune", "artists": [{"name": "Artist B"}], "duration_ms": 300500}
+ON_SPOTIFY = {"track:Song A artist:Artist A": SONG_A, "Label 003 Artist B Tune": TUNE}  # search -> track
+
+
 class FakeSpotify:
-    """Spotify has Song A (by its names) and Tune (by the upload's words), each with its ISRC."""
+    """Spotify has Song A (by its names) and Tune (by the upload's words), each with its ISRC; Tune's track does
+    not play here, another release of its ISRC does (by_isrc)."""
 
     def __init__(self, con, vault, user_id=None) -> None:
         pass
 
     def search(self, q: str, limit: int = 5) -> list[dict]:
-        tracks = {
-            "track:Song A artist:Artist A": {
-                "name": "Song A",
-                "artists": [{"name": "Artist A"}],
-                "duration_ms": 201000,
-            },
-            "Label 003 Artist B Tune": {"name": "Tune", "artists": [{"name": "Artist B"}], "duration_ms": 300500},
-        }
-        hit = tracks.get(q)
+        hit = ON_SPOTIFY.get(q)
         return [hit | {"album": {"name": "Album"}, "external_ids": {"isrc": f"ISRC-{hit['name']}"}}] if hit else []
+
+    def get(self, url: str) -> dict:
+        ids = url.split("ids=")[1].split("&")[0].split(",")
+        by_id = {t["id"]: t | {"album": {"name": "Album"}} for t in ON_SPOTIFY.values()}
+        return {"tracks": [by_id[i] | {"is_playable": i != "sT"} for i in ids]}
+
+    def by_isrc(self, isrc: str, market: str) -> dict | None:
+        found = {"id": "sT2", "name": "Tune", "artists": [{"name": "Artist B"}], "album": {"name": "Hits"}}
+        return found | {"duration_ms": 300500, "external_ids": {"isrc": isrc}} if isrc.upper() == "ISRC-TUNE" else None
 
 
 @pytest.fixture
@@ -100,7 +110,15 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
     assert sources.as_config(con, 1)["youtube"] == {"playlists": [URL]}  # (the configuration file)
     youtube["order"], youtube["playing"] = ["v1", "v2", "v3", "v4"], ["v1", "v2", "v3"]  # v4: never seen playing
     message, run = read(settings)
-    assert message == "1 lists, 1 changed; 3 new songs to search" and "search_new" in run.after
+    assert message == "1 lists, 1 changed, 2 found on Spotify for recording; 3 new songs to search"
+    assert "search_new" in run.after
+    # the tracks that play them here, for Mitschnitt: Song A's as found, Tune's another release of its ISRC
+    links = "SELECT song_key, track_id, how, checked IS NOT NULL FROM spotify_links ORDER BY song_key"
+    assert [tuple(r) for r in con.execute(links)] == [
+        ("youtube:v1", "sA", "names", 1),
+        ("youtube:v2", "sT2", "names", 1),
+    ]
+    assert spotify_links.get(con, "youtube:v2")["album"] == "Hits"
     names = "SELECT key, artist, title, album, length, isrc, url FROM songs WHERE service = 'youtube' ORDER BY key"
     assert [tuple(r) for r in con.execute(names)] == [
         ("youtube:v1", "Artist A", "Song A", "Album", 201.0, "ISRC-Song A", "https://www.youtube.com/watch?v=v1"),
@@ -222,3 +240,50 @@ def test_a_refused_stream_is_asked_for_once_more(tmp_path: Path, monkeypatch: py
     )
     answers[:] = [(None, "DRM-protected")]
     assert ydl.fetch("u", tmp_path / "b", threading.Event()) == (None, "DRM-protected") and len(tries) == 3
+
+
+def test_an_official_video_cut_from_the_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NCS's official videos are often cut from the release: one up to a minute shorter (or longer) is the
+    release of its names; an upload must be within 5 s; a sped-up video is not the release."""
+
+    class Spotify:
+        def search(self, q: str, limit: int = 5) -> list[dict]:
+            return [{"id": "x", "name": "Shine", "artists": [{"name": "Spektrem"}], "duration_ms": 316000}]
+
+    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    video = {"id": "v", "title": "Shine", "artists": ["Spektrem"], "album": "", "length": 260, "kind": "omv"}
+    assert (lists._on_spotify(Spotify(), video, ["Spektrem"], "Shine") or {}).get("id") == "x"  # 56 s cut
+    assert lists._on_spotify(Spotify(), video | {"length": 250}, ["Spektrem"], "Shine") is None  # 66 s
+    assert lists._on_spotify(Spotify(), video | {"kind": "ugc"}, ["Spektrem"], "Shine") is None
+    sped = video | {"title": "Shine (Sped Up)", "length": 270}
+    assert lists._on_spotify(Spotify(), sped, ["Spektrem"], lists._plain(sped["title"])) is None
+
+
+def test_a_video_found_on_spotify_later_keeps_its_copy(
+    settings: Settings, youtube: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A song found on Spotify only once the lookup changed (LOOKUP) takes the release's names and length. Its
+    copy, the official video cut from the release, stays its own (a link to it, as Review makes) until a better
+    one comes, and the release can be recorded."""
+    con = Run(BY_NAME["youtube"], settings, Vault.from_env(settings.data_dir, {}), "manual").connect()
+    sources.add_list(con, 1, URL)
+    youtube["order"] = youtube["playing"] = ["v3"]
+    read(settings)
+    path = "Artist C/Artist C - Other.flac"
+    (settings.library_dir / path).parent.mkdir()
+    shutil.copy(Path(__file__).parent / "fixtures/audio/silence.flac", settings.library_dir / path)
+    catalog.scan(con, settings.library_dir)
+    with con:
+        con.execute("UPDATE files SET duration = 250 WHERE path = ?", (path,))  # the video's length
+    catalog.match_songs(con)
+    other = {"id": "sO", "name": "Other", "artists": [{"name": "Artist C"}], "duration_ms": 290000}  # 40 s longer
+    monkeypatch.setitem(ON_SPOTIFY, "track:Other artist:Artist C", other)
+    with con:
+        db.set_meta(con, f"youtube_lookup:youtube:playlist:{PID}", "2")  # (the lookup before)
+    assert "1 found on Spotify for recording" in read(settings)[0]
+    song = con.execute("SELECT length, isrc, link, file FROM songs WHERE key = 'youtube:v3'").fetchone()
+    assert tuple(song) == (290.0, "ISRC-Other", '["Artist C", "Other", 250.0]', path)
+    catalog.match_songs(con)
+    assert con.execute("SELECT file FROM songs WHERE key = 'youtube:v3'").fetchone()[0] == path
+    assert spotify_links.get(con, "youtube:v3")["track_id"] == "sO"
+    con.close()

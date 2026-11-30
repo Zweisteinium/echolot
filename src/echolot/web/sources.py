@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
+from echolot.library import recording
 from echolot.services import soundcloud, spotify
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
@@ -130,7 +131,9 @@ def sources_page(request: Request, con: DB) -> HTMLResponse:
 
     followed = collections.Counter(x.service for x in sources.user_lists(con, request.state.user.id))
     lists = cache.get(con, stats.lists, request.state.user.id)  # the count, and Add music's Record: your own
-    return page(request, "sources.html", nav="playlists", followed=followed, lists=lists, **connections(request, con))
+    record = bool(recording.recordable(con, [r["key"] for r in lists]))
+    extra = {"followed": followed, "lists": lists, "record": record}
+    return page(request, "sources.html", nav="playlists", **extra, **connections(request, con))
 
 
 @router.get("/sources/found/{service}", response_class=HTMLResponse)

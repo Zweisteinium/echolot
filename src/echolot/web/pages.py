@@ -27,7 +27,7 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     o = cache.get(con, stats.overview, uid)
     lists = cache.get(con, stats.lists, uid)  # Quality by list
-    record = any(r["service"] == "spotify" for r in lists)  # Add music: Record
+    record = bool(recording.recordable(con, [r["key"] for r in lists]))  # Add music: Record
     rings = {
         "files": charts.donut(o["tiers"], size=160, width=22),
         "songs": charts.donut(o["song_tiers"], size=160, width=22),
@@ -271,13 +271,14 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     chosen = stats.filter_songs(songs, q, show if show in SHOW else "")
     stop = len(chosen) if lst["service"] == "local" else start + ROWS
     shown = chosen[start:stop]
-    marks = recording.marks(con, request.state.user.id, shown) if lst["service"] == "spotify" else {}
+    marks = recording.marks(con, request.state.user.id, shown)
     marks |= {k: recording.Mark("original", why) for k, why in origin.marks(con, [s["key"] for s in shown]).items()}
     offers = stats.offers(con) if lst["service"] == "soundcloud" else {}
     links = stats.links(con) if lst["service"] == "soundcloud" else {}
     mine = unreleased.owns(con, request.state.user.id, key)  # an Unreleased list of theirs: they manage it
     alone = set(unreleased.only_here(con, request.state.user.id, key)) if mine else set()
     rows = {"lst": lst, "songs": shown, "same": same, "marks": marks, "offers": offers, "links": links, "mine": mine}
+    rows["recordable"] = bool(recording.recordable(con, [key]))  # Record: songs Spotify plays
     filters = {"q": q, "show": show if show in SHOW else "", "shows": SHOW, "filter": len(songs) > FILTER_FROM}
     rows |= {"alone": alone, "more": stop if stop < len(chosen) else None, **filters}
     if start or request.headers.get("hx-target") == "list-rows":

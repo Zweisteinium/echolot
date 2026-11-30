@@ -25,7 +25,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
-from echolot.library import rules
+from echolot.library import rules, spotify_links
 
 WORST = ["missing", "lossy-low", "lossy-mid", "lossy-high", "fake"]  # the order a session records in
 BELOW = {  # a session's choice -> the tiers it records (a fake FLAC is worse than lossless only)
@@ -56,10 +56,22 @@ BEST = {  # spotify_best.reason -> why Spotify has nothing better (the lists sho
 }
 DIFFERENT = "Sounds different"  # a rejected recording's detail: another recording than the release's or your copy (block "other")
 DOUBT = "Spotify plays this release in its place. Echolot has nothing to compare it with, so only you can tell."
-PLAYS_AS = (  # SQL: the Spotify track a song plays as here (the release Spotify relinks it to), of {key}
+# spotify_links.how -> how a song from elsewhere was found on Spotify
+FOUND = {"names": "its names and length", "isrc": "its ISRC"}
+
+
+def found(how: str) -> str:
+    """Review's words for a recording of a song from elsewhere that nothing confirms (spotify_links)."""
+    return f"Echolot found this song on Spotify by {FOUND.get(how, how)}. Nothing to compare it with, so only you can tell."
+
+
+PLAYS_AS = (  # SQL: the Spotify track a song plays as here (the release Spotify relinks it to), of {key}; a song
+    # from elsewhere: its link's (spotify_links)
     "'spotify:track:' || CASE WHEN a.state = 'replaced' AND a.detail LIKE 'spotify:%' THEN substr(a.detail, 9) "
-    "ELSE substr({key}, 9) END"
+    "WHEN {key} LIKE 'spotify:%' THEN substr({key}, 9) "
+    "ELSE (SELECT track_id FROM spotify_links WHERE song_key = {key}) END"
 )
+OWN = "s.key LIKE 'spotify:%'"  # SQL: a Spotify song (its availability is Spotify's)
 UPLOADED = ("filed", "not_better", "rejected")  # what Echolot made of a recording (web/recorders)
 AGAIN = ("stalled", "failed")  # the device could not record it: queued again until TRIES
 TOKEN = "echolot_rec_"
@@ -269,26 +281,45 @@ def _lately(con: sqlite3.Connection, user_id: int) -> dict[str, str]:
 
 
 def marks(con: sqlite3.Connection, user_id: int, rows: list[sqlite3.Row] | list[dict]) -> dict[str, Mark]:
-    """Song key -> why a list's Spotify song the library has worse than lossless is not to record (rows: key,
-    file, close_match, quality, unavailable, state)."""
-    held, lately = blocks(con), _lately(con, user_id)
+    """Song key -> why a song Spotify plays (a Spotify song, or one from elsewhere with a link) the library has
+    worse than lossless is not to record (rows: key, file, close_match, quality, unavailable, state)."""
+    held, lately, linked = blocks(con), _lately(con, user_id), spotify_links.linked(con)
     out = {}
     for r in rows:
-        if r["key"].startswith("spotify:") and (m := _mark(r, held, lately)) and m.kind != "lossless":
+        if not r["key"].startswith("spotify:"):
+            if r["key"] not in linked:
+                continue
+            r = {**dict(r), "unavailable": None, "state": None}  # (its own source's states: not Spotify's)
+        if (m := _mark(r, held, lately)) and m.kind != "lossless":
             out[r["key"]] = m
     return out
 
 
-def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs:
-    """The songs of a choice (the user's Spotify lists, or that one), each recording once (the same song, file
-    or ISRC in several lists), with why it is not to record (None: it is)."""
-    songs = (
-        "SELECT s.key, s.artist, s.artists, s.title, s.album, s.length, s.isrc, s.file, s.close_match, s.unavailable, "
-        "f.quality, a.state, a.detail, a.plays FROM lists l JOIN list_songs ls ON ls.list_key = l.key "
-        "JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
-        "LEFT JOIN availability a ON a.song_key = s.key"
+def recordable(con: sqlite3.Connection, list_keys: list[str]) -> set[str]:
+    """The lists of these with songs Spotify plays: a Spotify list, or one with songs from elsewhere that have a
+    track there (spotify_links)."""
+    if not list_keys:
+        return set()
+    sql = (
+        "SELECT DISTINCT ls.list_key FROM list_songs ls LEFT JOIN spotify_links k ON k.song_key = ls.song_key "
+        f"WHERE ls.list_key IN ({', '.join('?' * len(list_keys))}) "
+        "AND (ls.song_key LIKE 'spotify:%' OR k.track_id IS NOT NULL)"
     )
-    spotify = "l.service = 'spotify' AND s.key LIKE 'spotify:%'"
+    return {r[0] for r in con.execute(sql, list_keys)}
+
+
+def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs:
+    """The songs of a choice (the user's lists, or that one) Spotify plays: its own, and those from elsewhere
+    with a track there (spotify_links: their own source's states do not count). Each recording once (the same
+    song, file or ISRC in several lists), with why it is not to record (None: it is)."""
+    songs = (
+        "SELECT s.key, s.artist, s.artists, s.title, s.album, s.length, s.isrc, s.file, s.close_match, "
+        f"CASE WHEN {OWN} THEN s.unavailable END AS unavailable, f.quality, a.state, a.detail, a.plays, k.track_id, "
+        "k.plays AS link FROM lists l JOIN list_songs ls ON ls.list_key = l.key JOIN songs s ON s.key = ls.song_key "
+        f"LEFT JOIN files f ON f.path = s.file LEFT JOIN availability a ON a.song_key = s.key AND {OWN} "
+        "LEFT JOIN spotify_links k ON k.song_key = s.key"
+    )
+    spotify = f"({OWN} OR k.track_id IS NOT NULL)"
     if list_key:
         sql, args = f"{songs} WHERE l.key = ? AND {spotify} ORDER BY ls.position", (list_key,)
     else:
@@ -309,8 +340,8 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs
 
 
 def candidates(con: sqlite3.Connection, user_id: int, list_key: str | None = None) -> list[Track]:
-    """The songs to record of the user's Spotify lists (or of that one, whoever follows it: the pages decide who
-    may see it), worst first, then in list order, each recording once (_mark: what is left out)."""
+    """The songs to record of the user's lists (or of that one, whoever follows it: the pages decide who may see
+    it), worst first, then in list order, each recording once (_mark: what is left out)."""
     return survey(con, user_id, list_key)[0]
 
 
@@ -334,14 +365,15 @@ def _survey(songs: Songs) -> Survey:
             left[mark.kind] += 1
             continue
         have = _have(r)
-        sid = r["key"].removeprefix("spotify:")
+        sid = r["key"].removeprefix("spotify:") if r["key"].startswith("spotify:") else r["track_id"]
         if r["state"] == "replaced" and (r["detail"] or "").startswith("spotify:"):
             sid = r["detail"].removeprefix("spotify:")
         artists = json.loads(r["artists"]) if r["artists"] else [r["artist"]]
         names = (r["artist"], artists, r["title"], r["album"] or "", r["length"] or 0, r["isrc"] or "")
         # the device checks the player's names: the relink's, also when it may be another recording (the audio
-        # tells once it is recorded: unsure; jobs/availability rules out what is told before)
-        if plays := plays_as(r):
+        # tells once it is recorded: unsure; jobs/availability rules out what is told before); a song from
+        # elsewhere: its track's
+        if plays := plays_as(r) or (json.loads(r["link"]) if r["track_id"] and r["link"] else None):
             names = (*(plays[k] for k in ("artist", "artists", "title", "album", "length")), plays["isrc"] or "")
         out.append(Track(r["key"], f"spotify:track:{sid}", *names, have))
     words = [w.format(n=left[kind]) for kind, w in LEFT_OUT.items() if left[kind]]
@@ -398,9 +430,9 @@ def block(con: sqlite3.Connection, key: str, uri: str | None, reason: str, detai
     """Spotify has nothing better of a song than the library (BEST): it is not offered for recording again while
     Spotify plays it as `uri` (None: as it does now)."""
     if not uri:
-        plays = PLAYS_AS.format(key="?")
-        row = con.execute(f"SELECT {plays} FROM (SELECT 1) LEFT JOIN availability a ON a.song_key = ?", (key, key))
-        uri = row.fetchone()[0]
+        plays = PLAYS_AS.format(key="q.key")
+        sql = f"SELECT {plays} FROM (SELECT ? AS key) q LEFT JOIN availability a ON a.song_key = q.key"
+        uri = con.execute(sql, (key,)).fetchone()[0]
     with con:
         con.execute(
             "INSERT OR REPLACE INTO spotify_best (song_key, uri, reason, detail, since) VALUES (?, ?, ?, ?, ?)",
@@ -496,7 +528,7 @@ def start(con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str
 
 def _title(con: sqlite3.Connection, list_key: str | None, below: str) -> str:
     """A session's title: the list's (or all lists) and the choice."""
-    name = "All Spotify lists"
+    name = "All your lists"
     if list_key:
         row = con.execute("SELECT title FROM lists WHERE key = ?", (list_key,)).fetchone()
         name = row["title"] if row else list_key

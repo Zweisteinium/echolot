@@ -21,7 +21,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from echolot import db
-from echolot.library import identity, recording, recordings, rules
+from echolot.library import identity, recording, recordings, rules, spotify_links
 from echolot.services import soundcloud as sc_api
 from echolot.services import spotify
 from echolot.settings import options
@@ -126,6 +126,11 @@ def check(run: "Run") -> str:
             _plays_as(con, run, states)
         except spotify.SpotifyError as e:
             log.warning("availability, relinked songs on Spotify: %s", e)
+        try:  # the tracks that play songs from elsewhere, for recording them
+            market = options.get(con, options.Spotify).market
+            spotify_links.refresh(con, spotify.Spotify(con, run.vault), market, run.stop, every=True)
+        except spotify.SpotifyError as e:
+            log.warning("availability, songs from elsewhere on Spotify: %s", e)
         explained = _why_removed(con, states)
     finally:
         con.close()
