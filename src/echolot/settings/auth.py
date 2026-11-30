@@ -17,11 +17,13 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from echolot.settings import options
+
 COOKIE = "echolot_session"
 PERMISSIONS = {  # grantable to non-admins, for their own songs and lists
     "review": "Review: decide the downloads of their songs",
     "upload": "Upload: add files they got elsewhere for their songs",
-    "run": "Run Jobs: check their lists and search their missing songs now",
+    "run": "Run jobs: check their lists and search their missing songs now",
 }
 VIEWS = ("mine", "everyone")
 USER_COLUMNS = "u.id, u.name, u.admin, u.navidrome_admin, u.permissions, u.view"
@@ -95,10 +97,11 @@ def logged_in(con: sqlite3.Connection, name: str, navidrome_id: str, navidrome_a
             )
         else:
             # every right explicit: a database migrated from version 17 has admin DEFAULT 1
+            rights = ",".join(sorted(options.get(con, options.Auth).new_user_rights))
             con.execute(
                 "INSERT INTO users (name, created, navidrome_id, navidrome_admin, admin, permissions, view, disabled) "
-                "VALUES (?, ?, ?, ?, 0, '', 'mine', 0)",
-                (name, _now(), navidrome_id, int(navidrome_admin)),
+                "VALUES (?, ?, ?, ?, 0, ?, 'mine', 0)",
+                (name, _now(), navidrome_id, int(navidrome_admin), rights),
             )
     user = get_user(con, name)
     assert user is not None

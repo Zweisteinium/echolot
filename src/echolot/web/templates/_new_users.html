@@ -1,0 +1,14 @@
+{# Users page: the rights someone new gets at their first login; a change saves at once (users.py) #}
+<section class="card new-users" hx-post="/users/new" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML">
+  <div>
+    <h2>New users</h2>
+    <p class="muted small">What someone gets when they log in for the first time.</p>
+  </div>
+  <span class="toggle-chips">
+    {% for key, label in permissions.items() %}
+    {% set name, what = label.split(': ') %}
+    <label class="toggle-chip" title="{{ what|capitalize }}"><input type="checkbox" id="new-{{ key }}" name="{{ key }}" value="1" aria-label="New users: {{ label }}"{% if key in new_rights %} checked{% endif %}>{{ name }}</label>
+    {% endfor %}
+    {% if saved %}<span class="saved-note" role="status">Saved</span>{% endif %}
+  </span>
+</section>

@@ -11,6 +11,8 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+Right = Literal["review", "upload", "run"]  # auth.PERMISSIONS, for non-admins
+
 
 class Section(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -30,6 +32,7 @@ class Metrics(Section):
 class Auth(Section):
     SECTION = "auth"
     session_days: int = Field(30, ge=1, le=365, description="how long a login lasts")
+    new_user_rights: list[Right] = Field(default_factory=list, description="what someone new gets at their first login")
 
 
 class Navidrome(Section):

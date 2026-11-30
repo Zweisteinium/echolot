@@ -1,0 +1,40 @@
+{# a user on the Users page: a change in the row saves at once, the row comes back (users.py; saved: say so) #}
+{% set u = p.u %}
+{% set rid = 'user-' ~ u.id %}
+{% set can_role = user.navidrome_admin and not u.navidrome_admin and not u.disabled %}
+<tr id="{{ rid }}"{% if u.disabled %} class="gone-row"{% elif can_role or not p.admin %} hx-post="/users/{{ u.id }}" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML"{% endif %}>
+  <td class="lead-cell">
+    <div class="person">
+      <span class="avatar" aria-hidden="true">{{ u.name[:1]|upper }}</span>
+      <div class="person-text">
+        <div class="person-name">{{ u.name }}</div>
+        <div class="muted small">{% if p.lists %}{{ p.lists }} list{{ 's' if p.lists != 1 }} · {{ p.songs|num }} songs{% if p.songs %}, {{ pct(p.have, p.songs) }} % in the library{% endif %}{% else %}No lists yet{% endif %}</div>
+      </div>
+      {% if u.id == user.id %}<span class="end"><span class="pill accent-pill">You</span></span>{% endif %}
+    </div>
+  </td>
+  <td class="nowrap">
+    {% if can_role %}
+    {# (a form of its own: the radios of each row are a group of their own) #}
+    <form class="segmented small-seg" role="radiogroup" aria-label="{{ u.name }}'s role">
+      <label><input type="radio" id="{{ rid }}-member" name="admin" value="0"{% if not u.admin %} checked{% endif %}>Member</label>
+      <label><input type="radio" id="{{ rid }}-admin" name="admin" value="1"{% if u.admin %} checked{% endif %}>Admin</label>
+    </form>
+    {% elif u.navidrome_admin %}<span title="A Navidrome admin is always an admin here. Change it in Navidrome.">Navidrome admin</span>
+    {% else %}<span title="Only a Navidrome admin gives or takes admin rights.">{{ 'Admin' if p.admin else 'Member' }}</span>{% endif %}
+  </td>
+  <td class="nowrap{{ ' hide-narrow' if p.admin }}">
+    {% if p.admin %}<span class="muted" title="An admin may do everything.">Everything</span>{% if can_role %}<input type="hidden" name="locked" value="1">{% endif %}
+    {% else %}
+    <span class="toggle-chips">
+      {% for key, label in permissions.items() %}
+      {% set name, what = label.split(': ') %}
+      <label class="toggle-chip" title="{{ what|capitalize }}"><input type="checkbox" id="{{ rid }}-{{ key }}" name="{{ key }}" value="1" aria-label="{{ u.name }}: {{ label }}"{% if key in p.rights %} checked{% endif %}{% if u.disabled %} disabled{% endif %}>{{ name }}</label>
+      {% endfor %}
+    </span>
+    {% endif %}
+    {% if saved %}<span class="saved-note" role="status">Saved</span>{% endif %}
+  </td>
+  <td class="small muted nowrap" title="{{ p.seen or '' }}"><span class="narrow-word">Seen </span>{{ p.seen|ago }}{% if p.logins %} · {{ p.logins }} login{{ 's' if p.logins != 1 }}{% endif %}</td>
+  <td class="row-action">{% if p.logins %}<form method="post" action="/users/{{ u.id }}/logout" class="inline">{{ csrf_input }}<input type="hidden" name="name" value="{{ u.name }}"><button title="Ends their browser logins. API tokens stay.">Log out</button></form>{% endif %}</td>
+</tr>

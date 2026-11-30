@@ -1432,6 +1432,53 @@ tr.dragging .drag-handle { cursor: grabbing; color: var(--accent); }
 .switch input:checked + .switch-track::after { transform: translateX(1rem); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
 .actions form:has(> .switch) { display: flex; margin: 0 0.4rem 0 0; }
+/* toggle chips: checkboxes drawn as pills, ticked when on (Users: rights) */
+.toggle-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.toggle-chip { position: relative; display: inline-flex; align-items: center; gap: 0.4rem; height: var(--h-sm); padding: 0 0.7rem;
+  border: 1px solid var(--border); border-radius: 999px; font-size: var(--fs-sm); font-weight: 500; color: var(--muted);
+  user-select: none; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+.toggle-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.toggle-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--muted) 60%, var(--border)); }
+.toggle-chip:has(input:checked) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.toggle-chip:has(input:checked)::before { content: ""; width: 0.55rem; height: 0.28rem; margin: -0.2rem 0 0 -0.1rem;
+  border: solid currentColor; border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg); }
+.toggle-chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle-chip:has(input:disabled) { opacity: 0.6; }
+.toggle-chip:has(input:disabled) input { cursor: default; }
+/* "Saved" after a change that saves at once, fading out */
+.saved-note { margin-left: 0.5rem; font-size: var(--fs-xs); font-weight: 500; color: var(--ok); white-space: nowrap;
+  animation: saved-note 2.6s ease-in forwards; }
+@keyframes saved-note { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Users: a person (initial, name, their lists), badges at the cell's end */
+.person { display: flex; align-items: center; gap: 0.75rem; min-width: 15rem; }
+.person .avatar { width: 2.1rem; height: 2.1rem; font-size: var(--fs-sm); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.person-text { min-width: 0; }
+.person-name { font-weight: 500; }
+.person .end { align-self: center; }
+table.users .toggle-chips { flex-wrap: nowrap; }
+table.users td { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+table.users button { height: var(--h-sm); padding: 0 0.7rem; font-size: var(--fs-sm); }
+table.users td.row-action { text-align: right; }
+table.users tr.group-row th { padding: 1.2rem 0.5rem 0.4rem; font-size: var(--fs-sm); color: var(--text); white-space: normal; }
+table.users tr.group-row th .muted { margin-left: 0.4rem; font-weight: 400; }
+table.users tr.group-row:hover th { background: none; }
+table.users tr.gone-row td { color: var(--muted); }
+table.users tr.gone-row .avatar { color: var(--muted); background: var(--track); }
+.new-users { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1.5rem; }
+.new-users h2 { margin: 0 0 0.15rem; }
+.new-users p { margin: 0; }
+.users .narrow-word { display: none; }
+@media (max-width: 720px) {
+  .users .narrow-word { display: inline; }
+  table.users td { padding: 0; }
+  table.users tr { gap: 0.55rem 0.6rem; }
+  table.users tr.group-row { display: block; padding-bottom: 0.2rem; }
+  table.users tr.group-row th { display: block; padding: 0.6rem 0 0; }
+  table.users tr.group-row + tr { border-top: none; }
+}
 /* a small dialog in the middle of the screen (Rename, Delete, Remove) */
 dialog.modal.box { width: min(30rem, calc(100vw - 2rem)); }
 dialog.modal h2 { margin: 0 0 0.4rem; font-size: var(--fs-lg); }

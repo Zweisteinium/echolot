@@ -1,3 +1,4 @@
+import typing
 from collections.abc import Callable
 
 import pytest
@@ -122,20 +123,55 @@ def test_rights(app, login: Callable[..., TestClient], fake_navidrome: dict[str,
     assert david.post(f"/users/{ids['david']}", data={}, follow_redirects=False).status_code == 303
     assert rights("david").admin and rights("david").view == "mine"  # his own box is locked as well
     page = david.get("/users").text
-    assert page[page.index(">timon<") :][:1500].count("only a Navidrome admin gives or takes admin rights") == 1
+    assert page[page.index(">timon<") :][:1500].count("Only a Navidrome admin gives or takes admin rights.") == 1
     assert boss.post(f"/users/{ids['boss']}", data={}, follow_redirects=False).status_code == 303
     assert rights("boss").admin  # a Navidrome admin's box is locked
-    # as admin his permissions show ticked and locked but stay stored, so taking admin away restores them
+    # as admin his row has no permission boxes, but they stay stored, so taking admin away restores them
     assert boss.post(f"/users/{ids['timon']}", data={"admin": "1"}, follow_redirects=False).status_code == 303
     assert rights("timon").admin
     page = boss.get("/users").text
-    row = page[page.index(">timon<") :][:1800]
-    assert row.count("data-permission data-stored") == 3 and row.count('data-stored="1"') == 2
-    assert row.count('disabled title="An admin') == 3 and "Run Jobs" in page
+    row = page[page.index(">timon<") : page.index("</tr>", page.index(">timon<"))]
+    assert "Everything" in row and 'name="locked" value="1"' in row and "toggle-chip" not in row
+    assert "Run jobs" in page
     assert boss.post(f"/users/{ids['timon']}", data={"locked": "1"}, follow_redirects=False).status_code == 303
     assert not rights("timon").admin and rights("timon").permissions == {"review", "upload"}
     assert david.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
     assert timon.post("/account/view", data={"view": "everyone"}).status_code == 403  # a view is an admin's
+
+
+def test_users_save_in_place(app, login: Callable[..., TestClient], fake_navidrome: dict[str, bool]) -> None:
+    """On the Users page a change saves at once: htmx gets the row back, saying so. A row tells the user's lists
+    and songs. Someone new starts with the rights set for new users."""
+    owner, timon = login(app), login(app, "timon", admin=False)
+    htmx = {"HX-Request": "true"}
+    con = db.connect(app.state.settings.db_path)
+    try:
+        owner_id, timon_id = auth.get_user(con, "owner").id, auth.get_user(con, "timon").id
+        theirs = "SELECT key FROM sources WHERE user_id = ?"
+        lists = con.execute(f"SELECT count(*) FROM ({theirs})", (owner_id,)).fetchone()[0]
+        sql = f"SELECT count(DISTINCT song_key) FROM list_songs WHERE list_key IN ({theirs})"
+        songs = con.execute(sql, (owner_id,)).fetchone()[0]
+    finally:
+        con.close()
+    page = owner.get("/users").text
+    assert f"{lists} lists · {songs} songs" in page and "No lists yet" in page
+
+    r = owner.post(f"/users/{timon_id}", data={"upload": "1"}, headers=htmx)
+    assert r.status_code == 200 and r.text.lstrip().startswith(f'<tr id="user-{timon_id}"') and "Saved" in r.text
+    assert owner.post("/users/999", headers=htmx).status_code == 404
+    assert timon.post("/users/new", data={"upload": "1"}).status_code == 403
+    r = owner.post("/users/new", data={"review": "1", "run": "1"}, headers=htmx)
+    assert r.status_code == 200 and 'id="new-run" name="run" value="1" aria-label' in r.text and "Saved" in r.text
+    assert log_in(TestClient(app), "newbie") == 303
+    con = db.connect(app.state.settings.db_path)
+    try:
+        assert auth.get_user(con, "timon").permissions == {"upload"}
+        assert options.get(con, options.Auth).new_user_rights == ["review", "run"]
+        assert set(typing.get_args(options.Right)) == set(auth.PERMISSIONS)
+        assert auth.get_user(con, "newbie").permissions == {"review", "run"}
+        assert auth.get_user(con, "owner").permissions == set()  # (only someone new)
+    finally:
+        con.close()
 
 
 def test_upload_is_a_permission_of_its_own(app, login: Callable[..., TestClient]) -> None:
