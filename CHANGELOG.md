@@ -2,6 +2,39 @@
 
 What changed in each release, newest first. CI publishes a version's section as its release notes.
 
+## 0.16.3 (2026-12-01)
+
+Songs from YouTube can be recorded, every song has one panel, and Echolot is faster.
+
+### New
+
+- **Mitschnitt for songs from YouTube.** A YouTube song on your lists is recorded as the track that plays it
+  on Spotify, so every list with such songs can be recorded. A recording nothing confirms waits in Review.
+- **One panel per song.** The ··· beside a title tells all about a song: how it plays on Spotify, why
+  Mitschnitt leaves it out, and what was tried on Soulseek, YouTube and SoundCloud. You can offer it to
+  Mitschnitt again or search again from there.
+- **Rights for new users.** The Users page sets the rights someone gets at their first login.
+
+### Improved
+
+- The Library page shows its key figures in one band. Beside the graphs, a ring shows the quality of your
+  files, your songs, or how close they are to the best there is, with each label on its own line.
+- Jobs come in three groups: getting music, Files and Upkeep. The lossy check is part of FLAC upgrade now,
+  as Check FLACs.
+- Each row on the Missing page has one line of badges. The rest show on hover and in the song panel.
+- The Spotify likes playlist is called Spotify Likes, like SoundCloud Likes.
+- SoundCloud likes get an orange heart cover instead of your profile picture.
+- On the Users page a change saves at once. Each user shows their lists, songs and share of the library.
+- An official YouTube video up to a minute shorter than the release counts as the song. Sped-up, slowed and
+  nightcore videos count as other versions.
+- The upkeep, matching and the first page after a pause are much faster.
+- Calmer panels with one padding and slightly rounder corners.
+
+### Fixed
+
+- Why Mitschnitt left a song out showed only on hover. The song panel now says it, for example when Spotify
+  plays another release that sounded different.
+
 ## 0.16.2 (2026-11-29)
 
 Lyrics as soon as a song arrives, and a calmer layout.
