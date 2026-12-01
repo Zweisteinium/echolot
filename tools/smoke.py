@@ -1,16 +1,22 @@
 """Smoke test of a built image: the tools Echolot runs are there and do what it needs. CI runs it in the
 image; locally: docker run --rm -v "$PWD/tools:/tools:ro" echolot:dev python /tools/smoke.py"""
 
+import re
 import subprocess
 import sys
 import tempfile
+import time
 import wave
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
 from echolot.library import audio, identity
+from echolot.services.ytdlp import UNSOLVED
+
+VIDEO = "https://www.youtube.com/watch?v=jZDuAdE0F1M"  # a 4-minute song on a "Topic" channel
 
 
 def hires_wav(path: Path, seconds: int = 20, rate: int = 96000, tone: float = 220, glide: float = 20) -> None:
@@ -44,6 +50,25 @@ def music_wav(path: Path, seconds: int = 30, rate: int = 44100) -> None:
 
 def run(*args: str) -> str:
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+
+def youtube_challenges(check: Callable[..., None]) -> None:
+    """yt-dlp solves YouTube's JavaScript challenges with QuickJS from /etc/yt-dlp.conf, else YouTube gives only
+    a few formats. Fails only on a failed solve: a bot check (CI runners get them) or no network is skipped."""
+    name, started = "yt-dlp solves YouTube's JavaScript challenges", time.monotonic()
+    cmd = ["yt-dlp", "-v", "--no-cache-dir", "-s", "-f", "bestaudio/best", VIDEO]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        print(f"skip {name}: no answer in 300 s")
+        return
+    unsolved = [line for line in r.stderr.splitlines() if UNSOLVED.search(line)]
+    picked = re.search(r"Downloading 1 format\(s\): (\S+)", r.stdout)
+    if unsolved or (r.returncode == 0 and "Solving JS challenges" in r.stdout and picked):
+        took = f"{time.monotonic() - started:.1f} s"
+        check(name, not unsolved, unsolved[0][:200] if unsolved else f"format {picked[1]}, {took}")
+    else:
+        print(f"skip {name}: {(r.stderr.strip().splitlines() or ['no answer'])[-1][:200]}")
 
 
 def main() -> int:
@@ -97,6 +122,7 @@ def main() -> int:
         run("ffmpeg", "-v", "error", "-i", str(mp3), str(fake))
         s = audio.spectrum(fake)
         check("spectrum: an MP3 192k as FLAC is lossy", s["verdict"] == "lossy", s)
+    youtube_challenges(check)
     print("smoke test failed: " + ", ".join(failed) if failed else "smoke test passed")
     return 1 if failed else 0
 

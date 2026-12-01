@@ -18,7 +18,7 @@ dependencies = [
     "python-multipart>=0.0.33",
     "pyyaml>=6.0.3",
     "uvicorn>=0.54.0",
-    "yt-dlp[curl-cffi,default]>=2026.10.26",
+    "yt-dlp[curl-cffi,default]>=2026.11.23",
     "ytmusicapi>=1.12.3",
 ]
 

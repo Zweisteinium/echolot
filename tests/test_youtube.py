@@ -242,6 +242,23 @@ def test_a_refused_stream_is_asked_for_once_more(tmp_path: Path, monkeypatch: py
     assert ydl.fetch("u", tmp_path / "b", threading.Event()) == (None, "DRM-protected") and len(tries) == 3
 
 
+def test_unsolved_challenges_are_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """yt-dlp's warnings stay out of the error text, but unsolved JavaScript challenges are logged, once."""
+    solve = '[youtube] [jsc] Error solving 2 challenge requests using "quickjs" provider: TypeError: not a function'
+    err = (
+        f"WARNING: {solve}\n"
+        "    at bD (<input>:20655:8)\n"
+        "WARNING: [youtube] x: n challenge solving failed: Some formats may be missing.\n"
+        "WARNING: [youtube] Some tv client https formats have been skipped as they are DRM protected.\n"
+        "ERROR: [youtube] x: Requested format is not available\n"
+    )
+    monkeypatch.setattr(ytdlp, "_unsolved_logged", threading.Event())
+    for _ in range(2):
+        assert ytdlp._without_warnings(err) == "ERROR: [youtube] x: Requested format is not available"
+    logged = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert logged == [f"youtube: JavaScript challenges not solved, fewer formats: {solve}"]
+
+
 def test_an_official_video_cut_from_the_release(monkeypatch: pytest.MonkeyPatch) -> None:
     """NCS's official videos are often cut from the release: one up to a minute shorter (or longer) is the
     release of its names; an upload must be within 5 s; a sped-up video is not the release."""

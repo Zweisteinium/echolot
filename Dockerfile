@@ -61,9 +61,10 @@ LABEL org.opencontainers.image.title="Echolot" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.version="${ECHOLOT_VERSION}" \
       org.opencontainers.image.revision="${ECHOLOT_COMMIT}"
-# QuickJS runs YouTube's JavaScript for yt-dlp, Debian's Node is too old for it. curl fetches Bandcamp pages.
+# QuickJS runs YouTube's JavaScript for yt-dlp, Debian's Node is too old for it; /etc/yt-dlp.conf makes manual
+# runs in the container use it too. curl fetches Bandcamp pages.
 RUN apt-get update && apt-get install -y --no-install-recommends libsoxr0 libmp3lame0 quickjs ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* && echo "--js-runtimes quickjs" > /etc/yt-dlp.conf
 COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/
 COPY --from=ffmpeg /usr/local/lib/*.so.* /usr/local/lib/
 COPY --from=lossprint /out/ /usr/local/

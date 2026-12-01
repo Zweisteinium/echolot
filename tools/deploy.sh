@@ -11,7 +11,8 @@
 # Steps: fetch and check out the branch (a clone with changes of its own is refused), build the image while
 # the jobs go on (tagged <image>-<commit> as well), pause the jobs and wait for the songs in progress (at
 # most WAIT_MINUTES, default 60), back up the database into data/backups/ when the schema version changes
-# (the last 10 kept), start, wait until healthy and /healthz reports the commit, resume the jobs if they ran.
+# (the last 10 kept), start, wait until healthy and /healthz reports the commit, resume the jobs if they ran,
+# then the smoke test (tools/smoke.py) as a warning.
 set -eu
 
 if [ -z "${DEPLOY_COPY:-}" ]; then  # the pull below may change this file: run a copy of it
@@ -110,4 +111,8 @@ if ! healthy "$rev"; then
     exit 1
 fi
 if [ "$paused" = no ]; then in_echolot echolot jobs resume; fi
+# the image's smoke test, YouTube's JavaScript challenges included (from here, without CI's bot checks): a
+# failure is a warning, the deploy stands
+smoke="docker run --rm -v $(pwd)/src/tools:/tools:ro $image python /tools/smoke.py"
+$smoke > /dev/null 2>&1 || echo "warning: the smoke test failed (YouTube's JavaScript challenges?): $smoke" >&2
 echo "$name $rev deployed ($target)"

@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 NETRC_DAYS = 2  # a netrc file older than this goes (its token lasted a day)
 # originals first (kept lossless), then the best streams
 SC_FORMATS = "download/http_aac_256/hls_aac_256/hls_aac_160k/http_mp3_1_0/hls_mp3_1_0/bestaudio/best"
+UNSOLVED = re.compile(r"Error solving|solving failed|No supported JavaScript runtime")  # YouTube's JS challenges
+_unsolved_logged = threading.Event()  # once a process
 
 
 class SearchFailed(RuntimeError):
@@ -46,7 +48,7 @@ class YtDlp:
     def run(
         self, args: list[str], stop: threading.Event | None = None, timeout: float = 3600
     ) -> subprocess.CompletedProcess:
-        cmd = ["yt-dlp", "--no-warnings", "--js-runtimes", "quickjs", "--sleep-requests", "1.5",
+        cmd = ["yt-dlp", "--js-runtimes", "quickjs", "--sleep-requests", "1.5",
                "--extractor-retries", "8", "--retry-sleep", "extractor:exp=10:300",
                "--retry-sleep", "http:exp=10:300"]  # fmt: skip
         if self.netrc:
@@ -58,7 +60,7 @@ class YtDlp:
             p.kill()
             out, err = p.communicate()
             err += "\n(stopped: took too long)"
-        return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+        return subprocess.CompletedProcess(p.args, p.returncode, out, _without_warnings(err))
 
     # ------------------------------------------------------------ SoundCloud lists
 
@@ -196,6 +198,20 @@ def _communicate(p: subprocess.Popen, stop: threading.Event, timeout: float) -> 
                 t.join()
             break
     return result[0] if result else ("", "(stopped)")
+
+
+def _without_warnings(err: str) -> str:
+    """yt-dlp's stderr without its warnings and their indented lines, as with --no-warnings. The first warning
+    that YouTube's JavaScript challenges went unsolved is logged: YouTube then gives fewer formats, silently."""
+    kept, warning = [], False
+    for line in err.splitlines():
+        warning = line.startswith("WARNING:") or (warning and line[:1].isspace())
+        if not warning:
+            kept.append(line)
+        elif UNSOLVED.search(line) and not _unsolved_logged.is_set():
+            _unsolved_logged.set()
+            log.warning("youtube: JavaScript challenges not solved, fewer formats: %s", line[9:300])
+    return "\n".join(kept)
 
 
 ARTISTS = re.compile(r"\s*[,，;]\s*|\s+[/xX&]\s+|\s+feat\.?\s+|\s+ft\.?\s+")  # between artists ("KI/KI" is one)
