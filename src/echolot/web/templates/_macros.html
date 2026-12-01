@@ -62,14 +62,13 @@
 </ul>
 {%- endmacro %}
 
-{# why a song is not offered for recording (recording.marks); with `can`, best and original are buttons
-   to try again. The word joiner keeps the mark on the title's last line (see song_more) #}
-{% macro song_mark(key, m, can) -%}
-{%- if m and m.kind == 'best' and can %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" title="{{ m.why }}. Click to try recording it again." aria-label="{{ m.why }}. Try again."
-  hx-post="/songs/{{ key|urlencode }}/spotify-again" hx-swap="outerHTML" hx-confirm="Offer this song for recording again?">{{ icon('info', 13) }}</button></span>
-{%- elif m and m.kind == 'original' and can %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" title="{{ m.why }}. Click to search for a better copy again." aria-label="{{ m.why }}. Search again."
-  hx-post="/songs/{{ key|urlencode }}/origin-again" hx-swap="outerHTML" hx-confirm="Search for a better copy of this song again?">{{ icon('info', 13) }}</button></span>
-{%- elif m %}<span class="nowrap">&#8288;<span class="spotify-best tip" tabindex="0" role="button" title="{{ m.why }}" aria-label="{{ m.why }}">{{ icon('clock' if m.kind == 'lately' else 'info', 13) }}</span></span>
+{# why Mitschnitt leaves a song out (recording.Mark; twin: listed twice): its why on hover, a click opens the song
+   panel at its Spotify part, which tells it in full and can offer it again. The word joiner keeps the mark on the
+   title's last line (see song_more) #}
+{% macro song_mark(key, m) -%}
+{%- if m and m.kind == 'twin' %}<span class="nowrap">&#8288;<span class="spotify-best tip" tabindex="0" role="button" title="{{ m.why }}" aria-label="{{ m.why }}">{{ icon('info', 13) }}</span></span>
+{%- elif m %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" data-mark="{{ key }}" title="{{ m.why }}" aria-label="{{ m.why }}. More about it."
+  hx-get="/song?key={{ key|urlencode }}&amp;at=spotify" hx-target="#song-panel-body">{{ icon('clock' if m.kind == 'lately' else 'info', 13) }}</button></span>
 {%- endif %}
 {%- endmacro %}
 

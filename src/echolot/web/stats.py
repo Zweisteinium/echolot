@@ -14,6 +14,7 @@ from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
 from echolot.library import audio, catalog, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
+from echolot.web.format import mmss, sentence
 
 TIERS = [*catalog.TIERS, ("missing", "Missing")]  # best first; a fake FLAC counts in its source's tier
 _TIER = "coalesce(f.tier, f.quality)"  # tier is set by the library job; until then the quality
@@ -104,10 +105,13 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
 }
 
 
-def song(con: Connection, key: str, uid: int | None = None, paths: Paths | None = None) -> dict[str, Any] | None:
-    """Everything about a song for its panel: names, file and quality, the (user's) lists with its place,
-    lyrics (their text read from the file), availability, the latest events, and for a missing song what the
-    searches tried; None if it is no song of the user's."""
+def song(
+    con: Connection, key: str, uid: int | None = None, paths: Paths | None = None, user_id: int | None = None
+) -> dict[str, Any] | None:
+    """Everything about a song for its panel: names, file and quality, the (user's) lists with its place, the
+    songs it is the same recording as, lyrics (their text read from the file), what Spotify plays of it and
+    whether Mitschnitt records it (for `user_id`), what the searches of a missing song tried, and its history;
+    None if it is no song of the user's."""
     mine, args = _mine(uid)
     row = con.execute(
         f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.duration AS file_length "
@@ -127,12 +131,118 @@ def song(con: Connection, key: str, uid: int | None = None, paths: Paths | None 
     if lyric and lyric["state"] in ("synced", "plain", "own") and paths is not None:
         raw = audio.read_lyrics(paths.tracks / row["file"]) or ""
         text = "\n".join(_LRC_STAMP.sub("", line) for line in raw.splitlines()).strip()
-    latest = "SELECT ts, action, source, reason, path FROM events WHERE song = ? ORDER BY id DESC LIMIT 8"
-    events = con.execute(latest, (key,)).fetchall()
-    avail = con.execute("SELECT state, since, detail FROM availability WHERE song_key = ?", (key,)).fetchone()
+    avail = con.execute("SELECT state, since, detail, plays FROM availability WHERE song_key = ?", (key,)).fetchone()
     tried = None if row["file"] else next(iter(missing(con, None, paths, uid, song=key)), None)
-    out = dict(row) | {"lists": lists, "lyrics": lyric, "lyrics_text": text, "events": events}
-    return out | {"availability": avail, "tried": tried}
+    out = dict(row) | {"lists": lists, "lyrics": lyric, "lyrics_text": text, "availability": avail, "tried": tried}
+    out["same"] = _same_recording(con, row, uid)
+    out["spotify"] = _on_spotify(con, row, avail, user_id)
+    return out | {"history": _history(con, key, uid)}
+
+
+def _same_recording(con: Connection, row: Row, uid: int | None) -> list[Row]:
+    """The user's other songs that are the same recording: one file, or one ISRC (a release listed twice)."""
+    mine, args = _mine(uid)
+    isrc = recordings.isrc_key(row["isrc"])
+    same = "(s.file IS NOT NULL AND s.file = ?) OR (? != '' AND upper(replace(s.isrc, '-', '')) = ?)"
+    sql = f"SELECT s.key, s.artist, s.title FROM wanted s WHERE s.key != ? AND ({same}) AND {mine} LIMIT 5"
+    return con.execute(sql, (row["key"], row["file"], isrc, isrc, *args)).fetchall()
+
+
+PLAYS = {  # availability state -> what Spotify does with a song (the song panel's line after "Spotify")
+    "taken_down": "No longer plays it (taken down).",
+    "blocked": "Does not play it in this country.",
+    "gone": "No longer has it.",
+    "preview": "Plays a 30 s preview only.",
+    "replaced": "Plays another release of it:",
+}
+
+
+def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | None) -> dict[str, Any] | None:
+    """What Spotify does with a song and whether Mitschnitt records it, for the song panel: plays (words),
+    plays_as (the names of the track it plays as: another release, or a song from elsewhere's link), how (a
+    link's: how it was found), says (Mitschnitt's words), mark (recording.Mark: best and original can be undone).
+    None: a song from elsewhere Echolot has not looked for on Spotify."""
+    key, own = row["key"], row["key"].startswith("spotify:")
+    link = None if own else con.execute("SELECT * FROM spotify_links WHERE song_key = ?", (key,)).fetchone()
+    if not own and link is None:
+        return None
+    state, plays_as, how = avail["state"] if avail else None, None, ""
+    if own:  # (the availability check's state first: it says more than greyed out)
+        greyed = row["unavailable"] == GREYED_OUT and state not in UNPLAYABLE
+        plays = "No longer plays it (greyed out)." if greyed else PLAYS.get(state, "Plays it.")
+        if state == "replaced" and avail["plays"]:
+            plays_as = json.loads(avail["plays"])
+    elif link["track_id"]:
+        plays, plays_as = "Plays it as", json.loads(link["plays"] or "{}")
+        how = recording.FOUND.get(link["how"], link["how"])
+    else:
+        plays = "No release of it plays here."
+    linked = bool(own or link["track_id"])
+    mark = None
+    if not linked:
+        says = "Nothing to record."
+    elif row["file"] and not row["close_match"] and row["quality"] == "lossless":
+        says = "Lossless already. Nothing to record."
+    else:
+        mark = recording.marks(con, user_id, [dict(row) | {"state": state}]).get(key) if user_id is not None else None
+        if why := origin.marks(con, [key]).get(key):
+            mark = recording.Mark("original", why)
+        says = _says(con, key, mark, bool(row["file"]))
+    return {"plays": plays, "plays_as": plays_as, "how": how, "says": says, "mark": mark}
+
+
+def _says(con: Connection, key: str, mark: recording.Mark | None, have: bool) -> str:
+    """Mitschnitt's words in the song panel for a song Spotify plays: offered, or why not (the Spotify line above
+    says what it plays, so a song it no longer plays just cannot be recorded)."""
+    if mark is None:
+        return "Offered for recording."
+    if mark.kind == "gone":
+        return "Cannot be recorded." + (" Your copy stays the best one for now." if have else "")
+    if mark.kind == "best" and (b := recording.blocks(con).get(key)) is not None:
+        return f"Not offered since {b['since'][:10]}. {sentence(recording.BEST.get(b['reason'], b['reason']))}."
+    return f"{sentence(mark.why)}."
+
+
+RECORDED = {  # recording_items.result -> (the history's word, how it went) for a recording that filed nothing
+    "not_better": ("Not better", "recorded, no better than your copy"),
+    "rejected": ("Rejected", "recorded, then rejected"),
+    "wrong_song": ("Wrong song", "Spotify played another song"),
+    "failed": ("Failed", "could not be recorded"),
+    "found": ("Found meanwhile", "Echolot found it meanwhile"),
+    "lossy_only": ("Lossy only", "Spotify plays it lossy only"),
+    "skipped": ("Skipped", "skipped by you"),
+}
+HISTORY = 10  # a song's latest events and recordings shown in its panel
+
+
+def _history(con: Connection, key: str, uid: int | None) -> list[dict[str, Any]]:
+    """A song's latest events (what was filed or rejected, and what was found) and the Mitschnitt recordings of it
+    that filed nothing (the user's), newest first: ts, word, source, name (what was found), note, full."""
+    sql = (
+        "SELECT ts, action, source, reason, found, file_name, seconds, wanted_seconds FROM events WHERE song = ? "
+        "ORDER BY id DESC LIMIT ?"
+    )
+    out = []
+    for e in con.execute(sql, (key, HISTORY)):
+        off = f"length {mmss(e['seconds'])}, wanted {mmss(e['wanted_seconds'])}" if e["seconds"] else ""
+        full = e["reason"] or off
+        name = (e["found"] or e["file_name"] or "") if e["action"] in REJECTED else ""
+        note = why(e["action"], e["reason"]) if e["reason"] else off
+        word = e["action"].replace("-", " ").capitalize()
+        out.append({"ts": e["ts"], "word": word, "source": e["source"], "name": name, "note": note, "full": full})
+    theirs = "" if uid is None else " AND r.user_id = ?"
+    sql = (
+        "SELECT i.finished, i.result, i.detail FROM recording_items i JOIN recordings r ON r.id = i.recording_id "
+        f"WHERE i.song_key = ? AND i.state = 'done' AND i.result IN ({', '.join('?' * len(RECORDED))}){theirs} "
+        "ORDER BY i.finished DESC LIMIT ?"
+    )
+    for r in con.execute(sql, (key, *RECORDED, *([uid] if uid is not None else []), HISTORY)):
+        word, note = RECORDED[r["result"]]
+        if r["result"] == "rejected" and (r["detail"] or "").startswith(recording.DIFFERENT):
+            word, note = "Sounds different", "another recording than the release's"
+        said = {"name": "", "note": note, "full": r["detail"] or ""}
+        out.append({"ts": r["finished"], "word": word, "source": "mitschnitt"} | said)
+    return sorted(out, key=lambda h: h["ts"] or "", reverse=True)[:HISTORY]
 
 
 def filter_songs(songs: list[dict[str, Any]], query: str, show: str = "") -> list[dict[str, Any]]:
@@ -389,6 +499,8 @@ UNAVAILABLE = {
 
 
 NOTES = {  # -> (text, style, hover text)
+    "review": ("In review", "warn", "A download of another length waits in Review."),
+    "wiped": ("Seems wiped off the internet :(", "", TIER_HINTS["gone"]),
     "drm": ("DRM on SoundCloud", "bad", "It fits, but SoundCloud only serves it encrypted."),
     "stalled": ("stalls at peers", "warn", "Soulseek users have it, but no transfer started. It is tried again."),
 }
@@ -397,8 +509,7 @@ NOTES = {  # -> (text, style, hover text)
 def missing(
     con: Connection, list_key: str | None = None, paths: Paths | None = None, uid: int | None = None, song: str = ""
 ) -> list[dict[str, Any]]:
-    """Missing songs (of a list, or the one `song`) with their lists, what the searches saw, recent rejected
-    downloads and notes."""
+    """Missing songs (of a list, or the one `song`) with their lists, what the searches saw and their badges."""
     mine, mine_args = _mine(uid)
     theirs, their_args = _their_lists(uid)
     where, args = f"s.file IS NULL AND {mine}", [*their_args, *mine_args]
@@ -425,19 +536,8 @@ def missing(
         if r["in_lists"]:
             places.setdefault(twins.get(r["key"], r["key"]), []).append(r["in_lists"])
     rows = [r for r in rows if r["key"] not in twins]
-    rejected: dict[str, list[Row]] = {}
-    if keys := [r["key"] for r in rows]:
-        for e in con.execute(
-            "SELECT song, ts, action, source, found, file_name, reason, seconds, wanted_seconds FROM events "
-            f"WHERE action IN ('wrong-song', 'mismatch') AND song IN ({', '.join('?' * len(keys))}) ORDER BY id DESC",
-            keys,
-        ):
-            if len(rejected.setdefault(e["song"], [])) < 3:
-                rejected[e["song"]].append(e)
     waits = cache.get(con, review.waiting, paths.music) if paths is not None else set()  # shared: it reads the inbox
-    return [
-        _tried(r, rejected.get(r["key"], []), waits) | {"in_lists": " · ".join(places.get(r["key"], []))} for r in rows
-    ]
+    return [_tried(r, waits) | {"in_lists": " · ".join(places.get(r["key"], []))} for r in rows]
 
 
 def upload_songs(con: Connection, uid: int | None = None, key: str | None = None) -> list[Row]:
@@ -468,13 +568,21 @@ def close_matches(con: Connection, uid: int | None = None) -> list[Row]:
     ).fetchall()
 
 
-def _tried(r: Row, rejected: list[Row], waits: set[str]) -> dict[str, Any]:
+def _tried(r: Row, waits: set[str]) -> dict[str, Any]:
+    """A missing song's searches and badges (text, style, hover text), the most telling first: a download in
+    Review (then it does not seem wiped off the internet), what it is at its source (greyed out: wiped says so
+    too), wiped, DRM, stalls."""
     tries = r["tries"] or 0
     result = json.loads(r["result"]) if r["result"] else None
     fallback = json.loads(r["fallback_result"]) if r["fallback_result"] else None
-    notes = []  # (text, style, hover text)
-    if r["unavailable"]:
+    in_review, notes = r["key"] in waits, []
+    wiped = bool(r["wiped"]) and not in_review
+    if in_review:
+        notes.append(NOTES["review"])
+    if r["unavailable"] and not (wiped and r["unavailable"] == GREYED_OUT):
         notes.append((r["unavailable"], "bad", UNAVAILABLE.get(r["unavailable"], "")))
+    if wiped:
+        notes.append(NOTES["wiped"])
     fetched = [t for site in ("youtube", "soundcloud") for t in ((fallback or {}).get(site) or {}).get("tried", [])]
     if any(t[2] == "DRM-protected" for t in fetched):
         notes.append(NOTES["drm"])
@@ -487,8 +595,8 @@ def _tried(r: Row, rejected: list[Row], waits: set[str]) -> dict[str, Any]:
         "fallback": fallback,
         "stage": acquire.stage(tries),
         "next_try": acquire.next_search(tries, r["last_try"]) if tries and r["service"] != "soundcloud" else None,
-        "rejected": rejected,
-        "in_review": r["key"] in waits,
+        "in_review": in_review,
+        "wiped": wiped,
         "notes": notes,
     }
 

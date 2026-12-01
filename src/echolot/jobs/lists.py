@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 GREYED_OUT = availability.GREYED_OUT
 NOT_ON_SOUNDCLOUD = "not downloadable from SoundCloud"
+LIKES_TITLE = "Spotify Likes"  # the Spotify likes list's name (SoundCloud's: SoundCloud Likes)
 
 
 def sync_table(con: sqlite3.Connection) -> None:
@@ -57,7 +58,7 @@ def sync_table(con: sqlite3.Connection) -> None:
 
 def _default_title(s: Source) -> str:
     if s.name == "Spotify Liked Songs":
-        return "Liked Songs"
+        return LIKES_TITLE
     return "SoundCloud Likes" if s.name == "SoundCloud Likes" else s.url
 
 
@@ -391,7 +392,7 @@ def _read_spotify_list(
     row = con.execute("SELECT snapshot, fetched, creator FROM lists WHERE key = ?", (s.key,)).fetchone()
     if row and row["fetched"] and snapshot and row["snapshot"] == snapshot:  # unchanged
         creator = sp.playlist(pid).get("owner") if pid and not row["creator"] else None  # (once: who made it)
-        title = s.title or listed.get("name") or None  # renamed: its snapshot stays
+        title = s.title or listed.get("name") or (LIKES_TITLE if pid is None else None)  # renamed: same snapshot
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
             con.execute(
@@ -402,7 +403,7 @@ def _read_spotify_list(
         return False
     creator = None
     if pid is None:
-        title, cover = "Liked Songs", spotify.LIKED_SONGS_IMAGE
+        title, cover = LIKES_TITLE, spotify.LIKED_SONGS_IMAGE
     else:
         meta = sp.playlist(pid)
         title, cover, creator = meta["name"], meta["image"], meta.get("owner")

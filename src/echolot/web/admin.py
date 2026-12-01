@@ -40,6 +40,7 @@ def _settings_page(
         form_error=error,
         bad=bad,
         tasks=[(t, [(schedule.BY_NAME[n], when[n]) for n in t.jobs]) for t in schedule.TASKS],
+        groups=schedule.GROUPS,
         settings=request.app.state.settings,
         soulseek=soulseek,
         files=files,

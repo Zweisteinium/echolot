@@ -94,7 +94,7 @@ JOBS = [
             "Reads new and changed files, applies decisions once their undo time is over, matches songs to files and "
             "writes one playlist per list. Hearts liked songs in Navidrome. Deletes replaced files after 30 days."),
     JobInfo("lossy", "Lossy check", "audio", None, 30,
-            "Checks your FLACs for a lossy source. Start it with Run now.",
+            "Checks your FLACs for a lossy source. Start it with Check FLACs.",
             "Runs the two checks every download gets: the spectrum and lossprint. A few seconds per file, at low "
             "priority. A fake FLAC counts as lossy, so FLAC upgrade looks for a better one. Off on the schedule."),
     JobInfo("lyrics", "Lyrics", "pictures", 60, 10,
@@ -133,26 +133,29 @@ STEPS = {  # each job's short name inside its task
     "covers_all": "Replace all",
     "covers_release": "After the switch",
     "availability": "",
-    "lossy": "",
+    "lossy": "Lossy check",
     "lyrics": "",
 }
 
 
 @dataclass(frozen=True)
 class Task:
-    """A group of the jobs page: its jobs (steps), buttons (label, jobs started, hover text) and `about`,
-    its info card. Maintenance tasks are listed under their own heading."""
+    """A card of the jobs page: its jobs (steps), buttons (label, jobs started, hover text) and `about`, its
+    info card. `group`: getting music (first, the sidebar's next job), or a GROUPS heading."""
 
     name: str
     label: str
     help: str
     jobs: tuple[str, ...]
     buttons: tuple[tuple[str, tuple[str, ...], str], ...]
-    maintenance: bool = False
+    group: str = "music"
     about: str = ""
     confirm: dict[str, str] = field(default_factory=dict)  # button label -> question first
 
 
+# the jobs page's headings after the tasks that get music: (label, lead)
+UPKEEP = "These keep Echolot in step with your music folder and the services. Nothing to do unless one fails."
+GROUPS = {"files": ("Files", "Lyrics and covers for your files."), "upkeep": ("Upkeep", UPKEEP)}
 TASKS = [
     Task(
         "new",
@@ -174,12 +177,13 @@ TASKS = [
         "upgrade",
         "FLAC upgrade",
         "Looks for genuine FLACs of your lossy songs.",
-        ("upgrade", "upgrade_all"),
+        ("upgrade", "upgrade_all", "lossy"),
         (
             ("Run now", ("upgrade",), "Search the next batch now"),
             ("All songs", ("upgrade_all",), "Search every lossy song now"),
+            ("Check FLACs", ("lossy",), "Check the FLACs not checked yet for a lossy source"),
         ),
-        about="Lossy songs are searched on Soulseek a few times a day, soon after they came and then less often. A FLAC found replaces your copy.",
+        about="Lossy songs are searched on Soulseek a few times a day, soon after they came and then less often. A FLAC found replaces your copy. Check FLACs finds FLACs made from a lossy file. They count as lossy and get an upgrade too.",
     ),
     Task(
         "library",
@@ -187,7 +191,7 @@ TASKS = [
         "Rescans the library, applies Review decisions, writes the playlists.",
         ("library",),
         (("Run now", ("library",), "Rescan the library now"),),
-        maintenance=True,
+        group="upkeep",
         about="Keeps Echolot in step with the music folder, applies Review decisions and writes a playlist for every list.",
     ),
     Task(
@@ -196,17 +200,8 @@ TASKS = [
         "Checks whether your lists' songs still play.",
         ("availability",),
         (("Run now", ("availability",), "Check every song now"),),
-        maintenance=True,
+        group="upkeep",
         about="Once a day every song is checked at its source. What changed shows under Availability.",
-    ),
-    Task(
-        "lossy",
-        "Lossy check",
-        "Checks your FLACs for a lossy source.",
-        ("lossy",),
-        (("Run now", ("lossy",), "Check the FLACs not checked yet"),),
-        maintenance=True,
-        about="Listens to every FLAC for signs of a lossy source. A fake FLAC counts as lossy and gets a FLAC upgrade.",
     ),
     Task(
         "lyrics",
@@ -214,7 +209,7 @@ TASKS = [
         "Adds lyrics from LRCLIB, synced where it has them.",
         ("lyrics",),
         (("Run now", ("lyrics",), "Look for lyrics now"),),
-        maintenance=True,
+        group="files",
         about="Embeds each song's lyrics when they surely are the song's, so Navidrome and other players show them. Synced lyrics scroll along. A new song gets them as it arrives. A file's own lyrics stay.",
     ),
     Task(
@@ -226,7 +221,7 @@ TASKS = [
             ("Add missing", ("covers",), "Files not done yet"),
             ("Replace all", ("covers_all",), "Every file again. Takes hours."),
         ),
-        maintenance=True,
+        group="files",
         about="The cover of the release on your lists or the original one on Spotify (Server settings, Files), the SoundCloud artwork, or the YouTube video's picture, in place of the uploader's. The old pictures are kept.",
         confirm={
             "Replace all": "Check the cover of every file again? This takes hours. Covers that are right already stay."

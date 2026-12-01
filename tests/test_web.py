@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from echolot import __version__, db
 from echolot.config import Settings
 from echolot.jobs import schedule
-from echolot.library import filing, history
+from echolot.library import filing, history, recording, spotify_links
 from echolot.library.filing import Paths
 from echolot.services import soundcloud, spotify
 from echolot.settings import options
@@ -120,7 +120,7 @@ def test_best_ring(client: TestClient, settings: Settings) -> None:
     html = client.get("/library").text
     assert 'data-ring="best" hidden' in html and 'value="best"' in html and "At their best" in html
     assert 'data-ring="files">' in html and 'data-ring="songs" hidden' in html  # Files first, Songs and Best behind
-    assert "1 fake FLAC counted as lossy" in html and "Missing · seems wiped off the internet :(" in html
+    assert "1 fake FLAC counted as lossy" in html and "Seems wiped off the internet :(</span>" in html
 
 
 def test_missing(client: TestClient) -> None:
@@ -147,7 +147,7 @@ def test_missing_tells_the_songs_wiped_off_the_internet(client: TestClient, sett
     searching = client.get("/missing", params={"show": "searching"}).text
     assert "Gone Song" not in searching and "Locked" in searching
     ring = client.get("/library").text
-    assert "Missing · still searching" in ring and f"Missing · {mark[0].lower()}{mark[1:]}" in ring
+    assert '"name">Still searching<' in ring and f'"name">{mark}<' in ring
 
 
 def test_list_page(client: TestClient, settings: Settings) -> None:
@@ -421,13 +421,17 @@ def test_missing_shows_what_was_tried(client: TestClient, settings: Settings) ->
         con.execute("INSERT OR REPLACE INTO attempts VALUES (?, 3, 1, 1, ?, ?)", row)
     con.close()
     html = client.get("/missing").text
-    assert "DRM on SoundCloud" in html and "Stalls at peers" in html and "Soulseek 3×" in html
-    assert f'hx-get="/missing/tried?song={urllib.parse.quote(key, safe="")}"' in html  # loaded when opened
+    row = html.split(f'data-song="{key}"')[1].split("</tr>")[0]
+    badges = '>Greyed out on Spotify</span><span class="pill bad-pill" title="It fits, but SoundCloud only serves it'
+    assert badges in row.replace("\n", "").replace("  ", "")  # two in a line, the third on hover
+    assert '<span class="pill" title="Stalls at peers">+1</span>' in row and "Soulseek 3×" in row
+    assert f'hx-get="/song?key={urllib.parse.quote(key, safe="")}&amp;at=tried"' in row  # the panel, at its searches
     assert "Last search" not in html
-    html = client.get("/missing/tried", params={"song": key}).text
+    html = client.get("/song", params={"key": key, "at": "tried"}, headers={"HX-Request": "true"}).text
+    assert 'data-at="tried"' in html and 'id="song-part-tried"' in html
     assert "Last search: 12 results, 1 fit" in html and "7 another length, 4 another version" in html
     assert "no progress (queued at the peer)" in html and "Kept for review" in html and "3:39" in html
-    assert client.get("/missing/tried", params={"song": "spotify:s1"}).status_code == 404  # in the library
+    assert "Stalls at peers" in html.split('class="song-panel-state"')[1].split("</div>")[0]  # every badge
 
 
 def test_follow_and_stop_following(client: TestClient, settings: Settings, monkeypatch) -> None:
@@ -698,8 +702,11 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     run.note(f"{long}: not found")
     wk.runs["upgrade"] = run
     html = client.get("/jobs").text
-    for label in ("New songs", "Missing songs", "FLAC upgrade", '<h2 class="job-group">Maintenance</h2>'):
-        assert label in html
+    headings = [f'<h2 class="job-group">{g}</h2>' for g in ("Files", "Upkeep")]
+    assert all(label in html for label in ("New songs", "Missing songs", "FLAC upgrade", *headings))
+    upgrade = html.split("<h3>FLAC upgrade</h3>")[1].split("</article>")[0]  # running: Stop, its other jobs' buttons
+    assert " Stop</button>" in upgrade and ">All songs</button>" in upgrade and ">Check FLACs</button>" in upgrade
+    assert ">Run now</button>" not in upgrade
     assert 'aria-valuenow="12"' in html and 'style="width: 4.8%"' in html  # 12 of 250
     assert "<b>12</b><i>/250</i> <span>songs</span>" in html
     assert 'title="2 upgraded"' in html and 'title="10 not found"' in html and "<span>not found</span>" not in html
@@ -725,8 +732,8 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     assert {"sync", "soundcloud"} <= set(wk.requested)
     assert client.post("/jobs/start", data={"names": "nope"}).status_code == 404
     settings_html = client.get("/settings").text
-    group = '<h3 class="field-group">New songs</h3>'  # the schedule, by task
-    assert "After Spotify and YouTube lists" in settings_html and group in settings_html
+    groups = [f'<h3 class="field-group">{g}</h3>' for g in ("New songs", "Files", "Upkeep")]  # the schedule, by task
+    assert "After Spotify and YouTube lists" in settings_html and all(g in settings_html for g in groups)
 
 
 def test_soulseek_backend_choice(client: TestClient, settings: Settings) -> None:
@@ -853,6 +860,51 @@ def test_a_songs_panel(client: TestClient, settings: Settings) -> None:
     assert client.get("/song", params={"key": "spotify:nope"}).status_code == 404
     rows = client.get("/lists/spotify:likes:1").text
     assert 'hx-get="/song?key=spotify%3As1" hx-target="#song-panel-body"' in rows and 'id="song-panel"' in rows
+
+
+def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out(
+    client: TestClient, settings: Settings
+) -> None:
+    """Spotify plays s2 (a fake FLAC) as another release, a recording of which sounded different: the row's mark
+    opens the panel at its Spotify part, which names the release, says why and offers it again; the recording is
+    in its history beside the downloads. A song from elsewhere tells the track it records as."""
+    other = {"artist": "Other", "artists": ["Other", "Guest"], "title": "Second Song", "album": "Other Album"}
+    detail = "Sounds different: another recording than the release's (fingerprint 0.57, waveform 0.03)"
+    con = db.connect(settings.db_path)
+    with con:
+        sql = "INSERT INTO availability (song_key, state, since, checked, detail, plays) VALUES (?, 'replaced', '', ?, ?, ?)"
+        con.execute(sql, ("spotify:s2", "2026-11-01T05:30:00", "spotify:s2b", json.dumps(other)))
+        recorder = "INSERT INTO recorders (id, user_id, name, token, created) VALUES (1, 1, 'PC', 't', '2026-11-01')"
+        con.execute(recorder)
+        session = "INSERT INTO recordings (id, user_id, recorder_id, title, below, state, created) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        con.execute(session, (1, 1, 1, "Liked Songs · Missing only", "missing", "done", "2026-11-11T11:00:00"))
+        item = "INSERT INTO recording_items (recording_id, position, song_key, state, result, detail, finished) "
+        con.execute(item + "VALUES (1, 0, 'spotify:s2', 'done', 'rejected', ?, '2026-11-11T11:40:45')", (detail,))
+    recording.block(con, "spotify:s2", "spotify:track:s2b", "other", detail)
+    con.close()
+    rows = client.get("/lists/spotify:likes:1").text  # (s2: a fake FLAC)
+    assert 'data-mark="spotify:s2"' in rows and 'hx-get="/song?key=spotify%3As2&amp;at=spotify"' in rows
+    panel = client.get("/song", params={"key": "spotify:s2", "at": "spotify"}, headers={"HX-Request": "true"}).text
+    part = panel.split('id="song-part-spotify"')[1].split("</section>")[0]
+    assert "Plays another release of it: <b>Other, Guest – Second Song</b>" in part and "Other Album" in part
+    assert "Spotify plays another recording of this song than the release" in part and ">Offer again</button>" in part
+    assert "Not offered since " in part  # (the day it was blocked)
+    history = panel.split("What happened")[1]
+    assert ">Sounds different</span>" in history and ">Mitschnitt</span>" in history
+    again = client.post("/songs/spotify%3As2/spotify-again", params={"panel": "1"}).text
+    assert 'id="song-part-spotify"' in again and "Offered for recording." in again and "Offer again" not in again
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute(
+            "INSERT INTO songs (key, service, artist, title, isrc) VALUES ('youtube:v1', 'youtube', 'A', 'B', '')"
+        )
+        con.execute("INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', 9, 'youtube:v1')")
+    track = {"id": "t1", "name": "B", "artists": [{"name": "A"}], "album": {"name": "Album B"}, "duration_ms": 1000}
+    spotify_links.keep(con, "youtube:v1", track, "isrc", checked=True)
+    con.close()
+    panel = client.get("/song", params={"key": "youtube:v1"}, headers={"HX-Request": "true"}).text
+    assert "Plays it as <b>A – B</b>" in panel and "Found by its ISRC." in panel
+    assert "Offered for recording." in panel
 
 
 def test_answers_carry_the_security_headers(client: TestClient) -> None:

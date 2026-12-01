@@ -34,21 +34,18 @@
     <tbody>
     {% for s in songs %}
     <tr data-song="{{ s.key }}">
-      {{ song_cells(s, song_mark(s.key, marks.get(s.key), upload)) }}
-      <td class="muted small hide-narrow">{{ s.in_lists }}</td>
-      <td class="small tried">
-        {% if s.notes or s.in_review or s.wiped %}<div class="chips">
-          {% if s.wiped %}<span class="pill" title="Gone from Spotify, and searched for everywhere in vain: Soulseek at its loosest, YouTube and SoundCloud">Seems wiped off the internet :(</span>{% endif %}
-          {% for text, style, why in s.notes %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}
-          {% if s.in_review %}<span class="pill warn-pill" title="A download of another length waits in Review">In review</span>{% endif %}
+      {{ song_cells(s, song_mark(s.key, marks.get(s.key))) }}
+      <td class="muted small hide-narrow lists-cell" title="{{ s.in_lists }}">{{ s.in_lists }}</td>
+      <td class="small tried"><div class="tried-box">
+        {# two badges at most, the rest on hover and in the song panel: each row one line of badges #}
+        {% if s.notes %}<div class="chips">
+          {% for text, style, why in s.notes[:2] %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}
+          {% if s.notes|length > 2 %}<span class="pill" title="{{ s.notes[2:]|map(attribute='0')|map('sentence')|join(', ') }}">+{{ s.notes|length - 2 }}</span>{% endif %}
         </div>{% endif %}
-        {% if s.tries or s.fallback or s.last_fallback or s.rejected %}
-        <details hx-get="/missing/tried?song={{ s.key|urlencode }}" hx-trigger="toggle once" hx-target="find dl" hx-swap="outerHTML">
-          <summary>{% if s.tries %}Soulseek {{ s.tries }}× {{ stage(s.stage) }} last {{ s.last_try|ago }}{% else %}YouTube, SoundCloud {{ s.last_fallback|ago }}{% endif %}</summary>
-          <dl><dd class="muted">Loading…</dd></dl>
-        </details>
+        {% if s.tries or s.fallback or s.last_fallback %}
+        <button type="button" class="link-button tried-line" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" title="What was tried">{% if s.tries %}Soulseek {{ s.tries }}× {{ stage(s.stage) }} last {{ s.last_try|ago }}{% else %}YouTube, SoundCloud {{ s.last_fallback|ago }}{% endif %}</button>
         {% elif s.unavailable is none %}<span class="muted">{{ 'downloaded with the next SoundCloud run' if s.service == 'soundcloud' else 'not searched yet' }}</span>{% endif %}
-      </td>
+      </div></td>
       {% if upload %}<td class="row-action">{% if s.service != 'local' %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="Upload a file for this song" aria-label="Upload a file for {{ s.artist }} – {{ s.title }}">{{ use('upload') }}</button>{% endif %}</td>{% endif %}
     </tr>
     {% else %}

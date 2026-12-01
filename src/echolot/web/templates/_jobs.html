@@ -60,10 +60,10 @@
       {% if not user.admin %}
       {% set own = {'new': ('check', 'Check my lists now'), 'missing': ('search', 'Search my missing songs now')}.get(task.name) %}
       {% if own and user.can('run') %}<form method="post" action="/jobs/mine" hx-post="/jobs/mine" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="what" value="{{ own[0] }}"><button>{{ own[1] }}</button></form>{% endif %}
-      {% elif t.running %}
-      <form method="post" action="/jobs/stop" hx-post="/jobs/stop" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="names" value="{{ names }}"><button title="Songs in progress end first">{{ icon('stop', 14) }} Stop</button></form>
       {% else %}
-      {% for label, jobs, hint in task.buttons %}
+      {% if t.running %}<form method="post" action="/jobs/stop" hx-post="/jobs/stop" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="names" value="{{ names }}"><button title="Songs in progress end first">{{ icon('stop', 14) }} Stop</button></form>{% endif %}
+      {# (while one job of the task runs, the buttons of the others stay) #}
+      {% for label, jobs, hint in task.buttons if not jobs|select('in', t.running|map(attribute='job.name')|list)|list %}
       {% set ask = task.confirm.get(label) %}<form method="post" action="/jobs/start" hx-post="/jobs/start" hx-target="#jobs" hx-swap="morph"{% if ask %} hx-confirm="{{ ask }}"{% endif %}>{{ csrf_input }}<input type="hidden" name="names" value="{{ jobs|join(',') }}"><button title="{{ hint }}">{{ label }}</button></form>
       {% endfor %}
       {% endif %}
@@ -100,12 +100,13 @@
     {% endif %}
   </div>
   <div class="job-list">
-    {% for t in tasks if not t.task.maintenance %}{{ job_card(t) }}{% endfor %}
+    {% for t in tasks if t.task.group == 'music' %}{{ job_card(t) }}{% endfor %}
   </div>
-  {% set kept = tasks|selectattr('task.maintenance')|list %}
-  <h2 class="job-group">Maintenance</h2>
-  <p class="job-group-lead">These keep the library in order. Nothing to do unless one fails.</p>
-  <div class="job-list maintenance">
-    {% for t in kept %}{{ job_card(t) }}{% endfor %}
+  {% for group, (label, lead) in groups.items() %}
+  <h2 class="job-group">{{ label }}</h2>
+  <p class="job-group-lead">{{ lead }}</p>
+  <div class="job-list {{ group }}">
+    {% for t in tasks if t.task.group == group %}{{ job_card(t) }}{% endfor %}
   </div>
+  {% endfor %}
 </div>

@@ -1,4 +1,4 @@
-{# what the searches of a missing song tried (stats.missing): the Missing page loads it when a row opens -#}
+{# what the searches of a missing song tried (stats.missing), for the song panel; the stage dots for the Missing page -#}
 {% set STAGES = [
   ('as listed', 'Artist and title as listed.'),
   ('loosened', 'After 2 misses: first artist only, without feat. credits and suffixes like “Radio Edit”.'),
@@ -31,10 +31,5 @@
   {% endif %}
   {% endfor %}
   {% if s.last_fallback and not s.fallback %}<dt>YouTube, SoundCloud</dt><dd>{{ s.last_fallback|ago }} <span class="muted">(details from the next search on)</span></dd>{% endif %}
-  {% if s.rejected %}
-  <dt>Rejected</dt>
-  <dd>{% for e in s.rejected %}{% set full = e.reason or ('length ' ~ e.seconds|mmss ~ ', wanted ' ~ e.wanted_seconds|mmss) %}<div class="rejected-item"><span class="when">{{ e.ts[:10] }} · {{ e.source|source }}</span><span class="name" title="{{ e.found or e.file_name }}">{{ e.found or e.file_name }}</span><span class="said" title="{{ full|scores }}">{{ why(e.action, e.reason or '') if e.reason else full }}</span></div>{% endfor %}</dd>
-  {% endif %}
 </dl>
 {%- endmacro %}
-{% if s is defined %}{{ tried(s) }}{% endif %}

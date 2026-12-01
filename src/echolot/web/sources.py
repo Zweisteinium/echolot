@@ -91,7 +91,7 @@ def _fetch(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
 def _spotify_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
     sp = spotify.Spotify(con, app.state.vault, uid)
     key = sources.spotify_likes_key(uid)
-    likes = {"key": key, "service": "spotify", "url": "likes", "name": "Liked Songs", "owner": "you"}
+    likes = {"key": key, "service": "spotify", "url": "likes", "name": "Spotify Likes", "owner": "you"}
     cards = [likes | {"songs": sp.liked_count(), "image": spotify.LIKED_SONGS_IMAGE, "kind": "own"}]
     for p in sp.playlists():
         kind = "own" if p["own"] else "collab" if p["collaborative"] else "other"

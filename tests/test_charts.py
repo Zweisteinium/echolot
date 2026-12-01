@@ -1,6 +1,7 @@
-"""The Library page's graphs (charts.growth, charts.stacked)."""
+"""The Library page's graphs (charts.growth, charts.stacked) and its rings (charts.donut)."""
 
 import json
+import math
 
 import pytest
 
@@ -67,6 +68,28 @@ def test_growth_skips_a_count_before_the_first_scan() -> None:
 def test_growth_needs_two_points() -> None:
     assert charts.growth([("2026-09-01T00:00:00Z", 1)], fmt, axis) is None
     assert charts._nice(0) == (3, 1)  # an empty library still gets an axis
+
+
+def drawn(d: charts.Donut) -> dict[str, float]:
+    """Each slice's drawn length in px."""
+    circumference = 2 * math.pi * d.radius
+    return {s.key: float(s.dash.split()[0]) * circumference / 100 for s in d.slices}
+
+
+def test_ring_slices_keep_the_order_of_their_counts() -> None:
+    """A slice is its share of the ring less the gaps, at least 2.5px: more songs never draw shorter."""
+    counts = {"lossless": 6816, "fake": 224, "lossy-high": 198, "lossy-mid": 147, "lossy-low": 397, "missing": 16}
+    tiers = [(k, "", n) for k, n in counts.items()]
+    d = charts.donut(tiers, size=160, width=22)
+    px = drawn(d)
+    assert px["missing"] == pytest.approx(2.5, abs=0.01) and px["lossy-mid"] > 3 * px["missing"]
+    order = sorted(tiers, key=lambda t: t[2])
+    assert [px[k] for k, _, _ in order] == sorted(px.values())  # more songs, never a shorter slice
+    ring = 2 * math.pi * d.radius
+    assert sum(px.values()) + 2 * len(tiers) == pytest.approx(ring)  # the slices and their gaps: the whole ring
+    assert px["lossy-mid"] == pytest.approx((ring - 12) * 147 / 7798, rel=0.01)
+    one = charts.donut([("lossless", "", 5), ("missing", "", 0)])
+    assert [s.dash for s in one.slices] == ["100.000 0.000"]  # alone: the whole ring, no gap
 
 
 def test_stacked_shares() -> None:

@@ -29,11 +29,14 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     lists = cache.get(con, stats.lists, uid)  # Quality by list
     record = bool(recording.recordable(con, [r["key"] for r in lists]))  # Add music: Record
     best = cache.get(con, stats.best_tiers, uid)
+    views = {"files": o["tiers"], "songs": o["song_tiers"], "best": best}  # the quality rings
+    rings = {view: charts.donut(counts, size=176, width=18) for view, counts in views.items()}
     return page(
         request,
         "overview.html",
         nav="library",
         o=o,
+        rings=rings,
         best=best,
         best_hints={k: hint for k, _, hint in stats.BEST_TIERS},
         tier_hints=stats.TIER_HINTS,
@@ -185,27 +188,31 @@ def missing(
     return page(request, "missing.html", nav="missing", songs=songs, counts=counts, **extra)
 
 
+PARTS = ("spotify", "tried")  # a song panel's parts it can open at (?at=)
+
+
 @router.get("/song", response_class=HTMLResponse)
-def song_page(request: Request, con: DB, key: str) -> HTMLResponse:
-    """Everything about a song: its panel (htmx, in the song dialog), else a page of its own."""
+def song_page(request: Request, con: DB, key: str, at: str = "") -> HTMLResponse:
+    """Everything about a song: its panel (htmx, in the song dialog; `at`: opened at that part), else a page of
+    its own."""
+    if request.headers.get("hx-request"):
+        return song_panel(request, con, key, at)
+    return page(request, "song.html", nav="library", **_song(request, con, key))
+
+
+def song_panel(request: Request, con: DB, key: str, at: str = "") -> HTMLResponse:
+    """A song's panel for the song dialog (also after a change made in it)."""
+    return page(request, "_song_panel.html", at=at if at in PARTS else "", **_song(request, con, key))
+
+
+def _song(request: Request, con: DB, key: str) -> dict[str, Any]:
     library = request.app.state.settings.library_dir
     paths = filing.Paths(library.parent) if library else None
-    s = stats.song(con, key, stats.scope(request.state.user), paths)
+    user = request.state.user
+    s = stats.song(con, key, stats.scope(user), paths, user.id)
     if s is None:
         raise HTTPException(404, "Not a song of yours.")
-    extra = {"s": s, "lyric_states": stats.LYRICS_STATES}
-    if request.headers.get("hx-request"):
-        return page(request, "_song_panel.html", **extra)
-    return page(request, "song.html", nav="library", **extra)
-
-
-@router.get("/missing/tried", response_class=HTMLResponse)
-def missing_tried(request: Request, con: DB, song: str) -> HTMLResponse:
-    """What the searches of a missing song tried: loaded when its row on the Missing page opens."""
-    found = stats.missing(con, uid=stats.scope(request.state.user), song=song)
-    if not found:
-        raise HTTPException(404, "Not a missing song of yours.")
-    return page(request, "_missing_tried.html", s=found[0])
+    return {"s": s, "lyric_states": stats.LYRICS_STATES}
 
 
 @router.get("/buy", response_class=HTMLResponse)

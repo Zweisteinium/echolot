@@ -1,4 +1,4 @@
-"""The Library page's charts as server-rendered SVG: the graphs over time."""
+"""The Library page's charts as server-rendered SVG: the quality rings and the graphs over time."""
 
 import itertools
 import json
@@ -6,6 +6,49 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+
+
+@dataclass
+class Slice:
+    key: str
+    label: str
+    count: int
+    share: float  # of the total, 0..1
+    dash: str  # stroke-dasharray on a circle with pathLength 100
+    offset: float  # stroke-dashoffset
+
+
+@dataclass
+class Donut:
+    size: int
+    radius: float
+    width: float
+    total: int
+    slices: list[Slice]
+
+
+def donut(counts: list[tuple[str, str, int]], size: int = 184, width: int = 26) -> Donut:
+    """Part-to-whole ring of (key, label, count), clockwise from 12 o'clock. 2px gaps between slices come off
+    the ring first, so lengths stay proportional; a slice under 2.5px is drawn 2.5px (the others shrink),
+    so a tiny share stays visible and a larger count never draws shorter."""
+    radius = (size - width) / 2
+    total = sum(n for _, _, n in counts)
+    circumference = 2 * math.pi * radius
+    gap, least = 200 / circumference, 250 / circumference  # in units of pathLength 100
+    shown = [(k, label, n) for k, label, n in counts if n]
+    room = 100 - gap * len(shown) if len(shown) > 1 else 100
+    lengths = [room * n / total for _, _, n in shown]
+    small = [length < least for length in lengths]
+    if any(small) and not all(small):
+        rest = room - least * sum(small)
+        scale = rest / sum(length for length, tiny in zip(lengths, small, strict=True) if not tiny)
+        lengths = [least if tiny else length * scale for length, tiny in zip(lengths, small, strict=True)]
+    slices, start = [], 0.0
+    for (k, label, n), length in zip(shown, lengths, strict=True):
+        slices.append(Slice(k, label, n, n / total, f"{length:.3f} {100 - length:.3f}", -start))
+        start += length + (gap if len(shown) > 1 else 0)
+    return Donut(size, radius, width, total, slices)
+
 
 W, H = 1000, 300  # a graph's viewBox; it stretches to its frame (labels are HTML)
 GAP = timedelta(hours=36)  # longer without a snapshot (Echolot off): the line breaks

@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from echolot.library import filing, origin, recordings, review, upload
 from echolot.services import catalogs
 from echolot.settings import options
-from echolot.web import stats, wishes
+from echolot.web import pages, stats, wishes
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -228,6 +228,8 @@ def song_origin_again(request: Request, con: DB, key: str) -> HTMLResponse:
     if not request.state.user.admin and key not in review.songs_of(con, request.state.user.id):
         raise HTTPException(403, "That song is on another user's lists.")
     origin.forget(con, key)
+    if request.query_params.get("panel"):  # (asked in the song panel: it shows the song anew)
+        return pages.song_panel(request, con, key, "spotify")
     return HTMLResponse("")
 
 

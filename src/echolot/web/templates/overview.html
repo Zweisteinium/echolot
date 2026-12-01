@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% from "_macros.html" import add_music, qbar, share %}
 {% from "_icons.html" import icon %}
+{% from "_chart.html" import donut_chart %}
 {% block title %}Library · Echolot{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div class="page-title"><h1>{{ 'Your library' if o.scoped else 'Library' }}</h1><p class="lead">How complete and how good your music is.</p></div>
+  <div class="page-title"><h1>{{ 'Your library' if o.scoped else 'Library' }}</h1><p class="lead">Some statistics on how complete and good your music library is :)</p></div>
   {% if user.can('upload') %}<div class="actions">{{ add_music(record) }}</div>{% endif %}
 </div>
 {% if user.can('upload') %}<div id="recording" hx-get="/recordings/panel" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
@@ -38,35 +39,39 @@
 </section>
 <section class="card stats" data-stats>
   <div class="growth-panels loading graphs-wait" id="graphs" data-graphs data-range=""><p class="muted growth-empty" data-graphs-note>Loading the graphs…</p></div>
-  <div class="quality-band" data-rings>
+  <div class="quality-side" data-rings>
     <div class="side-head">
       <div class="side-label">Quality</div>
-      <div class="segmented small-seg" role="radiogroup" aria-label="The bar shows">
+      <div class="segmented small-seg" role="radiogroup" aria-label="The ring shows">
         <label title="Files in the music folder, by quality"><input type="radio" name="ring" value="files" checked> Files</label>
         <label title="Songs on the lists, by the quality of their file"><input type="radio" name="ring" value="songs"> Songs</label>
         <label title="Songs on the lists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
       </div>
     </div>
+    {# the middle's words for a slice: the figure is its share #}
+    {% set short = {'lossless': 'FLAC', 'lossy-high': 'lossy, high', 'lossy-mid': 'lossy, medium', 'lossy-low': 'lossy, low', 'missing': 'missing', 'best': 'at their best', 'better': 'could be better', 'gone': 'wiped off :('} %}
     <div class="quality-views">
     {% for view, counts, fakes in (('files', o.tiers, o.file_fakes), ('songs', o.song_tiers, o.song_fakes)) %}
-    {% set total = counts|sum(attribute=2) %}
+    {% set total = rings[view].total %}
     <div class="quality-split" data-ring="{{ view }}"{% if view != 'files' %} hidden{% endif %}>
-      {{ qbar(counts, large=True) }}
+      {{ donut_chart(rings[view], share(counts[0][2], total), 'FLAC') }}
       <ul class="quality-legend">
         {% for k, label, n in counts %}
-        <li class="q-{{ k }}{{ ' dim' if not n }}" title="{{ tier_hints[k] }}"><span class="swatch" aria-hidden="true"></span>{{ label }} <b>{{ n|num }}</b> <span class="muted">{{ share(n, total) }}</span></li>
+        <li class="q-{{ k }}{{ ' dim' if not n }}" data-q="{{ k }}" data-figure="{{ share(n, total) }}" data-caption="{{ short[k] }}" title="{{ tier_hints[k] }}"><span class="swatch" aria-hidden="true"></span><span class="name">{{ label }}</span><b>{{ n|num }}</b><span class="muted">{{ share(n, total) }}</span></li>
         {% endfor %}
       </ul>
       <p class="muted small ring-note">{% if view == 'files' %}{{ total|num }} files {{ 'of your songs' if o.scoped else 'in the music folder' }}.{% else %}{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists.{% endif %}{% if fakes %} {{ fakes|num }} fake FLAC{{ 's' if fakes != 1 }} counted as lossy.{% endif %}</p>
     </div>
     {% endfor %}
-    {% set total = best|sum(attribute=2) %}
+    {% set total = rings.best.total %}
     {% set obtainable = total - best[-1][2] %}
     <div class="quality-split" data-ring="best" hidden>
-      {{ qbar(best, large=True) }}
+      {{ donut_chart(rings.best, share(best[0][2], obtainable), 'at their best') }}
       <ul class="quality-legend">
         {% for k, label, n in best %}
-        <li class="q-{{ k }}{{ ' dim' if not n }}" title="{{ best_hints[k] }}"><span class="swatch" aria-hidden="true"></span>{{ label }} <b>{{ n|num }}</b>{% if k != 'gone' %} <span class="muted">{{ share(n, obtainable) }}</span>{% endif %}</li>
+        {% set figure = share(n, obtainable) if k != 'gone' else n|num %}
+        {% set name = label.split(' · ')[-1] %}{# (Missing · still searching: the row says still searching) #}
+        <li class="q-{{ k }}{{ ' dim' if not n }}" data-q="{{ k }}" data-figure="{{ figure }}" data-caption="{{ 'still searching' if k == 'missing' else short[k] }}" title="{{ best_hints[k] }}"><span class="swatch" aria-hidden="true"></span><span class="name">{{ name[:1]|upper }}{{ name[1:] }}</span><b>{{ n|num }}</b><span class="muted">{% if k != 'gone' %}{{ share(n, obtainable) }}{% endif %}</span></li>
         {% endfor %}
       </ul>
       <p class="muted small ring-note">{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists. The shares leave out the songs that seem wiped off the internet.</p>
@@ -110,6 +115,21 @@
       if (!graphs || e.detail.target !== graphs) return;
       graphs.classList.remove("loading");
       if (note) note.textContent = "The graphs could not be loaded. Reload the page to try again.";
+    });
+    const focus = (split, key) => {  // a ring's slice or legend row pointed at: its figure in the middle
+      const row = key ? split.querySelector(`li[data-q="${key}"]`) : null, middle = split.querySelector(".donut-center");
+      for (const el of split.querySelectorAll("[data-q]")) el.classList.toggle("on", el.dataset.q === key);
+      split.classList.toggle("focused", !!row);
+      middle.querySelector("b").textContent = (row || middle).dataset.figure;
+      middle.querySelector("span").textContent = (row || middle).dataset.caption;
+    };
+    card.addEventListener("pointerover", (e) => {
+      const split = e.target.closest(".quality-split");
+      if (split) focus(split, e.target.closest("[data-q]")?.dataset.q);
+    });
+    card.addEventListener("pointerout", (e) => {
+      const split = e.target.closest(".quality-split");
+      if (split && !split.contains(e.relatedTarget)) focus(split, null);
     });
     card.addEventListener("change", (e) => {
       if (e.target.name === "growth") { show(e.target.value); store(SHOW, e.target.value); }

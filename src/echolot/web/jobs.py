@@ -36,7 +36,7 @@ def status(request: Request, con: sqlite3.Connection) -> dict:
     changing = any(r["starting"] or r["stopping"] for r in rows)  # the page then polls every second
     paused = options.get(con, options.Jobs).paused
     tasks = _tasks(rows, request.app.state.worker.finished())
-    state = {"jobs": rows, "tasks": tasks, "steps": schedule.STEPS, "paused": paused}
+    state = {"jobs": rows, "tasks": tasks, "steps": schedule.STEPS, "groups": schedule.GROUPS, "paused": paused}
     return state | {"running": bool(runs), "changing": changing}
 
 

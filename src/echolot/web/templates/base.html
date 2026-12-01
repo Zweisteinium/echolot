@@ -242,11 +242,16 @@
       Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) =>
         !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
     });
-    // the song panel: a song's details land in the dialog and open it; × or a click outside closes it
+    // the song panel: a song's details land in the dialog and open it, at the part asked for (data-at: the row's
+    // mark or search line); × or a click outside closes it. Offered again in it: the page's marks of it go
     document.addEventListener("htmx:afterSwap", (e) => {
       if (e.detail.target.id !== "song-panel-body") return;
       const dialog = document.getElementById("song-panel");
       if (!dialog.open) dialog.showModal();
+      const at = dialog.querySelector("[data-at]")?.dataset.at, part = at && document.getElementById(`song-part-${at}`);
+      if (part) { part.scrollIntoView({ block: "start" }); part.classList.add("asked"); }
+      const done = e.detail.requestConfig?.elt?.dataset?.unmark;
+      if (done) document.querySelectorAll(`[data-mark="${CSS.escape(done)}"]`).forEach((m) => m.remove());
     });
     document.addEventListener("click", (e) => {
       const dialog = document.getElementById("song-panel");

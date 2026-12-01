@@ -156,10 +156,15 @@ def test_fetch_spotify(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert lists.fetch_spotify(run) == "3 lists, 0 changed"  # nothing changed: nothing read
     assert FakeSpotify.calls == ["playlist BBB222"]  # only its snapshot (not in the account's library)
     monkeypatch.setattr(FakeSpotify, "name", "GENRE - Name AAA111")  # renamed: its snapshot stays
+    con = run.connect()
+    with con:  # the likes' old name
+        con.execute("UPDATE lists SET title = 'Liked Songs' WHERE key = 'spotify:likes:1'")
+    con.close()
     assert lists.fetch_spotify(run) == "3 lists, 0 changed"
     con = run.connect()
-    titles = dict(con.execute("SELECT key, title FROM lists WHERE key LIKE 'spotify:playlist:%'"))
-    assert titles == {"spotify:playlist:AAA111": "GENRE - Name AAA111", "spotify:playlist:BBB222": "Renamed"}
+    titles = dict(con.execute("SELECT key, title FROM lists WHERE key LIKE 'spotify:%'"))
+    renamed = {"spotify:playlist:AAA111": "GENRE - Name AAA111", "spotify:playlist:BBB222": "Renamed"}
+    assert titles == renamed | {"spotify:likes:1": "Spotify Likes"}
     con.close()
     FakeSpotify.calls = []
     monkeypatch.setattr(FakeSpotify, "liked", [song("s10", "Artist N", "Newest Song"), *FakeSpotify.liked])  # a like
@@ -357,7 +362,7 @@ def test_playlists(run: Run) -> None:
     playlists.write(con, folder)
     mine = folder / "owner"  # the owner's folder
     likes = (mine / "Spotify Liked Songs.m3u").read_text().splitlines()
-    assert likes == ["#EXTM3U", "#PLAYLIST:Liked Songs", "../../tracks/Artist A/Artist A - First Song.mp3"]
+    assert likes == ["#EXTM3U", "#PLAYLIST:Spotify Likes", "../../tracks/Artist A/Artist A - First Song.mp3"]
     assert not (mine / "spotify-BBB222.m3u").exists()  # playlist: false
     # unfollowed: its file goes, a file Echolot did not write stays
     from echolot.settings import sources
@@ -745,12 +750,12 @@ def test_navidrome_gets_each_playlist_to_its_user(run: Run) -> None:
         comments: ClassVar[dict[str, str]] = {}
 
         def playlists(self) -> list[dict]:
-            p = "/music/playlists/"
+            p, likes = "/music/playlists/", "Spotify Liked Songs.m3u"
             imported = [
                 {"id": f"i{n}", "path": p + r, "ownerId": "nd-owner", "name": titles[r]} for n, r in enumerate(others)
             ]
             return [
-                {"id": "a", "path": p + "owner/Spotify Liked Songs.m3u", "ownerId": "nd-admin", "name": "Liked Songs"},
+                {"id": "a", "path": p + "owner/" + likes, "ownerId": "nd-admin", "name": "Spotify Likes"},
                 {"id": "b", "path": p + "owner/spotify-AAA111.m3u", "ownerId": "nd-owner", "name": "Old name"},
                 {"id": "c", "path": p + "Spotify Liked Songs.m3u", "ownerId": "nd-owner"},  # the old file's
                 {"id": "d", "path": "", "ownerId": "nd-admin"},  # made in Navidrome

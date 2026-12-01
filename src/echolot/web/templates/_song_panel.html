@@ -1,10 +1,13 @@
-{# everything about a song (stats.song): in the song dialog (base.html), or on its own page (song.html) -#}
+{# everything about a song (stats.song): in the song dialog (base.html), or on its own page (song.html). `at`: the
+   part it opens at (spotify, tried), as the row's ⓘ and search line ask -#}
 {% from "_macros.html" import quality, song_link -%}
 {% from "_icons.html" import icon -%}
 {% from "_missing_tried.html" import tried -%}
 {% set service = s.key.partition(':')[0] -%}
 {% set names = (s.artists|fromjson if s.artists else [s.artist])|join(', ') -%}
-<article class="song-panel">
+{% set sp = s.spotify -%}
+{% set can = user.can('upload') -%}
+<article class="song-panel"{% if at %} data-at="{{ at }}"{% endif %}>
   <div class="song-panel-head">
     <div class="song-panel-title">
       <h{{ 1 if standalone else 2 }} id="song-panel-title">{{ s.title }}</h{{ 1 if standalone else 2 }}>
@@ -14,28 +17,46 @@
   </div>
   <div class="song-panel-state">
     {% if s.file %}{{ quality(s.quality, s.kbps) }}<span class="muted small">{{ s.file_length|mmss }} · {{ s.size|size }}</span>
-    {% else %}{{ quality('missing') }}{% if s.unavailable %}<span class="small bad-text">{{ s.unavailable }}</span>{% endif %}{% endif %}
+    {% else %}{{ quality('missing') }}{% for text, style, why in (s.tried.notes if s.tried else []) %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}{% endif %}
     {% if service in ('spotify', 'soundcloud', 'youtube') %}<span class="song-panel-link">{{ icon(service, 14) }} {{ song_link(s.key, s.play, 'Open on ' ~ (service|source) ~ ' ↗') }}</span>{% endif %}
   </div>
   <dl class="song-panel-facts">
     {% if s.file %}<dt>File</dt><dd class="small">{{ s.file }}</dd>{% endif %}
     <dt>Lists</dt>
     <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">none of yours</span>{% endfor %}</dd>
+    {% if s.same %}<dt>Same song as</dt>
+    <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file, recorded once</span></dd>{% endif %}
     {% set PLAYS = {'taken_down': 'taken down: plays nowhere', 'blocked': 'not in your country', 'gone': 'gone', 'preview': 'a 30 s preview only', 'replaced': 'plays as another release'} %}
-    {% if s.availability and s.availability.state in PLAYS %}<dt>At its source</dt><dd>{{ PLAYS[s.availability.state] }}{% if s.availability.since %} <span class="muted small">since {{ s.availability.since }}</span>{% endif %}</dd>{% endif %}
+    {% if service != 'spotify' and s.availability and s.availability.state in PLAYS %}<dt>At its source</dt><dd>{{ PLAYS[s.availability.state] }}{% if s.availability.since %} <span class="muted small">since {{ s.availability.since }}</span>{% endif %}</dd>{% endif %}
     {% if s.isrc %}<dt>ISRC</dt><dd class="small">{{ s.isrc }}</dd>{% endif %}
     {% if s.file and s.lyrics %}<dt>Lyrics</dt><dd>{{ lyric_states.get(s.lyrics.state, s.lyrics.state) }}</dd>{% endif %}
   </dl>
   {% if s.lyrics_text %}
   <details class="song-lyrics"><summary>Lyrics</summary><pre>{{ s.lyrics_text }}</pre></details>
   {% endif %}
-  {% if s.tried %}
-  <section class="song-panel-part tried"><h3>What was tried</h3>{{ tried(s.tried) }}</section>
+  {% if sp %}
+  {% set m = sp.mark %}
+  <section class="song-panel-part" id="song-part-spotify"><h3>Spotify and Mitschnitt</h3>
+    <dl class="song-panel-facts">
+      <dt>Spotify</dt>
+      <dd>{{ sp.plays }}{% if sp.plays_as %}{% set a = sp.plays_as %} <b>{{ (a.artists or [a.artist])|join(', ') }} – {{ a.title }}</b>{% if a.album and a.album != a.title %} <span class="muted small">· {{ a.album }}</span>{% endif %}{% endif %}{% if service == 'spotify' and s.availability and s.availability.since and s.availability.state != 'available' %} <span class="muted small">· since {{ s.availability.since }}</span>{% endif %}
+        {% if sp.how %}<div class="muted small">Found by {{ sp.how }}.</div>{% endif %}</dd>
+      <dt>Mitschnitt</dt>
+      <dd>{{ sp.says }}
+        {% if can and m and m.kind in ('best', 'original') %}
+        <div class="song-panel-act"><button type="button" hx-post="/songs/{{ s.key|urlencode }}/{{ 'spotify' if m.kind == 'best' else 'origin' }}-again?panel=1" hx-target="#song-panel-body" data-unmark="{{ s.key }}">{{ 'Offer again' if m.kind == 'best' else 'Search again' }}</button>
+          <span class="muted small">{{ 'In case Spotify has a better copy by now.' if m.kind == 'best' else 'In case a better copy turned up.' }}</span></div>
+        {% endif %}</dd>
+    </dl>
+  </section>
   {% endif %}
-  {% if s.events %}
+  {% if s.tried %}
+  <section class="song-panel-part tried" id="song-part-tried"><h3>What was tried</h3>{{ tried(s.tried) }}</section>
+  {% endif %}
+  {% if s.history %}
   <section class="song-panel-part"><h3>What happened</h3>
     <ul class="song-events">
-      {% for e in s.events %}<li><span class="muted small nowrap">{{ e.ts[:16]|replace('T', ' ') }}</span> <span class="pill">{{ e.action|replace('-', ' ')|sentence }}</span> <span class="small">{{ e.source|source if e.source }}</span>{% if e.reason %} <span class="muted small" title="{{ e.reason|scores }}">{{ why(e.action, e.reason) }}</span>{% endif %}</li>{% endfor %}
+      {% for h in s.history %}<li><span class="muted small nowrap">{{ h.ts[:16]|replace('T', ' ') }}</span><span><span class="pill">{{ h.word }}</span></span><span class="small">{{ h.source|source if h.source }}</span><span class="small event-what" title="{{ ((h.name ~ ': ') if h.name) ~ (h.full|scores) }}">{% if h.name %}{{ h.name }} {% endif %}<span class="muted">{{ h.note }}</span></span></li>{% endfor %}
     </ul>
   </section>
   {% endif %}

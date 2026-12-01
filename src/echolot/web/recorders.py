@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from echolot import __version__, db
 from echolot.library import filing, recording, review, spotify_links, upload
 from echolot.settings import auth, options
-from echolot.web import stats
+from echolot.web import pages, stats
 from echolot.web.common import DB, back, page
 
 router = APIRouter(include_in_schema=False)
@@ -183,6 +183,8 @@ def song_spotify_again(request: Request, con: DB, key: str) -> HTMLResponse:
     if not request.state.user.admin and key not in review.songs_of(con, request.state.user.id):
         raise HTTPException(403, "That song is on another user's lists.")
     recording.unblock(con, key)
+    if request.query_params.get("panel"):  # (asked in the song panel: it shows the song anew)
+        return pages.song_panel(request, con, key, "spotify")
     return HTMLResponse("")
 
 

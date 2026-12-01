@@ -1,3 +1,21 @@
+{# part-to-whole ring (charts.donut) with a figure in the middle; pointing at a slice (or its legend row, data-q)
+   shows that one's figure instead (overview.html) #}
+{% macro donut_chart(d, figure, caption) -%}
+<div class="donut-wrap" style="--size: {{ d.size }}px">
+  <svg class="donut" viewBox="0 0 {{ d.size }} {{ d.size }}" role="img" aria-label="{{ figure }} {{ caption }}">
+    <g transform="rotate(-90 {{ d.size / 2 }} {{ d.size / 2 }})">
+      <circle class="ring" cx="{{ d.size / 2 }}" cy="{{ d.size / 2 }}" r="{{ d.radius }}" stroke-width="{{ d.width }}"></circle>
+      {% for s in d.slices %}
+      <circle class="slice q-{{ s.key }}" data-q="{{ s.key }}" cx="{{ d.size / 2 }}" cy="{{ d.size / 2 }}" r="{{ d.radius }}" stroke-width="{{ d.width }}"
+              pathLength="100" stroke-dasharray="{{ s.dash }}" stroke-dashoffset="{{ s.offset }}"></circle>
+      {% endfor %}
+    </g>
+  </svg>
+  <div class="donut-center" aria-hidden="true" data-figure="{{ figure }}" data-caption="{{ caption }}"><b>{{ figure }}</b><span>{{ caption }}</span></div>
+</div>
+{%- endmacro %}
+
+
 {# a graph over time (charts.growth). Labels, the end point and the pointer are HTML on top, so they keep
    their shape; data-start/stop: the stretch shown, for drag-to-zoom #}
 {% macro growth_chart(g, name, caption) -%}

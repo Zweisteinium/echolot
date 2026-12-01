@@ -19,12 +19,14 @@
         <span class="muted small">At least {{ (job.minimum * 60)|span }} apart</span>{% endif %}</div>
     </div>
   {%- endmacro %}
-  {% for task, steps in tasks if not task.maintenance %}
+  {% for task, steps in tasks if task.group == 'music' %}
   <h3 class="field-group">{{ task.label }}</h3>
   <div class="fields schedule">{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}</div>
   {% endfor %}
-  <h3 class="field-group">Maintenance</h3>
-  <div class="fields schedule">{% for task, steps in tasks if task.maintenance %}{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}{% endfor %}</div>
+  {% for group, (label, _) in groups.items() %}
+  <h3 class="field-group">{{ label }}</h3>
+  <div class="fields schedule">{% for task, steps in tasks if task.group == group %}{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}{% endfor %}</div>
+  {% endfor %}
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>
 
