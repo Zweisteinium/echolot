@@ -676,6 +676,58 @@ def test_review_items_are_compared_with_your_copy_once(env, monkeypatch) -> None
     assert review.compare_open(con, paths.music) == 0  # not again
 
 
+def test_a_kept_flac_with_your_copys_audio_is_filed_as_the_upgrade(env, monkeypatch) -> None:
+    """A FLAC an upgrade keeps on its names (a probable match it does not file) says so: Very probably the song.
+    Once the comparison finds it the same audio as the song's lossy copy, that comes first, and the library job
+    files it as the upgrade on a probable match (Please confirm), the copy kept in inbox/replaced."""
+    con, paths, run = env
+    add_song(con, CAPO.key, CAPO.artist, CAPO.title, 200)
+    lossy = paths.tracks / "CAPO" / "CAPO - Run Run Run (feat. Yung Kafa & Kücük Efendi) - Remix.mp3"
+    lossy.parent.mkdir()
+    lossy.write_bytes(b"not really audio")
+    catalog.scan(con, paths.tracks)
+    with con:
+        con.execute("UPDATE files SET duration = 200, kbps = 320, quality = 'lossy-high'")
+    catalog.match_songs(con)
+    assert file_capo(con, paths, probable=False) == ("wrong-song", None)  # (an upgrade's probable match: kept)
+    [kept] = review.items(con, paths.music)["kept"]
+    assert kept.verdict[:2] == ("Very probably the song", "ok") and kept.copy_says == 1
+    monkeypatch.setattr("echolot.library.identity.compare", lambda a, b: "same audio")
+    assert review.compare_open(con, paths.music) == 1
+    [kept] = review.items(con, paths.music)["kept"]
+    assert kept.verdict[:2] == ("Same audio as your copy", "ok")
+    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    assert review.file_same_audio(run, con) == [f"{CAPO.artist} - {CAPO.title}: the same audio as your copy, upgrade"]
+    e = events(con)[-1]
+    assert (e["action"], e["matched"], e["audio"]) == ("upgrade", "probable", "the same audio as your copy")
+    assert not lossy.exists() and list(paths.music.glob("inbox/replaced/*/CAPO/*.mp3"))
+    [confirm] = review.items(con, paths.music)["filed"]
+    assert confirm.event["id"] == e["id"] and review.items(con, paths.music)["kept"] == []
+    assert review.file_same_audio(run, con) == []  # (nothing left)
+
+
+def test_review_puts_the_likely_songs_first() -> None:
+    """Songs whose likeliest download is very probably theirs come first, the rest after, each newest first."""
+
+    def item(n: int, reason: str, compared: str | None = None) -> review.Item:
+        e = {
+            "id": n,
+            "song": f"spotify:{n}",
+            "reason": reason,
+            "compared": compared,
+            "audio": "",
+            "action": "wrong-song",
+        }
+        e |= {"seconds": 200, "ext": "flac", "fake": 0, "kbps": 900, "found": "x", "file_name": "", "artist": "A"}
+        return review.Item(e | {"title": "T", "song_artists": "[]"}, "kept", Path("/x"), 200, None)
+
+    names = item(1, "title 'X': no reading has the core title")
+    likely = item(2, "probable: 'Y (Bootleg)' has the core title")
+    same = item(3, "title 'Z': no reading has the core title", "same audio")
+    order = [g.lead.event["id"] for g in review.groups([names, likely, same])]
+    assert order == [2, 3, 1] and names.verdict[0] == "Names differ" and same.verdict[0] == "Same audio as your copy"
+
+
 def test_hires_is_made_44_or_48_khz_unless_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A 96 kHz FLAC is resampled to 48 kHz, 24 bit; keep_hires leaves it."""
     f = tmp_path / "hires.flac"

@@ -4,6 +4,7 @@ decision after an undo window (library/review). Also the Missing page's close-ma
 The review permission covers downloads of the user's own songs; admins decide everyone's and may take back
 (override) other users' decisions within 30 days."""
 
+import functools
 import sqlite3
 from pathlib import Path
 from typing import Annotated
@@ -11,7 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from echolot.library import catalog, filing, review
+from echolot.library import catalog, filing, identity, review
 from echolot.settings.sources import ConfigError
 from echolot.web import stats
 from echolot.web.common import DB, back, page
@@ -108,6 +109,23 @@ def review_audio(request: Request, con: DB, event_id: int) -> FileResponse:
     if item is None:
         raise HTTPException(404, "Not up for review.")
     return FileResponse(item.file)
+
+
+@router.get("/review/{event_id}/preview")
+def review_preview(request: Request, con: DB, event_id: int) -> Response:
+    """The release's 30 s preview a download was held against (review.Item.preview), to hear beside it."""
+    _own(request, con, event_id)
+    item = review.find(con, music_dir(request), event_id)
+    clip = _clip(item.preview["isrc"]) if item is not None and item.preview else None
+    if not clip:
+        raise HTTPException(404, "No preview.")
+    return Response(clip, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
+@functools.lru_cache(maxsize=16)
+def _clip(isrc: str) -> bytes | None:
+    """A preview, fetched once per process (Deezer's address for it expires; the audio does not)."""
+    return identity.preview(isrc)
 
 
 @router.post("/review/{event_id}/override")

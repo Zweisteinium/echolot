@@ -21,6 +21,15 @@
   </div>
   {% set rest = g.items[1:] -%}
   <ol class="downloads">
+    {% if lead.preview %}<li class="download reference" data-event="preview-{{ w.id }}">
+      <button type="button" class="play" data-play="/review/{{ w.id }}/preview" title="Play the release's preview" aria-label="Play the release's preview">
+        <span class="when-paused">{{ icon('play', 16) }}</span><span class="when-playing">{{ icon('pause', 16) }}</span></button>
+      <div class="download-body">
+        <div class="download-name">The release's preview <span class="muted small">· 30 s, found by the song's ISRC · <a href="{{ lead.preview.url }}" target="_blank" rel="noopener">Deezer ↗</a></span></div>
+        <div class="seek" title="Jump to"><span class="seek-done"></span></div>
+        <div class="facts"><span class="play-time"></span></div>
+      </div>
+    </li>{% endif %}
     {% for i in g.items[:1] %}{% include "_review_download.html" %}{% endfor %}
   </ol>
   {% if rest %}

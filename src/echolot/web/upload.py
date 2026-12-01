@@ -134,13 +134,17 @@ def wish_files(request: Request, con: sqlite3.Connection, wished: dict[int, str]
     return chosen, lines
 
 
+def plays_as(con: sqlite3.Connection, key: str) -> dict | None:
+    """The release Spotify plays a song as, when it relinks it (recording.plays_as); None otherwise."""
+    row = con.execute("SELECT state, detail, plays FROM availability WHERE song_key = ?", (key,)).fetchone()
+    return recording.plays_as(row) if row else None
+
+
 def close_name(con: sqlite3.Connection, f: upload.File, song: Any) -> str:
     """The name a file filed as a close match gets unless edited, 'Artist - Title': the release Spotify plays the
     song as, when it relinks it to another artist's or title; else the file's tags or name when they name
     another song than this one; '' when nothing does (you name it)."""
-    sql = "SELECT state, detail, plays FROM availability WHERE song_key = ?"
-    row = con.execute(sql, (song["key"],)).fetchone()
-    plays = recording.plays_as(row) if row else None
+    plays = plays_as(con, song["key"])
     own = (rules.fold(song["artist"]), rules.fold(song["title"]))
     if plays and (rules.fold(plays["artist"]), rules.fold(plays["title"])) != own:
         return f"{plays['artist']} - {plays['title']}"
@@ -195,6 +199,7 @@ def upload_file(
         likely=likely,
         froms=froms,
         close=close_name(con, f, match) if match and upload.needs(match) and not f.error else None,
+        plays=plays_as(con, match["key"]) if match else None,
     )
 
 

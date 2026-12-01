@@ -6,23 +6,23 @@
 {% set goes = taken and taken.event.id != e.id and not i.decision -%}
 {% set open = not i.decision and not goes -%}
 {% set failed = card_error and error_id == e.id -%}
+{% set v_words, v_style, v_why = i.verdict -%}
+{% set explain = plainly(v_why) if v_why else '' -%}
 {% if i.kind == 'filed' -%}
-{% set note = [e.reason|replace('back in review: ', 'Back for a check: ') if e.action == 'recheck', e.audio]|select|join(' · ') -%}
 {% set HELP = {
   'ok': 'It is the song. The file stays.',
   'close': 'Another version, taken for the song under the name you give it.',
   'wrong': 'Not the song. The file goes and the song is searched again.',
 } -%}
 {% else -%}
-{% set confirm_why = 'A FLAC for a SoundCloud song, only you can tell' if (e.song or '').startswith('soundcloud:') else 'A FLAC that sounds unlike your copy' -%}
-{% set why = confirm_why if e.action == 'confirm' else e.reason if (e.reason or '').startswith('Sounds different') else ('Not the song' if e.action == 'wrong-song' else 'Another length') ~ ': ' ~ (plainly(e.reason) if e.reason else (e.seconds|mmss) ~ ', wanted ' ~ (i.length|mmss)) -%}
-{% set note = why ~ (' · ' ~ e.audio if e.audio and e.audio not in (e.reason or '') else '') -%}
 {% set HELP = {
   'accept': ('It is the song. The FLAC replaces your copy.' if e.song_file else 'It is the song. It is filed as the song.') ~ ' The other downloads go.',
   'close': 'Another version, filed under the name you give it.' ~ (' Your copy stays too.' if e.song_file else '') ~ ' The other downloads go.',
   'discard': 'Not the song. It is deleted and never taken again.',
 } -%}
 {% endif -%}
+{% set heard = e.audio|scores if e.audio and '(' in e.audio else '' -%}
+{% set folder = i.folder -%}
 <li class="download{{ ' settled' if not open }}" data-event="{{ e.id }}">
   <button type="button" class="play" data-play="/review/{{ e.id }}/audio" title="Play" aria-label="Play {{ d_title }}">
     <span class="when-paused">{{ icon('play', 16) }}</span><span class="when-playing">{{ icon('pause', 16) }}</span></button>
@@ -30,9 +30,16 @@
     <div class="download-name">{% if d_artist %}<span{% if other %} class="warn-text" title="None of the wanted song's artists"{% endif %}>{{ d_artist }}</span> – {% endif %}{{ d_title }}
       {%- if i.performance %} <span class="pill" title="The piece as the song, played by others: none of the song's performers is named, and the audio is not the release's">Another performance</span>{% endif %}</div>
     <div class="seek" title="Jump to"><span class="seek-done"></span></div>
-    <div class="facts">{{ facts(e.source, e.seconds, i.length_diff, i.quality, e.kbps, e.bytes) }}<span class="play-time"></span></div>
-    {% if note %}<div class="download-why"{% if e.reason and plainly(e.reason) != e.reason %} title="{{ e.reason|scores }}"{% endif %}>{{ note|scores }}</div>{% endif %}
-    {% if e.compared %}<div class="download-why" title="Each 5 s piece compared with the other file, aligned on its own">{{ 'Against your copy' if i.kind == 'kept' else 'Against the file it replaced' }}: {{ e.compared }}</div>{% endif %}
+    <div class="facts">{{ facts(e.source, e.seconds, i.length_diff, i.quality, e.kbps, e.bytes) }}
+      {%- if e.url and (e.url.startswith('https://www.youtube.com/') or e.url.startswith('https://soundcloud.com/')) %}<span><a href="{{ e.url }}" target="_blank" rel="noopener" title="The page it was downloaded from">{{ 'YouTube' if 'youtube' in e.url else 'SoundCloud' }} ↗</a></span>
+      {%- elif e.peer %}<span class="muted" title="{{ e.peer_path or '' }}">from {{ e.peer }}{% if folder %} · {{ folder }}{% endif %}</span>{% endif %}<span class="play-time"></span></div>
+    <div class="download-verdict"><span class="pill {{ v_style }}-pill"{% if v_why %} title="{{ v_why|scores }}"{% endif %}>{{ v_words }}</span>
+      {%- if explain and explain != v_why|lower and explain|lower not in v_words|lower %} <span class="download-why">{{ explain|scores|sentence }}</span>{% endif %}</div>
+    <div class="download-evidence small">
+      {%- if heard %}<span title="The audio against the release's 30 s preview, found by the song's ISRC">Preview: {% if i.preview %}<a href="{{ i.preview.url }}" target="_blank" rel="noopener" class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }} ↗</a>{% else %}<span class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }}</span>{% endif %}</span>
+      {%- elif e.audio %}<span>{{ e.audio }}</span>{% endif %}
+      {%- if e.compared %}<span title="Each 5 s piece compared with the other file, aligned on its own">{{ 'Your copy' if i.kind == 'kept' else 'The copy it replaced' }}: <span class="{{ ['ok', 'warn', 'bad'][i.copy_says] }}-text">{{ e.compared }}</span></span>{% endif %}
+      {%- if e.song %}<button type="button" class="link-button" hx-get="/song?key={{ e.song|urlencode }}&amp;event={{ e.id }}" hx-target="#song-panel-body" title="Everything about this download and the song">Details</button>{% endif %}</div>
     {% if open and 'close' in dict(i.choices) %}
     <div class="close-line" id="close-line-{{ e.id }}"{% if not failed %} hidden{% endif %}>
       <label for="close-name-{{ e.id }}">Files as</label>

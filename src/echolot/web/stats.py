@@ -253,6 +253,8 @@ def _history(con: Connection, key: str, uid: int | None) -> list[dict[str, Any]]
         name = (e["found"] or e["file_name"] or "") if e["action"] in REJECTED else ""
         note = why(e["action"], e["reason"]) if e["reason"] else off
         word = e["action"].replace("-", " ").capitalize()
+        if e["action"] in REJECTED and (e["reason"] or "").startswith("probable"):  # kept for you, not rejected
+            word = "Very probably"
         out.append({"ts": e["ts"], "word": word, "source": e["source"], "name": name, "note": note, "full": full})
     theirs = "" if uid is None else " AND r.user_id = ?"
     sql = (
@@ -795,9 +797,11 @@ def plainly(reason: str) -> str:
     """A download's reason for Review in plain words, its likeness kept ("(0.62)", shown as "62 % alike");
     the matcher's own words are the hover text."""
     score = m[0] if (m := re.search(r"\(\d\.\d+\)", reason)) else ""
+    probable = reason.startswith("probable: ")  # what differs: "'X (OM)' has the core title, but adds 'OM'"
     for test, said in (
         ("audio differs" in reason, f"the audio differs from the release {score}".strip()),
         ("marked wrong" in reason, "you answered No match to it before"),
+        (probable, re.sub(r"\s*\(not filed: [^)]*\)$", "", reason.removeprefix("probable: "))),
         ("probable matches need a review" in reason, "very probably the song, for you to confirm"),
         (reason.startswith(("title ", "artist ")) or "reading of tag" in reason, "its names differ"),
         ("another version" in reason or "lacks the version" in reason, "another version"),

@@ -77,7 +77,8 @@ _MIX_CUT_RE = r"[\(\[]\s*mixed\s*[\)\]]|\s+-\s+mixed\s*$"
 _NOISE = [
     r"[\(\[\{]\s*(?:free\s*(?:dl|d/l|download)|freel\s*dl|free|out\s*now|premiere|official(?:\s+(?:4k|hd))?"
     r"(?:\s+(?:audio|video|music\s+video|lyrics?\s+video|visuali[sz]er))?(?:\s+(?:4k|hd|hq))?|lyrics?\s+video"
-    r"|visuali[sz]er|lyrics?|audio|4k|hq|hd|explicit|clean|original(?:\s+(?:mix|version))?)\s*[\)\]\}]",
+    # (OM): Original Mix
+    r"|visuali[sz]er|lyrics?|audio|4k|hq|hd|explicit|clean|original(?:\s+(?:mix|version))?|om)\s*[\)\]\}]",
     # catalog numbers [HAK003]
     rf"\[\s*{_NO_VERSION}[a-z]{{2,8}}\s?-?\d{{2,5}}\s*\]",
     r"[\(\[]\s*(?:feat|ft|featuring|with)\.?\s[^\)\]]*[\)\]]",

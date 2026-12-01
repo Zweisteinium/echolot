@@ -31,6 +31,31 @@
     {% if s.isrc %}<dt>ISRC</dt><dd class="small">{{ s.isrc }}</dd>{% endif %}
     {% if s.file and s.lyrics %}<dt>Lyrics</dt><dd>{{ lyric_states.get(s.lyrics.state, s.lyrics.state) }}</dd>{% endif %}
   </dl>
+  {% if d %}{% set e = d.event %}{% set v_words, v_style, v_why = d.verdict %}{% set d_artist, d_title, d_other = d.download %}
+  <section class="song-panel-part" id="song-part-download"><h3>This download</h3>
+    <p class="download-verdict"><span class="pill {{ v_style }}-pill">{{ v_words }}</span>{% if v_why %} <span class="muted small">{{ plainly(v_why)|scores|sentence }}</span>{% endif %}</p>
+    <table class="wanted-found small">
+      <thead><tr><th></th><th>Wanted</th><th>This download</th></tr></thead>
+      <tbody>
+        <tr><th>Artist</th><td>{{ names or s.artist }}</td><td{% if d_other %} class="warn-text" title="None of the wanted song's artists"{% endif %}>{{ d_artist or '–' }}</td></tr>
+        <tr><th>Title</th><td>{{ s.title }}</td><td>{{ d_title }}</td></tr>
+        {% if e.file_name and e.file_name != d_title %}<tr><th>File name</th><td></td><td>{{ e.file_name }}</td></tr>{% endif %}
+        <tr><th>Length</th><td>{{ s.length|mmss }}</td><td>{{ e.seconds|mmss }}{% if d.length_diff %} <span class="{{ 'ok' if d.length_diff|abs <= 3 else 'warn' }}-text">({{ '%+d'|format(d.length_diff) }} s)</span>{% endif %}</td></tr>
+        <tr><th>Album</th><td>{{ s.album or '–' }}</td><td>{{ d.folder or '–' }}{% if d.folder %} <span class="muted">(its folder)</span>{% endif %}</td></tr>
+        <tr><th>Quality</th><td>{% if s.file %}your copy: {{ quality(s.quality, s.kbps) }}{% else %}missing{% endif %}</td><td>{{ quality(d.quality, e.kbps) }} <span class="muted">{{ e.bytes|size }}</span></td></tr>
+      </tbody>
+    </table>
+    <dl class="song-panel-facts">
+      <dt>From</dt><dd>{{ e.source|source }}{% if e.peer %}, user {{ e.peer }}{% endif %}{% if e.url %} · <a href="{{ e.url }}" target="_blank" rel="noopener">its page ↗</a>{% endif %}
+        {% if e.peer_path %}<div class="muted small path">{{ e.peer_path }}</div>{% endif %}</dd>
+      <dt>Came</dt><dd>{{ e.ts[:16]|replace('T', ' ') }}{% if e.tries %} <span class="muted small">· after {{ e.tries }} search{{ 'es' if e.tries != 1 }}</span>{% endif %}{% if d.kind == 'kept' %} <span class="muted small">· kept 30 days in inbox/review</span>{% endif %}</dd>
+      <dt>Preview</dt><dd>{% if e.audio %}{{ e.audio|scores|sentence }}{% if d.preview_says != 1 or '(' in e.audio %} <span class="muted small">· {{ ["the release's recording", 'unclear: neither surely the release nor surely another', 'another recording than the release'][d.preview_says] }}</span>{% endif %}{% elif not s.isrc %}<span class="muted">Not compared: the song has no ISRC.</span>{% elif not d.preview %}<span class="muted">Not compared: Deezer has no preview of the song's ISRC, or one of another length.</span>{% else %}<span class="muted">Not compared.</span>{% endif %}
+        {% if d.preview %} · <a href="{{ d.preview.url }}" target="_blank" rel="noopener" title="The release Echolot compares with, found by the song's ISRC">on Deezer ↗</a>{% endif %}</dd>
+      <dt>{{ 'Your copy' if d.kind == 'kept' else 'Copy it replaced' }}</dt><dd>{% if e.compared %}{{ e.compared|sentence }} <span class="muted small">· each 5 s piece held against the other file, aligned on its own</span>{% elif e.compared is none and (e.song_file or d.kind == 'filed') %}<span class="muted">Not compared yet: the library job does it.</span>{% else %}<span class="muted">Nothing to compare with.</span>{% endif %}</dd>
+      {% if e.reason %}<dt>Matcher</dt><dd class="small">{{ e.reason|scores }}</dd>{% endif %}
+    </dl>
+  </section>
+  {% endif %}
   {% if s.lyrics_text %}
   <details class="song-lyrics"><summary>Lyrics</summary><pre>{{ s.lyrics_text }}</pre></details>
   {% endif %}

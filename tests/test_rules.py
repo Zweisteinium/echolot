@@ -362,6 +362,14 @@ def test_named() -> None:
     assert rules.named("Vegas (Brazil)", "Vegas - Mandala") and rules.named("Above & Beyond", "Above & Beyond - Sun")
 
 
+def test_om_is_the_original_mix() -> None:
+    """ "(OM)" on DJ-pool and bootleg compilations is the Original Mix: the song as released."""
+    tags = (["Technikal & Djay D"], "Wizards Of The Sonic (OM)")
+    name, folders = "10 - Technikal & Djay D - Wizards Of The Sonic (OM)", ("Total Bootlegs Volume 3",)
+    verdict = rules.identify("Technikal", "Wizards Of The Sonic", *tags, name, folders, 438, 438, 3, [])
+    assert verdict == ("exact", "tags") and rules.title_key("Song (OM Remix)") == "song om remix"
+
+
 def test_own_artist_credit_is_the_song_for_review() -> None:
     """High Tekk's "Song - HIGH TEKK REMIX" is the plain song: accepted, probable (Review). Another remixer,
     the artist's VIP or a requested version stay apart."""

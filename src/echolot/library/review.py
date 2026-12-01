@@ -115,16 +115,80 @@ class Item:
         return catalog.Entry(f"-/-.{e['ext'] or ''}", 0, e["kbps"] or 0, bool(e["fake"])).quality
 
     @property
+    def folder(self) -> str:
+        """The folder a Soulseek download was in at its peer (often the album: "Total Bootlegs Volume 3")."""
+        parts = re.split(r"[/\\]", self.event["peer_path"] or "")
+        return parts[-2] if len(parts) > 1 else ""
+
+    @property
+    def copy_says(self) -> int:
+        """What the comparison with your copy says (compare_open): 0 the same audio, 1 nothing or a likeness, 2
+        another version."""
+        compared = self.event["compared"] or ""
+        return 0 if compared.startswith(SAME_AUDIO) else 2 if compared.startswith("another version") else 1
+
+    @property
+    def preview_says(self) -> int:
+        """What the release's preview says (identity.check, e.audio): 0 its audio (or its ISRC tag), 1 unclear or
+        not heard, 2 other audio."""
+        audio_ = self.event["audio"] or ""
+        return 0 if "of the release" in audio_ or audio_.startswith("ISRC") else 2 if "differs" in audio_ else 1
+
+    @property
+    def preview(self) -> dict | None:
+        """The release's preview the download was held against (identity.reference: the Deezer release under the
+        song's ISRC, when it is as long as the song): its Deezer page; None when there is none."""
+        e = self.event
+        off = abs(e["ref_duration"] - self.length) if self.length and e["ref_duration"] else 0
+        near = off <= identity.REF_LENGTH
+        if not e["ref_id"] or not e["ref_heard"] or not near:
+            return None
+        return {"url": f"https://www.deezer.com/track/{e['ref_id']}", "isrc": e["song_isrc"]}
+
+    @property
+    def verdict(self) -> tuple[str, str, str]:
+        """(words, style, why) of the download's badge: what its evidence says, strongest first. The same audio
+        as your copy, then the release's preview, then the names (a probable match the rules keep for you, a
+        reject by its names or length). `why`: the matcher's words for a verdict by names ('' for one by audio,
+        whose evidence the card shows beside it)."""
+        e, reason = self.event, self.event["reason"] or ""
+        if self.copy_says == 0:
+            words = "Same audio as your copy" if self.kind == "kept" else "Same audio as the copy it replaced"
+            return words, "ok", ""  # (the evidence line says it: Your copy: same audio)
+        if reason.startswith(recording.DIFFERENT):
+            return "Sounds different", "bad", reason
+        if e["action"] == "mismatch":  # (before the preview: its 30 s are in an extended mix too)
+            return "Another length", "warn", reason or f"{round(e['seconds'] or 0)} s, wanted {round(self.length)} s"
+        if self.preview_says == 0:  # (the evidence line has its score)
+            return "The release's audio", "ok", ""
+        if self.preview_says == 2:
+            return "Unlike the release", "bad", ""
+        if e["action"] == "confirm":
+            soundcloud = (e["song"] or "").startswith("soundcloud:")
+            return (
+                "Only you can tell",
+                "warn",
+                "A FLAC for a SoundCloud song" if soundcloud else "A FLAC unlike your copy",
+            )
+        if e["action"] == "recheck":
+            return "Back for a check", "warn", reason.removeprefix("back in review: ")
+        if "only you can tell" in (e["audio"] or ""):  # (recording.DOUBT, recording.found)
+            return "Only you can tell", "warn", e["audio"]
+        if self.kind == "filed" or reason.startswith("probable"):
+            return "Very probably the song", "ok", reason or e["audio"] or ""
+        return "Names differ", "warn", reason
+
+    @property
     def likelihood(self) -> tuple:
-        """Sort key, likeliest first: the audio check (the release's audio, unclear or unchecked, other audio),
-        the artist named, named as the song (only another length) before another title, the length within
-        3 s, how far off, genuine lossless, bitrate."""
+        """Sort key, likeliest first: the comparison with your copy (the same audio first, another version
+        last), the audio check (the release's audio, unclear or unchecked, other audio), the artist named, named
+        as the song (only another length) before another title, the length within 3 s, how far off, genuine
+        lossless, bitrate."""
         e, diff = self.event, abs(self.length_diff) if self.length_diff is not None else 10**6
-        audio_ = e["audio"] or ""
-        heard = 0 if "of the release" in audio_ or audio_.startswith("ISRC") else 2 if "differs" in audio_ else 1
+        heard = self.preview_says
         lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
-        named = e["action"] != "wrong-song"
-        return heard, self.download[2], not named, diff > 3, diff, not lossless, -(e["kbps"] or 0)
+        named = e["action"] != "wrong-song" or (e["reason"] or "").startswith("probable")
+        return self.copy_says, heard, self.download[2], not named, diff > 3, diff, not lossless, -(e["kbps"] or 0)
 
     @property
     def choices(self) -> list[tuple[str, str]]:
@@ -225,9 +289,11 @@ def items(
     one, args = (" AND e.song = ?", (KEPT + "%", rules.norm_key(key))) if key else ("", (KEPT + "%",))
     rows = con.execute(
         "SELECT e.*, s.length AS wanted_length, s.file AS song_file, s.artists AS song_artists, "
-        f"{db.play_url()} AS song_url, "
+        f"{db.play_url()} AS song_url, s.album AS song_album, s.isrc AS song_isrc, "
+        "rf.deezer_id AS ref_id, rf.duration AS ref_duration, rf.fingerprint IS NOT NULL AS ref_heard, "
         "f.quality AS song_quality, f.kbps AS song_kbps FROM events e LEFT JOIN songs s ON s.key = e.song "
-        f"LEFT JOIN files f ON f.path = s.file WHERE ((e.action IN {FILED} AND e.matched = 'probable') "
+        "LEFT JOIN files f ON f.path = s.file LEFT JOIN refs rf ON rf.isrc = s.isrc "
+        f"WHERE ((e.action IN {FILED} AND e.matched = 'probable') "
         f"OR (e.action IN ('wrong-song', 'mismatch', 'confirm') AND e.path LIKE ?)){one} ORDER BY e.id DESC",
         args,
     ).fetchall()
@@ -296,11 +362,13 @@ class Group:
 
 
 def groups(found: list[Item]) -> list[Group]:
-    """The items by wanted song, in the order of each song's newest item."""
+    """The items by wanted song: those whose likeliest download is very probably it first (Item.verdict), each
+    in the order of its newest item."""
     by_song: dict[str, list[Item]] = {}
     for i in found:
         by_song.setdefault(i.event["song"] or f"event {i.event['id']}", []).append(i)
-    return [Group(sorted(rows, key=lambda i: i.likelihood)) for rows in by_song.values()]
+    out = [Group(sorted(rows, key=lambda i: i.likelihood)) for rows in by_song.values()]
+    return sorted(out, key=lambda g: g.lead.verdict[1] != "ok")  # the likely songs first (stable: newest first)
 
 
 def partner(con: sqlite3.Connection, e: sqlite3.Row, music_dir: Path) -> Path | None:
@@ -332,6 +400,33 @@ def compare_open(con: sqlite3.Connection, music_dir: Path, limit: int = 4) -> in
         with con:
             con.execute("UPDATE events SET compared = ? WHERE id = ?", (hint, i.event["id"]))
     return len(todo)
+
+
+SAME_AUDIO = "same audio"  # identity.compare's words for a download that is your copy's audio
+
+
+def file_same_audio(run: "Run", con: sqlite3.Connection) -> list[str]:
+    """Kept downloads that are genuine lossless and, by their comparison (compare_open), the same audio as the
+    song's lossy copy: your song in better quality, whatever their names. Filed as the upgrade they are, on a
+    probable match (Please confirm), the copy kept 30 days in inbox/replaced (as acquire does at download)."""
+    from echolot.jobs.acquire import finish
+
+    done = []
+    for i in items(con, run.paths.music)["kept"]:
+        e = i.event
+        if i.decision or not (e["compared"] or "").startswith(SAME_AUDIO) or not e["song_file"] or not upgrade(e):
+            continue
+        song = con.execute("SELECT * FROM songs WHERE key = ?", (rules.norm_key(e["song"]),)).fetchone()
+        if song is None:
+            continue
+        want, heard = Want.of(song), identity.Evidence("", "the same audio as your copy")
+        info = {"match": "probable", "heard": heard, "url": e["url"] or "", "replaces": e["song_file"]}
+        name = e["found"] or e["file_name"] or ""
+        action, dest = filing.file_into(con, run.paths, i.file, want, e["source"] or "", file_name=name, **info)
+        if dest and action in ("new", "upgrade"):
+            finish(run, con, dest, want)
+            done.append(f"{song['artist']} - {song['title']}: the same audio as your copy, {action}")
+    return done
 
 
 def find_group(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Group | None:

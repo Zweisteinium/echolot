@@ -143,7 +143,7 @@ def _row(request: Request, con: DB, batch: str, f: upload.File, names: songs.Nam
     checks = upload.release_checks(found.release) if found and found.release else []
     for t in twins:
         what = f"{t.path}: three 30 s pieces of the shorter file held against the longer one"
-        checks.append(("Yours", what, upload.graded(t.fingerprint, t.waveform, t.path.rpartition("/")[2]), ""))
+        checks.append(("Yours", what, upload.graded(t.fingerprint, t.waveform, t.path.rpartition("/")[2]), "", ""))
     context = {"f": f, "names": n, "labels": labels, "checks": checks, "choices": choices, "likely": likely}
     return page(request, "_unreleased_row.html", batch=batch, **context)
 

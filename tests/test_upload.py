@@ -221,13 +221,15 @@ def test_labels_against_your_copy() -> None:
 def test_the_audio_check_by_reference() -> None:
     song = {"isrc": "", "file": "a/b.m4a", "close_match": 0}
     preview, mine = upload.checks(upload.Fit(0, None, None, 0.97, 0.75), song)
-    assert preview[0] == "Preview" and preview[2:] == ([None, None], "the song has no ISRC")
+    assert preview[0] == "Preview" and preview[2:] == ([None, None], "the song has no ISRC", "")
     assert mine[0] == "Your copy" and mine[3] == ""
     assert [(text, grade) for text, grade, _ in mine[2]] == [("97 %", "ok"), ("75 %", "warn")]
     assert mine[2][1][2] == "Waveform against your copy: another master or mix"
     (only,) = upload.checks(upload.Fit(0, 0.62, None), song | {"isrc": "X", "file": None})  # a missing song
     assert only[2][0][:2] == ("62 %", "bad") and only[2][1] is None and only[3] == ""
     assert upload.checks(upload.Fit(0), song | {"isrc": "X"})[1][3] == "not readable"
+    held = upload.checks(upload.Fit(0, preview_id=2132712637), song | {"isrc": "X"})[0]  # a preview, no scores
+    assert held[3:] == ("file not comparable", "https://www.deezer.com/track/2132712637")
     assert upload.checks(None, song) == []
 
 
@@ -353,6 +355,7 @@ def test_an_upload_filed_as_a_close_match(settings: Settings, login: Callable[..
     one = [("files", ("Artist C - Gone Song.flac", (AUDIO / "silence.flac").read_bytes(), "audio/flac"))]
     html = post_files(client, one)
     assert "data-close-match" in html and 'name="close_1" value="moo - Gone Song"' in html
+    assert 'Spotify plays it as <a href="https://open.spotify.com/track/s3b"' in html and ">moo – Gone Song</a>" in html
     batch = batch_of(html)
     taken = settings.library_dir / "Artist A" / "Artist A - First Song.mp3"  # (the fixture's)
     r = client.post(

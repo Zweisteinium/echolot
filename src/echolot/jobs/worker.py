@@ -120,6 +120,8 @@ def upkeep(run: Run) -> str:
             parts.append(f"review: {'; '.join(applied)}")
         if compared := review.compare_open(con, run.paths.music):
             parts.append(f"{compared} review items compared with your copy")
+        if same := review.file_same_audio(run, con):
+            parts.append(f"review: {'; '.join(same)}")
         if merged := recordings.merge_edits(con, run.paths):
             parts.append(f"other edits: {'; '.join(merged)}")
         parts.append(f"{scanned}; {catalog.match_songs(con)}")

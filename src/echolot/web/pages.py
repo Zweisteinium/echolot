@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from echolot.library import catalog, filing, history, origin, recording, unreleased
+from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
 from echolot.settings import options
 from echolot.web import cache, charts, discogs, stats
 from echolot.web.common import DB, back, page
@@ -188,31 +188,33 @@ def missing(
     return page(request, "missing.html", nav="missing", songs=songs, counts=counts, **extra)
 
 
-PARTS = ("spotify", "tried")  # a song panel's parts it can open at (?at=)
+PARTS = ("spotify", "tried", "download")  # a song panel's parts it can open at (?at=)
 
 
 @router.get("/song", response_class=HTMLResponse)
-def song_page(request: Request, con: DB, key: str, at: str = "") -> HTMLResponse:
+def song_page(request: Request, con: DB, key: str, at: str = "", event: int | None = None) -> HTMLResponse:
     """Everything about a song: its panel (htmx, in the song dialog; `at`: opened at that part), else a page of
-    its own."""
+    its own. `event`: a download of it up for review, told in full first (This download)."""
     if request.headers.get("hx-request"):
-        return song_panel(request, con, key, at)
-    return page(request, "song.html", nav="library", **_song(request, con, key))
+        return song_panel(request, con, key, at or ("download" if event else ""), event)
+    return page(request, "song.html", nav="library", **_song(request, con, key, event))
 
 
-def song_panel(request: Request, con: DB, key: str, at: str = "") -> HTMLResponse:
+def song_panel(request: Request, con: DB, key: str, at: str = "", event: int | None = None) -> HTMLResponse:
     """A song's panel for the song dialog (also after a change made in it)."""
-    return page(request, "_song_panel.html", at=at if at in PARTS else "", **_song(request, con, key))
+    return page(request, "_song_panel.html", at=at if at in PARTS else "", **_song(request, con, key, event))
 
 
-def _song(request: Request, con: DB, key: str) -> dict[str, Any]:
+def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict[str, Any]:
     library = request.app.state.settings.library_dir
     paths = filing.Paths(library.parent) if library else None
     user = request.state.user
     s = stats.song(con, key, stats.scope(user), paths, user.id)
     if s is None:
         raise HTTPException(404, "Not a song of yours.")
-    return {"s": s, "lyric_states": stats.LYRICS_STATES}
+    item = review.find(con, paths.music, event) if event is not None and paths else None
+    download = item if item is not None and rules.norm_key(item.event["song"]) == s["key"] else None
+    return {"s": s, "lyric_states": stats.LYRICS_STATES, "d": download}
 
 
 @router.get("/buy", response_class=HTMLResponse)

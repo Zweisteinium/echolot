@@ -610,6 +610,52 @@ def test_review(client: TestClient, settings: Settings) -> None:
     con.close()
 
 
+def test_a_review_card_tells_its_evidence_and_details_tell_all(
+    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kept download says what its evidence says: a probable match by what differs in its names, the
+    Soulseek user and folder it came from, the preview it was held against (its Deezer page, and to hear beside
+    it). Details opens the song panel at This download: wanted and found side by side, every check."""
+    music = settings.library_dir.parent
+    kept = music / "inbox" / "review" / "2026-11-27" / "Artist C - Gone Song [soulseek].flac"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"audio")
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("UPDATE songs SET isrc = 'GBTST2600003' WHERE key = 'spotify:s3'")
+        con.execute("INSERT INTO refs VALUES ('GBTST2600003', 2132712637, 181, x'00', 0)")  # its preview on Deezer
+    reason = "probable: 'Gone Song (Bootleg)' has the core title, but adds 'Bootleg'; length within 3 s "
+    reason += "(not filed: soulseek probable matches need a review)"
+    info = {"song": "spotify:s3", "artist": "Artist C", "title": "Gone Song", "source": "soulseek"}
+    info |= {"found": "Gone Song (Bootleg)", "reason": reason, "audio": "audio unclear (0.75)", "peer": "sw123"}
+    info["peer_path"] = "@@x\\soulseek downloads\\Total Bootlegs Volume 3\\10 - Gone Song (Bootleg).flac"
+    filing.event(con, Paths(music), "wrong-song", kept, **info)
+    event = con.execute("SELECT max(id) FROM events").fetchone()[0]
+    con.close()
+    html = client.get("/review").text
+    card = html.split('id="song-spotify-s3"')[1].split("</article>")[0]
+    assert '<span class="pill ok-pill"' in card and ">Very probably the song</span>" in card
+    assert "&#39;Gone Song (Bootleg)&#39; has the core title, but adds &#39;Bootleg&#39;; length within 3 s" in card
+    assert "Not the song:" not in card and "from sw123 · Total Bootlegs Volume 3" in card
+    preview = '<a href="https://www.deezer.com/track/2132712637" target="_blank" rel="noopener" class="warn-text">'
+    assert "Preview: " + preview + "audio unclear (75 % alike) ↗</a>" in card
+    assert f'data-play="/review/{event}/preview"' in card and 'class="download reference"' in card
+    monkeypatch.setattr(
+        "echolot.library.identity.preview", lambda isrc: b"ID3 preview" if isrc == "GBTST2600003" else None
+    )
+    assert client.get(f"/review/{event}/preview").content == b"ID3 preview"
+    details = f'hx-get="/song?key=spotify%3As3&amp;event={event}" hx-target="#song-panel-body"'
+    assert details in card
+    panel = client.get("/song", params={"key": "spotify:s3", "event": event}, headers={"HX-Request": "true"}).text
+    assert 'data-at="download"' in panel and 'id="song-part-download"' in panel
+    part = panel.split('id="song-part-download"')[1].split("</section>")[0]
+    assert "<th>Wanted</th><th>This download</th>" in part and "Total Bootlegs Volume 3" in part
+    assert "user sw123" in part and "audio unclear (75 % alike)" in part.lower() and "on Deezer ↗" in part
+    assert "soulseek probable matches need a review" in part  # the matcher's own words
+    other = client.get("/song", params={"key": "spotify:s1", "event": event}, headers={"HX-Request": "true"}).text
+    assert 'id="song-part-download"' not in other  # not that song's download
+
+
 def test_every_close_match_button_is_wired(client: TestClient, settings: Settings) -> None:
     """Every data-close-line points at a line whose input and button submit a decision=close form."""
     two_kept_downloads(settings)

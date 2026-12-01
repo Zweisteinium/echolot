@@ -1071,6 +1071,21 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .download-body { display: grid; gap: 0.2rem; min-width: 0; }
 .download-name { font-weight: 500; overflow-wrap: anywhere; }
 .download-why { font-size: var(--fs-sm); color: var(--muted); }
+/* the verdict (review.Item.verdict) and its evidence: the preview, your copy, Details */
+.download-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
+.download-evidence { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.9rem; color: var(--muted); }
+.download-evidence a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.download-evidence a:not([class]) { color: inherit; }
+.download-evidence .link-button { font-size: var(--fs-sm); }
+/* the release's preview above a card's downloads, to hear beside them */
+.download.reference .download-name { font-weight: 400; color: var(--muted); }
+/* the song panel's This download: wanted and found side by side */
+.wanted-found { width: 100%; border-collapse: collapse; margin: 0.4rem 0 0.6rem; table-layout: fixed; }
+.wanted-found th, .wanted-found td { text-align: left; vertical-align: top; padding: 0.2rem 0.5rem 0.2rem 0; overflow-wrap: anywhere; }
+.wanted-found thead th { color: var(--muted); font-weight: 500; }
+.wanted-found tbody th { color: var(--muted); font-weight: 400; width: 5.5rem; }
+.song-panel-facts .path { overflow-wrap: anywhere; }
+.download.reference .download-name a { color: inherit; }
 /* Review: the player's volume */
 .volume { display: inline-flex; align-items: center; gap: 0.35rem; }
 .volume input[type="range"] { width: 7.5rem; height: 4px; margin: 0; border-radius: 2px; cursor: pointer; -webkit-appearance: none; appearance: none;

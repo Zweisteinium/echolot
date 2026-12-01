@@ -78,7 +78,7 @@
   // and N answer it (Perfect, Close, No match). A first press only marks one, so a key never answers a download
   // that was not marked on screen. After an answer the mark goes on with the next open one.
   (() => {
-    const open = () => [...document.querySelectorAll(".download:not(.settled)")].filter((r) => !r.closest("details:not([open])"));
+    const open = () => [...document.querySelectorAll(".download:not(.settled):not(.reference)")].filter((r) => !r.closest("details:not([open])"));
     const KEYS = ["j", "k", "p", "c", "n", " "];
     let at = null, place = 0, answered = false;
     const mark = (row) => {

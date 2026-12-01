@@ -244,9 +244,9 @@ class Fetcher:
             try:
                 heard = identity.check(con, want.isrc, prepared.path, bool(rules.mix_cut(want.title)), want.length)
                 confirm = self.purpose == "upgrade" and want.key.startswith("soundcloud:")
-                same = _same_audio(self.run, con, want, prepared) if confirm else None
+                same = _same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
                 upgrading = self.purpose == "upgrade" and not confirm
-                unlike = upgrading and _unlike_copy(self.run, con, want, prepared, heard)
+                unlike = upgrading and not same and _unlike_copy(self.run, con, want, prepared, heard)
                 if unlike:  # the names say it is the song, the audio does not agree with the copy: you tell
                     heard = identity.Evidence(heard.verdict, " · ".join(x for x in (heard.detail, unlike) if x))
                 action, dest = filing.file_into(
@@ -532,8 +532,9 @@ def _in_library(run: "Run", want: Want, index: recordings.Index) -> Outcome | No
 
 
 def _same_audio(run: "Run", con: sqlite3.Connection, want: Want, prepared: audio.Prepared) -> tuple[str, str] | None:
-    """(library file, detail) when a FLAC for a SoundCloud song is the audio of the song's lossy file in
-    another codec (identity.same_master): no review needed for that, only for other names."""
+    """(library file, detail) when a FLAC upgrade is the audio of the song's lossy file in another codec
+    (identity.same_master): your song, so names that differ make it a probable match filed for Review (Please
+    confirm), never a reject (Technikal - Wizards Of The Sonic (OM) waited as one)."""
     row = con.execute("SELECT file FROM songs WHERE key = ?", (want.key,)).fetchone()
     if prepared.fake or not row or not row[0]:
         return None

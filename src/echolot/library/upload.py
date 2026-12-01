@@ -66,6 +66,7 @@ class Fit:
     waveform: float | None = None
     copy_fingerprint: float | None = None
     copy_waveform: float | None = None
+    preview_id: int | None = None  # the Deezer track of the preview it was held against (fit)
 
 
 def folder(paths: Paths, batch: str) -> Path:
@@ -439,6 +440,8 @@ def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path
     out = Fit(diff)
     isrc = song["isrc"] or ""
     ref = identity.reference(con, isrc, song["length"] or 0) if isrc else None
+    if ref is not None and (row := con.execute("SELECT deezer_id FROM refs WHERE isrc = ?", (isrc,)).fetchone()):
+        out.preview_id = row[0]
     cand = identity.fingerprint(f.path) if ref is not None else None
     if ref is not None and cand is not None and len(cand):
         out.fingerprint = round(identity.similarity(ref, cand), 2)
@@ -455,17 +458,23 @@ def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path
 Score = tuple[str, str, str] | None  # (text, ok|warn|bad, what it says); None: not known
 
 
-def checks(fit: Fit | None, song: sqlite3.Row | None) -> list[tuple[str, str, list[Score], str]]:
-    """The audio check for the dialog, a row per reference (the release's preview; your copy, if the song has
-    one): (name, what it is, [fingerprint, waveform], why it has neither)."""
+Check = tuple[str, str, list[Score], str, str]  # (name, what it is, [fingerprint, waveform], why neither, its page)
+
+
+def checks(fit: Fit | None, song: sqlite3.Row | None) -> list[Check]:
+    """The audio check for the dialog, a row per reference (the release's preview, with its Deezer page; your
+    copy, if the song has one): (name, what it is, [fingerprint, waveform], why it has neither, its page)."""
     if fit is None or song is None:
         return []
     what = "The release's 30 s preview on Deezer, found by the song's ISRC"
-    rows = [("Preview", what, graded(fit.fingerprint, fit.waveform, "the release's preview"), _no_preview(song))]
+    page = f"https://www.deezer.com/track/{fit.preview_id}" if fit.preview_id else ""
+    scores = graded(fit.fingerprint, fit.waveform, "the release's preview")
+    rows = [("Preview", what, scores, "file not comparable" if page else _no_preview(song), page)]
     if not needs(song):
         what = "Your copy in the library: three 30 s pieces of it, each held against the file as the preview is"
-        rows.append(("Your copy", what, graded(fit.copy_fingerprint, fit.copy_waveform, "your copy"), "not readable"))
-    return [(name, what, scores, "" if any(scores) else none) for name, what, scores, none in rows]
+        scores = graded(fit.copy_fingerprint, fit.copy_waveform, "your copy")
+        rows.append(("Your copy", what, scores, "not readable", ""))
+    return [(name, what, scores, "" if any(scores) else none, page) for name, what, scores, none, page in rows]
 
 
 def graded(fp: float | None, wave: float | None, against: str) -> list[Score]:
@@ -485,11 +494,12 @@ def _no_preview(song: sqlite3.Row) -> str:
     return "Deezer has none" if song["isrc"] else "the song has no ISRC"
 
 
-def release_checks(found: Release) -> list[tuple[str, str, list[Score], str]]:
-    """The release check for the dialog, as checks shows it: the release's preview."""
+def release_checks(found: Release) -> list[Check]:
+    """The release check for the dialog, as checks shows it: the release's preview, with its Deezer page."""
     what = f"The 30 s preview of {found.result.artist} – {found.result.title}"
     scores = graded(found.fit.fingerprint, found.fit.waveform, "the release's preview")
-    return [("Preview", what, scores, "" if any(scores) else "no preview")]
+    page = next((h.url for h in found.result.sources if h.source == "deezer" and h.url), "")
+    return [("Preview", what, scores, "" if any(scores) else "no preview", page)]
 
 
 def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None = None) -> list[tuple[str, str, str]]:
