@@ -881,6 +881,79 @@ def test_the_lists_own_track_is_the_song(settings: Settings) -> None:
     )
 
 
+def test_like_your_copy_outweighs_a_preview_unlike_both() -> None:
+    """A file that sounds like your copy is the song though the release's preview is unlike both: Deezer's
+    release under the ISRC is another (Metallica's is a brass band's cover). The upload dialog says so."""
+    fit = upload.Fit(0, 0.57, 0.04, 0.95, 0.9)
+    assert upload.different(fit) == "" and upload.like_copy(fit)
+    assert upload.recorded_different(fit, False, True) == (
+        "",
+        "it sounds like your copy, though not like the release's preview (fingerprint 0.57, waveform 0.04)",
+    )
+    unlike = upload.Fit(0, 0.57, 0.04, 0.6, 0.1)  # unlike your copy too: another recording
+    assert upload.recorded_different(unlike, False, True)[0].startswith("another recording than the release's")
+    song = {"length": 200, "file": "A/A - B.flac", "close_match": 0, "isrc": "X", "quality": "lossy-high", "kbps": 320}
+    f = upload.File(1, "B.flac", Path("/x/B.flac"), 200, 900, "lossless")
+    labels = upload.labels(f, song, fit, upload.Copy(True, "genuine lossless"))
+    assert ("Unlike the preview", "warn") in [label[:2] for label in labels]
+
+
+def test_a_relink_with_the_songs_title_that_sounds_different_waits_in_review(
+    app: FastAPI, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing song Spotify plays as a release with its title and length (another artist's copy) whose
+    recording sounds unlike the release's preview is kept for Review (Worth a look), not thrown away, named as
+    Spotify plays it; accepted, it is the song and Spotify's block goes. Another title is rejected as before."""
+    settings = app.state.settings
+    paths = filing.Paths(settings.library_dir.parent)
+    plays = {"key": "spotify:s3b", "artist": "moo", "artists": ["moo", "Maiz Fahim"], "album": "Nasheeds"}
+    plays |= {"title": "Gone Song", "length": 181, "isrc": "QZP7F2234908"}
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("UPDATE songs SET unavailable = NULL, isrc = 'SE5XG2306812', length = 180 WHERE key = 'spotify:s3'")
+        replaced = "INSERT INTO availability VALUES ('spotify:s3', 'replaced', '', 'x', 'spotify:s3b', NULL, ?)"
+        con.execute(replaced, (json.dumps(plays),))
+    assert recording.alike(con, "spotify:s3", "spotify:track:s3b") == "moo - Gone Song"
+    assert recording.alike(con, "spotify:s3", "spotify:track:s3c") == ""  # not the release it plays
+
+    def prepare(path: Path, keep_hires: bool = False) -> audio.Prepared:  # (no ffmpeg)
+        return audio.Prepared(path, False, {"verdict": "ok"})
+
+    monkeypatch.setattr(audio, "prepare", prepare)
+    monkeypatch.setattr(upload, "fit", lambda con, f, song, tracks: upload.Fit(1, 0.57, 0.03))  # unlike the preview
+    owner = login(app)
+    device = as_device(app, connect(owner, app))
+    owner.post("/recordings", data={"recorder": 1, "below": "missing", "list": "spotify:likes:1"})
+    item = poll(device)["item"]
+    assert (item["key"], item["uri"]) == ("spotify:s3", "spotify:track:s3b")
+    flac = {"file": ("rec.flac", (Path(__file__).parent / "fixtures/audio/silence.flac").read_bytes(), "audio/flac")}
+    body = device.post(f"/api/recorder/items/{item['id']}/file", files=flac).json()
+    said = "(Spotify plays it as moo – Gone Song), waits in Review"
+    assert body["result"] == "rejected" and body["detail"].endswith(said)
+    [kept] = review.items(con, paths.music, 1)["kept"]
+    e = kept.event
+    kept_as = ("spotify:s3", "mitschnitt", "mismatch", "moo - Gone Song")
+    assert (e["song"], e["source"], e["action"], e["found"]) == kept_as
+    assert kept.close_name == "moo - Gone Song" and e["path"].startswith(review.KEPT)
+    assert "Sounds different: another recording than the release" in owner.get("/review").text
+    assert recording.blocks(con)["spotify:s3"]["reason"] == "other"  # not recorded again meanwhile
+    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    review.decide(con, paths.music, e["id"], "accept")
+    with con:
+        con.execute("UPDATE review_decisions SET decided = '2000-01-01T00:00:00'")
+    line = review.apply_due(SimpleNamespace(paths=paths), con)[-1]
+    assert ": new " in line and (paths.tracks / line.rsplit(": new ", 1)[1]).is_file()  # filed as the song
+    assert "spotify:s3" not in recording.blocks(con)  # it is the song: Spotify's is no other recording
+    with con:  # another title: another version, rejected
+        con.execute("UPDATE songs SET file = NULL WHERE key = 'spotify:s3'")
+        con.execute("UPDATE availability SET plays = ?", (json.dumps(plays | {"title": "Gone Song (Remix)"}),))
+    con.close()
+    owner.post("/recordings", data={"recorder": 1, "below": "missing", "list": "spotify:likes:1"})
+    item = poll(device)["item"]
+    body = device.post(f"/api/recorder/items/{item['id']}/file", files=flac).json()
+    assert body["result"] == "rejected" and not body["detail"].endswith("waits in Review")
+
+
 def test_songs_played_as_another_song_are_offered_again(app: FastAPI, login: Callable[..., TestClient]) -> None:
     """The Record dialog lists the songs left out as played as another song lately; Offer again makes them
     recordable again (the app's glitch), until Spotify plays another song for one again."""

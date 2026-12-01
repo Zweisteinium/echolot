@@ -178,7 +178,9 @@ def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | Non
     else:
         plays = "No release of it plays here."
     linked = bool(own or link["track_id"])
-    mark = None
+    sid = (plays_as or {}).get("key", "").removeprefix("spotify:") if own else (link["track_id"] or "")
+    plays_url = f"https://open.spotify.com/track/{sid}" if plays_as and sid else ""
+    mark, compared = None, None
     if not linked:
         says = "Nothing to record."
     elif row["file"] and not row["close_match"] and row["quality"] == "lossless":
@@ -188,7 +190,29 @@ def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | Non
         if why := origin.marks(con, [key]).get(key):
             mark = recording.Mark("original", why)
         says = _says(con, key, mark, bool(row["file"]))
-    return {"plays": plays, "plays_as": plays_as, "how": how, "says": says, "mark": mark}
+        if mark is not None and mark.kind == "best" and (b := recording.blocks(con).get(key)) is not None:
+            compared = _compared(con, row["isrc"] or (plays_as or {}).get("isrc"), b["detail"])  # (as web/recorders)
+    out = {"plays": plays, "plays_as": plays_as, "plays_url": plays_url, "how": how, "says": says, "mark": mark}
+    return out | {"compared": compared}
+
+
+_AGAINST = re.compile(r"another recording than (the release's|your copy) \(([^)]+)\)")
+
+
+def _compared(con: Connection, isrc: str | None, detail: str | None) -> dict[str, str] | None:
+    """What a recording that sounded different was held against (upload.different's words in its block): the
+    release's preview, with its Deezer page (found by the ISRC, identity.reference), or your copy; and the
+    scores. None when the block says nothing of it."""
+    if (m := _AGAINST.search(detail or "")) is None:
+        return None
+    ref = con.execute("SELECT deezer_id FROM refs WHERE isrc = ?", (isrc,)).fetchone() if isrc else None
+    url = f"https://www.deezer.com/track/{ref[0]}" if m[1] == "the release's" and ref and ref[0] else ""
+    shares = re.sub(r"\b[01]\.\d\d\b", lambda n: f"{round(float(n[0]) * 100)} %", m[2])  # "fingerprint 57 %"
+    return {
+        "against": "the release's preview" if m[1] == "the release's" else "your copy",
+        "scores": shares,
+        "url": url,
+    }
 
 
 def _says(con: Connection, key: str, mark: recording.Mark | None, have: bool) -> str:

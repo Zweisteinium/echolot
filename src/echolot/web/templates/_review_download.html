@@ -15,7 +15,7 @@
 } -%}
 {% else -%}
 {% set confirm_why = 'A FLAC for a SoundCloud song, only you can tell' if (e.song or '').startswith('soundcloud:') else 'A FLAC that sounds unlike your copy' -%}
-{% set why = confirm_why if e.action == 'confirm' else ('Not the song' if e.action == 'wrong-song' else 'Another length') ~ ': ' ~ (plainly(e.reason) if e.reason else (e.seconds|mmss) ~ ', wanted ' ~ (i.length|mmss)) -%}
+{% set why = confirm_why if e.action == 'confirm' else e.reason if (e.reason or '').startswith('Sounds different') else ('Not the song' if e.action == 'wrong-song' else 'Another length') ~ ': ' ~ (plainly(e.reason) if e.reason else (e.seconds|mmss) ~ ', wanted ' ~ (i.length|mmss)) -%}
 {% set note = why ~ (' · ' ~ e.audio if e.audio and e.audio not in (e.reason or '') else '') -%}
 {% set HELP = {
   'accept': ('It is the song. The FLAC replaces your copy.' if e.song_file else 'It is the song. It is filed as the song.') ~ ' The other downloads go.',

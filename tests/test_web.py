@@ -867,8 +867,10 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
 ) -> None:
     """Spotify plays s2 (a fake FLAC) as another release, a recording of which sounded different: the row's mark
     opens the panel at its Spotify part, which names the release, says why and offers it again; the recording is
-    in its history beside the downloads. A song from elsewhere tells the track it records as."""
-    other = {"artist": "Other", "artists": ["Other", "Guest"], "title": "Second Song", "album": "Other Album"}
+    in its history beside the downloads, with links to the release Spotify plays and the preview it was held
+    against. A song from elsewhere tells the track it records as."""
+    other = {"key": "spotify:s2b", "artist": "Other", "artists": ["Other", "Guest"], "title": "Second Song"}
+    other |= {"album": "Other Album"}
     detail = "Sounds different: another recording than the release's (fingerprint 0.57, waveform 0.03)"
     con = db.connect(settings.db_path)
     with con:
@@ -880,13 +882,19 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
         con.execute(session, (1, 1, 1, "Liked Songs · Missing only", "missing", "done", "2026-11-11T11:00:00"))
         item = "INSERT INTO recording_items (recording_id, position, song_key, state, result, detail, finished) "
         con.execute(item + "VALUES (1, 0, 'spotify:s2', 'done', 'rejected', ?, '2026-11-11T11:40:45')", (detail,))
+        con.execute("UPDATE songs SET isrc = 'GBTST2600002' WHERE key = 'spotify:s2'")
+        con.execute("INSERT INTO refs VALUES ('GBTST2600002', 2132712637, 243, NULL, 0)")  # its preview on Deezer
     recording.block(con, "spotify:s2", "spotify:track:s2b", "other", detail)
     con.close()
     rows = client.get("/lists/spotify:likes:1").text  # (s2: a fake FLAC)
     assert 'data-mark="spotify:s2"' in rows and 'hx-get="/song?key=spotify%3As2&amp;at=spotify"' in rows
     panel = client.get("/song", params={"key": "spotify:s2", "at": "spotify"}, headers={"HX-Request": "true"}).text
     part = panel.split('id="song-part-spotify"')[1].split("</section>")[0]
-    assert "Plays another release of it: <b>Other, Guest – Second Song</b>" in part and "Other Album" in part
+    link = '<a href="https://open.spotify.com/track/s2b" data-app="spotify:track:s2b" target="_blank" rel="noopener">'
+    assert f"Plays another release of it: <b>{link}Other, Guest – Second Song</a></b>" in part and "Other Album" in part
+    preview = '<a href="https://www.deezer.com/track/2132712637" target="_blank" rel="noopener"'
+    assert "The recording sounded unlike " + preview in part
+    assert "the release&#39;s preview on Deezer ↗</a>: fingerprint 57 %, waveform 3 %." in part
     assert "Spotify plays another recording of this song than the release" in part and ">Offer again</button>" in part
     assert "Not offered since " in part  # (the day it was blocked)
     history = panel.split("What happened")[1]
@@ -903,7 +911,8 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
     spotify_links.keep(con, "youtube:v1", track, "isrc", checked=True)
     con.close()
     panel = client.get("/song", params={"key": "youtube:v1"}, headers={"HX-Request": "true"}).text
-    assert "Plays it as <b>A – B</b>" in panel and "Found by its ISRC." in panel
+    assert 'Plays it as <b><a href="https://open.spotify.com/track/t1"' in panel and ">A – B</a></b>" in panel
+    assert "Found by its ISRC." in panel
     assert "Offered for recording." in panel
 
 

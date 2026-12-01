@@ -377,13 +377,8 @@ def decide(
     taken = g.taken
     if decision in TAKE and taken and taken.event["id"] != event_id:
         raise ConfigError("Another download of this song is taken already: revert that one first.")
-    if decision == "close":  # any name; a title alone takes the song's artist
-        artist, title = split_name(name) if " - " in name else (item.event["artist"], name.strip())
-        if not artist or not title:
-            raise ConfigError("A close match needs a name for its file.")
-        name = f"{artist} - {title}"
-        if taken_by := _name_taken(con, music_dir, artist, title, item.file):
-            raise ConfigError(f"“{taken_by}” is already a file in your library: give this one another name.")
+    if decision == "close":
+        name = "{} - {}".format(*close_target(con, music_dir, name, item.event["artist"], item.file))
     with con:
         con.execute(
             "INSERT OR REPLACE INTO review_decisions (id, event_id, decision, name, decided, user_id) "
@@ -391,6 +386,17 @@ def decide(
             (item.id, event_id, decision, name if decision == "close" else None, _now(), user_id),
         )
     return item
+
+
+def close_target(con: sqlite3.Connection, music_dir: Path, name: str, artist: str, own: Path) -> tuple[str, str]:
+    """(artist, title) a close match is filed under: any name, 'Artist - Title' (a title alone takes `artist`,
+    the song's). ConfigError without a title, or when another library file has that name (`own`: the file)."""
+    artist, title = split_name(name) if " - " in name else (artist, name.strip())
+    if not artist or not title:
+        raise ConfigError("A close match needs a name for its file.")
+    if taken_by := _name_taken(con, music_dir, artist, title, own):
+        raise ConfigError(f"“{taken_by}” is already a file in your library: give this one another name.")
+    return artist, title
 
 
 def _name_taken(con: sqlite3.Connection, music_dir: Path, artist: str, title: str, own: Path) -> str:
@@ -607,6 +613,8 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         _block(con, key, d)  # the search fallback would keep it again
         return "deleted"
     taken = _close_kept(run, con, d, key, p) if decision == "close" else _accept_kept(run, con, d, key, p)
+    if decision == "accept" and d["source"] == "mitschnitt" and key:  # a recording kept as sounding different
+        recording.unblock(con, key)  # is the song: what Spotify plays is no other recording
     if gone := _discard_rest(run, con, d, key):
         taken += f"; {gone} other download{'s' if gone != 1 else ''} of the song discarded"
     return taken

@@ -405,6 +405,27 @@ def unsure(con: sqlite3.Connection, key: str, uri: str) -> str:
     return "" if rules.same_recording(row, plays) else f"{plays['artist']} – {plays['title']}"
 
 
+ALIKE_SECONDS = 3  # a release Spotify plays in a song's place under its title, this close in length, may be it
+
+
+def alike(con: sqlite3.Connection, key: str, uri: str) -> str:
+    """The release Spotify plays a song as ("Artist - Title"; a song from elsewhere: its link's) when `uri` is it
+    and it has the song's title and length (ALIKE_SECONDS): a recording of it that sounds different is kept for
+    Review, not thrown away, as only you can tell (moo's Habbat Krryh is Abu Ali's nasheed, altered). ''
+    otherwise: another title or length is another version."""
+    sql = (
+        "SELECT s.title, s.length, a.state, a.detail, a.plays FROM songs s "
+        "LEFT JOIN availability a ON a.song_key = s.key WHERE s.key = ?"
+    )
+    row = con.execute(sql, (key,)).fetchone()
+    if row is None or not (plays := plays_as(row) or spotify_links.get(con, key)):
+        return ""
+    sid = plays["key"].removeprefix("spotify:") if "key" in plays else plays["track_id"]
+    near = abs((plays.get("length") or 0) - (row["length"] or 0)) <= ALIKE_SECONDS
+    same = rules.fold(rules.release_title(plays["title"] or "")) == rules.fold(rules.release_title(row["title"]))
+    return f"{plays['artist']} - {plays['title']}" if uri == f"spotify:track:{sid}" and near and same else ""
+
+
 def as_listed(con: sqlite3.Connection, key: str, uri: str) -> bool:
     """Whether `uri` is the list's own track and Spotify plays it as itself (no relink): a recording of it is
     the song as the list has it, whatever another reference says."""

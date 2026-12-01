@@ -997,10 +997,13 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .checks .ref { color: var(--muted); }
 .checks .score { text-align: right; font-weight: 600; }
 .checks .none { grid-column: span 2; color: var(--muted); font-style: italic; }
-.upload-table .force { display: inline-flex; align-items: center; gap: 0.3rem; margin-top: 0.2rem; cursor: pointer; color: var(--muted); }
+.upload-table .force { display: flex; width: fit-content; align-items: center; gap: 0.3rem; margin-top: 0.2rem; cursor: pointer; color: var(--muted); }
 .upload-table .force:has(input:checked) { color: var(--warn); font-weight: 600; }
+.upload-table .force.close-pick:has(input:checked) { color: var(--accent); }  /* a choice, not an override */
+.upload-table .close-name { width: 100%; margin-top: 0.25rem; padding: 0.15rem 0.4rem; font-size: var(--fs-sm); }
 /* where the file came from (library/origin) */
-.upload-table .upload-from { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.25rem; color: var(--muted); }
+.upload-table .upload-from { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.25rem; color: var(--muted);
+  overflow-wrap: normal; }  /* ("From" in one piece) */
 .upload-table .upload-from select { max-width: 100%; min-width: 0; padding: 0.1rem 0.35rem; font-size: var(--fs-sm); }
 @media (max-width: 640px) {  /* a block per file, × beside */
   .upload-table thead { display: none; }

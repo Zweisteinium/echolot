@@ -338,6 +338,43 @@ def test_a_close_match_song_gets_its_own_file(settings: Settings, login: Callabl
     con.close()
 
 
+def test_an_upload_filed_as_a_close_match(settings: Settings, login: Callable[..., TestClient]) -> None:
+    """A missing song's file can be filed as a close match under the name typed (by default what Spotify plays
+    the song as): another version that plays in the song's place while the song itself is searched for. A name
+    a library file has keeps the dialog open; a song with its own copy gets no close match."""
+    con = db.connect(settings.db_path)
+    plays = '{"key": "spotify:s3b", "artist": "moo", "artists": ["moo"], "title": "Gone Song", "length": 181}'
+    with con:
+        con.execute(
+            "INSERT INTO availability VALUES ('spotify:s3', 'replaced', '', 'x', 'spotify:s3b', NULL, ?)", (plays,)
+        )
+    con.close()
+    client = login(create_app(settings))
+    one = [("files", ("Artist C - Gone Song.flac", (AUDIO / "silence.flac").read_bytes(), "audio/flac"))]
+    html = post_files(client, one)
+    assert "data-close-match" in html and 'name="close_1" value="moo - Gone Song"' in html
+    batch = batch_of(html)
+    taken = settings.library_dir / "Artist A" / "Artist A - First Song.mp3"  # (the fixture's)
+    r = client.post(
+        f"/missing/upload/{batch}/import", data={"song_1": "spotify:s3", "close_1": "Artist A - First Song"}
+    )
+    assert r.status_code == 409 and "is already a file in your library" in r.json()["detail"] and taken.exists()
+    done = client.post(f"/missing/upload/{batch}/import", data={"song_1": "spotify:s3", "close_1": "moo - Gone Song"})
+    assert "Artist C – Gone Song: filed as a close match: moo/moo - Gone Song.flac" in done.text
+    assert (settings.library_dir / "moo" / "moo - Gone Song.flac").is_file()
+    con = db.connect(settings.db_path)
+    row = con.execute("SELECT file, close_match, link FROM songs WHERE key = 'spotify:s3'").fetchone()
+    assert tuple(row)[:2] == ("moo/moo - Gone Song.flac", 1) and row[2].startswith('["moo", "Gone Song", ')
+    assert con.execute("SELECT matched FROM events ORDER BY id DESC LIMIT 1").fetchone()[0] == "close"
+    con.close()
+    html = post_files(
+        client, [("files", ("Artist A - First Song.flac", b"fLaC", "audio/flac"))], {"song": "spotify:s1"}
+    )
+    assert "data-close-match" not in html  # s1 has its own copy
+    r = client.post(f"/missing/upload/{batch_of(html)}/import", data={"song_1": "spotify:s1", "close_1": "X - Y"})
+    assert r.status_code == 409 and "has its own copy" in r.json()["detail"]
+
+
 def test_remove_a_close_match(settings: Settings, login: Callable[..., TestClient]) -> None:
     con = db.connect(settings.db_path)
     with con:

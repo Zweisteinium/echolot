@@ -351,8 +351,9 @@ def _check_and_file(
     request: Request, con: sqlite3.Connection, item: sqlite3.Row, file: UploadFile, paths: filing.Paths
 ) -> tuple[str, str, str, str]:
     """(result, detail, tier, lossy source): rejected (not audio, or another recording than the release's or,
-    when Spotify plays another release, than the library's copy: upload.recorded_different), not_better, or
-    filed (on a probable match, for Review, when Spotify plays another release and nothing tells)."""
+    when Spotify plays another release, than the library's copy: upload.recorded_different; one of a missing
+    song kept for Review when that release has its title and length: recording.alike), not_better, or filed
+    (on a probable match, for Review, when Spotify plays another release and nothing tells)."""
     song = next(iter(stats.upload_songs(con, item["user_id"], item["song_key"])), None)
     if song is None:
         return "rejected", "the song is no longer in your lists", "", ""
@@ -375,6 +376,10 @@ def _check_and_file(
         if why:  # blocked until Try again
             detail = f"{recording.DIFFERENT}: {why}" + (f" (Spotify plays it as {plays})" if plays else "")
             recording.block(con, item["song_key"], item["uri"], "other", detail)
+            # a missing song Spotify plays as a release with its title and length: you decide (Worth a look)
+            alike = recording.alike(con, item["song_key"], item["uri"] or "") if upload.needs(song) else ""
+            if alike and upload.keep_for_review(con, paths, f, song, alike, detail, "mitschnitt"):
+                detail += ", waits in Review"
             return "rejected", detail, tier, f.source
         copy = upload.compare(paths, f, song)
         if copy is not None and not copy.better:

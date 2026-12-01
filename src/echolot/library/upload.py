@@ -377,13 +377,24 @@ def _other(fp: float | None, wave: float | None) -> bool:
     return fp is not None and (fp <= identity.OTHER or (fp < identity.SAME and wave is not None and wave < WAVE_OTHER))
 
 
+def like_copy(fit: Fit | None) -> bool:
+    """The file sounds like your copy: two of three agree, so a preview unlike both is another release under
+    the ISRC (Deezer's for Metallica - For Whom The Bell Tolls is a brass band's cover)."""
+    return fit is not None and fit.copy_fingerprint is not None and fit.copy_fingerprint >= identity.SAME
+
+
+def unlike_preview(fit: Fit | None) -> str:
+    """The scores of a file the release's preview calls another recording ('' when it does not)."""
+    return _scores(fit.fingerprint, fit.waveform) if fit and _other(fit.fingerprint, fit.waveform) else ""
+
+
 def different(fit: Fit | None, copy: bool = False) -> str:
-    """Why the file's audio is another recording: than the release's preview, or than your copy (without a
-    preview; with `copy` also with one); '' when not, or unknown."""
+    """Why the file's audio is another recording: than the release's preview (unless it sounds like your copy),
+    or than your copy (without a preview; with `copy` also with one); '' when not, or unknown."""
     if fit is None:
         return ""
-    if _other(fit.fingerprint, fit.waveform):
-        return f"another recording than the release's ({_scores(fit.fingerprint, fit.waveform)})"
+    if (scores := unlike_preview(fit)) and not like_copy(fit):
+        return f"another recording than the release's ({scores})"
     if (copy or fit.fingerprint is None) and _other(fit.copy_fingerprint, fit.copy_waveform):
         return f"another recording than your copy ({_scores(fit.copy_fingerprint, fit.copy_waveform)})"
     return ""
@@ -397,12 +408,15 @@ def recorded_different(fit: Fit | None, as_listed: bool, unsure: bool) -> tuple[
     though a reference disagrees). It is the song when it sounds like the release's preview (your copy may be
     the odd one), or when it is the list's own track as Spotify lists it (recording.as_listed) and as long:
     then the preview may be another release under the ISRC; else different(), with your copy when Spotify
-    plays another release that may be another recording (`unsure`)."""
+    plays another release that may be another recording (`unsure`). One like your copy is the song too, the
+    preview unlike both being another release (like_copy)."""
     if fit is None or heard_same(fit):
         return "", ""
     why = different(fit, copy=unsure)
     if why and as_listed and fit.diff is not None and abs(fit.diff) <= AS_LISTED:
         return "", f"the list's own track, though {why}"
+    if not why and (scores := unlike_preview(fit)):  # (like your copy)
+        return "", f"it sounds like your copy, though not like the release's preview ({scores})"
     return why, ""
 
 
@@ -506,6 +520,9 @@ def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None
             f"The release's recording, but another than your copy ({_scores(mine, my_wave)}): was yours another song?"
         )
         out.append(("Unlike your copy", "warn", detail))
+    elif scores := unlike_preview(fit):  # (like your copy: different() let it pass)
+        detail = f"It sounds like your copy, not like the release's preview ({scores}): another release under its ISRC?"
+        out.append(("Unlike the preview", "warn", detail))
     elif wave is not None and wave < identity.WAVE_SAME:
         out.append(("Other master or mix", "warn", "The same recording, but its waveform is not the release's"))
     elif wave is None and my_wave is not None and my_wave < identity.WAVE_SAME:
@@ -582,13 +599,15 @@ def import_files(
     origins: dict[int, str] | None = None,
     data: Path | None = None,
     review: dict[int, tuple[str, str]] | None = None,
+    close: dict[int, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str | None]]:
     """File the chosen files (n -> song key) as their songs, as by Perfect match: a missing song gets the file
     (one covered by a close match too: the version stays, unless n is in `remove`), a library song the file in
     place of its copy (filing.file_into replace); then delete the batch. `source`: as History shows it
     (manual, mitschnitt); `origins`: where each came from (origin.KINDS); `review`: n -> (what the file is,
-    why) of a file filed on a probable match, which waits in Review. One line per file, with the song key when
-    the song has the file now."""
+    why) of a file filed on a probable match, which waits in Review; `close`: n -> (artist, title) of a file
+    filed as a close match under that name (_file_close). One line per file, with the song key when the song
+    has the file now."""
     from echolot.jobs.acquire import finish
 
     by_n = {f.n: f for f in files(paths, batch)}
@@ -597,6 +616,9 @@ def import_files(
         f, song = by_n.get(n), con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
         if f is None or f.path is None or not f.path.is_file() or song is None:
             out.append((f"{f.name if f else n}: not imported (gone)", None))
+            continue
+        if n in (close or {}):
+            out += _file_close(con, paths, _Run(paths, vault, data), f, song, close[n], source, n in remove)
             continue
         close = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
         want, fake, have = Want.of(song), f.tier == "fake", None if close else song["file"]
@@ -636,6 +658,63 @@ def import_files(
     catalog.match_songs(con)
     cancel(paths, batch)
     return out
+
+
+def _file_close(
+    con: sqlite3.Connection,
+    paths: Paths,
+    run: _Run,
+    f: File,
+    song: sqlite3.Row,
+    name: tuple[str, str],
+    source: str,
+    remove: bool,
+) -> list[tuple[str, str | None]]:
+    """File an upload as a close match of a song without its own copy, as Review's Close match does
+    (review._close_kept): under what it is (`name`: artist, title), the song linked to it and searched for
+    still; a close match it had stays a file of its own, or goes (`remove`). Its lines (import_files)."""
+    from echolot.jobs.acquire import finish
+
+    key, song_name = song["key"], f"{song['artist']} – {song['title']}"
+    if song["file"] and not song["close_match"]:
+        return [(f"{song_name}: not imported, it has its own copy", None)]
+    old = (song["file"], song["link"]) if song["file"] else None
+    with con:  # filing compares with the song's link: not the old one
+        con.execute("UPDATE songs SET link = NULL, close_match = 0 WHERE key = ?", (key,))
+    info = {"match": "close", "fake": f.tier == "fake", "fake_source": f.source}
+    action, dest = filing.file_into(con, paths, f.path, Want(*name, 0, key), source, **info)
+    if dest is None or action not in ("new", "upgrade", "duplicate"):
+        if old:  # still covered by the one it had
+            with con:
+                con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (old[1], key))
+        return [(f"{song_name}: not imported as a close match ({action})", None)]
+    with con:  # (as review._link: the close match's length, as its title can reduce to the song's)
+        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
+        link = json.dumps([*name, round(audio.probe(dest)[0])])
+        con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (link, key))
+    if action in ("new", "upgrade"):
+        finish(run, con, dest, Want.of(song))  # the wanted song's cover; the tags: the name given (the link)
+    where = dest.relative_to(paths.tracks).as_posix()
+    out: list[tuple[str, str | None]] = [(f"{song_name}: filed as a close match: {where}", key)]
+    if old and remove and old[0] != where:
+        out.append(_remove_close(con, paths, key, old[0]))
+    return out
+
+
+def keep_for_review(
+    con: sqlite3.Connection, paths: Paths, f: File, song: sqlite3.Row, found: str, reason: str, source: str
+) -> bool:
+    """Keep a file that is not filed for Review (Worth a look, inbox/review/): what it is (`found`, 'Artist -
+    Title', the name Close match gives it) and why it was not filed. False when the same file waits there."""
+    if f.path is None or not f.path.is_file():
+        return False
+    kept = filing.keep(paths, f.path, song["artist"], song["title"], source)
+    if not kept.exists():  # (an identical one is kept)
+        return False
+    info = {"source": source, "song": song["key"], "artist": song["artist"], "title": song["title"], "found": found}
+    info |= {"file_name": f.name, "wanted_seconds": round(song["length"] or 0), "fake": int(f.tier == "fake")}
+    filing.event(con, paths, "mismatch", kept, reason=reason, **info)
+    return True
 
 
 def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) -> tuple[str, None]:

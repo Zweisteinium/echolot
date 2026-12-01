@@ -15,14 +15,24 @@
     let reload = false;  // imported on a page that does not take them off by itself
     let queue = [], active = [], jobs = [];  // jobs: every file still in the dialog, in order
     const box = () => body.querySelector("[data-batch]");
+    // a row's song goes with the import when its file can go (data-go), is forced, or goes as a close match
+    // (filed under the name typed, which then shows)
+    const enable = (tr) => {
+      const song = tr.querySelector("input[name^='song_']");
+      if (!song || song.value.startsWith("wish:")) return;
+      const force = tr.querySelector("[data-force]"), close = tr.querySelector("[data-close-match]");
+      const name = tr.querySelector("[data-close-name]");
+      if (name) name.hidden = name.disabled = !(name.required = !!close?.checked);
+      song.disabled = !(tr.hasAttribute("data-go") || force?.checked || close?.checked);
+    };
     const refresh = () => {  // the bar and the Import button
       const go = body.querySelector("[data-import]");
       if (!go) return;
       const all = body.querySelector("[data-force-all]"), forces = [...body.querySelectorAll("[data-force]")];
-      if (all) {  // Replace all also covers files added later
+      if (all) {  // Replace all also covers files added later (not one going as a close match)
         all.hidden = !forces.length;
-        if (all.querySelector("input").checked) for (const force of forces) force.checked = true;
-        for (const force of forces) force.closest("tr").querySelector("input[name^='song_']").disabled = !force.checked;
+        if (all.querySelector("input").checked) for (const force of forces) force.checked = !force.closest("tr").querySelector("[data-close-match]:checked");
+        for (const force of forces) enable(force.closest("tr"));
       }
       const pending = queue.length + active.length;
       const bar = body.querySelector("[data-progress]");
@@ -148,10 +158,21 @@
         if (!name.hidden) name.focus();
         return;
       }
+      const close = e.target.closest("[data-close-match]");  // as another version: not as the song
+      if (close) {
+        const tr = close.closest("tr"), force = tr.querySelector("[data-force]");
+        if (close.checked && force) force.checked = false;
+        enable(tr);
+        if (close.checked) tr.querySelector("[data-close-name]")?.focus();
+        refresh();
+        return;
+      }
       const force = e.target.closest("[data-force]");
       if (!force) return;
       if (!force.checked) body.querySelector("[data-force-all] input").checked = false;
-      force.closest("tr").querySelector("input[name^='song_']").disabled = !force.checked;
+      const as_close = force.closest("tr").querySelector("[data-close-match]");
+      if (force.checked && as_close) as_close.checked = false;
+      enable(force.closest("tr"));
       refresh();
     });
     for (const type of ["dragenter", "dragover"]) body.addEventListener(type, (e) => e.target.closest(".drop")?.classList.add("drag"));

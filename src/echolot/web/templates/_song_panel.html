@@ -39,10 +39,11 @@
   <section class="song-panel-part" id="song-part-spotify"><h3>Spotify and Mitschnitt</h3>
     <dl class="song-panel-facts">
       <dt>Spotify</dt>
-      <dd>{{ sp.plays }}{% if sp.plays_as %}{% set a = sp.plays_as %} <b>{{ (a.artists or [a.artist])|join(', ') }} – {{ a.title }}</b>{% if a.album and a.album != a.title %} <span class="muted small">· {{ a.album }}</span>{% endif %}{% endif %}{% if service == 'spotify' and s.availability and s.availability.since and s.availability.state != 'available' %} <span class="muted small">· since {{ s.availability.since }}</span>{% endif %}
+      <dd>{{ sp.plays }}{% if sp.plays_as %}{% set a = sp.plays_as %}{% set a_name = (a.artists or [a.artist])|join(', ') ~ ' – ' ~ a.title %} <b>{% if sp.plays_url %}<a href="{{ sp.plays_url }}" data-app="spotify:track:{{ sp.plays_url.rpartition('/')[2] }}" target="_blank" rel="noopener">{{ a_name }}</a>{% else %}{{ a_name }}{% endif %}</b>{% if a.album and a.album != a.title %} <span class="muted small">· {{ a.album }}</span>{% endif %}{% endif %}{% if service == 'spotify' and s.availability and s.availability.since and s.availability.state != 'available' %} <span class="muted small">· since {{ s.availability.since }}</span>{% endif %}
         {% if sp.how %}<div class="muted small">Found by {{ sp.how }}.</div>{% endif %}</dd>
       <dt>Mitschnitt</dt>
       <dd>{{ sp.says }}
+        {% if sp.compared %}{% set c = sp.compared %}<div class="muted small">The recording sounded unlike {% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener" title="The preview Echolot compared it with, found by the song's ISRC">{{ c.against }} on Deezer ↗</a>{% else %}{{ c.against }}{% endif %}: {{ c.scores }}.</div>{% endif %}
         {% if can and m and m.kind in ('best', 'original') %}
         <div class="song-panel-act"><button type="button" hx-post="/songs/{{ s.key|urlencode }}/{{ 'spotify' if m.kind == 'best' else 'origin' }}-again?panel=1" hx-target="#song-panel-body" data-unmark="{{ s.key }}">{{ 'Offer again' if m.kind == 'best' else 'Search again' }}</button>
           <span class="muted small">{{ 'In case Spotify has a better copy by now.' if m.kind == 'best' else 'In case a better copy turned up.' }}</span></div>

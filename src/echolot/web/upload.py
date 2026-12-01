@@ -13,9 +13,10 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from echolot.library import filing, origin, recordings, review, upload
+from echolot.library import filing, origin, recording, recordings, review, rules, upload
 from echolot.services import catalogs
 from echolot.settings import options
+from echolot.settings.sources import ConfigError
 from echolot.web import pages, stats, wishes
 from echolot.web.common import DB, page
 
@@ -133,6 +134,22 @@ def wish_files(request: Request, con: sqlite3.Connection, wished: dict[int, str]
     return chosen, lines
 
 
+def close_name(con: sqlite3.Connection, f: upload.File, song: Any) -> str:
+    """The name a file filed as a close match gets unless edited, 'Artist - Title': the release Spotify plays the
+    song as, when it relinks it to another artist's or title; else the file's tags or name when they name
+    another song than this one; '' when nothing does (you name it)."""
+    sql = "SELECT state, detail, plays FROM availability WHERE song_key = ?"
+    row = con.execute(sql, (song["key"],)).fetchone()
+    plays = recording.plays_as(row) if row else None
+    own = (rules.fold(song["artist"]), rules.fold(song["title"]))
+    if plays and (rules.fold(plays["artist"]), rules.fold(plays["title"])) != own:
+        return f"{plays['artist']} - {plays['title']}"
+    if f.artist and f.title and (rules.fold(f.artist), rules.fold(f.title)) != own:
+        return f"{f.artist} - {f.title}"
+    guess = review.close_guess(f.name.rsplit(".", 1)[0], [song["artist"]])
+    return guess if rules.fold(guess) != rules.fold(f"{song['artist']} - {song['title']}") else ""
+
+
 @router.get("/missing/upload", response_class=HTMLResponse)
 def upload_form(request: Request, con: DB, song: str = "") -> HTMLResponse:
     """The dialog with a new batch, for one song (`song`) or any of the user's."""
@@ -177,6 +194,7 @@ def upload_file(
         found=found,
         likely=likely,
         froms=froms,
+        close=close_name(con, f, match) if match and upload.needs(match) and not f.error else None,
     )
 
 
@@ -202,6 +220,7 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     if not chosen and not wished:
         upload.cancel(_paths(request), batch)
         return page(request, "_upload.html", step="done", results=[], imported=[], none=True)
+    close = _close_names(request, con, form, chosen, songs, batch)  # (before anything is filed)
     as_wished, results = await run_in_threadpool(wish_files, request, con, wished)
     chosen |= as_wished
     vault = request.app.state.vault  # filing asks Spotify for the cover
@@ -215,11 +234,34 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
         remove,
         origins=froms,
         data=request.app.state.settings.data_dir,
+        close=close,
     )
     imported = [key for _, key in results if key]  # the page takes these off Missing
     if as_wished:
         request.app.state.worker.trigger("library")  # Echolot · Wished's playlist
     return page(request, "_upload.html", step="done", results=[line for line, _ in results], imported=imported)
+
+
+def _close_names(
+    request: Request, con: sqlite3.Connection, form: Any, chosen: dict[int, str], songs: dict[str, Any], batch: str
+) -> dict[int, tuple[str, str]]:
+    """The files to file as close matches (close_<n>: the name), checked as Review checks a Close match's name
+    (review.close_target) before anything is filed: a 409 keeps the dialog open to change it."""
+    by_n = {f.n: f for f in _batch(request, batch)}
+    out = {}
+    for name, value in form.multi_items():
+        n = int(name[6:]) if name.startswith("close_") and name[6:].isdigit() else None
+        if n is None or n not in chosen or not isinstance(value, str) or n not in by_n:
+            continue
+        song = songs[chosen[n]]
+        if not upload.needs(song):
+            raise HTTPException(409, f"{song['artist']} – {song['title']} has its own copy: no close match for it.")
+        try:
+            own = by_n[n].path or _paths(request).music
+            out[n] = review.close_target(con, _paths(request).music, value, song["artist"], own)
+        except ConfigError as e:
+            raise HTTPException(409, f"{song['artist']} – {song['title']}: {e}") from e
+    return out
 
 
 @router.post("/songs/{key:path}/origin-again", response_class=HTMLResponse)
