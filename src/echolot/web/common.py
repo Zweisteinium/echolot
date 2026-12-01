@@ -5,7 +5,7 @@ import urllib.parse
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -83,6 +83,40 @@ class Assets(StaticFiles):
         if b"v=" in scope.get("query_string", b"") and response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
+
+
+class Back(NamedTuple):
+    """A page's back link: the name and address of the page it was opened from, and that page's menu item."""
+
+    name: str
+    href: str
+    nav: str
+
+
+PLACES = {  # the pages a back link leads to (came_from): name, menu item
+    "/": ("Search", "search"),
+    "/playlists": ("Playlists", "playlists"),
+    "/library": ("Library", "library"),
+    "/lyrics": ("Lyrics", "library"),
+    "/review": ("Review", "review"),
+    "/missing": ("Missing", "missing"),
+    "/buy": ("Buy", "buy"),
+    "/discogs": ("Discogs", "discogs"),
+    "/jobs": ("Jobs", "jobs"),
+    "/activity": ("History", "activity"),
+    "/changes": ("Changes", "changes"),
+    "/availability": ("Availability", "availability"),
+}
+
+
+def came_from(request: Request, home: str = "/library") -> Back:
+    """The back link of a page opened from another (a list, a song): the page it came from (the Referer, on this
+    site), with its query, when that is one of PLACES; else `home`. The menu goes on showing that page."""
+    ref = urllib.parse.urlsplit(request.headers.get("referer", ""))
+    if ref.netloc != request.url.netloc or ref.path not in PLACES:
+        ref = urllib.parse.urlsplit(home)
+    name, nav = PLACES[ref.path]
+    return Back(name, ref.path + (f"?{ref.query}" if ref.query else ""), nav)
 
 
 def safe_next(target: str) -> str:

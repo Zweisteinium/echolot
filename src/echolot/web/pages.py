@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
 from echolot.settings import options
 from echolot.web import cache, charts, discogs, stats
-from echolot.web.common import DB, back, page
+from echolot.web.common import DB, back, came_from, page
 from echolot.web.format import num, size
 
 router = APIRouter(include_in_schema=False)
@@ -197,7 +197,8 @@ def song_page(request: Request, con: DB, key: str, at: str = "", event: int | No
     its own. `event`: a download of it up for review, told in full first (This download)."""
     if request.headers.get("hx-request"):
         return song_panel(request, con, key, at or ("download" if event else ""), event)
-    return page(request, "song.html", nav="library", **_song(request, con, key, event))
+    crumb = came_from(request)
+    return page(request, "song.html", nav=crumb.nav, crumb=crumb, **_song(request, con, key, event))
 
 
 def song_panel(request: Request, con: DB, key: str, at: str = "", event: int | None = None) -> HTMLResponse:
@@ -291,7 +292,8 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     others = [r for r in unreleased.lists(con, request.state.user.id) if r["key"] != key] if mine else []
     have = sum(1 for s in songs if s["file"])
     extra = {"total": len(songs), "have": have, "tiers": tiers, "others": others, "drop": unreleased.DROP}
-    return page(request, "list.html", nav="playlists", **rows, **extra)
+    crumb = came_from(request)  # (Library lists every list, Unreleased ones too)
+    return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra)
 
 
 @router.get("/lyrics", response_class=HTMLResponse)

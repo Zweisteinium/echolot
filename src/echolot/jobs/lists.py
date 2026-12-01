@@ -267,7 +267,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
     message = f"{done} lists, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     message += f", {len(gone)} gone from Spotify, asked again hourly" if gone else ""
     unread = sum(1 for s in sources.followed(con) if s.service == "spotify" and s.key not in tried)
-    return message + (f", {unread} not read (no follower connected to Spotify)" if unread else "")
+    return message + (f", {unread} not read (nobody who syncs them is connected to Spotify)" if unread else "")
 
 
 ALIASES_PER_RUN = 50  # requests per run for English names (one per artist; per song for blanked names)

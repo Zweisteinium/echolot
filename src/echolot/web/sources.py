@@ -181,10 +181,12 @@ def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[
     return {"key": key, "service": service, "url": url, "name": name, "owner": "", "songs": None, "image": image}
 
 
-def _card_answer(request: Request, con: sqlite3.Connection, card: dict[str, Any], error: str = "") -> Response:
+def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: str = "", at: str = "") -> Response:
+    """The list's card again (at=link: Search's link card), or without script the Playlists page."""
     if request.headers.get("hx-request"):
         c = _card(card, _state(con, request.state.user.id))
-        return page(request, "_card.html", c=c, error=error, fresh=True)
+        template = "_discover_link.html" if at == "link" else "_card.html"
+        return page(request, template, c=c, error=error, fresh=True)
     return back("/playlists", **({"error": error} if error else {"ok": "Saved."}))
 
 
@@ -196,14 +198,15 @@ def follow(
     service: Annotated[str, Form()],
     url: Annotated[str, Form()],
     mode: Annotated[str, Form()],
+    at: Annotated[str, Form()] = "",
 ) -> Response:
-    """Follow a list (songs or playlist) or stop (off: nothing is deleted)."""
+    """Sync a list (songs or playlist) or stop (off: nothing is deleted). at=link: Search's link card."""
     uid = request.state.user.id
     account_card = _account_card(key, uid)
     card = account_card or _db_card(con, key, service, url)
     if mode not in MODES or service not in JOB:
-        return _card_answer(request, con, card, "Unknown choice.")
-    mine = "SELECT 1 FROM sources WHERE user_id = ? AND key = ?"
+        return _card_answer(request, con, card, "Unknown choice.", at)
+    mine, added = "SELECT 1 FROM sources WHERE user_id = ? AND key = ?", False
     try:
         if url == "likes":
             user = sources.soundcloud_user(con, uid) if service == "soundcloud" else None
@@ -219,16 +222,20 @@ def follow(
             sources.set_playlist(con, uid, key, mode == "playlist")
         else:
             sources.add_list(con, uid, url, "", mode == "playlist")
+            added = True
     except ConfigError as e:
-        return _card_answer(request, con, card, str(e))
+        return _card_answer(request, con, card, str(e), at)
     lists.sync_table(con)
-    if account_card:  # until its first read, the list shows the account's name and cover
+    if added and not account_card:  # a list by its link: named by its preview
+        name, image = _preview(con, request, service, url)
+        card |= {"name": name, "image": image}
+    if account_card or added:  # until its first read, the list shows the account's name and cover
         title_sql = "title = CASE WHEN fetched THEN title ELSE ? END, cover_url = coalesce(cover_url, ?)"
         with con:
             con.execute(f"UPDATE lists SET {title_sql} WHERE key = ?", (card["name"], card["image"], key))
     if mode != "off":
         request.app.state.worker.trigger(JOB[service])
-    return _card_answer(request, con, card)
+    return _card_answer(request, con, card, at=at)
 
 
 def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) -> tuple[str, str | None]:
@@ -270,4 +277,4 @@ def add(
     with con:
         con.execute("UPDATE lists SET title = ?, cover_url = ? WHERE key = ? AND NOT fetched", (name, image, key))
     request.app.state.worker.trigger(JOB[service])
-    return back("/playlists", ok=f"Following {name}. Its songs are fetched now.")
+    return back("/playlists", ok=f"Syncing {name}. Its songs are fetched now.")

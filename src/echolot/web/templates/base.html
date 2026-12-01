@@ -141,6 +141,18 @@
         history.replaceState(history.state, "", url);
       }
     }
+    // a back link (data-back) to the page this one was opened from goes back in the history: that page comes back
+    // as it was left, scrolled and filtered
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest("a[data-back]");
+      if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (document.referrer === link.href && history.length > 1) { e.preventDefault(); history.back(); }
+    });
+    // a choice just made (data-fresh: Synced) shows its other side (Stop syncing) only once the pointer left it
+    document.addEventListener("mouseout", (e) => {
+      const fresh = e.target.closest?.("[data-fresh]");
+      if (fresh && !fresh.contains(e.relatedTarget)) fresh.removeAttribute("data-fresh");
+    });
     // a failed htmx request no dialog of its own handles (the upload dialog, the graphs do): say why
     document.addEventListener("htmx:responseError", (e) => {
       if (e.detail.elt.closest("#upload, [data-graphs]") || e.detail.target?.closest?.("[data-graphs]")) return;

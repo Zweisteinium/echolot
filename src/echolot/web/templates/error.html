@@ -5,6 +5,6 @@
 <section class="card narrow">
   <h1>{{ heading }}</h1>
   <p>{{ message }}</p>
-  <p><a href="/">Back to Search</a></p>
+  <p><a href="{{ crumb.href }}" data-back>Back to {{ crumb.name }}</a></p>
 </section>
 {% endblock %}

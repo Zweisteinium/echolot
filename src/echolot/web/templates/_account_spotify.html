@@ -5,7 +5,7 @@
   {% if s.spotify.resting %}<p class="flash warn">{{ s.spotify.resting }} Your login is fine. Echolot goes on by itself.</p>{% endif %}
 
   {% if s.spotify.connected and not s.spotify.error %}
-  <p class="muted">Echolot reads your liked songs and playlists, including ones you saved. Spotify's own playlists are read from their public page. To follow a personal mix, copy its songs into a playlist of yours.</p>
+  <p class="muted">Echolot reads your liked songs and playlists, including ones you saved. Spotify's own playlists are read from their public page. To sync a personal mix, copy its songs into a playlist of yours.</p>
   <div class="row-form">
     <form method="post" action="/accounts/spotify/login">{{ csrf_input }}<button>Connect again</button></form>
     <form method="post" action="/accounts/spotify/disconnect" onsubmit="return confirm('Disconnect Spotify? Your lists and songs stay.')">{{ csrf_input }}<button class="danger">Disconnect</button></form>

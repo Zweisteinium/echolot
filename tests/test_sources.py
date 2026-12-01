@@ -73,7 +73,7 @@ def test_add_playlist_flag_remove(con: sqlite3.Connection) -> None:
     sources.remove_list(con, OWNER, key)
     lists.sync_table(con)
     assert key not in keys(con) and not con.execute("SELECT 1 FROM lists WHERE key = ?", (key,)).fetchone()
-    with pytest.raises(sources.ConfigError, match="don't follow"):
+    with pytest.raises(sources.ConfigError, match="don't sync"):
         sources.remove_list(con, OWNER, key)
 
 
@@ -91,7 +91,7 @@ def test_two_users_follow_a_list(con: sqlite3.Connection) -> None:
     lists.sync_table(con)
     assert con.execute("SELECT 1 FROM lists WHERE key = 'spotify:playlist:AAA111'").fetchone()  # timon's still
     assert "spotify:playlist:AAA111" not in [s.key for s in sources.user_lists(con, OWNER)]
-    with pytest.raises(sources.ConfigError, match="don't follow"):
+    with pytest.raises(sources.ConfigError, match="don't sync"):
         sources.remove_list(con, timon, "spotify:playlist:BBB222")  # the owner's, not timon's
 
 

@@ -223,7 +223,7 @@ def test_follow_a_youtube_list_by_its_link(settings: Settings, login, monkeypatc
     r = client.post(
         "/sources/add", data={"url": f"https://music.youtube.com/playlist?list={PID}"}, follow_redirects=False
     )
-    assert r.status_code == 303 and "Following+Tunes" in r.headers["location"]
+    assert r.status_code == 303 and "Syncing+Tunes" in r.headers["location"]
     assert app.state.worker.requested == {"youtube": None}  # read now
     assert "YouTube" in client.get("/sources/other").text
 

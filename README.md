@@ -18,7 +18,7 @@ are and replaced once a genuine FLAC turns up.
 
 ## What it does
 
-- **Follows your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube playlists.
+- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube playlists.
   New songs arrive within minutes.
 - **Finds every song.** On Soulseek, YouTube and SoundCloud, FLAC first. It also gets free downloads from
   Bandcamp and Hypeddit, takes files you upload, and can record songs from Spotify with
@@ -116,7 +116,7 @@ limits.
 Playlists page shows where to find them. Log in from a private window and close it without logging out.
 Echolot then renews the login every day.
 
-**YouTube.** Nothing to connect. Follow a playlist by its link.
+**YouTube.** Nothing to connect. Sync a playlist by its link.
 
 ## Setups
 
@@ -203,7 +203,7 @@ Playlists page shows where.
   </picture>
 </p>
 
-1. **Lists.** Echolot reads the lists you follow and keeps every song once. A song the library already has
+1. **Lists.** Echolot reads the lists you sync and keeps every song once. A song the library already has
    under another name is linked, not downloaded again.
 2. **Search.** A missing song is searched on Soulseek. Every result is judged by its name and length before
    anything is downloaded. The best one is fetched, and the next one if it stalls. SoundCloud songs come
@@ -346,7 +346,7 @@ The audio tests need ffmpeg, like the image. `echolot serve` listens on http://1
 | `src/echolot/` | |
 |---|---|
 | `cli.py`, `config.py`, `db.py` | the command line, the environment, the database |
-| `settings/` | settings, stored secrets, logins and tokens, the followed lists, `echolot.yml` |
+| `settings/` | settings, stored secrets, logins and tokens, the synced lists, `echolot.yml` |
 | `services/` | Spotify, SoundCloud, YouTube, Bandcamp and free downloads, Discogs, Beatport, Navidrome, the Soulseek clients, yt-dlp |
 | `library/` | the matching rules, the audio check, tags, the catalog, filing, review, uploads, recording, lyrics, playlists, statistics |
 | `jobs/` | the worker and its schedule, finding songs, reading lists |

@@ -25,7 +25,7 @@ METRICS: dict[str, tuple[str | None, str]] = {
     "library_files_fake": (None, "Library FLACs made from lossy files (counted in their source's tier)"),
     "library_files_by_format": ("format", "Library files per file format"),
     "library_bytes_by_format": ("format", "Library bytes per file format"),
-    "songs_wanted": ("service", "Songs in the followed lists"),
+    "songs_wanted": ("service", "Songs on the synced lists"),
     "songs_in_library": ("service", "Wanted songs that are in the library"),
     "songs_missing": ("service", "Wanted songs that are not in the library"),
     "songs_missing_by_reason": (
@@ -34,7 +34,7 @@ METRICS: dict[str, tuple[str | None, str]] = {
     ),
     "songs_not_found_by_tries": ("tries", "Missing songs by searches that did not find them (any reason)"),
     "songs_by_quality": ("quality", "Wanted songs by the quality of their best library copy"),
-    "user_songs_wanted": ("user", "A user's songs: on the lists they follow"),
+    "user_songs_wanted": ("user", "A user's songs: on the lists they sync"),
     "user_songs_in_library": ("user", "A user's songs that are in the library"),
     "user_library_files": ("user", "Library files a user's songs have (a file several songs share counts once)"),
     "user_songs_missing": ("user", "A user's songs that are not in the library"),

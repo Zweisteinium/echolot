@@ -1,4 +1,4 @@
-{# Library: the followed lists by service, each with its quality, filtered by name. A service's group starts
+{# Library: the synced lists by service, each with its quality, filtered by name. A service's group starts
    folded to its summary line (opened ones are remembered: base.html, data-remember) #}
 {% from "_macros.html" import qbar, share %}
 <section class="card" data-lists>
@@ -22,7 +22,7 @@
       {% for l in group %}
       {% set m = l.missing %}
       <tr data-title="{{ l.title }}">
-        <td class="name">{% if l.fetched %}<a href="/lists/{{ l.key }}">{{ l.title }}</a>{% else %}{{ l.title }} <span class="muted small">not read yet</span>{% endif %}{% if l.service == 'local' %} <span class="pill" title="Uploaded by you, never searched or upgraded">Unreleased</span>{% endif %}{% if not l.playlist %} <span class="muted small" title="Songs only, no playlist in the music server">no playlist</span>{% endif %}{% if not o.scoped and l.owners %} <span class="muted small" title="Who follows it">· {{ l.owners }}</span>{% endif %}</td>
+        <td class="name">{% if l.fetched %}<a href="/lists/{{ l.key }}">{{ l.title }}</a>{% else %}{{ l.title }} <span class="muted small">not read yet</span>{% endif %}{% if l.service == 'local' %} <span class="pill" title="Uploaded by you, never searched or upgraded">Unreleased</span>{% endif %}{% if not l.playlist %} <span class="muted small" title="Songs only, no playlist in the music server">no playlist</span>{% endif %}{% if not o.scoped and l.owners %} <span class="muted small" title="Who syncs it">· {{ l.owners }}</span>{% endif %}</td>
         <td class="num" data-label="Songs">{{ l.songs|num }}</td>
         <td class="bar">{{ qbar(tier_counts(l)) }}</td>
         <td class="num muted" data-label="FLAC">{{ share(l.lossless, l.songs) }}</td>
@@ -34,7 +34,7 @@
     </table>
   </details>
   {% else %}
-  <p class="muted">No lists followed yet. Choose some under <a href="/playlists">Playlists</a>.</p>
+  <p class="muted">No lists synced yet. Choose some under <a href="/playlists">Playlists</a>.</p>
   {% endfor %}
 </section>
 

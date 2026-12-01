@@ -134,7 +134,7 @@ def parse_url(url: str) -> tuple[str, str]:
     if m := re.search(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?playlist/|spotify:playlist:)(\w+)", url):
         return "spotify", f"https://open.spotify.com/playlist/{m.group(1)}"
     if re.search(r"open\.spotify\.com/collection/tracks", url):
-        raise ConfigError("That is your Liked Songs. Follow them under Playlists, Spotify.")
+        raise ConfigError("That is your Liked Songs. Sync them under Playlists, Spotify.")
     parsed = urllib.parse.urlparse(url if "://" in url else "https://" + url)
     if parsed.hostname in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"):
         parts = [p for p in parsed.path.split("/") if p]
@@ -150,7 +150,7 @@ def parse_url(url: str) -> tuple[str, str]:
         if account_list := youtube.ACCOUNT_LISTS.get(pid):
             raise ConfigError(f"{account_list} is private to your YouTube account and can't be read.")
         if pid.startswith("RD"):
-            raise ConfigError("A YouTube Mix changes for every listener. Follow a playlist instead.")
+            raise ConfigError("A YouTube Mix changes for every listener. Sync a playlist instead.")
         return "youtube", f"https://www.youtube.com/playlist?list={pid}"
     raise ConfigError(
         "Not a list link. Paste a Spotify playlist, a SoundCloud set or likes page, or a YouTube playlist."
@@ -372,7 +372,8 @@ def _next_position(con: sqlite3.Connection, user_id: int | None) -> int:
     return con.execute(sql, (user_id,)).fetchone()[0]
 
 
-def _key(service: str, url: str) -> str:
+def list_key(service: str, url: str) -> str:
+    """The key of a list by its link (parse_url's service and canonical link)."""
     return derive({service: {"playlists": [url]}})[0].key
 
 
@@ -408,7 +409,7 @@ def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | N
             e = {"url": e} if isinstance(e, str) else e
             _, canonical = parse_url(e["url"])
             playlist = int(e.get("playlist", True) is not False)
-            rows.append((_key(service, canonical), service, 0, canonical, e.get("title") or None, playlist, 1))
+            rows.append((list_key(service, canonical), service, 0, canonical, e.get("title") or None, playlist, 1))
     con.execute("DELETE FROM sources WHERE user_id IS ? AND service NOT IN (?, ?)", (user_id, *OWN))
     for n, row in enumerate(rows):
         _insert(con, user_id, row, n)
@@ -427,9 +428,9 @@ def replace(con: sqlite3.Connection, data: Any, user_id: int | None) -> None:
 
 def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", playlist: bool = True) -> str:
     service, canonical = parse_url(url)
-    key = _key(service, canonical)
+    key = list_key(service, canonical)
     if con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
-        raise ConfigError("You follow that list already.")
+        raise ConfigError("You sync that list already.")
     row = (key, service, 0, canonical, title.strip() or None, int(playlist), 1)
     _change(con, user_id, lambda: _insert(con, user_id, row, _next_position(con, user_id)))
     return key
@@ -438,7 +439,7 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
 def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool) -> None:
     """Also show the list as a playlist in the music server, or not."""
     if not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
-        raise ConfigError("You don't follow that list.")
+        raise ConfigError("You don't sync that list.")
     sql = "UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?"
     _change(con, user_id, lambda: con.execute(sql, (int(playlist), user_id, key)))
 
@@ -447,7 +448,7 @@ def remove_list(con: sqlite3.Connection, user_id: int, key: str) -> None:
     """Unfollow a list; not one Echolot keeps itself (OWN: Wished, the Unreleased lists have their own ways)."""
     sql = f"SELECT 1 FROM sources WHERE user_id = ? AND key = ? AND likes = 0 AND service NOT IN ({', '.join('?' * len(OWN))})"
     if not con.execute(sql, (user_id, key, *OWN)).fetchone():
-        raise ConfigError("You don't follow that list.")
+        raise ConfigError("You don't sync that list.")
     _change(con, user_id, lambda: con.execute("DELETE FROM sources WHERE user_id = ? AND key = ?", (user_id, key)))
 
 

@@ -8,22 +8,22 @@
 {% set SERVICES = (('spotify', 'Spotify', 'your playlists and liked songs'), ('soundcloud', 'SoundCloud', 'your likes and sets')) %}
 <div class="page-head">
   <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ lists|length|num }}</span></h1>
-    {% call how('playlists', 'The lists Echolot follows. For a single song, use Search.') %}<b>Follow</b>: its songs go into the library. {{ use('playlist', 13) }} also makes it a playlist in the music server. Unfollowing deletes nothing.{% endcall %}</div>
+    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing.{% endcall %}</div>
   <div class="actions">
     {% if can_upload %}{{ add_music(record) }}{% endif %}
   </div>
 </div>
 {{ sprite(['playlist', 'check', 'add']) }}
-{# the field finds a list by its name, or follows the link pasted into it (without script: always follows) #}
+{# the field finds a list by its name, or syncs the link pasted into it (without script: always syncs) #}
 <form method="post" action="/sources/add" class="pl-tools" id="follow" autocomplete="off">{{ csrf_input }}
-  <div class="omni">{{ icon('search', 18) }}<input type="search" name="url" required value="{{ request.query_params.get('url', '') }}" placeholder="Find a list, or paste a link to follow one" aria-label="Find a list, or a link to follow" enterkeyhint="search"{% if request.query_params.get('url') %} aria-invalid="true" autofocus{% endif %}>
-    <input type="hidden" name="mode" value="playlist"><button class="primary" data-omni-follow>Follow</button></div>
+  <div class="omni">{{ icon('search', 18) }}<input type="search" name="url" required value="{{ request.query_params.get('url', '') }}" placeholder="Find a list, or paste a link to sync one" aria-label="Find a list, or a link to sync" enterkeyhint="search"{% if request.query_params.get('url') %} aria-invalid="true" autofocus{% endif %}>
+    <input type="hidden" name="mode" value="playlist"><button class="primary" data-omni-follow>Sync</button></div>
   <span class="seg" role="radiogroup" aria-label="Show">
     <label><input type="radio" name="show" value="all" checked> All <span class="n" data-n="all"></span></label>
-    <label><input type="radio" name="show" value="on"> Following <span class="n" data-n="on"></span></label>
-    <label><input type="radio" name="show" value="off"> Not followed <span class="n" data-n="off"></span></label>
+    <label><input type="radio" name="show" value="on"> Synced <span class="n" data-n="on"></span></label>
+    <label><input type="radio" name="show" value="off"> Not synced <span class="n" data-n="off"></span></label>
   </span>
-  <p class="omni-hint" hidden>Follow puts its songs in the library and makes a playlist. Change that on its card.</p>
+  <p class="omni-hint" hidden>Sync puts its songs in the library and makes a playlist. Change that on its card.</p>
   <nav class="pl-jump" aria-label="Jump to">
     {% for service, label, _ in SERVICES %}<a href="#{{ service }}">{{ icon(service, 15) }} {{ label }} <span class="n"></span></a>{% endfor %}
     <a href="#link">{{ icon('link', 15) }} By link <span class="n"></span></a>
@@ -34,7 +34,7 @@
 {% set a = s[service] %}{% set ok = a.connected and not a.error %}
 <section class="pl-section" id="{{ service }}">
   <header class="pl-head"><h2>{{ icon(service, 20) }} {{ label }}</h2><span id="kinds-{{ service }}"></span>
-    <span class="end">{% if ok %}<span class="pill" data-followed>{% if followed[service] %}{{ followed[service] }} followed{% endif %}</span>{% endif %}
+    <span class="end">{% if ok %}<span class="pill" data-followed>{% if followed[service] %}{{ followed[service] }} synced{% endif %}</span>{% endif %}
       {% if a.resting %}<span class="pill warn-pill tip" tabindex="0" title="{{ a.resting }} Your login is fine.">Waiting until {{ a.until }}</span>
       {% elif ok %}<span class="pill ok-pill">{{ icon('check', 13) }} Connected</span>
       {% elif a.error %}<span class="pill bad-pill">Not working</span>{% else %}<span class="pill">Not connected</span>{% endif %}
@@ -67,7 +67,7 @@
 
 {% if can_upload %}{% include "_record.html" %}{% include "_upload_dialog.html" %}{% endif %}
 <script>
-  // Playlists: the field finds a list by name or follows a pasted link; the filters (whether followed, whose: that
+  // Playlists: the field finds a list by name or syncs a pasted link; the filters (whether synced, whose: that
   // one remembered per service) count what each choice would show; the jump marks follow the scroll
   (() => {
     const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -97,7 +97,7 @@
         }
         for (const el of $$(".kind-filter [data-n]", section)) el.textContent = kinds[el.dataset.n] || 0;
         const pill = $("[data-followed]", section);
-        if (pill && n.all) pill.textContent = `${n.on} of ${n.all} followed`;
+        if (pill && n.all) pill.textContent = `${n.on} of ${n.all} synced`;
         if (pill) pill.hidden = !pill.textContent;
         $(`.pl-jump a[href="#${section.id}"] .n`).textContent = $(".pl-grid:not(.skeleton)", section) ? n.shown : "";
         let empty = $(".pl-empty", section);
@@ -183,8 +183,8 @@
       refresh();
     });
 
-    // the lists arrive after the page, a card again after each choice. A freshly followed one shows Unfollow only
-    // once the pointer left it; the count in the title follows
+    // the lists arrive after the page, a card again after each choice (a fresh one: base.html); the count in the
+    // title follows
     const was = new Map();
     document.addEventListener("htmx:beforeRequest", (e) => {
       const card = e.detail.elt.closest(".pl");
@@ -204,10 +204,6 @@
       }
       if (elt.closest(".pl-section, .kind-filter") || elt.matches("[id^=kinds-]")) refresh();
       if (pinned && elt.matches(".pl-grid")) jump(pinned, "auto");  // (lists above it arrived later)
-    });
-    document.addEventListener("mouseout", (e) => {
-      const fresh = e.target.closest?.("[data-fresh]");
-      if (fresh && !fresh.contains(e.relatedTarget)) fresh.removeAttribute("data-fresh");
     });
     refresh();
   })();

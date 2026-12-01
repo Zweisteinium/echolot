@@ -5,6 +5,7 @@ import types
 
 import pytest
 
+from echolot import db
 from echolot.library import discover
 from echolot.library.discover import Hit
 from echolot.services import catalogs
@@ -313,7 +314,7 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
 
 
 def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Search is the start page: a playlist link offers to follow it, a track link searches that song. Pins
+    """Search is the start page: a playlist link offers to sync it, a track link searches that song. Pins
     the menu, the account page's sections and the redirects from old addresses."""
     from echolot.web import create_app
     from echolot.web import discover as page
@@ -329,11 +330,16 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     page._resting.clear()
     client = login(create_app(settings), "owner")
     html = client.get("/", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text
-    assert (
-        "Trance Set" in html
-        and 'action="/sources/add"' in html
-        and 'value="https://soundcloud.com/someone/sets/trance-set"' in html
-    )
+    url = "https://soundcloud.com/someone/sets/trance-set"
+    assert "Trance Set" in html and 'action="/sources/follow"' in html and f'value="{url}"' in html
+    assert 'name="at" value="link"' in html and "Sync</button>" in html  # the Playlists cards' button
+    card = {"key": "soundcloud:someone/sets/trance-set", "service": "soundcloud", "url": url, "at": "link"}
+    html = client.post("/sources/follow", data=card | {"mode": "playlist"}, headers={"HX-Request": "true"}).text
+    assert 'class="link-card"' in html and "Synced</span>" in html and 'class="as-playlist" aria-pressed="true"' in html
+    con = db.connect(settings.db_path)
+    assert con.execute("SELECT title FROM lists WHERE key = ?", (card["key"],)).fetchone()[0] == "Trance Set"
+    con.close()
+    assert "Synced</span>" in client.get("/discover/results", params={"q": url}).text  # synced already
     html = client.get("/discover/results", params={"q": "https://soundcloud.com/artist-z/track-z"}).text
     assert "From your link: <b>Artist Z – Track Z</b>" in html and "Track Z" in html
     assert asked == ["https://soundcloud.com/artist-z/track-z"]

@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon %}
+{% from "_icons.html" import icon, use %}
 {# a song's title linked to its source; Spotify tries the desktop app first (base.html). url: db.play_url
    (a relinked Spotify song plays as that release's track) #}
 {% macro song_link(key, url, text) -%}
@@ -99,4 +99,17 @@
   <button type="button" hx-get="/unreleased/upload" hx-target="#upload-body" popovertarget="add-music" popovertargetaction="hide">{{ icon('upload', 18) }}<span><b>Upload unreleased</b><span>Music that exists nowhere else</span></span></button>
   {% if record %}<button type="button" class="record-button" hx-get="/recordings/new" hx-target="#record-body" data-title="Record all your lists" popovertarget="add-music" popovertargetaction="hide">{{ icon('record', 18) }}<span><b>Record from Spotify</b><span>With Mitschnitt on your PC, bit-exact</span></span></button>{% endif %}
 </div>
+{%- endmacro %}
+
+{# a list's Sync button (Playlists' cards, Search's link card), once synced with its playlist switch; the answer
+   (/sources/follow) is the card again. fresh: just synced, so Stop syncing shows once the pointer left (base.html).
+   The icons are a sprite's (use): the page has sprite(['playlist', 'check', 'add']) #}
+{% macro sync_form(c, csrf_input, fresh=false, at='') -%}
+<form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="closest article" hx-swap="outerHTML" class="pl-actions">{{ csrf_input }}
+  {% for k in ('key', 'service', 'url') %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
+  {% if at %}<input type="hidden" name="at" value="{{ at }}">{% endif %}
+  {% if c.mode == 'off' %}<button name="mode" value="playlist" class="follow" aria-pressed="false" aria-label="Sync {{ c.name }}" title="Its songs come into the library and stay up to date, with a playlist">{{ use('add', 14) }} Sync</button>
+  {% else %}<button name="mode" value="off" class="follow" aria-pressed="true" aria-label="Sync {{ c.name }}" title="Stop syncing. Nothing is deleted."{% if fresh %} data-fresh{% endif %}><span class="on-label">{{ use('check', 14) }} Synced</span><span class="off-label">Stop syncing</span></button>
+  <button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a playlist in the music server" title="Also a playlist in the music server">{{ use('playlist', 15) }}</button>{% endif %}
+</form>
 {%- endmacro %}

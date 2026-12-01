@@ -3,7 +3,7 @@
 {% block title %}Lyrics · Echolot{% endblock %}
 {% block content %}
 {% set KINDS = (('synced', 'Synced', 'accent'), ('plain', 'Plain', ''), ('own', 'Own', '')) %}
-<a class="crumb" href="/library">Library</a>
+<a class="crumb" href="/library" data-back>Library</a>
 <div class="page-head">
   <div class="page-title"><h1>Lyrics <span class="count">{{ counts.values()|sum|num }}</span></h1>
     <p class="lead">Songs whose file has lyrics. Synced and plain ones come from LRCLIB, own ones came with the file.</p></div>

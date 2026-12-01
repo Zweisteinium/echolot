@@ -162,13 +162,15 @@ SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spoti
 
 
 def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]:
-    """A pasted link: {follow: {service, url, name, image}}, {song: (artist, title)} or {error}."""
+    """A pasted link: {follow: a list's card (web/sources)}, {song: (artist, title)} or {error}."""
     from echolot.web import sources as sources_page
 
     try:
         service, canonical = sources.parse_url(url)
         name, image = sources_page._preview(con, request, service, canonical)
-        return {"follow": {"service": service, "url": canonical, "name": name, "image": image}}
+        card = {"key": sources.list_key(service, canonical), "service": service, "url": canonical, "name": name}
+        state = sources_page._state(con, request.state.user.id)
+        return {"follow": sources_page._card(card | {"image": image}, state)}  # (Sync, or Synced if it is)
     except ConfigError as e:
         why = str(e)
     if song := _track(request, con, url):

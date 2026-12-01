@@ -840,17 +840,17 @@ ol.steps form { margin-top: 0.5rem; }
 .pl-meta { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-note { margin: 0.2rem 0 0; font-size: var(--fs-xs); color: var(--warn); }
 .pl-note.bad-text { color: var(--bad); }
-/* Follow at the foot, lined up from card to card; followed: Following (Unfollow under the pointer, once it came back
-   after the click) and the playlist switch */
+/* Sync at the foot, lined up from card to card; synced: Synced (Stop syncing under the pointer, once it came back
+   after the click) and the playlist switch. Search's link card has the same (_macros.sync_form) */
 .pl-actions { display: flex; gap: 0.4rem; margin-top: auto; padding-top: 0.55rem; }
 .pl-actions button { height: var(--h-sm); padding: 0 0.65rem; font-size: var(--fs-sm); }
 .pl-actions .follow { flex: 1; }
-.pl.on .follow { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+.follow[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
 .follow .on-label { display: inline-flex; align-items: center; gap: 0.4rem; }
-.follow .off-label, .pl .follow:not([data-fresh]):is(:hover, :focus-visible) .on-label { display: none; }
-.pl .follow:not([data-fresh]):is(:hover, :focus-visible) .off-label { display: inline; }
-.pl.on .follow:not([data-fresh]):is(:hover, :focus-visible) { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--border));
+.follow .off-label, .follow:not([data-fresh]):is(:hover, :focus-visible) .on-label { display: none; }
+.follow:not([data-fresh]):is(:hover, :focus-visible) .off-label { display: inline; }
+.follow[aria-pressed="true"]:not([data-fresh]):is(:hover, :focus-visible) { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--border));
   background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
 .pl-actions .as-playlist { width: var(--h-sm); padding: 0; color: var(--muted); }
 .pl-actions .as-playlist[aria-pressed="true"] { color: var(--accent-text); border-color: transparent; background: var(--brand); }
@@ -1345,11 +1345,11 @@ a.chip:hover { text-decoration: none; }
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--track) 40%, transparent); }
 .link-card .link-cover { width: 4.5rem; height: 4.5rem; }
 .link-card .discover-title { font-size: var(--fs-lg); }
-.link-follow { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
+.link-card .pl-actions { min-width: 9.5rem; margin: 0; padding: 0; }
 .discover-from { margin: 0 0 0.35rem; }
 .discover-from .icon { vertical-align: -2px; color: var(--muted); }
 @media (max-width: 640px) { .link-card { grid-template-columns: 3.5rem 1fr; } .link-card .link-cover { width: 3.5rem; height: 3.5rem; }
-  .link-follow { grid-column: 1 / -1; justify-content: flex-end; } }
+  .link-card .pl-actions { grid-column: 1 / -1; } }
 
 /* Search: the player line, fixed at the bottom */
 body.with-player main { padding-bottom: 5rem; }

@@ -188,6 +188,32 @@ def test_a_recording_twice_in_a_list(client: TestClient, settings: Settings) -> 
     assert 'class="same"' in html and "same song as #1, another release" in html
 
 
+def test_a_page_opened_from_another_leads_back_there(client: TestClient) -> None:
+    """A list's or song's page names the page it was opened from in its back link, the query kept, and the menu
+    stays there; without one (a bookmark, another site) it leads to Library. The error page and Missing's
+    buttons go back there too."""
+
+    def crumb(html: str) -> str:
+        return html.split('class="crumb" ')[1].split("</a>")[0]
+
+    lst, here = "/lists/spotify:playlist:AAA111", "http://testserver"
+    html = client.get(lst, headers={"Referer": f"{here}/library"}).text
+    assert crumb(html) == 'href="/library" data-back>Library' and 'href="/library" aria-current="page"' in html
+    assert 'href="/playlists" aria-current' not in html
+    html = client.get(lst, headers={"Referer": f"{here}/missing?list=x&show=wiped"}).text
+    assert crumb(html) == 'href="/missing?list=x&amp;show=wiped" data-back>Missing'
+    assert crumb(client.get(lst, headers={"Referer": f"{here}/playlists"}).text).endswith(">Playlists")
+    assert crumb(client.get(lst, headers={"Referer": "https://example.com/playlists"}).text).endswith(">Library")
+    assert crumb(client.get(lst).text).endswith(">Library")
+    song = client.get("/song", params={"key": "spotify:s1"}, headers={"Referer": f"{here}/review"}).text
+    assert crumb(song).endswith(">Review") and 'href="/review" aria-current="page"' in song
+    gone = client.get("/lists/nope", headers={"Referer": f"{here}/library", "Accept": "text/html"})
+    assert gone.status_code == 404 and "data-back>Back to Library</a>" in gone.text
+    missing = {"Referer": f"{here}/missing?list=x&show=wiped"}
+    r = client.post("/songs/spotify:s1/search", headers=missing, follow_redirects=False)
+    assert r.headers["location"].startswith("/missing?list=x&show=wiped&error=")
+
+
 def test_a_song_listed_twice_is_missing_once(client: TestClient, settings: Settings) -> None:
     """A list's Missing count is the songs its Missing link shows: one listed twice, or under two track ids
     with one ISRC, once; a song on two lists counts in each."""
@@ -338,7 +364,7 @@ def test_sources_page(client: TestClient) -> None:
     cards = client.get("/sources/other").text  # lists followed without an account
     assert "Playlist A" in cards and "Renamed" in cards and "Trance" in cards
     assert 'aria-pressed="false"' in cards and 'aria-pressed="true"' in cards  # songs only, songs and a playlist
-    assert "<b>Follow</b>: its songs go into the library" in html and 'id="spotify-account"' in html
+    assert "<b>Sync</b>: its songs come into the library" in html and 'id="spotify-account"' in html
     assert all(f'<a href="#{s}">' in html for s in ("spotify", "soundcloud", "link"))  # the jump marks
 
 
@@ -459,7 +485,7 @@ def test_add_by_link(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr("echolot.web.sources._preview", lambda con, request, service, url: ("Their list", None))
     r = client.post("/sources/add", data={"url": "https://soundcloud.com/other/sets/techno", "mode": "songs"},
                     follow_redirects=False)  # fmt: skip
-    assert "Following+Their+list" in r.headers["location"]
+    assert "Syncing+Their+list" in r.headers["location"]
     assert "Their list" in client.get("/sources/other").text
     r = client.post("/sources/add", data={"url": "https://example.com/x"}, follow_redirects=False)
     assert "error=" in r.headers["location"] and r.headers["location"].endswith("#follow")

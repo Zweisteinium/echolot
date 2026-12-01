@@ -10,5 +10,5 @@
 <div class="pl-grid">
   {% for c in cards %}{% include "_card.html" %}{% endfor %}
 </div>
-{% elif service == 'other' %}<p class="muted">Lists you follow by their link show up here. Paste one above.</p>
+{% elif service == 'other' %}<p class="muted">Lists you sync by their link show up here. Paste one above.</p>
 {% elif not error %}<p class="muted">No lists found in this account.</p>{% endif %}

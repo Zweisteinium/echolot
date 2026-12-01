@@ -40,7 +40,7 @@ from echolot.web import (
     upload,
     users,
 )
-from echolot.web.common import Assets, asset_urls, page
+from echolot.web.common import Assets, asset_urls, came_from, page
 from echolot.web.format import FILTERS, pct, share
 
 HERE = Path(__file__).parent
@@ -122,7 +122,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Browsers get an error page, scripts JSON."""
         if "text/html" in request.headers.get("accept", "") and exc.status_code in (400, 403, 404, 409):
             args = (request, "error.html", exc.status_code)  # (the page counts the navigation's: not on the loop)
-            return await run_in_threadpool(page, *args, message=exc.detail, status=exc.status_code)
+            crumb = came_from(request, "/")
+            context = {"message": exc.detail, "status": exc.status_code, "crumb": crumb, "nav": crumb.nav}
+            return await run_in_threadpool(page, *args, **context)
         return await http_exception_handler(request, exc)
 
     @app.get("/favicon.ico", include_in_schema=False)

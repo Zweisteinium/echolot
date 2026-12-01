@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from echolot.library import catalog, filing, identity, review
 from echolot.settings.sources import ConfigError
 from echolot.web import stats
-from echolot.web.common import DB, back, page
+from echolot.web.common import DB, back, came_from, page
 
 router = APIRouter(include_in_schema=False)
 Field = Annotated[str, Form()]
@@ -141,26 +141,26 @@ def review_override(request: Request, con: DB, event_id: int) -> Response:
 @router.post("/songs/{key:path}/search")
 def close_search(request: Request, con: DB, key: str) -> Response:
     """Search a close-matched song again for the perfect match (the close match stays)."""
-    user = request.state.user
+    user, missing = request.state.user, came_from(request, "/missing").href  # (Missing as it was: list, filter)
     if not user.admin and key not in review.songs_of(con, user.id):
         raise HTTPException(403, "That song is on another user's lists.")
     song = con.execute("SELECT artist, title FROM songs WHERE key = ? AND close_match", (key,)).fetchone()
     if song is None:
-        return back("/missing", error="That song is not linked to a close match.")
+        return back(missing, error="That song is not linked to a close match.")
     review.search_again(con, key)
     catalog.match_songs(con)
-    return back("/missing", ok=f"{song['artist']} – {song['title']}: searching again for the song itself.")
+    return back(missing, ok=f"{song['artist']} – {song['title']}: searching again for the song itself.")
 
 
 @router.post("/songs/{key:path}/close-remove")
 def close_remove(request: Request, con: DB, key: str) -> Response:
     """Remove a song's close match (kept 30 days in inbox/replaced) and search the song again."""
-    user = request.state.user
+    user, missing = request.state.user, came_from(request, "/missing").href
     if not user.admin and key not in review.songs_of(con, user.id):
         raise HTTPException(403, "That song is on another user's lists.")
     try:
         gone = review.remove_close(con, filing.Paths(music_dir(request)), key)
     except ConfigError as e:
-        return back("/missing", error=str(e))
+        return back(missing, error=str(e))
     catalog.match_songs(con)
-    return back("/missing", ok=f"{gone} removed, kept 30 days in inbox/replaced. The song is searched again.")
+    return back(missing, ok=f"{gone} removed, kept 30 days in inbox/replaced. The song is searched again.")

@@ -1,22 +1,8 @@
 {% from "_icons.html" import icon %}{% from "_macros.html" import quality %}{% from "_discover_macros.html" import play_button, get_action %}
 {% set follow = link.follow if link else none %}
 {% if follow %}
-<article class="link-card">
-  <div class="discover-cover link-cover">{% if follow.image %}<img src="{{ follow.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('playlist', 22) }}{% endif %}</div>
-  <div class="discover-body">
-    <div class="muted small">{{ icon(follow.service, 14) }} {{ {'spotify': 'Spotify playlist', 'soundcloud': 'SoundCloud list', 'youtube': 'YouTube playlist'}[follow.service] }}</div>
-    <div class="discover-title">{{ follow.name }}</div>
-  </div>
-  <form method="post" action="/sources/add" class="link-follow">{{ csrf_input }}
-    <input type="hidden" name="url" value="{{ follow.url }}">
-    <span class="seg" role="radiogroup" aria-label="Follow as">
-      <label title="Songs into the library"><input type="radio" name="mode" value="songs"> Songs</label>
-      <label title="Songs into the library, and a playlist in the music server"><input type="radio" name="mode" value="playlist" checked> Playlist</label>
-    </span>
-    <button class="primary">Follow</button>
-  </form>
-</article>
-<p class="muted small">Its songs are fetched and kept up to date. Manage it under <a href="/playlists">Playlists</a>.</p>
+{% set c = follow %}{% include "_discover_link.html" %}
+<p class="muted small">Sync fetches its songs and keeps them up to date. Manage it under <a href="/playlists">Playlists</a>.</p>
 {% elif link and link.error %}
 <p class="warn-text">{{ link.error }} Song links from Spotify, SoundCloud and YouTube work too.</p>
 {% elif q and q|length < 2 %}
