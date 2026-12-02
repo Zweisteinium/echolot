@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import wave
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -59,8 +60,10 @@ class FakeDaemon:
 
     def results(self, job: str) -> list[soulseek.Candidate]:
         found = FakeDaemon.files.get(job.removeprefix("search:"), [])
-        return [soulseek.Candidate(u, p, 1, 320, 44100, s, p.rsplit(".", 1)[-1], True, 100, n)
-                for n, (u, p, s, _) in enumerate(found)]  # fmt: skip
+        return [  # each file its own size: 1, 2, ...
+            soulseek.Candidate(u, p, n + 1, 320, 44100, s, p.rsplit(".", 1)[-1], True, 100, n)
+            for n, (u, p, s, _) in enumerate(found)
+        ]
 
     def download(self, search_job: str, c: soulseek.Candidate, parent_dir: str, settings: dict) -> str:
         FakeDaemon.downloads.append(c.path)
@@ -301,6 +304,26 @@ def test_a_fake_flac_is_not_downloaded_again_for_an_upgrade(run: Run, monkeypatc
     acquire.upgrade(run)
     assert len(FakeDaemon.downloads) == 1
     assert (run.paths.tracks / "Artist A/Artist A - First Song.mp3").exists()
+    FakeDaemon.files["First Song"] = [("u2", "Share\\First Song (2024).flac", 201, "ok")]  # the same file, renamed
+    acquire.upgrade(run)
+    assert len(FakeDaemon.downloads) == 1
+
+
+def test_an_identical_copy_of_a_ruled_out_file_is_skipped(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Within one search, a file of the same size as one its content ruled out is not downloaded: a copy."""
+    monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, True, {"verdict": "lossy"}))
+    FakeDaemon.files["First Song"] = [
+        ("u1", "Music\\Artist A\\Artist A - First Song.flac", 201, "ok"),
+        ("u2", "Share\\Artist A - First Song.flac", 201, "ok"),
+    ]
+    results = FakeDaemon.results
+    monkeypatch.setattr(FakeDaemon, "results", lambda self, job: [replace(c, size=7) for c in results(self, job)])
+    con = run.connect()
+    with con:
+        con.execute("UPDATE files SET duration = 201 WHERE path = 'Artist A/Artist A - First Song.mp3'")
+    con.close()
+    acquire.upgrade(run)
+    assert FakeDaemon.downloads == ["Music\\Artist A\\Artist A - First Song.flac"]
 
 
 def test_levels_and_due() -> None:

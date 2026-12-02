@@ -295,6 +295,11 @@ def keep(paths: Paths, src: Path, artist: str, title: str, source: str) -> Path:
     return src
 
 
+def _facts(src: Path, dur: float) -> dict[str, int]:
+    """A download's length and size for its event, read before it is dropped (event() finds it gone)."""
+    return {"seconds": round(dur), "bytes": src.stat().st_size}
+
+
 def drop(src: Path) -> Path:
     """Delete a rejected download that is no near miss."""
     src.unlink(missing_ok=True)
@@ -307,7 +312,7 @@ def in_review(paths: Paths, artist: str, title: str) -> bool:
     return any(paths.inbox("review").glob(f"*/{glob.escape(name)}*"))
 
 
-def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> list[tuple[str, int, int]]:
+def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> list[tuple[str | None, int, int]]:
     """(name, seconds, peer bytes) of downloads rejected (or kept to confirm) for the song in the last
     KEEP_DAYS: they would fail again (after that a changed rule gets its chance). Plus bad Soulseek files of
     any song, told by name and exact size (peer bytes; 0 for the others, told by name and length): damaged
@@ -320,17 +325,22 @@ def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> l
     bad = "SELECT file_name, peer_bytes FROM events WHERE action = 'damaged' AND peer_bytes > 0 AND file_name > '' "
     bad += "GROUP BY file_name, peer_bytes HAVING count(*) >= 2 OR max(ts) >= ?"
     rows = con.execute(bad, (since,)).fetchall()
-    if fakes:
-        sql = "SELECT DISTINCT file_name, peer_bytes FROM events WHERE fake = 1 AND peer_bytes > 0 AND ts >= ?"
-        rows += con.execute(sql, (FAKE_RULE,)).fetchall()
-    return out + [(n.strip(), 0, b) for n, b in rows]
+    found: list[tuple[str | None, int, int]] = [*out, *((n.strip(), 0, b) for n, b in rows)]
+    if fakes:  # a fake FLAC by its exact size alone (None: any name): the same file is shared under other names
+        sql = "SELECT DISTINCT peer_bytes FROM events WHERE fake = 1 AND peer_bytes > 0 AND ts >= ?"
+        found += [(None, 0, b) for (b,) in con.execute(sql, (FAKE_RULE,))]
+    return found
 
 
-def was_rejected(before: list[tuple[str, int, int]], name: str, seconds: float, size: int = 0) -> bool:
-    """A search result rejected before: same name and size (a bad file), else same name and, where both are
-    known, length within 2 s."""
+def was_rejected(before: list[tuple[str | None, int, int]], name: str, seconds: float, size: int = 0) -> bool:
+    """A search result rejected before: same name and size (a bad file; a fake FLAC by its size alone), else
+    same name and, where both are known, length within 2 s."""
     name = name.strip()
-    return any(n == name and (b == size if b else not s or not seconds or abs(s - seconds) <= 2) for n, s, b in before)
+
+    def alike(s: int) -> bool:
+        return not s or not seconds or abs(s - seconds) <= 2
+
+    return any((n is None or n == name) and (b == size if b else alike(s)) for n, s, b in before)
 
 
 def is_blocked(con: sqlite3.Connection, key: str, names: list[str]) -> bool:
@@ -447,12 +457,14 @@ def file_into(
             names = [tag_title, file_name, *folders]
             hopeless = rules.hopeless(why, heard.verdict == "other", want.title, [want.artist, *want.artists], names)
             lost = (why.startswith("artist ") or not near or hopeless) and not trusted
+            facts = _facts(src, dur) if lost else {}
             kept = drop(src) if lost else keep(paths, src, want.artist, want.title, source)
-            event(con, paths, "wrong-song", kept, reason=why, **info)
+            event(con, paths, "wrong-song", kept, reason=why, **facts, **info)
             return "wrong-song", None
         if dur and length and not same_length(dur, length) and not (trusted and near and confirm):
+            facts = {} if near or trusted else _facts(src, dur)
             kept = keep(paths, src, want.artist, want.title, source) if near or trusted else drop(src)
-            event(con, paths, "mismatch", kept, wanted_seconds=round(length), **info)
+            event(con, paths, "mismatch", kept, wanted_seconds=round(length), **facts, **info)
             return "mismatch", None
         info["reason"] = why
         if confirm:

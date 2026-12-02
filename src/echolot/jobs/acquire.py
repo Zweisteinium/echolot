@@ -52,6 +52,7 @@ POLL_SECONDS = 2
 REFILL_SECONDS = 15  # a run of new songs takes the songs that came meanwhile this often (and as a song ends)
 EDIT_REVIEW = "another edit, in review"  # a YouTube song's download, probably a library song's other edit
 FOUND = {"new", "upgrade", "duplicate", "linked", EDIT_REVIEW}  # linked: the library had it under other names
+RULED_OUT = {"duplicate", "wrong-song", "mismatch"}  # by the file's content (not a failed or damaged transfer)
 # songs (or files, upgrades) searched now, by any run: one started beside a run giving way skips them
 SEARCHING: set[str] = set()
 SEARCHING_LOCK = threading.Lock()
@@ -191,13 +192,17 @@ class Fetcher:
             }
             if not judged:
                 return Outcome("not found", f"{len(found)} results, none fits" if found else "no results", report)
-            tried = []
+            tried, seen = [], set()  # seen: sizes of files their content ruled out (an identical copy is too)
             for _, _, c in sorted(judged, key=lambda j: j[:2])[:MAX_RESULTS]:
                 if self.run.stop.is_set():
                     break
+                if c.size and c.size in seen:
+                    continue
                 outcome = self.attempt(job, c, want, tries, settings)
                 if outcome.action in ("upgrade", "confirm") or (outcome.action in FOUND and self.purpose == "search"):
                     return outcome
+                if outcome.action in RULED_OUT:
+                    seen.add(c.size)
                 tried.append(f"{c.name}: {outcome.detail or outcome.action}")
                 report["tried"].append([c.name, outcome.action, outcome.detail])
             return Outcome("not found", f"{len(found)} results; tried " + "; ".join(tried), report)

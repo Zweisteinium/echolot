@@ -376,6 +376,8 @@ def test_a_hopeless_download_is_deleted(env) -> None:
     src = download(paths, "1.wav", 250)
     assert search_hit(con, paths, src, want, "Mika Heggemann - Music Never Lies", "soulseek")[0] == "wrong-song"
     assert not src.exists() and not filing.in_review(paths, "Mika Heggemann", "Club Crazy")
+    gone = events(con)[-1]  # its length and size read before it went: what rejected_before compares
+    assert (gone["seconds"], gone["bytes"] > 0) == (250, True)
     other = Evidence("other", "audio differs from the release (0.60)")
     src = download(paths, "2.wav", 250)
     search_hit(con, paths, src, want, "Mika Heggemann - Crazy Club Night", "soulseek", heard=other)
