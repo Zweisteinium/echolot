@@ -53,7 +53,7 @@
       <td>{{ d.user }}</td>
       <td class="small nowrap" title="{{ d.decided }}">{{ d.decided|ago }}</td>
       <td class="small">{{ d.result or ('in a few minutes' if not d.applied else '') }}{% if d.overridden %} · taken back by {{ d.overridden.split(' ')[0] }}{% endif %}</td>
-      <td class="row-action">{% if not d.overridden %}<form method="post" action="/review/{{ d.event_id }}/override" onsubmit="return confirm('Take back this decision?')">{{ csrf_input }}<button>Take back</button></form>{% endif %}</td>
+      <td class="row-action">{% if not d.overridden %}<form method="post" action="/review/{{ d.event_id }}/override" data-confirm="Take back this decision?" data-confirm-text="A Perfect or Close match goes back to Please confirm. A No match is lifted, and its file comes back while replaced/ still has it.">{{ csrf_input }}<button>Take back</button></form>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

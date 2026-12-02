@@ -57,7 +57,7 @@
 
 {% for service, label, _ in SERVICES %}
 {% set a = s[service] %}
-<dialog class="modal account-dialog" id="{{ service }}-account" aria-labelledby="{{ service }}-account-title">
+<dialog class="modal account-dialog" data-light id="{{ service }}-account" aria-labelledby="{{ service }}-account-title">
   <div class="dialog-head"><h2 id="{{ service }}-account-title">{{ icon(service, 22) }} {{ label }}</h2>
     {% if a.connected and not a.error %}<span class="pill ok-pill">{{ icon('check', 13) }} Connected{% if a.name %} as {{ a.name }}{% endif %}</span>{% endif %}
     <button type="button" class="icon-button" data-close aria-label="Close">{{ icon('close', 18) }}</button></div>
@@ -167,11 +167,6 @@
         history.replaceState(history.state, "", mark.hash);
         jump(document.getElementById(mark.hash.slice(1)));
       } else if (account) openAccount(document.getElementById(account.dataset.account));
-      else if (e.target.closest("dialog.account-dialog [data-close]")) e.target.closest("dialog").close();
-      else if (e.target.matches("dialog.account-dialog")) {  // the backdrop: a click outside the dialog's box
-        const r = e.target.getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
-      }
     });
     tools.addEventListener("change", (e) => { if (e.target.name === "show") refresh(); });
     field.addEventListener("input", () => { field.removeAttribute("aria-invalid"); refresh(); });

@@ -22,5 +22,5 @@
     <button class="{{ 'primary' if not s.soundcloud.connected }}">{{ 'Replace login' if s.soundcloud.connected else 'Connect SoundCloud' }}</button>
   </form>
   {% if s.soundcloud.connected %}
-  <form method="post" action="/accounts/soundcloud/disconnect" class="spaced" onsubmit="return confirm('Disconnect SoundCloud? Your lists and songs stay.')">{{ csrf_input }}<button class="danger">Disconnect</button></form>
+  <form method="post" action="/accounts/soundcloud/disconnect" class="spaced" data-confirm="Disconnect SoundCloud?" data-confirm-text="Your lists and songs stay.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
   {% endif %}

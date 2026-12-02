@@ -36,7 +36,7 @@
         {% else %}<span class="pill">Offline</span> <span class="muted">{{ d.last_seen|ago if d.last_seen else 'never seen' }}</span>{% endif %}</td>
       <td class="small muted hide-narrow">{{ d.app or '–' }}</td>
       <td class="small nowrap hide-narrow" title="{{ d.created }}">{{ d.created|ago }}</td>
-      <td><form method="post" action="/recorders/{{ d.id }}/disconnect" onsubmit="return confirm({{ ('Disconnect ' ~ d.name ~ '? It can no longer record for you; its sessions go.')|tojson|forceescape }})">{{ csrf_input }}<button class="danger">Disconnect</button></form></td>
+      <td><form method="post" action="/recorders/{{ d.id }}/disconnect" data-confirm="Disconnect {{ d.name }}?" data-confirm-text="It can no longer record for you. Its sessions go.">{{ csrf_input }}<button class="danger">Disconnect</button></form></td>
     </tr>
     {% endfor %}
   </table>
@@ -58,7 +58,7 @@
       <td>{{ t.name }}</td>
       <td class="small nowrap" title="{{ t.created }}">{{ t.created|ago }}</td>
       <td class="small nowrap">{{ t.last_used|ago }}</td>
-      <td><form method="post" action="/account/tokens/{{ t.id }}/revoke" onsubmit="return confirm('Revoke this token?')">{{ csrf_input }}<button class="danger">Revoke</button></form></td>
+      <td><form method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke this token?" data-confirm-text="Apps and scripts that use it lose access.">{{ csrf_input }}<button class="danger">Revoke</button></form></td>
     </tr>
     {% else %}
     <tr><td colspan="4" class="muted">No tokens.</td></tr>

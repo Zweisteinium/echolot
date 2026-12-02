@@ -87,7 +87,11 @@
   </main>
   {% endblock %}
   {% if user %}</div>{% endif %}
-  {% if user %}<dialog id="song-panel" class="modal" aria-labelledby="song-panel-title"><div id="song-panel-body"></div></dialog>{% endif %}
+  {% if user %}<dialog id="song-panel" class="modal" data-light aria-labelledby="song-panel-title"><div id="song-panel-body"></div></dialog>
+  <dialog id="confirm" class="modal box confirm" data-light aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
+      <div class="dialog-actions"><button value="">Cancel</button><button value="go" data-go></button></div></form>
+  </dialog>{% endif %}
   {% include "_toasts.html" %}
   <script>
     // toasts (_toasts.html): each slides in, and out after TOAST_MS (an error stays longer); pointing at it or
@@ -258,7 +262,7 @@
         !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
     });
     // the song panel: a song's details land in the dialog and open it, at the part asked for (data-at: the row's
-    // mark or search line); × or a click outside closes it. Offered again in it: the page's marks of it go
+    // mark or search line); × or a click beside it closes it. Offered again in it: the page's marks of it go
     document.addEventListener("htmx:afterSwap", (e) => {
       if (e.detail.target.id !== "song-panel-body") return;
       const dialog = document.getElementById("song-panel");
@@ -268,14 +272,68 @@
       const done = e.detail.requestConfig?.elt?.dataset?.unmark;
       if (done) document.querySelectorAll(`[data-mark="${CSS.escape(done)}"]`).forEach((m) => m.remove());
     });
+    // dialogs: [data-close] closes its dialog; a click beside one with data-light closes it too (pressed and let
+    // go outside its box: its padding is the dialog too, and a drag out of a field closes nothing)
+    let pressedBeside = null;
+    const beside = (e) => {
+      const d = e.target;
+      if (!(d instanceof HTMLDialogElement) || !d.open || !d.hasAttribute("data-light")) return null;
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom ? d : null;
+    };
+    document.addEventListener("pointerdown", (e) => { pressedBeside = beside(e); });
     document.addEventListener("click", (e) => {
-      const dialog = document.getElementById("song-panel");
-      if (!dialog?.open) return;
-      if (e.target.closest("[data-close-panel]")) return dialog.close();
-      if (e.target !== dialog) return;
-      const r = dialog.getBoundingClientRect();  // (the dialog's own padding is the dialog too: only outside it)
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+      const close = e.target.closest("dialog [data-close]");
+      if (close) return close.closest("dialog").close();
+      const d = beside(e);
+      if (d && d === pressedBeside) d.close();
     });
+    // confirmations in Echolot's dialog, never the browser's: a form with data-confirm (the question; more in
+    // data-confirm-text, the button's words in data-confirm-go, else the form's button's) asks before it is sent;
+    // an htmx request with hx-confirm too (anything after its first "?" is the text). A danger button asks with
+    // a danger button, and Cancel has the focus
+    (() => {
+      const dialog = document.getElementById("confirm");
+      if (!dialog) return;
+      const title = dialog.querySelector("h2"), text = dialog.querySelector("p"), go = dialog.querySelector("[data-go]");
+      let then = null;
+      const ask = (question, el, button, proceed) => {
+        const [, head, rest] = question.match(/^(.*?\?)\s+(.+)$/s) || [null, question, ""];
+        title.textContent = head;
+        text.textContent = el.dataset.confirmText ?? rest;
+        text.hidden = !text.textContent;
+        go.textContent = el.dataset.confirmGo || button?.textContent.trim() || "Go ahead";
+        const danger = !!button?.classList.contains("danger");
+        go.className = danger ? "danger" : "primary";
+        then = proceed;
+        dialog.returnValue = "";
+        dialog.showModal();
+        if (!danger) go.focus();
+      };
+      dialog.addEventListener("close", () => {
+        const proceed = then;
+        then = null;
+        if (dialog.returnValue === "go") proceed?.();
+      });
+      document.addEventListener("submit", (e) => {
+        const form = e.target;
+        if (!form.dataset.confirm || form.dataset.asked) return;
+        e.preventDefault();
+        e.stopPropagation();  // (htmx sends nothing either)
+        const by = e.submitter;
+        ask(form.dataset.confirm, form, by, () => {
+          form.dataset.asked = "1";
+          form.requestSubmit(by);
+          delete form.dataset.asked;
+        });
+      }, true);
+      document.addEventListener("htmx:confirm", (e) => {
+        if (!e.detail.question) return;
+        e.preventDefault();
+        const el = e.detail.elt, button = el.matches("button") ? el : el.querySelector("button");
+        ask(e.detail.question, el, button, () => e.detail.issueRequest(true));
+      });
+    })();
     // copy buttons (data-copy="#id"): the clipboard API needs https; on plain http select and copy. A button
     // with an icon (.icon-copy) shows a tick, one with words says it
     document.addEventListener("click", async (ev) => {

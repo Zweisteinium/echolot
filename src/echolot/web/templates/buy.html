@@ -21,11 +21,11 @@
   <div class="actions">
     {% if user.admin %}
     {% if gates %}
-    <form method="post" action="/buy/gates" onsubmit="return confirm('Get {{ gates }} free download{{ 's' if gates != 1 }} from Hypeddit now? Echolot downloads each file directly, one every 2 seconds. Downloads that ask for an email get the address in Settings, which goes to the artist. A different version, like an extended mix, waits in Review.')">{{ csrf_input }}
+    <form method="post" action="/buy/gates" data-confirm="Get {{ gates }} free download{{ 's' if gates != 1 }} from Hypeddit?" data-confirm-text="Echolot downloads each file directly, one every 2 seconds. Downloads that ask for an email get the address in Settings, which goes to the artist. A different version, like an extended mix, waits in Review.">{{ csrf_input }}
       <button{{ ' disabled' if gates_running }} class="primary" title="Download them directly, without clicking through each download page by hand">{{ 'Getting…' if gates_running else 'Get %d free download%s'|format(gates, 's' if gates != 1 else '') }}</button>
     </form>
     {% endif %}
-    <form method="post" action="/buy/refresh" onsubmit="return confirm('Refresh reads the SoundCloud page of every song again and asks Bandcamp for every linked page, as Echolot, one every 2 seconds (a few minutes). Free downloads are fetched. If Bandcamp answers with a bot check, Echolot stops. Refresh now?')">{{ csrf_input }}
+    <form method="post" action="/buy/refresh" data-confirm="Refresh every song's links?" data-confirm-text="Echolot reads the SoundCloud page of every song again and asks Bandcamp for every linked page, one every 2 seconds. That takes a few minutes. Free downloads are fetched. If Bandcamp answers with a bot check, Echolot stops.">{{ csrf_input }}
       <button{{ ' disabled' if running }} title="Read every song's links and Bandcamp page again. Prices rarely change.">{{ 'Refreshing…' if running else 'Refresh' }}</button>
     </form>
     {% endif %}

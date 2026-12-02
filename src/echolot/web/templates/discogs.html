@@ -21,7 +21,7 @@
       <select name="list" onchange="this.form.submit()" aria-label="List">
         <option value="">All lists</option>
         {% for key, (title, releases, looked) in lists %}
-        <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }} ({{ looked|num }} of {{ releases|num }} looked at)</option>
+        <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }} ({{ looked|num }} of {{ releases|num }} checked)</option>
         {% endfor %}
       </select>
       <select name="genre" onchange="this.form.submit()" aria-label="Genre">
@@ -38,13 +38,16 @@
 <section class="card discogs">
 
   {% if user.admin %}
-  <form method="post" action="/discogs/check" class="discogs-check" onsubmit="return confirm('Check asks Discogs once per release of the list (about one a second) and Beatport for each one Discogs lacks (two pages, 2 seconds apart). Check now?')">{{ csrf_input }}
+  <form method="post" action="/discogs/check" class="discogs-check" data-confirm="Check this list on Discogs?" data-confirm-text="Echolot asks Discogs once per release, about one a second, and Beatport for each one Discogs lacks, two pages 2 seconds apart.">{{ csrf_input }}
     <select name="list" aria-label="List to check" required>
       {% for key, (title, releases, looked) in lists %}
       <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }}{% if looked < releases %} · {{ (releases - looked)|num }} new{% endif %}</option>
       {% endfor %}
     </select>
-    <label class="small"><input type="checkbox" name="again" value="1"> also those looked at</label>
+    <span class="seg" role="radiogroup" aria-label="Releases to check">
+      <label title="Only the releases not checked yet"><input type="radio" name="again" value="0" checked> New</label>
+      <label title="Every release of the list, also those checked before"><input type="radio" name="again" value="1"> All</label>
+    </span>
     <button{{ ' disabled' if running }}>{{ 'Checking …' if running else 'Check' }}</button>
   </form>
   {% endif %}
@@ -59,7 +62,7 @@
         <td class="hide-narrow muted small nowrap">{{ a.released }}</td>
         <td class="hide-narrow small">{{ r.genre }}</td>
         <td><span class="pill {{ pill[0] }}" title="{{ pill[2] }}">{{ pill[1]|sentence }}</span></td>
-        <td class="small">{% if store %}{{ store.catno or 'no cat. no.' }} <span class="muted">· {{ store.label }}</span>{% elif store is none %}<span class="muted">not looked at</span>{% else %}<span class="muted">not found</span>{% endif %}</td>
+        <td class="small">{% if store %}{{ store.catno or 'no cat. no.' }} <span class="muted">· {{ store.label }}</span>{% elif store is none %}<span class="muted">not checked</span>{% else %}<span class="muted">not found</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -69,7 +72,7 @@
   {% endif %}
 </section>
 {% endif %}
-<dialog id="discogs" class="modal discogs-dialog" aria-label="What to submit to Discogs"><div id="discogs-body"></div></dialog>
+<dialog id="discogs" class="modal discogs-dialog" data-light aria-label="What to submit to Discogs"><div id="discogs-body"></div></dialog>
 <script>
   (() => {
     const dialog = document.getElementById("discogs");
@@ -77,7 +80,6 @@
     document.addEventListener("htmx:afterSwap", (e) => {
       if (e.target === body && body.firstElementChild && !dialog.open) dialog.showModal();
     });
-    dialog.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) dialog.close(); });
   })();
 </script>
 {% endblock %}

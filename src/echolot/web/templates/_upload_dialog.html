@@ -187,7 +187,6 @@
         refresh();
         return;
       }
-      if (e.target.closest("[data-close]")) dialog.close();
     });
     dialog.addEventListener("close", () => {
       queue = [];  // first, so an aborted upload starts no other

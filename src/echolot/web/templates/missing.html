@@ -71,7 +71,7 @@
         <td><span title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1].rsplit('.', 1)[0] }}</span> <span class="muted small">{{ s.duration|mmss }}</span></td>
         <td class="nowrap row-actions">
           {% if user.can('run') %}<form method="post" action="/songs/{{ s.key }}/search" class="inline">{{ csrf_input }}<button title="Search for the song itself again. The close match stays.">Search again</button></form>{% endif %}
-          {% if user.can('review') %}<form method="post" action="/songs/{{ s.key }}/close-remove" class="inline" onsubmit="return confirm('Remove this close match? It is kept 30 days in inbox/replaced, and the song is searched again.')">{{ csrf_input }}<button class="danger" title="Take the close match out of the library (kept 30 days in inbox/replaced) and search for the song again">Remove</button></form>{% endif %}
+          {% if user.can('review') %}<form method="post" action="/songs/{{ s.key }}/close-remove" class="inline" data-confirm="Remove this close match?" data-confirm-text="It is kept 30 days in inbox/replaced, and the song is searched again.">{{ csrf_input }}<button class="danger" title="Take the close match out of the library (kept 30 days in inbox/replaced) and search for the song again">Remove</button></form>{% endif %}
           {% if upload %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="Upload the song itself. The close match stays." aria-label="Upload a file for {{ s.artist }} – {{ s.title }}">{{ use('upload') }}</button>{% endif %}
         </td>
       </tr>

@@ -239,6 +239,20 @@ def test_the_page_and_the_suggestion(library: Settings, login: Callable[..., Tes
     assert viewer.post("/discogs/check", data={"list": "spotify:likes:1"}, follow_redirects=False).status_code == 403
 
 
+@pytest.mark.parametrize(("again", "asked"), [("0", False), ("1", True)])
+def test_the_check_asks_for_the_new_releases_or_all(library: Settings, login, again: str, asked: bool) -> None:
+    """New or All beside the list: the releases not checked yet, or every one again."""
+    client = login(create_app(library))
+    page = client.get("/discogs").text
+    assert 'name="again" value="0" checked> New' in page and 'data-confirm="Check this list on Discogs?"' in page
+    form = {"list": "spotify:playlist:AAA111", "again": again}
+    assert client.post("/discogs/check", data=form, follow_redirects=False).status_code == 303
+    con = db.connect(library.db_path)
+    request = json.loads(db.get_meta(con, job.REQUEST))
+    con.close()
+    assert request == {"list": "spotify:playlist:AAA111", "again": asked}
+
+
 def test_what_the_suggestion_says(library: Settings) -> None:
     from echolot.web.discogs import styles, suggestion
 

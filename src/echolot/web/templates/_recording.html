@@ -58,7 +58,7 @@
     {% set after = ' after this song' if session.recording else '' %}
     {% if session.state == 'running' %}<button hx-post="/recordings/{{ session.id }}/pause{{ q }}" hx-target="#recording" hx-swap="outerHTML">{{ icon('pause', 14) }} Pause{{ after }}</button>
     {% else %}<button class="primary" hx-post="/recordings/{{ session.id }}/resume{{ q }}" hx-target="#recording" hx-swap="outerHTML">{{ icon('play', 14) }} Resume</button>{% endif %}
-    <button class="danger" hx-post="/recordings/{{ session.id }}/stop{{ q }}" hx-target="#recording" hx-swap="outerHTML" hx-confirm="Stop recording?{{ ' The song being recorded still comes in.' if session.recording }}">{{ icon('stop', 14) }} Stop{{ after }}</button>
+    <button class="danger" hx-post="/recordings/{{ session.id }}/stop{{ q }}" hx-target="#recording" hx-swap="outerHTML" hx-confirm="Stop recording?"{% if session.recording %} data-confirm-text="The song being recorded still comes in."{% endif %} data-confirm-go="Stop">{{ icon('stop', 14) }} Stop{{ after }}</button>
   </div>
   {% endif %}
 </section>

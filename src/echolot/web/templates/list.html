@@ -47,8 +47,8 @@
 </section>
 {% if upload %}{% include "_upload_dialog.html" %}{% endif %}
 {% if upload and local %}{% from "_icons.html" import sprite %}{{ sprite(['drag', 'edit', 'delete', 'songs', 'close']) }}
-<dialog id="song-dialog" class="modal" aria-label="Edit the song"><div id="song-body"></div></dialog>
-<dialog id="rename-dialog" class="modal box" aria-labelledby="rename-title">
+<dialog id="song-dialog" class="modal" data-light aria-label="Edit the song"><div id="song-body"></div></dialog>
+<dialog id="rename-dialog" class="modal box" data-light aria-labelledby="rename-title">
   <form method="post" action="/unreleased/{{ lst.key }}/rename">{{ csrf_input }}
     <h2 id="rename-title">Rename the list</h2>
     <p class="muted small">Its playlist in the music server is renamed too.</p>
@@ -56,7 +56,7 @@
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Rename</button></div>
   </form>
 </dialog>
-<dialog id="delete-dialog" class="modal box" aria-labelledby="delete-title">
+<dialog id="delete-dialog" class="modal box" data-light aria-labelledby="delete-title">
   <form method="post" action="/unreleased/{{ lst.key }}/delete">{{ csrf_input }}
     <h2 id="delete-title">Delete {{ lst.title }}?</h2>
     {% if alone %}<p>Its playlist goes too. {{ alone|length|num }} of its songs {{ 'is' if alone|length == 1 else 'are' }} on no other list of yours.</p>
@@ -68,7 +68,7 @@
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="danger">Delete the list</button></div>
   </form>
 </dialog>
-<dialog id="remove-dialog" class="modal box" aria-labelledby="remove-title">
+<dialog id="remove-dialog" class="modal box" data-light aria-labelledby="remove-title">
   <form method="post" action="/unreleased/{{ lst.key }}/song">{{ csrf_input }}<input type="hidden" name="song"><input type="hidden" name="to">
     <h2 id="remove-title"></h2>
     <p data-text></p>
@@ -82,14 +82,6 @@
   (() => {
     const csrf = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || "";
     const open = (id) => document.getElementById(id).showModal();
-    for (const d of document.querySelectorAll("dialog.modal")) {
-      d.addEventListener("click", (e) => {
-        if (e.target.closest("[data-close]")) return d.close();
-        if (e.target !== d) return;
-        const r = d.getBoundingClientRect();  // (the dialog's own padding is the dialog too: only outside it)
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
-      });
-    }
     document.addEventListener("click", (e) => {
       const opener = e.target.closest("[data-open]");
       if (opener) return open(opener.dataset.open);

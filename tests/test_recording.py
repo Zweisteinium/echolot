@@ -981,7 +981,7 @@ def test_songs_played_as_another_song_are_offered_again(app: FastAPI, login: Cal
     wrong_song(1)
     assert "spotify:s1" not in recordable() and [s["key"] for s in recording.played_other(con, 1)] == ["spotify:s1"]
     dialog = owner.get("/recordings/new?list=spotify:likes:1").text
-    assert "1 song left out for 30 days" in dialog and "This makes 1 song available for recording again" in dialog
+    assert "1 song left out for 30 days" in dialog and '"1 song becomes available for recording again.' in dialog
     page = owner.post("/recordings/again", data={"list": "spotify:likes:1"})
     assert page.status_code == 200 and "1 song offered for recording again." in page.text
     assert "left out for 30 days" not in page.text and "spotify:s1" in recordable()

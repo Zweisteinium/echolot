@@ -13,7 +13,7 @@
       <h{{ 1 if standalone else 2 }} id="song-panel-title">{{ s.title }}</h{{ 1 if standalone else 2 }}>
       <p class="muted">{{ names or s.artist }}{% if s.album and s.album != s.title %} · {{ s.album }}{% endif %}{% if s.released %} · {{ s.released[:4] }}{% endif %} · {{ s.length|mmss }}</p>
     </div>
-    {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close-panel aria-label="Close">{{ icon('close', 18) }}</button>{% endif %}
+    {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close">{{ icon('close', 18) }}</button>{% endif %}
   </div>
   <div class="song-panel-state">
     {% if s.file %}{{ quality(s.quality, s.kbps) }}<span class="muted small">{{ s.file_length|mmss }} · {{ s.size|size }}</span>
