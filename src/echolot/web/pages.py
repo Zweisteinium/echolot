@@ -30,7 +30,7 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     record = bool(recording.recordable(con, [r["key"] for r in lists]))  # Add music: Record
     best = cache.get(con, stats.best_tiers, uid)
     views = {"files": o["tiers"], "songs": o["song_tiers"], "best": best}  # the quality rings
-    rings = {view: charts.donut(counts, size=176, width=18) for view, counts in views.items()}
+    rings = {view: charts.donut(counts, size=176, width=22) for view, counts in views.items()}
     return page(
         request,
         "overview.html",

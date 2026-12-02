@@ -4,7 +4,7 @@
 {% set show = request.query_params.get('show') if request.query_params.get('show') in ('songs', 'size', 'quality') else 'songs' %}
 <div class="growth-panels" id="graphs" data-graphs data-range="{{ window.range }}">
   <div class="graph-bar">
-    <div class="segmented" role="radiogroup" aria-label="The graph shows">
+    <div class="segmented small-seg" role="radiogroup" aria-label="The graph shows">
       {% for key, label, _ in panels %}<label><input type="radio" name="growth" value="{{ key }}"{% if key == show %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </div>
   </div>

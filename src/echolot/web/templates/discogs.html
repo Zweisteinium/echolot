@@ -8,7 +8,7 @@
 {% from "_macros.html" import how %}
 {% block content %}
 {% if not on %}
-<div class="page-head"><div class="page-title"><h1>Discogs</h1></div></div>
+<div class="page-head"><div class="page-title"><h1>Discogs</h1><p class="lead">Releases of your songs that Discogs does not list as a download.</p></div></div>
 <section class="card discogs">
   <p class="muted">Off. {% if user.admin %}Turn it on with a Discogs token in the <a href="/settings#discogs">server settings</a>. Echolot then finds the releases of your songs that Discogs lacks, and what to submit for them.{% else %}An admin can turn it on in the server settings.{% endif %}</p>
 </section>

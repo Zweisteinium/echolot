@@ -46,7 +46,7 @@
 
 <section class="card" id="tokens">
   <h2>API tokens</h2>
-  <p class="muted small">For scripts and dashboards: send <code>Authorization: Bearer &lt;token&gt;</code>. A token may do what you may. The API is described at <a href="/api/docs">/api/docs</a>.</p>
+  <p class="lead">For scripts and dashboards: send <code>Authorization: Bearer &lt;token&gt;</code>. A token may do what you may. The API is described at <a href="/api/docs">/api/docs</a>.</p>
   {% if new_token %}
   <div class="flash ok" role="status">Token <strong>{{ new_token_name }}</strong> created. Copy it now, it is not shown again:
     <div class="copy-row"><input id="new-token" type="text" value="{{ new_token }}" readonly aria-label="New token"><button type="button" data-copy="#new-token">Copy</button></div></div>

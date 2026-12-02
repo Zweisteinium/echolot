@@ -4,12 +4,12 @@
 {% block title %}Review · Echolot{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div class="title-row"><h1>Review</h1><span class="keys-hint muted small" title="J and K move between downloads. Space plays the marked one. P, C and N answer: Perfect, Close, No match.">keys: <kbd>J</kbd> <kbd>K</kbd> move · <kbd>Space</kbd> play · <kbd>P</kbd> <kbd>C</kbd> <kbd>N</kbd> answer</span></div>
-  <div class="volume" title="The player's volume, for every download on this page">
+  <div class="page-title"><h1>Review</h1><p class="lead">Give each download a listen and say if it is the song. <span class="keys-hint small" title="J and K move between downloads. Space plays the marked one. P, C and N answer: Perfect, Close, No match.">Keys: <kbd>J</kbd> <kbd>K</kbd> move · <kbd>Space</kbd> play · <kbd>P</kbd> <kbd>C</kbd> <kbd>N</kbd> answer</span></p></div>
+  <div class="actions"><div class="volume" title="The player's volume, for every download on this page">
     <button type="button" class="icon-button" data-mute aria-label="Mute"><span>{{ icon('volume', 18) }}</span><span hidden>{{ icon('volume-off', 18) }}</span></button>
     <input type="range" min="0" max="100" step="1" value="100" data-volume aria-label="Volume">
     <span class="volume-value small muted">100 %</span>
-  </div>
+  </div></div>
 </div>
 {% if songs.filed %}
 <section class="card">

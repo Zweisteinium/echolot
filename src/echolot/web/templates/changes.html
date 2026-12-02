@@ -3,7 +3,6 @@
 {% block content %}
 <div class="page-head"><div class="page-title"><h1>Changes</h1><p class="lead">What changed in {{ 'everyone\'s' if user.everyone else 'your' }} lists: songs added, removed or uploaded again.</p></div></div>
 <section class="card">
-  <div class="card-head"><h2>Latest changes</h2></div>
   <form class="list-filter" role="search" action="/changes" hx-get="/changes" hx-target="#change-rows" hx-select="#change-rows" hx-swap="outerHTML"
         hx-trigger="input changed delay:300ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
     <input type="search" name="q" value="{{ q }}" placeholder="Find a change: artist, title or list" aria-label="Find a change: artist, title or list" autocomplete="off">
