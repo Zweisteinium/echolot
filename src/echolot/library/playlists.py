@@ -141,7 +141,7 @@ def write(con: sqlite3.Connection, folder: Path) -> str:
     return f"{written} playlists written" + (f", {len(stale)} old files removed" if stale else "")
 
 
-SERVICES = {"spotify": "Spotify", "soundcloud": "SoundCloud", "youtube": "YouTube"}
+SERVICES = {"spotify": "Spotify", "soundcloud": "SoundCloud", "youtube": "YouTube", "deezer": "Deezer"}
 
 
 def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:

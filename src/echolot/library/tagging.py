@@ -85,7 +85,7 @@ def clean_title(title: str, artist: str) -> str:
     return t or title
 
 
-NAMED = ("spotify", "youtube", "discover", "soundcloud", "local")  # the order a file takes their names in
+NAMED = ("spotify", "deezer", "youtube", "discover", "soundcloud", "local")  # the order a file takes their names in
 
 
 def page(song: sqlite3.Row) -> str:

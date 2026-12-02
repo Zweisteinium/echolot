@@ -1,0 +1,18 @@
+{# Deezer's account dialog on the Playlists page: a public profile by its link. Deezer takes no new apps, so
+   there is no login, and private playlists stay out #}
+  {% if s.deezer.connected %}
+  <p class="muted">Echolot reads the public playlists of <a href="https://www.deezer.com/profile/{{ s.deezer.id }}" target="_blank" rel="noopener">{{ s.deezer.name }} ↗</a>, your Loved Tracks among them. Sync them under Deezer on this page.</p>
+  {% else %}
+  <p class="muted">Deezer gives no app keys any more, so there is no login. Echolot reads your public profile: your public playlists and your Loved Tracks. Private playlists stay out. Make one public in Deezer to sync it.</p>
+  <ol class="steps">
+    <li>Open your profile on <a href="https://www.deezer.com" target="_blank" rel="noopener">deezer.com ↗</a>: your name at the top, then your profile.</li>
+    <li>Copy its address. It looks like <code>deezer.com/profile/123456</code>. In the app: your profile, Share, Copy link.</li>
+  </ol>
+  {% endif %}
+  <form method="post" action="/accounts/deezer" class="row-form">{{ csrf_input }}
+    <input type="text" name="profile" class="grow" placeholder="https://www.deezer.com/profile/…" aria-label="Your Deezer profile link" autocomplete="off" required>
+    <button class="{{ 'primary' if not s.deezer.connected }}">{{ 'Change profile' if s.deezer.connected else 'Connect Deezer' }}</button>
+  </form>
+  {% if s.deezer.connected %}
+  <form method="post" action="/accounts/deezer/disconnect" class="spaced" data-confirm="Disconnect Deezer?" data-confirm-text="Your lists and songs stay.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
+  {% endif %}

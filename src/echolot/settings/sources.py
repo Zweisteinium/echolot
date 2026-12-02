@@ -1,11 +1,12 @@
 """The lists each user follows (sources table): Spotify playlists and likes, SoundCloud sets and likes, public
-YouTube playlists. Every change passes the config import's checks (check). Each list has a stable key and name
+YouTube and Deezer playlists (a Deezer profile's Loved Tracks is one too). Every change passes the config import's checks (check). Each list has a stable key and name
 (derive) that its state and playlist file are named after. A list two users follow is fetched once (lists
 table), with per-user options; Spotify likes are per user (spotify:likes:<user id>), SoundCloud likes per
 SoundCloud account (soundcloud:<name>/likes). Lists from before users had lists are nobody's until adopt.
 """
 
 import dataclasses
+import json
 import re
 import sqlite3
 import urllib.parse
@@ -16,18 +17,22 @@ from typing import Any
 
 import yaml
 
+from echolot import db
 from echolot.library.catalog import LOCAL
+from echolot.services import deezer as deezer_api
 from echolot.services import spotify as spotify_api
 from echolot.services import youtube
 from echolot.settings import options
 
-SERVICES = ("spotify", "soundcloud", "youtube")
+SERVICES = ("spotify", "soundcloud", "youtube", "deezer")
+PLAYLISTS_ONLY = ("youtube", "deezer")  # services without likes of their own
 TOP_LEVEL = {*SERVICES, "removed_playlists"}  # removed_playlists: of old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
 LIKES = {"Spotify Liked Songs", "SoundCloud Likes"}  # the likes lists' names
 WISHED = "discover"  # a user's hearts in a player on songs the library lacked (web/subsonic): Echolot's own
 WISHED_TITLE = "Echolot · Wished"  # list, kept out of the configuration (as_config, replace_rows)
 OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Wished, the Unreleased lists
+DEEZER_PROFILE = "deezer_profile:"  # meta + user id: the Deezer profile a user connected (deezer_profile)
 
 
 def slug(name: str) -> str:
@@ -36,7 +41,8 @@ def slug(name: str) -> str:
 
 @dataclass(frozen=True)
 class Source:
-    key: str  # the list key: spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:playlist:<id>
+    key: str  # the list key: spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:playlist:<id>,
+    # deezer:playlist:<id>
     name: str  # its playlist file is named after this
     service: str
     url: str
@@ -114,6 +120,10 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
         pid = youtube.playlist_id(e["url"]) or slug(e["url"])
         url, shown = f"https://www.youtube.com/playlist?list={pid}", e.get("playlist", True) is not False
         out.append(Source(f"youtube:playlist:{pid}", f"youtube-{pid}", "youtube", url, e.get("title"), shown))
+    for e in _entries((config.get("deezer") or {}).get("playlists")):
+        pid = deezer_api.playlist_id(e["url"]) or slug(e["url"])
+        url, shown = f"https://www.deezer.com/playlist/{pid}", e.get("playlist", True) is not False
+        out.append(Source(f"deezer:playlist:{pid}", f"deezer-{pid}", "deezer", url, e.get("title"), shown))
     return [dataclasses.replace(x, user_id=user_id) for x in out]
 
 
@@ -152,8 +162,14 @@ def parse_url(url: str) -> tuple[str, str]:
         if pid.startswith("RD"):
             raise ConfigError("A YouTube Mix changes for every listener. Sync a playlist instead.")
         return "youtube", f"https://www.youtube.com/playlist?list={pid}"
+    if parsed.hostname in ("deezer.com", "www.deezer.com"):
+        if pid := deezer_api.playlist_id(url):
+            return "deezer", f"https://www.deezer.com/playlist/{pid}"
+        raise ConfigError("Paste a Deezer playlist link. Your Loved Tracks are under Playlists, Deezer.")
+    if parsed.hostname in deezer_api.SHORT_HOSTS:
+        raise ConfigError("Short Deezer links can't be read here. Open it and copy the full address.")
     raise ConfigError(
-        "Not a list link. Paste a Spotify playlist, a SoundCloud set or likes page, or a YouTube playlist."
+        "Not a list link. Paste a Spotify, YouTube or Deezer playlist, or a SoundCloud set or likes page."
     )
 
 
@@ -169,7 +185,7 @@ def check(data: Any) -> list[Source]:
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise ConfigError("The file must be a mapping (spotify:, soundcloud:, youtube:).")
+        raise ConfigError("The file must be a mapping (spotify:, soundcloud:, youtube:, deezer:).")
     problems += [f"Unknown setting '{k}'." for k in data if k not in TOP_LEVEL]
     if not isinstance(data.get("removed_playlists", True), bool):
         problems.append("removed_playlists must be true or false.")
@@ -180,7 +196,7 @@ def check(data: Any) -> list[Source]:
         if not isinstance(section, dict):
             problems.append(f"{service}: must be a mapping.")
             continue
-        allowed = {"playlists"} | ({"likes"} if service != "youtube" else set())
+        allowed = {"playlists"} | ({"likes"} if service not in PLAYLISTS_ONLY else set())
         allowed |= {"user"} if service == "soundcloud" else set()
         problems += [f"{service}: unknown setting '{k}'." for k in section if k not in allowed]
         likes = section.get("likes")
@@ -298,6 +314,20 @@ def soundcloud_user(con: sqlite3.Connection, user_id: int | None) -> str:
         return options.get(con, options.SourceOptions).soundcloud_user
     row = con.execute("SELECT soundcloud_user FROM users WHERE id = ?", (user_id,)).fetchone()
     return row["soundcloud_user"] if row else ""
+
+
+def deezer_profile(con: sqlite3.Connection, user_id: int) -> dict[str, str] | None:
+    """The Deezer profile a user connected (id, name): its public playlists show under Playlists."""
+    value = db.get_meta(con, f"{DEEZER_PROFILE}{user_id}")
+    return json.loads(value) if value else None
+
+
+def set_deezer_profile(con: sqlite3.Connection, user_id: int, profile: dict[str, str] | None) -> None:
+    """Connect a Deezer profile (id, name), or None: disconnect. Its lists stay synced."""
+    if profile:
+        db.set_meta(con, f"{DEEZER_PROFILE}{user_id}", json.dumps({"id": profile["id"], "name": profile["name"]}))
+    else:
+        con.execute("DELETE FROM meta WHERE key = ?", (f"{DEEZER_PROFILE}{user_id}",))
 
 
 def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:

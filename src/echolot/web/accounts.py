@@ -16,8 +16,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
-from echolot.services import slskd, soulseek, soundcloud, spotify
-from echolot.settings import options
+from echolot.services import deezer, slskd, soulseek, soundcloud, spotify
+from echolot.settings import options, sources
 from echolot.settings.vault import VaultError
 from echolot.web.common import DB, back, page
 
@@ -28,6 +28,7 @@ STATE = "spotify_login_state"  # meta "<prefix>:<uid>": '<state> <unix time> <re
 ONLINE_SECONDS = 600  # the sidebar's services renew their cached status after this
 LOW_DISK = 20 * 2**30
 SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/playlists#spotify-account", "/playlists#soundcloud-account"  # their dialogs
+DEEZER_ACCOUNT = "/playlists#deezer-account"
 
 
 def redirect_uri(request: Request) -> str:
@@ -56,14 +57,16 @@ def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> d
         "slskd_secret": state.vault.has(con, slskd.SECRET),
     }
     client = slskd.connect(con, state.vault, opts, timeout=5) if opts.backend == "slskd" else None
+    dz = sources.deezer_profile(con, uid)  # (only a public profile: nothing to ask Deezer)
+    local = {"deezer": {"connected": dz is not None, "name": dz["name"] if dz else "", "id": dz["id"] if dz else ""}}
     if cached and last:
         if time.monotonic() - last[0] >= ONLINE_SECONDS:
             _ask_later(state, uid)
-        return last[1] | {"soulseek": slsk | _daemon_status(opts.url, client)}
+        return last[1] | local | {"soulseek": slsk | _daemon_status(opts.url, client)}
     with ThreadPoolExecutor(1) as pool:
         daemon = pool.submit(_daemon_status, opts.url, client)
         online = _online(state, con, uid)
-        return online | {"soulseek": slsk | daemon.result()}
+        return online | local | {"soulseek": slsk | daemon.result()}
 
 
 def _online(state: Any, con: sqlite3.Connection, uid: int) -> dict[str, Any]:
@@ -300,6 +303,32 @@ def soundcloud_disconnect(request: Request, con: DB) -> RedirectResponse:
         request.app.state.vault.delete(con, soundcloud.token_name(request.state.user.id))
         request.app.state.vault.delete(con, soundcloud.refresh_name(request.state.user.id))
     return back("/playlists#soundcloud", ok="SoundCloud disconnected. Your lists and songs stay.")
+
+
+# ------------------------------------------------------------ Deezer
+
+
+@router.post("/accounts/deezer")
+def deezer_connect(request: Request, con: DB, profile: Annotated[str, Form()]) -> RedirectResponse:
+    """A Deezer profile by its link: its public playlists show under Playlists. No login: Deezer takes no new
+    apps, so private playlists stay out."""
+    try:
+        pid = deezer.profile_id(deezer.full_link(profile))
+        if not pid:
+            raise deezer.DeezerError("Paste the link of your Deezer profile, like deezer.com/profile/123456.")
+        me = deezer.user(pid)
+    except deezer.DeezerError as e:
+        return back(DEEZER_ACCOUNT, error=str(e))
+    with con:
+        sources.set_deezer_profile(con, request.state.user.id, me)
+    return back("/playlists#deezer", ok=f"Deezer connected as {me['name']}.")
+
+
+@router.post("/accounts/deezer/disconnect")
+def deezer_disconnect(request: Request, con: DB) -> RedirectResponse:
+    with con:
+        sources.set_deezer_profile(con, request.state.user.id, None)
+    return back("/playlists#deezer", ok="Deezer disconnected. Your lists and songs stay.")
 
 
 # ------------------------------------------------------------ Soulseek

@@ -133,7 +133,7 @@ def start_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Resp
 
 
 OWN = {  # the Run permission's buttons -> (job, only the user's songs)
-    "check": (("sync", False), ("youtube", False), ("soundcloud", False)),  # list jobs are cheap for all lists
+    "check": (("sync", False), ("youtube", False), ("soundcloud", False), ("deezer", False)),  # cheap for all lists
     "search": (("sweep", True), ("fallback", True)),
 }
 

@@ -370,7 +370,7 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
 # ---------------------------------------------------------------- the jobs
 
 
-SEARCHED = "s.service IN ('spotify', 'youtube', 'discover')"  # the songs searched for (SoundCloud's: downloaded)
+SEARCHED = "s.service IN ('spotify', 'youtube', 'deezer', 'discover')"  # the songs searched (SoundCloud's: downloaded)
 
 
 def _missing(con: sqlite3.Connection) -> list[sqlite3.Row]:

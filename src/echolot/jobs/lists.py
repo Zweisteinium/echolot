@@ -13,6 +13,7 @@ import re
 import shutil
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,7 @@ from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
 from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging
 from echolot.library.filing import Want
+from echolot.services import deezer as deezer_api
 from echolot.services import soundcloud as sc_api
 from echolot.services import spotify, ytdlp
 from echolot.services import youtube as youtube_api
@@ -440,35 +442,49 @@ def _read_spotify_list(
 
 def youtube(run: "Run") -> str:
     """Read the followed YouTube playlists (public, no account). YouTube reports no changes, so every list
-    is read (_fetch_youtube_list); songs never searched start search_new, the message names those this run
-    brought in."""
+    is read (_fetch_youtube_list)."""
+    ydl = ytdlp.YtDlp(run.data / "ytdlp")
+
+    def read(con: sqlite3.Connection, sp: spotify.Spotify | None, s: Source) -> bool:
+        return _fetch_youtube_list(run, con, ydl, sp, s)
+
+    return _public_lists(run, "youtube", youtube_api.YouTubeError, read)
+
+
+ReadList = Callable[[sqlite3.Connection, spotify.Spotify | None, Source], bool]  # a list's reader: True if it changed
+
+
+def _public_lists(run: "Run", service: str, failure: type[Exception], read: ReadList) -> str:
+    """Read a service's followed public lists (YouTube, Deezer) with `read` (True: it changed); a list that
+    fails keeps its last listing. Their songs that play on Spotify are linked for recording (_link); songs
+    never searched start search_new, the message names those this run brought in."""
+    label = SERVICE_NAMES[service]
     con = run.connect()
     try:
         sync_table(con)
-        srcs = [s for s in sources.followed(con) if s.service == "youtube"]
+        srcs = [s for s in sources.followed(con) if s.service == service]
         if not srcs:
-            return "no YouTube lists"
+            return f"no {label} lists"
         before = acquire.unsearched(con)
         try:
             sp: spotify.Spotify | None = spotify.Spotify(con, run.vault)  # the app's own access
         except spotify.SpotifyError:
-            sp = None  # the songs keep YouTube Music's names
-        ydl = ytdlp.YtDlp(run.data / "ytdlp")
+            sp = None  # the songs keep the service's names
         done, changed, failed = 0, 0, []
         for n, s in enumerate(srcs):
             if run.stop.is_set():
                 break
             run.say(f"synchronizing: {_name(con, s)}", n, len(srcs))
             try:
-                if _fetch_youtube_list(run, con, ydl, sp, s):
+                if read(con, sp, s):
                     changed += 1
-                    run.note(f"YouTube: {_name(con, s)} changed, read again")
+                    run.note(f"{label}: {_name(con, s)} changed, read again")
                 done += 1
                 availability.list_readable(con, s.key, True)
-            except youtube_api.YouTubeError as e:
+            except failure as e:
                 if run.stop.is_set():
                     break  # paused while reading: not the list's fault
-                log.warning("youtube %s: %s (keeping the last listing)", s.key, e)
+                log.warning("%s %s: %s (keeping the last listing)", service, s.key, e)
                 failed.append(f"{s.title or s.key}: {e}")
                 availability.list_readable(con, s.key, False, str(e))
         after = acquire.unsearched(con)
@@ -481,6 +497,9 @@ def youtube(run: "Run") -> str:
     message = f"{done} lists, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     message += f", {linked} found on Spotify for recording" if linked else ""
     return message + (f"; {new} new songs to search" if new else "")
+
+
+SERVICE_NAMES = {"youtube": "YouTube", "deezer": "Deezer"}
 
 
 def _link(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify | None) -> int:
@@ -603,6 +622,46 @@ def _youtube_song(con: sqlite3.Connection, sp: spotify.Spotify | None, t: dict[s
     found = {"artist": names[0], "title": hit["name"], "album": album, "length": hit["duration_ms"] / 1000}
     found |= {"artists": json.dumps(names), "isrc": (hit.get("external_ids") or {}).get("isrc")}
     return meta | found | spotify.release_facts(hit) | {"spotify": hit}  # (the track: spotify_links)
+
+
+# ---------------------------------------------------------------- Deezer
+
+
+def deezer(run: "Run") -> str:
+    """Read the followed Deezer playlists (public, no account): one whose checksum changed is read again
+    (_fetch_deezer_list). Its songs come with their ISRC: searched like Spotify's, and recorded through the
+    release that plays on Spotify."""
+    return _public_lists(run, "deezer", deezer_api.DeezerError, lambda con, sp, s: _fetch_deezer_list(con, s))
+
+
+def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
+    """Read one list if it changed (its checksum): its songs in order, with when each came into it. True if
+    it was read."""
+    pid = deezer_api.playlist_id(s.url) or ""
+    meta = deezer_api.playlist(pid)
+    row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
+    if row and row["fetched"] and meta["checksum"] and row["snapshot"] == meta["checksum"]:  # unchanged
+        with con:
+            now = datetime.datetime.now().isoformat(timespec="seconds")
+            sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
+            con.execute(sql, (now, s.title or meta["title"], meta["image"], s.key))
+        return False
+    songs = deezer_api.tracks(pid)
+    if not songs and meta["songs"]:
+        raise deezer_api.DeezerError("no songs listed although it has some")
+    with con:
+        for t in songs:
+            names = {k: t[k] for k in ("artist", "title", "album", "length", "isrc", "url")}
+            _song(con, f"deezer:{t['id']}", "deezer", **names, artists=json.dumps([t["artist"]]))
+    added = {f"deezer:{t['id']}": _epoch(t["added"]) for t in songs}
+    keys = list(dict.fromkeys(f"deezer:{t['id']}" for t in songs))
+    _store(con, s, keys, meta["title"], meta["image"], meta["checksum"], meta["owner"] or None, added)
+    return True
+
+
+def _epoch(when: int | None) -> str | None:
+    """A Unix time as the ISO 8601 _utc reads."""
+    return datetime.datetime.fromtimestamp(when, datetime.UTC).isoformat() if when else None
 
 
 PARTS = re.compile(r"\s+[-–—|]\s+(?![^\(\[]*[\)\]])")  # "Artist - Title": a dash between spaces, not in brackets

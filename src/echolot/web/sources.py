@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from echolot import db
 from echolot.jobs import lists
 from echolot.library import recording
-from echolot.services import soundcloud, spotify
+from echolot.services import deezer, soundcloud, spotify
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.web import cache, stats
@@ -32,7 +32,9 @@ NOT_READABLE = "Spotify withholds this playlist from private apps. Copy its song
 FRESH_SECONDS = 300
 _found: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}  # (service, user) -> (when, cards)
 _fetching: collections.defaultdict[tuple[str, int], threading.Lock] = collections.defaultdict(threading.Lock)
-JOB = {"spotify": "sync", "soundcloud": "soundcloud", "youtube": "youtube"}  # the job reading a service's lists
+JOB = {"spotify": "sync", "soundcloud": "soundcloud", "youtube": "youtube", "deezer": "deezer"}  # reads its lists
+ACCOUNTS = ("spotify", "soundcloud", "deezer")  # the services whose account lists show as cards
+FAILED = (spotify.SpotifyError, soundcloud.SoundCloudError, deezer.DeezerError)
 
 
 def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
@@ -72,7 +74,7 @@ def _cards_of(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
 def _renew(app: FastAPI, service: str, uid: int, lock: threading.Lock) -> None:
     try:
         _fetch(app, service, uid)
-    except (spotify.SpotifyError, soundcloud.SoundCloudError, OSError) as e:
+    except (*FAILED, OSError) as e:
         log.info("renewing the %s lists of user %s: %s", service, uid, e)
     finally:
         lock.release()
@@ -81,7 +83,8 @@ def _renew(app: FastAPI, service: str, uid: int, lock: threading.Lock) -> None:
 def _fetch(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
     con = db.connect(app.state.settings.db_path)
     try:
-        cards = _spotify_cards(app, con, uid) if service == "spotify" else _soundcloud_cards(app, con, uid)
+        read = {"spotify": _spotify_cards, "soundcloud": _soundcloud_cards, "deezer": _deezer_cards}[service]
+        cards = read(app, con, uid)
     finally:
         con.close()
     _found[(service, uid)] = (time.time(), cards)
@@ -120,6 +123,20 @@ def _soundcloud_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[d
     return cards
 
 
+def _deezer_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
+    """The connected profile's public playlists, Loved Tracks first."""
+    profile = sources.deezer_profile(con, uid)
+    if not profile:
+        raise deezer.DeezerError("Deezer is not connected.")
+    cards = []
+    for p in deezer.playlists(profile["id"]):
+        own = p["owner_id"] == profile["id"]
+        card = {"key": f"deezer:playlist:{p['id']}", "service": "deezer", "url": p["url"], "name": p["title"]}
+        about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": p["image"]}
+        cards.append(card | about | {"kind": "own" if own else "other"})
+    return cards
+
+
 @router.get("/sources")
 def sources_redirect() -> RedirectResponse:
     return RedirectResponse("/playlists", status_code=301)
@@ -138,13 +155,13 @@ def sources_page(request: Request, con: DB) -> HTMLResponse:
 
 @router.get("/sources/found/{service}", response_class=HTMLResponse)
 def found(request: Request, con: DB, service: str) -> HTMLResponse:
-    if service not in ("spotify", "soundcloud"):
+    if service not in ACCOUNTS:
         raise HTTPException(404, "No such service.")
     uid = request.state.user.id
     state = _state(con, uid)
     try:
         cards, error = _cards_of(request.app, service, uid), None
-    except (spotify.SpotifyError, soundcloud.SoundCloudError) as e:
+    except FAILED as e:
         cards, error = [], str(e)
     kinds = collections.Counter(c["kind"] for c in cards)
     shown, cards = [(k, label, kinds[k]) for k, label in KINDS if kinds[k]], [_card(c, state) for c in cards]
@@ -155,8 +172,8 @@ def found(request: Request, con: DB, service: str) -> HTMLResponse:
 def other(request: Request, con: DB) -> HTMLResponse:
     """The user's followed lists that are not in their accounts (added by link)."""
     uid, shown = request.state.user.id, set()
-    for service in ("spotify", "soundcloud"):
-        with contextlib.suppress(spotify.SpotifyError, soundcloud.SoundCloudError):
+    for service in ACCOUNTS:
+        with contextlib.suppress(*FAILED):
             shown |= {c["key"] for c in _cards_of(request.app, service, uid)}
     state, cards = _state(con, uid), []
     for s in sources.user_lists(con, uid):
@@ -239,7 +256,13 @@ def follow(
 
 
 def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) -> tuple[str, str | None]:
-    """Name and cover of a list before its first read: Spotify's API, else oEmbed."""
+    """Name and cover of a list before its first read: Spotify's or Deezer's API, else oEmbed."""
+    if service == "deezer":
+        try:
+            meta = deezer.playlist(deezer.playlist_id(url) or "")
+            return meta["title"], meta["image"]
+        except deezer.DeezerError:
+            return url, None
     if service == "spotify":
         try:  # the app's own access, for another user's public playlist
             meta = spotify.Spotify(con, request.app.state.vault).playlist(spotify.playlist_id(url) or "")
@@ -268,10 +291,10 @@ def add(
     request: Request, con: DB, url: Annotated[str, Form()], mode: Annotated[str, Form()] = "playlist"
 ) -> RedirectResponse:
     try:
-        service, canonical = sources.parse_url(url)
+        service, canonical = sources.parse_url(deezer.full_link(url))
         name, image = _preview(con, request, service, canonical)
         key = sources.add_list(con, request.state.user.id, canonical, "", mode != "songs")
-    except ConfigError as e:  # the link stays in its field, the field in view
+    except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field, the field in view
         return back("/playlists#follow", error=str(e), url=url)
     lists.sync_table(con)
     with con:

@@ -78,9 +78,9 @@ def test_one_job_per_resource_and_failures_recorded(w) -> None:
     started.clear()
     release.clear()
     con = db.connect(settings.db_path)
-    with con:  # sweep and upgrade run at fixed times: one may be due at this hour, so they just ran; YouTube
-        now = datetime.now().isoformat(timespec="seconds")  # lists waited behind SoundCloud's: they just ran too
-        ran = [(n, now, now) for n in ("sweep", "upgrade", "youtube")]
+    with con:  # sweep and upgrade run at fixed times: one may be due at this hour, so they just ran; YouTube's
+        now = datetime.now().isoformat(timespec="seconds")  # and Deezer's lists waited behind SoundCloud's: too
+        ran = [(n, now, now) for n in ("sweep", "upgrade", "youtube", "deezer")]
         con.executemany("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", ran)
     con.close()
     wk._start_due()

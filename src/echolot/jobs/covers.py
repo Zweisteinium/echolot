@@ -136,10 +136,10 @@ class Covers:
     def of(self, song: sqlite3.Row) -> bytes | None:
         """The song's cover: on Spotify its own release's (release), else (or covers as listed, when the list's
         release is its artist's own) the list's release's; its SoundCloud artwork; a YouTube or Discover song's
-        own release's too, else the first release of its ISRC, else a Discover song's picture Discover showed
+        own release's too (a Deezer song's), else the first release of its ISRC, else a Discover song's picture Discover showed
         (large), a YouTube song's video picture (thumbnail); None if it has none."""
         service, _, sid = song["key"].partition(":")
-        if service in ("spotify", "youtube", "discover") and self.sp:
+        if service in ("spotify", "youtube", "deezer", "discover") and self.sp:
             own, hits = self.release(song)
             if own and not (self.as_listed and own["listed"] == "own"):
                 return self._fetch(own["album_id"], own["image"])

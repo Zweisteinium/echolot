@@ -41,10 +41,10 @@ JOBS = [
             "Asks Spotify what changed and reads only those lists, a few requests a run. New songs start New songs "
             "search.", priority=3),
     JobInfo("search_new", "New songs search", "soulseek", None, 1,
-            "Searches the new songs of Spotify and YouTube lists.",
+            "Searches the new songs of Spotify, YouTube and Deezer lists.",
             "Looks in your library first: the same recording is linked, not downloaded. Then searches Soulseek, FLAC "
             "first, and checks each download's length, tags and audio. Doubtful ones wait in Review. Songs Soulseek "
-            "lacks go to the YouTube and SoundCloud search.", priority=3, started_by="Spotify and YouTube lists"),
+            "lacks go to the YouTube and SoundCloud search.", priority=3, started_by="Spotify, YouTube and Deezer lists"),
     JobInfo("soundcloud", "New SoundCloud songs", "web", 5, 2,
             "Checks your SoundCloud lists and downloads new songs.",
             "Asks SoundCloud what changed and reads only those lists, each at least hourly. Downloads the uploader's "
@@ -55,6 +55,11 @@ JOBS = [
             "YouTube reports no changes, so each playlist is read in full. New songs get Spotify's names, ISRC and "
             "length where Spotify has them, and are searched like Spotify songs. Videos that no longer play stay in "
             "the list and show under Availability.", priority=3, beside=True),
+    JobInfo("deezer", "Deezer lists", "web", 15, 5,
+            "Reads your Deezer playlists. New songs start the search.",
+            "Asks Deezer whether each public playlist changed and reads only those. Its songs come with their ISRC "
+            "and are searched like Spotify songs. Private playlists can't be read: Deezer takes no new apps.",
+            priority=3, beside=True),
     JobInfo("fallback", "YouTube & SoundCloud search", "web", 120, 60,
             "Searches YouTube and SoundCloud for songs Soulseek lacks.",
             "Tries the song's own video, the release's audio on YouTube, a YouTube search, then SoundCloud. The "
@@ -124,6 +129,7 @@ STEPS = {  # each job's short name inside its task
     "search_new": "Soulseek search",
     "soundcloud": "SoundCloud",
     "youtube": "YouTube",
+    "deezer": "Deezer",
     "sweep": "Soulseek",
     "fallback": "YouTube & SoundCloud",
     "upgrade": "Scheduled",
@@ -161,9 +167,9 @@ TASKS = [
         "new",
         "New songs",
         "Checks your lists and gets their new songs.",
-        ("sync", "soundcloud", "youtube", "search_new"),  # tile order
-        (("Check now", ("sync", "youtube", "soundcloud"), "Check the Spotify, YouTube and SoundCloud lists now"),),
-        about="Spotify and SoundCloud are asked every few minutes, YouTube less often. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
+        ("sync", "soundcloud", "youtube", "deezer", "search_new"),  # tile order
+        (("Check now", ("sync", "youtube", "soundcloud", "deezer"), "Check all your lists now"),),
+        about="Spotify and SoundCloud are asked every few minutes, Deezer and YouTube less often. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
     ),
     Task(
         "missing",

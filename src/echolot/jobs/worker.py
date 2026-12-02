@@ -206,6 +206,7 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "upgrade_all": acquire.upgrade_all,
     "soundcloud": lists.soundcloud,
     "youtube": lists.youtube,
+    "deezer": lists.deezer,
     "fallback": acquire.fallback,
     "covers": covers.run,
     "covers_all": covers.run_all,

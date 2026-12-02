@@ -345,7 +345,7 @@ def test_jobs(client: TestClient) -> None:
     assert client.post("/jobs/nope/run").status_code == 404
     html = client.post("/jobs/pause", data={}, headers={"HX-Request": "true"}).text  # resumes
     assert 'id="jobs"' in html and "Pause all" in html
-    assert "after Spotify and YouTube lists" in html  # New songs search has no schedule
+    assert "after Spotify, YouTube and Deezer lists" in html  # New songs search has no schedule
     jobs = {j["name"]: j for j in client.get("/api/jobs").json()["jobs"]}
     assert jobs["sync"]["schedule"] == 3 and not jobs["sync"]["running"]
     html = client.post("/jobs/sync/run", headers={"HX-Request": "true"}).text  # polled every second
@@ -811,7 +811,7 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     assert client.post("/jobs/start", data={"names": "nope"}).status_code == 404
     settings_html = client.get("/settings").text
     groups = [f'<h3 class="field-group">{g}</h3>' for g in ("New songs", "Files", "Upkeep")]  # the schedule, by task
-    assert "After Spotify and YouTube lists" in settings_html and all(g in settings_html for g in groups)
+    assert "After Spotify, YouTube and Deezer lists" in settings_html and all(g in settings_html for g in groups)
 
 
 def test_soulseek_backend_choice(client: TestClient, settings: Settings) -> None:

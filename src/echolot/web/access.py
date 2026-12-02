@@ -50,6 +50,8 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/accounts/spotify/disconnect"),
     ("POST", "/accounts/soundcloud"),
     ("POST", "/accounts/soundcloud/disconnect"),
+    ("POST", "/accounts/deezer"),
+    ("POST", "/accounts/deezer/disconnect"),
     ("GET", "/sources"),
     ("GET", "/sources/found/{service}"),
     ("GET", "/sources/other"),

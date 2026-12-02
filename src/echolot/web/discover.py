@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from echolot.library import catalog, discover, tagging
 from echolot.library.discover import Hit
-from echolot.services import catalogs, spotify, ytdlp
+from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
@@ -157,7 +157,10 @@ def _answer(request: Request, con: DB, q: str) -> dict:
     return {**out, "results": results, "failed": failed, "seconds": time.monotonic() - t0}
 
 
-LINK = re.compile(r"(?:https?://|spotify:|(?:www\.|m\.)?(?:open\.spotify|soundcloud|youtube)\.com/|youtu\.be/)", re.I)
+LINK = re.compile(
+    r"(?:https?://|spotify:|(?:www\.|m\.)?(?:open\.spotify|soundcloud|youtube|deezer)\.com/|youtu\.be/|link\.deezer\.com/)",
+    re.I,
+)
 SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)(\w+)")
 
 
@@ -166,12 +169,12 @@ def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]
     from echolot.web import sources as sources_page
 
     try:
-        service, canonical = sources.parse_url(url)
+        service, canonical = sources.parse_url(deezer.full_link(url))
         name, image = sources_page._preview(con, request, service, canonical)
         card = {"key": sources.list_key(service, canonical), "service": service, "url": canonical, "name": name}
         state = sources_page._state(con, request.state.user.id)
         return {"follow": sources_page._card(card | {"image": image}, state)}  # (Sync, or Synced if it is)
-    except ConfigError as e:
+    except (ConfigError, deezer.DeezerError) as e:
         why = str(e)
     if song := _track(request, con, url):
         return {"song": song}

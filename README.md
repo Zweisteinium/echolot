@@ -5,8 +5,8 @@
   </picture>
 </p>
 
-Echolot turns your playlists and likes on Spotify and SoundCloud, and your YouTube playlists, into an eternal
-music archive on your own server. Every song as the right recording, in the best quality it can find.
+Echolot turns your playlists and likes on Spotify and SoundCloud, and your YouTube and Deezer playlists, into an
+eternal music archive on your own server. Every song as the right recording, in the best quality it can find.
 
 It is made for people who want a clean library they can rely on. Echolot would rather leave a song missing
 than file a wrong recording or a broken file. Lossy copies, fake FLACs included, are labelled as what they
@@ -18,7 +18,8 @@ are and replaced once a genuine FLAC turns up.
 
 ## What it does
 
-- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube playlists.
+- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube playlists, public Deezer
+  playlists and Loved Tracks.
   New songs arrive within minutes.
 - **Finds every song.** On Soulseek, YouTube and SoundCloud, FLAC first. It also gets free downloads from
   Bandcamp and Hypeddit, takes files you upload, and can record songs from Spotify with
@@ -83,7 +84,7 @@ development.
 ## What it doesn't do
 
 - It doesn't recommend music.
-- It never changes your lists on Spotify, SoundCloud or YouTube. It only reads them.
+- It never changes your lists on Spotify, SoundCloud, YouTube or Deezer. It only reads them.
 - It keeps songs, not albums.
 - It doesn't break copy protection.
 
@@ -347,7 +348,7 @@ The audio tests need ffmpeg, like the image. `echolot serve` listens on http://1
 |---|---|
 | `cli.py`, `config.py`, `db.py` | the command line, the environment, the database |
 | `settings/` | settings, stored secrets, logins and tokens, the synced lists, `echolot.yml` |
-| `services/` | Spotify, SoundCloud, YouTube, Bandcamp and free downloads, Discogs, Beatport, Navidrome, the Soulseek clients, yt-dlp |
+| `services/` | Spotify, SoundCloud, YouTube, Deezer, Bandcamp and free downloads, Discogs, Beatport, Navidrome, the Soulseek clients, yt-dlp |
 | `library/` | the matching rules, the audio check, tags, the catalog, filing, review, uploads, recording, lyrics, playlists, statistics |
 | `jobs/` | the worker and its schedule, finding songs, reading lists |
 | `web/` | the pages and the API |
