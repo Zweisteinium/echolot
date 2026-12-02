@@ -382,8 +382,10 @@ def due(rule: Rule, last: datetime | None, now: datetime) -> bool:
 
 
 def next_run(rule: Rule, last: datetime | None, now: datetime) -> datetime | None:
+    """When the job runs next: a moment at or before now while it is due but has not started (it waits for its
+    resource, web/jobs shows by what)."""
     if rule is None:
         return None
     if isinstance(rule, int):
         return (last + timedelta(minutes=rule)) if last else now
-    return next_time(rule, now)
+    return last_point(rule, now) if due(rule, last, now) else next_time(rule, now)

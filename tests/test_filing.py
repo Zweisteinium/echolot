@@ -267,6 +267,33 @@ def test_revert_until_applied(env) -> None:
         review.revert(con, paths.music, e["id"])
 
 
+def test_a_decision_taken_back_while_others_apply_is_left_alone(env, monkeypatch) -> None:
+    """The library job claims each decision as it comes to it: one taken back meanwhile is not applied, and one
+    it has claimed can no longer be taken back."""
+    con, paths, run = env
+    file_capo(con, paths, probable=False)
+    first = events(con)[-1]["id"]
+    _, dest = file_tekk(con, paths)
+    second = events(con)[-1]["id"]
+    review.decide(con, paths.music, first, "discard")
+    review.decide(con, paths.music, second, "wrong")
+    with con:
+        con.execute("UPDATE review_decisions SET decided = '2000-01-01T00:00:00'")
+    applied, real = [], review._apply
+
+    def apply(run, con, d):  # while the first is applied, the second is taken back
+        applied.append(d["id"])
+        if d["id"] == first:
+            with pytest.raises(review.ConfigError):
+                review.revert(con, paths.music, first)  # claimed: being applied
+            review.revert(con, paths.music, second)
+        return real(run, con, d)
+
+    monkeypatch.setattr(review, "_apply", apply)
+    assert len(review.apply_due(run, con)) == 1 and applied == [first] and dest.exists()
+    assert con.execute("SELECT count(*) FROM review_decisions WHERE event_id = ?", (second,)).fetchone()[0] == 0
+
+
 def test_accept_links_the_same_recording_under_another_artist(env, monkeypatch) -> None:
     """An accepted download whose tags name a library file's artist links the song to that file."""
     con, paths, run = env

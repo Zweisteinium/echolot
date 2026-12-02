@@ -375,8 +375,7 @@ def run(run: "Run") -> str:
         counts = {"replaced": 0, "right already": 0, "no cover found": 0, "failed": 0, "retagged": 0}
         with done_list.open("a", encoding="utf-8") as log_done:
             for n, rel in enumerate(todo, 1):
-                if run.stop.is_set() or run.give_way.is_set():
-                    run.left = 0 if run.stop.is_set() else len(todo) - n + 1
+                if run.ending(n, len(todo)):
                     break
                 run.say(f"{run.of(n, len(todo))}: {rel}", n - 1, len(todo))
                 try:
@@ -498,8 +497,7 @@ def resync(run: "Run") -> str:
         failed, through = 0, False
         with journal_path.open("a", encoding="utf-8") as noted:
             for n, rel in enumerate(todo, 1):
-                if run.stop.is_set() or run.give_way.is_set():
-                    run.left = 0 if run.stop.is_set() else len(todo) - n + 1
+                if run.ending(n, len(todo)):
                     break
                 run.say(f"{run.of(n, len(todo))}: {rel}", n - 1, len(todo))
                 try:

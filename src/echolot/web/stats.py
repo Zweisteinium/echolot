@@ -102,6 +102,7 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
     "own": "lyrics its file came with",
     "none": "none on LRCLIB yet, asked again monthly",
     "unreadable": "its file could not be read or written",
+    "failed": "LRCLIB did not answer, asked again tomorrow",
 }
 
 
@@ -384,7 +385,7 @@ _BEST = (
 )
 # searched everywhere in vain: Soulseek at its loosest (acquire.LOOSEN), YouTube and SoundCloud too (not cut short)
 _SEARCHED_OUT = (
-    "s.key IN (SELECT song_key FROM attempts WHERE tries >= 4 AND last_fallback > 0 "
+    f"s.key IN (SELECT song_key FROM attempts WHERE tries >= {acquire.LOOSEN[0][0]} AND last_fallback > 0 "
     "AND coalesce(fallback_result, '') NOT LIKE '%\"failed\":%')"
 )
 # gone from Spotify (or Spotify has nothing better) and searched out: left out of the Best share

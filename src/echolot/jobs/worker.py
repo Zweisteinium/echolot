@@ -95,6 +95,18 @@ class Run:
         """'n of total' counted on from the skipped songs: 14 of 63, not 1 of 50."""
         return f"{len(self.skip) + n} of {len(self.skip) + total}"
 
+    def ending(self, n: int, total: int) -> bool:
+        """Whether a run's loop ends before its n-th of `total` items: stopped, or giving way (the items from the
+        n-th on are left for the run that goes on later: left)."""
+        if not (self.stop.is_set() or self.give_way.is_set()):
+            return False
+        self.left = 0 if self.stop.is_set() else total - n + 1
+        return True
+
+    def gave_way(self) -> str:
+        """The summary's tail of a run that gave way."""
+        return f"; gave way, {self.left} left" if self.left else ""
+
     def note(self, line: str) -> None:
         """A line for the run's live log on the jobs page."""
         self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), line))

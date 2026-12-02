@@ -29,8 +29,7 @@ def run(run: "Run") -> str:
         todo = run.todo(stale, lambda r: r["path"])
         counts: Counter[str] = Counter()
         for n, row in enumerate(todo, 1):
-            if run.stop.is_set() or run.give_way.is_set():
-                run.left = 0 if run.stop.is_set() else len(todo) - n + 1
+            if run.ending(n, len(todo)):
                 break
             run.say(f"{run.of(n, len(todo))}: {row['path']}", n - 1, len(todo))
             outcome = _one(run, con, row, checks.get(row["path"]))

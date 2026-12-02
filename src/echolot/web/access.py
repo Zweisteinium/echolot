@@ -76,6 +76,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
 PERMITTED: dict[tuple[str, str], str] = {  # (method, route path) -> permission (auth.PERMISSIONS)
     ("GET", "/review"): "review",
     ("GET", "/review/{event_id}/audio"): "review",
+    ("GET", "/review/{event_id}/preview"): "review",
     ("POST", "/review/{event_id}"): "review",
     ("POST", "/review/{event_id}/discard-all"): "review",
     ("POST", "/review/{event_id}/revert"): "review",

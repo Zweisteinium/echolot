@@ -116,16 +116,22 @@ def review_preview(request: Request, con: DB, event_id: int) -> Response:
     """The release's 30 s preview a download was held against (review.Item.preview), to hear beside it."""
     _own(request, con, event_id)
     item = review.find(con, music_dir(request), event_id)
-    clip = _clip(item.preview["isrc"]) if item is not None and item.preview else None
+    try:
+        clip = _clip(item.preview["isrc"]) if item is not None and item.preview else None
+    except LookupError:
+        clip = None
     if not clip:
         raise HTTPException(404, "No preview.")
     return Response(clip, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=600"})
 
 
 @functools.lru_cache(maxsize=16)
-def _clip(isrc: str) -> bytes | None:
-    """A preview, fetched once per process (Deezer's address for it expires; the audio does not)."""
-    return identity.preview(isrc)
+def _clip(isrc: str) -> bytes:
+    """A preview, fetched once per process (Deezer's address for it expires; the audio does not). None from
+    Deezer raises, so it is not kept: the next play asks again."""
+    if clip := identity.preview(isrc):
+        return clip
+    raise LookupError(isrc)
 
 
 @router.post("/review/{event_id}/override")

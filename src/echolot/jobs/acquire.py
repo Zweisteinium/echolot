@@ -764,8 +764,7 @@ def fallback(run: "Run") -> str:
     added = kept = linked = 0
     down: set[str] = set()  # sites whose search failed this run: left out for the rest of it
     for n, row in enumerate(songs, 1):
-        if run.stop.is_set() or run.give_way.is_set():
-            run.left = 0 if run.stop.is_set() else len(songs) - n + 1
+        if run.ending(n, len(songs)):
             break
         if down >= set(SITES):  # (not run.left: that would resume it at once, and ask both sites again)
             run.note("YouTube and SoundCloud searches fail: the rest waits for the next run")
@@ -807,7 +806,7 @@ def fallback(run: "Run") -> str:
         + (f", {linked} in the library under other names" if linked else "")
         + (f", {kept} of another length kept for review" if kept else "")
         + (f"; {' and '.join(SITES[s] for s in SITES if s in down)} search failed" if down else "")
-        + (f"; gave way, {run.left} left" if run.left else "")
+        + run.gave_way()
     )
 
 

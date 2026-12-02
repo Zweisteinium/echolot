@@ -513,8 +513,10 @@ def revert(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item:
     item = find(con, music_dir, event_id)
     if item is None or not item.decision:
         raise ConfigError("There is no pending decision for this download (or it is applied already).")
-    with con:
-        con.execute("DELETE FROM review_decisions WHERE id = ? AND applied IS NULL", (item.id,))
+    with con:  # (the library job may have claimed it since find: then it is being applied)
+        taken_back = con.execute("DELETE FROM review_decisions WHERE id = ? AND applied IS NULL", (item.id,)).rowcount
+    if not taken_back:
+        raise ConfigError("This decision is being applied already.")
     return item
 
 
@@ -605,19 +607,24 @@ def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
     cutoff = (datetime.datetime.now() - datetime.timedelta(seconds=UNDO_SECONDS)).isoformat(timespec="seconds")
     done = []
     for d in con.execute(
-        "SELECT r.id AS decision_id, r.decision, r.name AS close_name, e.* FROM review_decisions r "
+        "SELECT r.id AS decision_id, r.decision, r.name AS close_name, r.decided, e.* FROM review_decisions r "
         "JOIN events e ON e.id = r.event_id "
         "WHERE r.applied IS NULL AND r.decided <= ?",
         (cutoff,),
     ).fetchall():
+        # claimed before it is applied: one taken back or changed since the list was read is left alone
+        # (revert then finds it gone; a changed one is applied as it is now, by a later run)
+        claim = "UPDATE review_decisions SET applied = ? WHERE id = ? AND applied IS NULL AND decided = ?"
+        with con:
+            claimed = con.execute(claim, (_now(), d["decision_id"], d["decided"])).rowcount
+        if not claimed:
+            continue
         try:
             result = _apply(run, con, d)
         except Exception as e:  # keep the others going; the result says what went wrong
             result = f"failed: {e}"
         with con:
-            con.execute(
-                "UPDATE review_decisions SET applied = ?, result = ? WHERE id = ?", (_now(), result, d["decision_id"])
-            )
+            con.execute("UPDATE review_decisions SET result = ? WHERE id = ?", (result, d["decision_id"]))
         done.append(f"{LABELS.get(d['decision'], d['decision'])} {d['artist']} - {d['title']}: {result}")
     return done
 

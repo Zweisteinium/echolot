@@ -204,3 +204,6 @@ def test_due() -> None:
     assert schedule.due(30, datetime(2026, 9, 27, 20, 29), sunday_night)
     assert not schedule.due(30, datetime(2026, 9, 27, 20, 31), sunday_night)
     assert schedule.due(30, None, sunday_night) and not schedule.due(None, None, sunday_night)
+    # due but not started (waiting for its resource): next is the moment it was due, not tomorrow's
+    assert schedule.next_run(times, datetime(2026, 9, 27, 19, 0), sunday_night) == datetime(2026, 9, 27, 20, 0)
+    assert schedule.next_run(times, datetime(2026, 9, 27, 20, 1), sunday_night) == datetime(2026, 9, 28, 20, 0)

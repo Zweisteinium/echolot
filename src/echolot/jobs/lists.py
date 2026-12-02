@@ -82,7 +82,9 @@ def _store(
     before, since = [r[0] for r in rows], {r[0]: r[1] for r in rows if r[1]}
     now, added = _utc(datetime.datetime.now(datetime.UTC).isoformat()), added or {}
     state = con.execute("SELECT fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
-    first = not (state and state["fetched"])  # its songs were there before Echolot knew the list
+    if state is None:  # unfollowed while the job read it (sources.sync_table dropped it): nothing to keep
+        return
+    first = not state["fetched"]  # its songs were there before Echolot knew the list
     with con:
         availability.record_list(con, s.key, before, [k for k in ids if k in known], first)
         con.execute("DELETE FROM list_songs WHERE list_key = ?", (s.key,))
@@ -419,18 +421,7 @@ def _read_spotify_list(
     ):
         with con:  # only songs liked since: read up to the first known one (120 requests less for 6000 likes)
             for it in liked:
-                _song(
-                    con,
-                    f"spotify:{it['id']}",
-                    "spotify",
-                    artist=it["artist"],
-                    title=it["title"],
-                    album=it["album"],
-                    length=it["length"],
-                    artists=json.dumps(it["artists"]),
-                    isrc=it["isrc"],
-                    **{k: it.get(k) for k in FACTS},
-                )
+                _spotify_song(con, it)
         ids = [f"spotify:{it['id']}" for it in liked] + before
         _store(con, s, ids, title, cover, snapshot, creator, _dates(liked))
         return True
@@ -439,9 +430,7 @@ def _read_spotify_list(
         raise spotify.SpotifyError("no songs listed although it had some (Spotify may withhold others' playlists)")
     with con:
         for it in items:
-            _song(con, f"spotify:{it['id']}", "spotify", artist=it["artist"], title=it["title"],
-                  album=it["album"], length=it["length"], artists=json.dumps(it["artists"]), isrc=it["isrc"],
-                  **{k: it.get(k) for k in FACTS})  # fmt: skip
+            _spotify_song(con, it)
     _store(con, s, [f"spotify:{it['id']}" for it in items], title, cover, snapshot, creator, _dates(items))
     return True
 

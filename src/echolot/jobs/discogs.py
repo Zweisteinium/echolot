@@ -177,8 +177,7 @@ def run(run: "Run") -> str:
     counts: Counter[str] = Counter()
     store_ok = True
     for n, a in enumerate(todo, 1):
-        if run.stop.is_set() or run.give_way.is_set():
-            run.left = 0 if run.stop.is_set() else len(todo) - n + 1
+        if run.ending(n, len(todo)):
             break
         run.say(f"{run.of(n, len(todo))}: {a.artist} – {a.title}", n - 1, len(todo))
         try:
@@ -208,7 +207,7 @@ def run(run: "Run") -> str:
         counts[state] += 1
     done = f"{sum(counts.values())} releases: {counts['listed']} on Discogs, "
     done += f"{counts['digital']} only in other formats, {counts['missing']} missing"
-    return done + (f"; gave way, {run.left} left" if run.left else "")
+    return done + run.gave_way()
 
 
 def _store(con: sqlite3.Connection, a: Album, state: str, found: dict | None, store: dict | None, genre: str) -> None:

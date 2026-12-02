@@ -65,8 +65,7 @@ def run(run: "Run") -> str:
     offers = free = filed = gates = 0
     try:
         for n, row in enumerate(rows, 1):
-            if run.stop.is_set() or run.give_way.is_set():
-                run.left = 0 if run.stop.is_set() else len(rows) - n + 1
+            if run.ending(n, len(rows)):
                 break
             want = acquire._want(row)
             run.say(f"{run.of(n, len(rows))}: {want.artist} – {want.title}", n - 1, len(rows))
@@ -125,7 +124,7 @@ def run(run: "Run") -> str:
         + (f", {gates} free downloads to get by hand" if gates else "")
         + (f", {filed} filed" if filed else "")
     )
-    return done + (f"; gave way, {run.left} left" if run.left else "")
+    return done + run.gave_way()
 
 
 def _offer(urls: list[str], title: str, seconds: float) -> tuple[bandcamp.Offer | None, bool]:
@@ -287,8 +286,7 @@ def gates(run: "Run") -> str:
     got = review = waiting = nothing = 0
     try:
         for n, row in enumerate(rows, 1):
-            if run.stop.is_set() or run.give_way.is_set():
-                run.left = 0 if run.stop.is_set() else len(rows) - n + 1
+            if run.ending(n, len(rows)):
                 break
             if n > 1:
                 time.sleep(GATE_PACE)
@@ -312,7 +310,7 @@ def gates(run: "Run") -> str:
     done += f", {review} in Review" if review else ""
     done += f", {waiting} need an email" if waiting else ""
     done += f", {nothing} without a file" if nothing else ""
-    return done + (f"; gave way, {run.left} left" if run.left else "")
+    return done + run.gave_way()
 
 
 def _gate(run: "Run", con: sqlite3.Connection, row: dict, email: str, want: filing.Want) -> str:

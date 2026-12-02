@@ -194,6 +194,15 @@ def test_upload_is_a_permission_of_its_own(app, login: Callable[..., TestClient]
     assert timon.get("/review", headers=HTML).status_code == 403
 
 
+def test_the_review_permission_reaches_what_the_review_page_plays(app) -> None:
+    """Every route under /review is open to the review permission, except taking back other users' decisions."""
+    from echolot.web.access import PERMITTED
+
+    routes = {(m, r.path) for r in app.routes if getattr(r, "path", "").startswith("/review") for m in r.methods}
+    admins_only = {("POST", "/review/{event_id}/override")}
+    assert {k for k in routes - admins_only if PERMITTED.get(k) != "review"} == set()
+
+
 def test_navidrome_users_renew_the_rights(app, login: Callable[..., TestClient]) -> None:
     """Navidrome's user list renews admin rights; an account gone there is disabled, logged out and its
     tokens revoked; an empty list changes nothing."""
