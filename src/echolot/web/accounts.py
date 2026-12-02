@@ -162,10 +162,12 @@ def connections(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
 
 @router.get("/accounts/line", response_class=HTMLResponse)
 def connection_line(request: Request, con: DB) -> HTMLResponse:
-    """The sidebar's services and free disk space."""
+    """The sidebar's services and free disk space, asked for once a page has loaded."""
     folder = request.app.state.settings.library_dir
     free = shutil.disk_usage(folder).free if folder and folder.is_dir() else None
-    return page(request, "_connections.html", s=status(request, con, cached=True), free=free, low_disk=LOW_DISK)
+    line = {"s": status(request, con, cached=True), "free": free, "low_disk": LOW_DISK}
+    request.app.state.service_lines[request.state.user.id] = line  # the next page shows it at once (common.sidebar)
+    return page(request, "_connections.html", **line)
 
 
 @router.get("/accounts/soulseek", response_class=HTMLResponse)

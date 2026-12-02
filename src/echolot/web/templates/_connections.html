@@ -1,5 +1,5 @@
 {# the sidebar's services: an icon each with a dot for its state, the details on hover or tap; a problem links to
-   where it is fixed. The free disk space beside them #}
+   where it is fixed. The free disk space beside them. In a whole page (base.html) the last line, renewed at once #}
 {% from "_icons.html" import icon %}
 {% set sp, sc, sl = s.spotify, s.soundcloud, s.soulseek %}
 {% set to = '/settings#soulseek-client' if user.admin else '' %}
@@ -7,7 +7,7 @@
 {% if href %}<a class="service {{ tone }} tip" href="{{ href }}" title="{{ text }}">{{ icon(name, 16) }}<span class="sr-only">{{ text }}</span></a>
 {%- else %}<span class="service {{ tone }} tip" tabindex="0" role="button" title="{{ text }}">{{ icon(name, 16) }}<span class="sr-only">{{ text }}</span></span>{% endif %}
 {%- endmacro %}
-<div class="services" aria-label="Services">
+<div class="services" aria-label="Services"{% if renew %} hx-get="/accounts/line" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
   {% if sp.resting %}{{ service('spotify', 'warn', 'Spotify asked Echolot to wait until ' ~ sp.until ~ '.', '/playlists#spotify-account') }}
   {% elif sp.connected and not sp.error %}{{ service('spotify', 'ok', 'Spotify: connected as ' ~ sp.name) }}
   {% elif sp.error %}{{ service('spotify', 'bad', 'Spotify error: ' ~ sp.error, '/playlists#spotify-account') }}

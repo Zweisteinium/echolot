@@ -100,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings, app.state.worker = settings, worker
     app.state.vault, app.state.throttle = secrets, auth.Throttle()
     app.state.service_offers = {}  # user id -> (Navidrome name, password): offered as the service account
+    app.state.service_lines = {}  # user id -> the sidebar's last services line (accounts.connection_line)
     app.middleware("http")(access.authenticate)
     app.middleware("http")(access.secure_headers)
     # added last so it wraps everything; Starlette skips audio, images, streams and ranges

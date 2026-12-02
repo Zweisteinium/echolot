@@ -34,6 +34,7 @@ def test_healthz(client: TestClient) -> None:
 def test_overview(client: TestClient) -> None:
     html = client.get("/stats").text
     assert 'hx-get="/jobs/now"' in html and ">With lyrics</div>" not in html  # (no file looked at for lyrics)
+    assert "<b>Jobs paused</b>" in html  # the sidebar's jobs line comes with the page
     assert '<button type="button" popovertarget="add-music"' in html and "Record from Spotify" in html  # Add music
     assert "Quality by list" in html and "Playlist A" in html and 'href="/lists/spotify:playlist:BBB222"' in html
     assert "no playlist" in html and 'data-remember="lists-spotify">' in html  # folded at first
@@ -525,10 +526,15 @@ def test_spotify_login_over_https(client: TestClient, monkeypatch) -> None:
 
 
 def test_connection_line(client: TestClient) -> None:
-    assert 'hx-get="/accounts/line"' in client.get("/stats").text  # the sidebar's services
+    """The sidebar's services come after the first page has loaded; a later page brings the last line and renews it."""
+    first = client.get("/stats").text
+    assert 'hx-get="/accounts/line"' in first and "not connected" not in first
     html = client.get("/accounts/line").text
     assert 'title="Spotify not connected"' in html and 'title="SoundCloud not connected"' in html
     assert 'title="Soulseek not reachable: ' in html and 'class="service bad tip"' in html and " free</span>" in html
+    assert "hx-get" not in html  # (renewed once per page)
+    later = client.get("/stats").text
+    assert 'title="Spotify not connected"' in later and '"Services" hx-get="/accounts/line" hx-trigger="load"' in later
 
 
 def test_a_lost_soulseek_login_shows(client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

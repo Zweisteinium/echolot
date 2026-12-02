@@ -41,8 +41,11 @@
         {{ item('/availability', 'Availability', 'block', nav == 'availability') }}
       </nav>
       <div class="side-foot">
-        <span hx-get="/jobs/now" hx-trigger="load" hx-swap="outerHTML"></span>
-        <div class="services" hx-get="/accounts/line" hx-trigger="load" hx-swap="outerHTML"></div>
+        {# rendered with the page, so the foot stays put from page to page; the services renew once it has loaded #}
+        {% if jobs_now %}{% with tasks=jobs_now.tasks, paused=jobs_now.paused %}{% include "_jobs_now.html" %}{% endwith %}
+        {% else %}<span hx-get="/jobs/now" hx-trigger="load" hx-swap="outerHTML"></span>{% endif %}
+        {% if services_line %}{% with s=services_line.s, free=services_line.free, low_disk=services_line.low_disk, renew=true %}{% include "_connections.html" %}{% endwith %}
+        {% else %}<div class="services" hx-get="/accounts/line" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
         {% macro view_switch(extra='') -%}
         <form method="post" action="/account/view" class="view-switch{{ extra }}" title="Whose lists and songs the pages show">{{ csrf_input }}
           <button name="view" value="mine" {% if user.view != 'everyone' %}aria-pressed="true"{% endif %}>Mine</button><button name="view" value="everyone" {% if user.view == 'everyone' %}aria-pressed="true"{% endif %}>Everyone</button>

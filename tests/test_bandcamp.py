@@ -495,6 +495,23 @@ def test_the_buy_page_offers_to_get_the_gates(settings, login) -> None:
 
 
 @pytest.mark.parametrize(
+    ("result", "shown"),
+    [
+        ("download failed", '<span class="offer-note warn-text">Download failed</span>'),
+        ("needs email", '<span class="offer-note warn-text">Needs an email</span>'),
+        ("duplicate", '<span class="offer-note muted">No better than your copy</span>'),
+        ("confirm", '<a class="offer-note" href="/review">Waits in Review</a>'),
+        ("bad file: codec 'none' in a .zip file", 'title="Codec &#39;none&#39; in a .zip file">Bad file</span>'),
+    ],
+)
+def test_the_buy_page_says_what_a_free_download_came_to(settings, login, result: str, shown: str) -> None:
+    """Beside its badge, in a word or two: the tone says whether it comes by itself, a broken file's error on hover."""
+    _hypeddit_gate(settings, result)
+    buy = login(create_app(settings)).get("/buy").text
+    assert '<div class="offer"><a class="pill accent-pill"' in buy and shown in buy
+
+
+@pytest.mark.parametrize(
     ("name", "said", "result"),
     [
         ("Label - Trance Tune.mp3", "same audio", "upgrade"),  # an MP3 320 over your AAC 160
