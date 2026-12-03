@@ -1,0 +1,21 @@
+{# YouTube Music's account dialog on the Playlists page: paste the browser login's cookie #}
+  {% if s.youtube.error %}<p class="flash error">{{ s.youtube.error }}</p>{% endif %}
+  {% if s.youtube.connected %}
+  <p class="muted">Echolot reads your YouTube Music library as {{ s.youtube.name }}: your playlists, the private ones too, and your Liked Music. It never changes anything there. The login works until you log out of it.</p>
+  {% else %}
+  <p class="muted">YouTube gives no app keys for this, so Echolot uses a browser login: the cookie of YouTube Music. Public playlists need none. Paste their link above.</p>
+  <ol class="steps">
+    <li>Open a private window, so the login is Echolot's own. Go to <a href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com ↗</a> there and log in.</li>
+    <li>Open the developer tools (<kbd>F12</kbd>), then <b>Network</b>. Click <b>Library</b> in YouTube Music, then a request named <code>browse</code>.</li>
+    <li>Under the request headers, copy the value of <code>cookie</code>. Copying the whole request as cURL works too.</li>
+    <li>Close the window without logging out. Logging out ends Echolot's login too.</li>
+  </ol>
+  {% endif %}
+  <p class="muted small">The cookie is a login to your whole Google account. Echolot keeps it encrypted and only reads your music with it. To end it, sign out that device in your Google account, under Security.</p>
+  <form method="post" action="/accounts/youtube" class="row-form">{{ csrf_input }}
+    <input type="password" name="login" class="grow" placeholder="cookie: … __Secure-3PAPISID=…" aria-label="YouTube Music cookie (a request's cookie header)" autocomplete="off" required>
+    <button class="{{ 'primary' if not s.youtube.connected }}">{{ 'Replace login' if s.youtube.connected else 'Connect YouTube Music' }}</button>
+  </form>
+  {% if s.youtube.connected %}
+  <form method="post" action="/accounts/youtube/disconnect" class="spaced" data-confirm="Disconnect YouTube Music?" data-confirm-text="Your lists and songs stay. Lists only your login reads keep their last songs.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
+  {% endif %}

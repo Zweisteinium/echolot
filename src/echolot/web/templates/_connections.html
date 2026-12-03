@@ -15,6 +15,9 @@
   {% if sc.connected %}{{ service('soundcloud', 'ok', 'SoundCloud: connected as ' ~ sc.name) }}
   {% elif sc.error %}{{ service('soundcloud', 'bad', 'SoundCloud login ' ~ ('expired' if sc.expired else 'invalid') ~ '. Connect it again.', '/playlists#soundcloud-account') }}
   {% else %}{{ service('soundcloud', 'warn', 'SoundCloud not connected', '/playlists#soundcloud-account') }}{% endif %}
+  {% set yt = s.youtube or {} %}{# only once connected: an account few use #}
+  {% if yt.connected %}{{ service('youtube', 'ok', 'YouTube Music: connected as ' ~ yt.name) }}
+  {% elif yt.error %}{{ service('youtube', 'bad', 'YouTube Music: ' ~ yt.error, '/playlists#youtube-account') }}{% endif %}
   {% set who = sl.user if user.admin and sl.user else '' %}{# the server's Soulseek account: named to admins only #}
   {% if sl.ready %}{{ service('soulseek', 'ok', 'Soulseek: logged in' ~ (' as ' ~ who if who else '')) }}
   {% elif not sl.reachable %}{{ service('soulseek', 'bad', 'Soulseek not reachable: ' ~ sl.error, to) }}

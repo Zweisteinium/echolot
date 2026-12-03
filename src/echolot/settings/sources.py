@@ -1,7 +1,8 @@
-"""The lists each user follows (sources table): Spotify playlists and likes, SoundCloud sets and likes, public
-YouTube and Deezer playlists (a Deezer profile's Loved Tracks is one too). Every change passes the config import's checks (check). Each list has a stable key and name
-(derive) that its state and playlist file are named after. A list two users follow is fetched once (lists
-table), with per-user options; Spotify likes are per user (spotify:likes:<user id>), SoundCloud likes per
+"""The lists each user follows (sources table): Spotify playlists and likes, SoundCloud sets and likes, YouTube
+playlists and Liked Music, public Deezer playlists (a Deezer profile's Loved Tracks is one too). Every change
+passes the config import's checks (check). Each list has a stable key and name (derive) that its state and
+playlist file are named after. A list two users follow is fetched once (lists table), with per-user options;
+Spotify and YouTube likes are per user (spotify:likes:<user id>, youtube:likes:<user id>), SoundCloud likes per
 SoundCloud account (soundcloud:<name>/likes). Lists from before users had lists are nobody's until adopt.
 """
 
@@ -25,10 +26,10 @@ from echolot.services import youtube
 from echolot.settings import options
 
 SERVICES = ("spotify", "soundcloud", "youtube", "deezer")
-PLAYLISTS_ONLY = ("youtube", "deezer")  # services without likes of their own
+PLAYLISTS_ONLY = ("deezer",)  # services without likes of their own
 TOP_LEVEL = {*SERVICES, "removed_playlists"}  # removed_playlists: of old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
-LIKES = {"Spotify Liked Songs", "SoundCloud Likes"}  # the likes lists' names
+LIKES = {"Spotify Liked Songs", "SoundCloud Likes", "YouTube Likes"}  # the likes lists' names
 WISHED = "discover"  # a user's hearts in a player on songs the library lacked (web/subsonic): Echolot's own
 WISHED_TITLE = "Echolot · Wished"  # list, kept out of the configuration (as_config, replace_rows)
 OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Wished, the Unreleased lists
@@ -41,8 +42,8 @@ def slug(name: str) -> str:
 
 @dataclass(frozen=True)
 class Source:
-    key: str  # the list key: spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:playlist:<id>,
-    # deezer:playlist:<id>
+    key: str  # spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:likes:<user id>,
+    # youtube:playlist:<id>, deezer:playlist:<id>
     name: str  # its playlist file is named after this
     service: str
     url: str
@@ -61,6 +62,10 @@ def _entry_options(value: Any) -> dict[str, Any]:
 
 def spotify_likes_key(user_id: int | None) -> str:
     return f"spotify:likes:{user_id}" if user_id is not None else "spotify:likes"
+
+
+def youtube_likes_key(user_id: int | None) -> str:
+    return f"youtube:likes:{user_id}" if user_id is not None else "youtube:likes"
 
 
 def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
@@ -116,9 +121,14 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
                 e.get("playlist", True) is not False,
             )
         )
-    for e in _entries((config.get("youtube") or {}).get("playlists")):
+    yt = config.get("youtube") or {}
+    if likes := yt.get("likes"):
+        o = _entry_options(likes)
+        title, shown = o.get("title"), o.get("playlist", True) is not False
+        out.append(Source(youtube_likes_key(user_id), "YouTube Likes", "youtube", YOUTUBE_LIKES, title, shown))
+    for e in _entries(yt.get("playlists")):
         pid = youtube.playlist_id(e["url"]) or slug(e["url"])
-        url, shown = f"https://www.youtube.com/playlist?list={pid}", e.get("playlist", True) is not False
+        url, shown = youtube.playlist_url(pid), e.get("playlist", True) is not False
         out.append(Source(f"youtube:playlist:{pid}", f"youtube-{pid}", "youtube", url, e.get("title"), shown))
     for e in _entries((config.get("deezer") or {}).get("playlists")):
         pid = deezer_api.playlist_id(e["url"]) or slug(e["url"])
@@ -157,11 +167,13 @@ def parse_url(url: str) -> tuple[str, str]:
         pid = (urllib.parse.parse_qs(parsed.query).get("list") or [""])[0]
         if not re.fullmatch(r"[A-Za-z0-9_-]{2,64}", pid):
             raise ConfigError("Paste a YouTube playlist link.")
+        if pid == youtube.LIKED_MUSIC:
+            raise ConfigError("That is your Liked Music. Sync it under Playlists, YouTube Music.")
         if account_list := youtube.ACCOUNT_LISTS.get(pid):
             raise ConfigError(f"{account_list} is private to your YouTube account and can't be read.")
         if pid.startswith("RD"):
             raise ConfigError("A YouTube Mix changes for every listener. Sync a playlist instead.")
-        return "youtube", f"https://www.youtube.com/playlist?list={pid}"
+        return "youtube", youtube.playlist_url(pid)
     if parsed.hostname in ("deezer.com", "www.deezer.com"):
         if pid := deezer_api.playlist_id(url):
             return "deezer", f"https://www.deezer.com/playlist/{pid}"
@@ -174,6 +186,7 @@ def parse_url(url: str) -> tuple[str, str]:
 
 
 YOUTUBE_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")
+YOUTUBE_LIKES = f"https://music.youtube.com/playlist?list={youtube.LIKED_MUSIC}"
 
 
 # ---------------------------------------------------------------- checks
@@ -410,6 +423,8 @@ def list_key(service: str, url: str) -> str:
 def _likes_key(service: str, user_id: int | None, sc_user: str) -> tuple[str, str]:
     if service == "spotify":
         return spotify_likes_key(user_id), "https://open.spotify.com/collection/tracks"
+    if service == "youtube":
+        return youtube_likes_key(user_id), YOUTUBE_LIKES
     return f"soundcloud:{sc_user}/likes", f"https://soundcloud.com/{sc_user}/likes"
 
 
@@ -430,7 +445,7 @@ def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | N
         section = data.get(service) or {}
         likes = section.get("likes")
         sc_user = str(section.get("user") or "").strip().strip("/")
-        if likes is not None and (service == "spotify" or sc_user):
+        if likes is not None and (service != "soundcloud" or sc_user):
             key, url = _likes_key(service, user_id, sc_user)
             o = likes if isinstance(likes, dict) else {}
             playlist = int(o.get("playlist", True) is not False)
@@ -502,7 +517,7 @@ def set_likes(con: sqlite3.Connection, user_id: int, service: str, enabled: bool
             if enabled:
                 _insert(con, user_id, (key, service, 1, url, None, 1, 1), _next_position(con, user_id))
         else:
-            new = (key, url) if name or service == "spotify" else (row["key"], None)
+            new = (key, url) if name or service != "soundcloud" else (row["key"], None)
             con.execute(
                 "UPDATE sources SET key = ?, url = coalesce(?, url), enabled = ? WHERE user_id = ? AND key = ?",
                 (new[0], new[1], int(enabled), user_id, row["key"]),

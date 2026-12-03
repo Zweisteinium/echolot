@@ -5,7 +5,7 @@
   {{ sprite(['playlist', 'check', 'add']) }}
   <div class="discover-cover link-cover">{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('playlist', 22) }}{% endif %}</div>
   <div class="discover-body">
-    <div class="muted small">{{ icon(c.service, 14) }} {{ {'spotify': 'Spotify playlist', 'soundcloud': 'SoundCloud list', 'youtube': 'YouTube playlist'}[c.service] }}</div>
+    <div class="muted small">{{ icon(c.service, 14) }} {{ {'spotify': 'Spotify playlist', 'soundcloud': 'SoundCloud list', 'youtube': 'YouTube playlist', 'deezer': 'Deezer playlist'}[c.service] }}</div>
     <div class="discover-title">{{ c.name }}</div>
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>

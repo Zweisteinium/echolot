@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from echolot import db
 from echolot.jobs import lists
 from echolot.library import recording
-from echolot.services import deezer, soundcloud, spotify
+from echolot.services import deezer, soundcloud, spotify, youtube
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.web import cache, stats
@@ -33,8 +33,8 @@ FRESH_SECONDS = 300
 _found: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}  # (service, user) -> (when, cards)
 _fetching: collections.defaultdict[tuple[str, int], threading.Lock] = collections.defaultdict(threading.Lock)
 JOB = {"spotify": "sync", "soundcloud": "soundcloud", "youtube": "youtube", "deezer": "deezer"}  # reads its lists
-ACCOUNTS = ("spotify", "soundcloud", "deezer")  # the services whose account lists show as cards
-FAILED = (spotify.SpotifyError, soundcloud.SoundCloudError, deezer.DeezerError)
+ACCOUNTS = ("spotify", "soundcloud", "youtube", "deezer")  # the services whose account lists show as cards
+FAILED = (spotify.SpotifyError, soundcloud.SoundCloudError, youtube.YouTubeError, deezer.DeezerError)
 
 
 def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
@@ -83,8 +83,7 @@ def _renew(app: FastAPI, service: str, uid: int, lock: threading.Lock) -> None:
 def _fetch(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
     con = db.connect(app.state.settings.db_path)
     try:
-        read = {"spotify": _spotify_cards, "soundcloud": _soundcloud_cards, "deezer": _deezer_cards}[service]
-        cards = read(app, con, uid)
+        cards = CARDS[service](app, con, uid)
     finally:
         con.close()
     _found[(service, uid)] = (time.time(), cards)
@@ -123,6 +122,23 @@ def _soundcloud_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[d
     return cards
 
 
+def _youtube_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
+    """The playlists in the user's YouTube Music library, Liked Music first (as YouTube Likes)."""
+    login = youtube.login_of(con, app.state.vault, uid)
+    if not login:
+        raise youtube.YouTubeError("YouTube Music is not connected.")
+    cards = []
+    for p in youtube.library(login):
+        if p["liked"]:
+            card = {"key": sources.youtube_likes_key(uid), "url": "likes", "name": "YouTube Likes"}
+        else:
+            card = {"key": f"youtube:playlist:{p['id']}", "url": youtube.playlist_url(p["id"]), "name": p["title"]}
+        own = p["own"] or p["liked"]
+        about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": p["image"]}
+        cards.append(card | about | {"service": "youtube", "kind": "own" if own else "other"})
+    return cards
+
+
 def _deezer_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
     """The connected profile's public playlists, Loved Tracks first."""
     profile = sources.deezer_profile(con, uid)
@@ -135,6 +151,9 @@ def _deezer_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[
         about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": p["image"]}
         cards.append(card | about | {"kind": "own" if own else "other"})
     return cards
+
+
+CARDS = {"spotify": _spotify_cards, "soundcloud": _soundcloud_cards, "youtube": _youtube_cards, "deezer": _deezer_cards}
 
 
 @router.get("/sources")

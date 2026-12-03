@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"  # Echolot's own covers (/static/...)
 OURS = re.compile(
-    r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|Spotify Liked Songs|SoundCloud Likes|echolot-wished|"
-    r"echolot-unreleased-[0-9a-f]+)"
+    r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|youtube-[\w-]+|deezer-[0-9]+|Spotify Liked Songs|"
+    r"SoundCloud Likes|YouTube Likes|echolot-wished|echolot-unreleased-[0-9a-f]+)"
     r"\.(?:m3u|jpg|png)$"
 )
 
@@ -146,8 +146,8 @@ SERVICES = {"spotify": "Spotify", "soundcloud": "SoundCloud", "youtube": "YouTub
 
 def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
     """A playlist's comment in the music server: "Spotify playlist · Alex · 3 songs missing · <the list's page>"
-    (who made the list: Spotify's owner, YouTube's author, the SoundCloud account; Liked Songs: their user,
-    without a page: Spotify's opens the viewer's own)."""
+    (who made the list: Spotify's owner, YouTube's author, the SoundCloud account; Spotify's and YouTube's likes:
+    their user, without a page: it opens the viewer's own)."""
     lost = f"{missing} song{'' if missing == 1 else 's'} missing" if missing else ""
     if row["service"] == sources.WISHED:
         return " · ".join(p for p in ("Songs you hearted before Echolot had them", "fetched by Echolot", lost) if p)
@@ -156,11 +156,10 @@ def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
     creator = row["creator"]
     if not creator and row["service"] == "soundcloud":
         creator = (row["url"] or "").removeprefix("https://soundcloud.com/").split("/", 1)[0]
-    if not creator and str(row["key"]).startswith("spotify:likes:"):
-        creator = owner
-    spotify_likes = str(row["key"]).startswith("spotify:likes")
-    kind = "likes" if spotify_likes or str(row["key"]).endswith("/likes") else "playlist"
-    url = None if spotify_likes else row["url"]
+    users_likes = str(row["key"]).startswith(("spotify:likes", "youtube:likes"))  # (SoundCloud's: an account's)
+    creator = creator or (owner if users_likes else "")
+    kind = "likes" if users_likes or str(row["key"]).endswith("/likes") else "playlist"
+    url = None if users_likes else row["url"]
     return " · ".join(p for p in (f"{SERVICES.get(row['service'], row['service'])} {kind}", creator, lost, url) if p)
 
 

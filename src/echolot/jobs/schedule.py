@@ -51,8 +51,9 @@ JOBS = [
             "own file where allowed, else the stream. A recording the library has is linked, not kept twice.",
             priority=3, beside=True),
     JobInfo("youtube", "YouTube lists", "web", 30, 10,
-            "Reads your YouTube playlists. New songs start the search.",
-            "YouTube reports no changes, so each playlist is read in full. New songs get Spotify's names, ISRC and "
+            "Reads your YouTube playlists and Liked Music. New songs start the search.",
+            "YouTube reports no changes, so each playlist is read in full: a public one as nobody, a private one and "
+            "Liked Music with your YouTube Music login. New songs get Spotify's names, ISRC and "
             "length where Spotify has them, and are searched like Spotify songs. Videos that no longer play stay in "
             "the list and show under Availability.", priority=3, beside=True),
     JobInfo("deezer", "Deezer lists", "web", 15, 5,

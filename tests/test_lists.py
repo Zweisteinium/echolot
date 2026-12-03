@@ -384,6 +384,13 @@ def test_playlists(run: Run) -> None:
     con.close()
 
 
+def test_the_files_of_every_services_lists_are_ours() -> None:
+    """An unfollowed list's playlist file and cover go, whichever service the list is on (playlists.OURS)."""
+    for name in ("youtube-PLa_b-C1.m3u", "deezer-908622995.jpg", "YouTube Likes.m3u", "SoundCloud Likes.m3u"):
+        assert playlists.OURS.match(name), name
+    assert not playlists.OURS.match("My own.m3u")
+
+
 def test_a_cover_of_echolots_own_is_copied(run: Run) -> None:
     """A cover Echolot ships (/static/..., as the SoundCloud likes') comes from its folder, not the web."""
     lists.fetch_spotify(run)

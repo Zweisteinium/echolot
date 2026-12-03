@@ -5,8 +5,8 @@
   </picture>
 </p>
 
-Echolot turns your playlists and likes on Spotify and SoundCloud, and your YouTube and Deezer playlists, into an
-eternal music archive on your own server. Every song as the right recording, in the best quality it can find.
+Echolot turns your playlists and likes on Spotify, SoundCloud and YouTube Music, and your Deezer playlists, into
+an eternal music archive on your own server. Every song as the right recording, in the best quality it can find.
 
 It is made for people who want a clean library they can rely on. Echolot would rather leave a song missing
 than file a wrong recording or a broken file. Lossy copies, fake FLACs included, are labelled as what they
@@ -18,8 +18,8 @@ are and replaced once a genuine FLAC turns up.
 
 ## What it does
 
-- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube playlists, public Deezer
-  playlists and Loved Tracks.
+- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube Music playlists and
+  Liked Music, public Deezer playlists and Loved Tracks.
   New songs arrive within minutes.
 - **Finds every song.** On Soulseek, YouTube and SoundCloud, FLAC first. It also gets free downloads from
   Bandcamp and Hypeddit, takes files you upload, and can record songs from Spotify with
@@ -98,7 +98,7 @@ what Echolot does and more. The two run fine side by side.
 | In progress | Genre and BPM from the audio | Tags are often missing or wrong, Spotify's too. A genre that just says "Music" helps nobody. A custom pipeline on the audio models MAEST and EffNet works them out from the sound itself. Its benchmark, genre-bench, is private, access on request. |
 | Next | Existing libraries | A good way to bring a library you already have, read-only beside Echolot or fully managed by it. |
 | Next | More lyrics | Coverage is still quite low. |
-| Later | More platforms | YouTube Music, Apple Music, Tidal and Deezer. |
+| Later | More platforms | Apple Music and Tidal. |
 | Later | More music servers | Navidrome fits this stack best. Plex or Jellyfin would need a lot of compatibility work. |
 
 Later comes sooner if someone asks nicely.
@@ -117,7 +117,12 @@ limits.
 Playlists page shows where to find them. Log in from a private window and close it without logging out.
 Echolot then renews the login every day.
 
-**YouTube.** Nothing to connect. Sync a playlist by its link.
+**YouTube Music.** Public playlists need nothing: sync one by its link. For your library, private playlists and
+Liked Music, Echolot uses the cookie of a browser login, as for SoundCloud. The cookie is a login to the whole
+Google account. Echolot keeps it encrypted and only reads with it.
+
+**Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
+Playlists page. Its public playlists and Loved Tracks show there. Private playlists stay out.
 
 ## Setups
 

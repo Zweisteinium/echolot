@@ -34,6 +34,7 @@ def test_links() -> None:
         assert sources.parse_url(link) == ("youtube", URL)
     for link, why in (
         ("https://www.youtube.com/playlist?list=LL", "your liked videos"),
+        ("https://music.youtube.com/playlist?list=LM", "That is your Liked Music. Sync it under Playlists"),
         ("https://www.youtube.com/watch?v=abc&list=RDabc", "Mix"),
         ("https://www.youtube.com/watch?v=abc", "playlist link"),
     ):
@@ -43,8 +44,10 @@ def test_links() -> None:
     assert [(s.key, s.name, s.title, s.playlist) for s in sources.check(config)] == [
         (f"youtube:playlist:{PID}", f"youtube-{PID}", "Mine", False)
     ]
-    with pytest.raises(ConfigError, match="youtube: unknown setting 'likes'"):
-        sources.check({"youtube": {"likes": True}})
+    likes = sources.check({"youtube": {"likes": {"title": "Loved"}}})  # (a user's Liked Music: theirs alone)
+    assert [(s.key, s.name, s.title, s.url) for s in likes] == [
+        ("youtube:likes", "YouTube Likes", "Loved", "https://music.youtube.com/playlist?list=LM")
+    ]
 
 
 SONG_A = {"id": "sA", "name": "Song A", "artists": [{"name": "Artist A"}], "duration_ms": 201000}

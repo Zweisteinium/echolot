@@ -1,7 +1,8 @@
 """Account connections: each user's Spotify (OAuth through the admin's app; over plain http the final URL
-is pasted back) and SoundCloud (the browser's token). Admins set up the Spotify app and Soulseek (Echolot
-writes the Sockseek daemon's login file)."""
+is pasted back), SoundCloud (the browser's token), YouTube Music (the browser's cookie) and Deezer (a public
+profile). Admins set up the Spotify app and Soulseek (Echolot writes the Sockseek daemon's login file)."""
 
+import json
 import logging
 import secrets
 import shutil
@@ -9,6 +10,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
 
@@ -16,7 +18,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
-from echolot.services import deezer, slskd, soulseek, soundcloud, spotify
+from echolot.services import deezer, slskd, soulseek, soundcloud, spotify, youtube
 from echolot.settings import options, sources
 from echolot.settings.vault import VaultError
 from echolot.web.common import DB, back, page
@@ -28,7 +30,7 @@ STATE = "spotify_login_state"  # meta "<prefix>:<uid>": '<state> <unix time> <re
 ONLINE_SECONDS = 600  # the sidebar's services renew their cached status after this
 LOW_DISK = 20 * 2**30
 SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/playlists#spotify-account", "/playlists#soundcloud-account"  # their dialogs
-DEEZER_ACCOUNT = "/playlists#deezer-account"
+YOUTUBE_ACCOUNT, DEEZER_ACCOUNT = "/playlists#youtube-account", "/playlists#deezer-account"
 
 
 def redirect_uri(request: Request) -> str:
@@ -40,8 +42,9 @@ def redirect_uri(request: Request) -> str:
 
 
 def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> dict[str, Any]:
-    """The user's Spotify and SoundCloud status and Soulseek's. The Soulseek client is asked every time;
-    with `cached` the services' last answer is used, renewed in the background after ONLINE_SECONDS."""
+    """The user's Spotify, SoundCloud, YouTube Music and Deezer status and Soulseek's. The Soulseek client is
+    asked every time; with `cached` the services' last answer is used, renewed in the background after
+    ONLINE_SECONDS."""
     state, uid = request.app.state, request.state.user.id
     if not hasattr(state, "account_status"):
         state.account_status = {}
@@ -70,17 +73,24 @@ def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> d
 
 
 def _online(state: Any, con: sqlite3.Connection, uid: int) -> dict[str, Any]:
-    """Ask Spotify and SoundCloud now; cached for the line."""
-    try:  # a secret stored with another key can't be read: shown as the account's error
-        token, token_error = soundcloud.token_of(con, state.vault, uid), None
-    except VaultError as e:
-        token, token_error = None, str(e)
-    with ThreadPoolExecutor(2) as pool:
+    """Ask Spotify, SoundCloud and YouTube Music now; cached for the line."""
+    token, token_error = _stored(lambda: soundcloud.token_of(con, state.vault, uid))
+    login, login_error = _stored(lambda: youtube.login_of(con, state.vault, uid))
+    with ThreadPoolExecutor(3) as pool:
         sp = pool.submit(_spotify_status, state, uid)
         sc = pool.submit(_soundcloud_status, token, token_error, state.vault.has(con, soundcloud.refresh_name(uid)))
-        result = {"spotify": sp.result(), "soundcloud": sc.result()}
+        yt = pool.submit(_youtube_status, login, login_error)
+        result = {"spotify": sp.result(), "soundcloud": sc.result(), "youtube": yt.result()}
     state.account_status[uid] = (time.monotonic(), result)
     return result
+
+
+def _stored(read: Callable[[], Any]) -> tuple[Any, str | None]:
+    """A stored login, or the error of one stored with another key (shown as the account's)."""
+    try:
+        return read(), None
+    except VaultError as e:
+        return None, str(e)
 
 
 _asking: set[int] = set()  # users whose status is being renewed
@@ -138,6 +148,15 @@ def _soundcloud_status(token: str | None, token_error: str | None, renews: bool 
         return {"connected": True, "expires": when.astimezone() if when else None, "renews": renews, **me}
     except soundcloud.SoundCloudError as e:
         return {"connected": False, "error": str(e), "expired": soundcloud.expired(token)}
+
+
+def _youtube_status(login: dict[str, str] | None, login_error: str | None) -> dict[str, Any]:
+    if login_error or not login:
+        return {"connected": False} | ({"error": login_error} if login_error else {})
+    try:
+        return {"connected": True} | youtube.me(login)
+    except youtube.YouTubeError as e:
+        return {"connected": False, "error": str(e)}
 
 
 def _daemon_status(url: str, client: Any = None) -> dict[str, Any]:
@@ -303,6 +322,30 @@ def soundcloud_disconnect(request: Request, con: DB) -> RedirectResponse:
         request.app.state.vault.delete(con, soundcloud.token_name(request.state.user.id))
         request.app.state.vault.delete(con, soundcloud.refresh_name(request.state.user.id))
     return back("/playlists#soundcloud", ok="SoundCloud disconnected. Your lists and songs stay.")
+
+
+# ------------------------------------------------------------ YouTube Music
+
+
+@router.post("/accounts/youtube")
+def youtube_login(request: Request, con: DB, login: Annotated[str, Form()]) -> RedirectResponse:
+    """A browser login: the cookie of a request to YouTube Music (its value, the headers or cURL), kept if
+    YouTube names its account."""
+    try:
+        found = youtube.parse_login(login)
+        me = youtube.me(found)
+    except youtube.YouTubeError as e:
+        return back(YOUTUBE_ACCOUNT, error=str(e))
+    with con:
+        request.app.state.vault.set(con, youtube.login_name(request.state.user.id), json.dumps(found))
+    return back("/playlists#youtube", ok=f"YouTube Music connected as {me['name']}.")
+
+
+@router.post("/accounts/youtube/disconnect")
+def youtube_disconnect(request: Request, con: DB) -> RedirectResponse:
+    with con:
+        request.app.state.vault.delete(con, youtube.login_name(request.state.user.id))
+    return back("/playlists#youtube", ok="YouTube Music disconnected. Your lists and songs stay.")
 
 
 # ------------------------------------------------------------ Deezer

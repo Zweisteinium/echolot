@@ -1,5 +1,5 @@
 """Hearts in Navidrome for the songs people like. A song in one of a user's likes lists (Spotify Liked Songs,
-SoundCloud Likes, Echolot · Wished: sources.likes) gets a heart in their Navidrome account on its file
+SoundCloud Likes, YouTube Likes, Echolot · Wished: sources.likes) gets a heart in their Navidrome account on its file
 (songs.file, the one their playlists play). Echolot notes each heart it gave (stars) and acts only on changes:
 a song liked or unliked, or with another file now (an upgrade). It takes back only its own hearts, of songs
 that left a list the user still follows: a heart the user gave first stays, one they took back in a player is

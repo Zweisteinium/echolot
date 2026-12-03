@@ -1,5 +1,6 @@
 """The followed lists as they are at their source: Spotify through the API, SoundCloud (and its downloads)
-through yt-dlp, YouTube through YouTube Music and yt-dlp. A list that can't be read keeps its last state.
+through yt-dlp, YouTube through YouTube Music (a private list and Liked Music with a follower's login) and
+yt-dlp, Deezer through its API. A list that can't be read keeps its last state.
 
 Songs are never forgotten (their links, attempts and downloads stay); list_songs holds what a list has now,
 list_history what it ever had; songs coming and going are changes (availability.record_list).
@@ -61,7 +62,7 @@ def sync_table(con: sqlite3.Connection) -> None:
 def _default_title(s: Source) -> str:
     if s.name == "Spotify Liked Songs":
         return LIKES_TITLE
-    return "SoundCloud Likes" if s.name == "SoundCloud Likes" else s.url
+    return s.name if s.name in sources.LIKES else s.url
 
 
 def _store(
@@ -441,22 +442,22 @@ def _read_spotify_list(
 
 
 def youtube(run: "Run") -> str:
-    """Read the followed YouTube playlists (public, no account). YouTube reports no changes, so every list
-    is read (_fetch_youtube_list)."""
+    """Read the followed YouTube playlists: public ones as nobody, a private one and Liked Music with a
+    follower's login (_youtube_read). YouTube reports no changes, so every list is read (_fetch_youtube_list)."""
     ydl = ytdlp.YtDlp(run.data / "ytdlp")
 
     def read(con: sqlite3.Connection, sp: spotify.Spotify | None, s: Source) -> bool:
         return _fetch_youtube_list(run, con, ydl, sp, s)
 
-    return _public_lists(run, "youtube", youtube_api.YouTubeError, read)
+    return _read_lists(run, "youtube", youtube_api.YouTubeError, read)
 
 
 ReadList = Callable[[sqlite3.Connection, spotify.Spotify | None, Source], bool]  # a list's reader: True if it changed
 
 
-def _public_lists(run: "Run", service: str, failure: type[Exception], read: ReadList) -> str:
-    """Read a service's followed public lists (YouTube, Deezer) with `read` (True: it changed); a list that
-    fails keeps its last listing. Their songs that play on Spotify are linked for recording (_link); songs
+def _read_lists(run: "Run", service: str, failure: type[Exception], read: ReadList) -> str:
+    """Read a service's followed lists (YouTube, Deezer) with `read` (True: it changed); a list that fails
+    keeps its last listing. Their songs that play on Spotify are linked for recording (_link); songs
     never searched start search_new, the message names those this run brought in."""
     label = SERVICE_NAMES[service]
     con = run.connect()
@@ -517,13 +518,14 @@ def _link(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify | None) -> in
 def _fetch_youtube_list(
     run: "Run", con: sqlite3.Connection, ydl: ytdlp.YtDlp, sp: spotify.Spotify | None, s: Source
 ) -> bool:
-    """Read one list: its videos in order through yt-dlp (also those that no longer play), their names
-    through YouTube Music. True if its songs or their states changed. A video that no longer plays stays in
-    the list, its state asked until it is known unplayable."""
-    data = youtube_api.playlist(youtube_api.playlist_id(s.url) or "")
-    order = ydl.video_ids(s.url, run.stop)
-    if order is None:
+    """Read one list: its videos in order through yt-dlp (also those that no longer play; a list only a login
+    reads: as YouTube Music lists them), their names through YouTube Music. True if its songs or their states
+    changed. A video that no longer plays stays in the list, its state asked until it is known unplayable."""
+    data, login = _youtube_read(run, con, s)
+    order = ydl.video_ids(s.url, run.stop) if not login else None  # (yt-dlp has no login)
+    if order is None and not login:
         raise youtube_api.YouTubeError("yt-dlp could not list it")
+    order = data["listed"] if order is None else order
     playing = {t["id"]: t for t in data["songs"]}
     ids = list(dict.fromkeys(order + list(playing)))  # (YouTube Music's own songs, should yt-dlp miss one)
     if not ids and con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (s.key,)).fetchone():
@@ -568,9 +570,33 @@ def _fetch_youtube_list(
             states[key] = ("available", None)
         elif key in known and key not in unplayable and (found := youtube_api.state(vid)):
             states[key] = found  # (a song never seen playing has no names: left out)
-    _store(con, s, [f"youtube:{vid}" for vid in ids], data["title"], data["image"], snapshot, data.get("author"))
+    title = _default_title(s) if s.name in sources.LIKES else data["title"]  # (Liked Music: as the other likes)
+    _store(con, s, [f"youtube:{vid}" for vid in ids], title, data["image"], snapshot, data.get("author"))
     availability.apply(con, states)
     return True
+
+
+def _youtube_read(run: "Run", con: sqlite3.Connection, s: Source) -> tuple[dict[str, Any], bool]:
+    """A list as YouTube Music hands it out, and whether that took a login: as nobody if it can, else with the
+    login of its oldest follower who has one that reads it (Liked Music: only its user's)."""
+    pid = youtube_api.playlist_id(s.url) or ""
+    likes = s.name in sources.LIKES
+    if not likes:
+        try:
+            return youtube_api.playlist(pid), False
+        except youtube_api.YouTubeError:
+            pass  # private, or YouTube did not answer: a login may read it
+    users = [s.user_id] if likes else sources.followers(con, s.key)
+    logins = [login for uid in users if uid is not None and (login := youtube_api.login_of(con, run.vault, uid))]
+    if not logins:
+        why = "" if likes else "not readable as nobody (private, deleted or no answer) and "
+        raise youtube_api.YouTubeError(f"{why}no YouTube Music login of who syncs it")
+    for login in logins[:-1]:
+        try:
+            return youtube_api.playlist(pid, login), True
+        except youtube_api.YouTubeError:
+            continue
+    return youtube_api.playlist(pid, logins[-1]), True
 
 
 LOOKUP = "3"  # version of _on_spotify: a new one looks up again the songs it did not find
@@ -631,7 +657,7 @@ def deezer(run: "Run") -> str:
     """Read the followed Deezer playlists (public, no account): one whose checksum changed is read again
     (_fetch_deezer_list). Its songs come with their ISRC: searched like Spotify's, and recorded through the
     release that plays on Spotify."""
-    return _public_lists(run, "deezer", deezer_api.DeezerError, lambda con, sp, s: _fetch_deezer_list(con, s))
+    return _read_lists(run, "deezer", deezer_api.DeezerError, lambda con, sp, s: _fetch_deezer_list(con, s))
 
 
 def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
