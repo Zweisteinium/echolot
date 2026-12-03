@@ -639,6 +639,8 @@ def sync(run: "Run") -> str:
     try:
         try:
             availability.check_new(con, run)
+        except spotify.SpotifyResting:
+            pass  # the lists' message says Spotify asks to wait
         except spotify.SpotifyError as e:
             log.warning("availability of new songs: %s", e)
         after = unsearched(con)

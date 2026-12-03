@@ -2,6 +2,52 @@
 
 What changed in each release, newest first. CI publishes a version's section as its release notes.
 
+## 0.17.0 (2026-12-03)
+
+YouTube Music and Deezer as sources, every likes list named alike, and a quicker Review.
+
+### New
+
+- **YouTube Music account.** Connect it on the Playlists page with the cookie of a browser login. Your library
+  shows as cards, private playlists included, and your Liked Music syncs as YouTube Likes, with hearts in
+  Navidrome like your other likes.
+- **Deezer.** Connect your public profile by its link and sync its public playlists. Any public Deezer playlist
+  also syncs by its link, on Playlists or Search. Deezer takes no new apps, so private playlists stay out.
+- **Confirm all.** One button on Review answers every song in Please confirm as a Perfect match. Revert takes
+  one back for a few minutes.
+- **Hear your copy.** On Review, a FLAC that would replace your copy plays beside it.
+- **Close match from the upload dialog.** A file you upload for a missing song can be filed as a close match,
+  under the name you give it.
+
+### Improved
+
+- Every likes list is called after its service: Spotify Likes, SoundCloud Likes, YouTube Likes and Deezer
+  Likes, each with its service's heart cover.
+- Songs from your YouTube lists come from YouTube in half the time, with half the requests to YouTube.
+- Each download on Review gets one verdict, from its strongest evidence: the same audio as your copy, then the
+  release's preview, then the names. The preview plays beside the downloads, and Details shows every check.
+- A genuine FLAC with your lossy copy's audio is filed as the upgrade, whatever its name.
+- A recording that sounds like your copy is the song, even when the release's preview differs. A recording of
+  a missing song that Spotify plays under its title and length now waits in Review instead of being dropped.
+- Fewer repeat downloads of fake FLACs: the same file under another name is recognised by its size.
+- Confirmations open in Echolot's own dialog. The Discogs check looks at new or all releases.
+- Back links lead to the page you came from. Corners and boxes are calmer, and the sidebar no longer flickers
+  between pages. When nothing runs, it says only Jobs idle.
+- Buy shows each offer on its own line, with what its download came to.
+
+### Fixed
+
+- YouTube had stopped giving most formats since about 24 November. yt-dlp 2026.11.23 solves its challenges
+  again.
+- Songs of a YouTube list read while Spotify asked Echolot to wait never got Spotify's names. They are looked
+  up again.
+- A list unfollowed while a job read it no longer makes the job fail. A Review decision being applied can no
+  longer be taken back halfway.
+- Reviewers who are not admins can play the release's preview.
+- A job waiting for its turn shows when it was due, not tomorrow.
+- The playlist files of unfollowed YouTube and Deezer lists are now removed.
+- Far fewer log lines while Spotify asks Echolot to wait.
+
 ## 0.16.3 (2026-12-01)
 
 Songs from YouTube can be recorded, every song has one panel, and Echolot is faster.

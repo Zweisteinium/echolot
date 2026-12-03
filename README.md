@@ -72,7 +72,7 @@ development.
 
 | Feature | What it does |
 |---|---|
-| Review | Doubtful downloads with a player and the reason, answered with a click or a key. |
+| Review | Doubtful downloads with a player and the reason, answered with a click or a key, or all at once. A FLAC that would replace your copy plays beside it. |
 | Missing | The songs not found yet, and those that seem wiped off the internet. Upload a file for one and see how it checks out before you import it. |
 | Unreleased music | A friend's songs or an edit deleted everywhere, the audio untouched, in lists of their own. |
 | Buy | Lossy SoundCloud songs whose page links to Bandcamp, with the price. Free Bandcamp downloads come in by themselves, Hypeddit ones with one click. |
@@ -98,7 +98,8 @@ what Echolot does and more. The two run fine side by side.
 | In progress | Genre and BPM from the audio | Tags are often missing or wrong, Spotify's too. A genre that just says "Music" helps nobody. A custom pipeline on the audio models MAEST and EffNet works them out from the sound itself. Its benchmark, genre-bench, is private, access on request. |
 | Next | Existing libraries | A good way to bring a library you already have, read-only beside Echolot or fully managed by it. |
 | Next | More lyrics | Coverage is still quite low. |
-| Later | More platforms | Apple Music and Tidal. |
+| Later | Apple Music | Planned, but I don't see myself paying 99 dollars a year for the developer account its API needs. Logging in with the web player's token instead takes a lot of upkeep and isn't safe. |
+| Later | More platforms | Tidal. |
 | Later | More music servers | Navidrome fits this stack best. Plex or Jellyfin would need a lot of compatibility work. |
 
 Later comes sooner if someone asks nicely.
@@ -118,11 +119,11 @@ Playlists page shows where to find them. Log in from a private window and close 
 Echolot then renews the login every day.
 
 **YouTube Music.** Public playlists need nothing: sync one by its link. For your library, private playlists and
-Liked Music, Echolot uses the cookie of a browser login, as for SoundCloud. The cookie is a login to the whole
-Google account. Echolot keeps it encrypted and only reads with it.
+Liked Music (synced as YouTube Likes), Echolot uses the cookie of a browser login, as for SoundCloud. The cookie
+is a login to the whole Google account. Echolot keeps it encrypted and only reads with it.
 
 **Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
-Playlists page. Its public playlists and Loved Tracks show there. Private playlists stay out.
+Playlists page. Its public playlists show there, Loved Tracks as Deezer Likes. Private playlists stay out.
 
 ## Setups
 
