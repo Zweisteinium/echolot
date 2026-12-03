@@ -239,6 +239,9 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
             continue
         try:
             sp = spotify.Spotify(con, run.vault, uid)
+        except spotify.SpotifyError:
+            continue  # not connected: another follower or the app reads their lists
+        try:
             account = accounts.setdefault(sp.me().get("id") or f"user {uid}", {})  # (two users may share one)
             if "known" not in account:
                 account["known"] = sp.snapshots()
@@ -531,6 +534,8 @@ def _fetch_youtube_list(
     if not ids and con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (s.key,)).fetchone():
         raise youtube_api.YouTubeError("no songs listed although it had some")
     snapshot = hashlib.sha1(f"{' '.join(ids)}|{' '.join(sorted(playing))}".encode()).hexdigest()[:16]
+    likes = s.name in sources.LIKES
+    title, cover = (_default_title(s), youtube_api.LIKES_IMAGE) if likes else (data["title"], data["image"])
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
     retry = set()  # songs without Spotify's names, looked up again once the lookup changed (LOOKUP)
     if db.get_meta(con, f"youtube_lookup:{s.key}") != LOOKUP:
@@ -539,14 +544,20 @@ def _fetch_youtube_list(
     if row and row["fetched"] and row["snapshot"] == snapshot and not retry:  # the same songs, the same ones playing
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
-            sql = "UPDATE lists SET fetched_at = ?, creator = coalesce(?, creator) WHERE key = ?"
-            con.execute(sql, (now, data.get("author"), s.key))
+            sets = "fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url), creator = coalesce(?, creator)"
+            values = (now, s.title or title, cover, data.get("author"), s.key)
+            con.execute(f"UPDATE lists SET {sets} WHERE key = ?", values)
         return False
     known = {r[0] for r in con.execute("SELECT key FROM songs WHERE service = 'youtube'")}
+    resting = False  # Spotify asked to wait: the rest keep YouTube's names, looked up at the next read
     for vid, t in playing.items():
         key = f"youtube:{vid}"
         if (key not in known or key in retry) and not run.stop.is_set():
-            meta = _youtube_song(con, sp, t)
+            try:
+                meta = _youtube_song(con, None if resting else sp, t)
+            except spotify.SpotifyResting as e:
+                log.info("spotify lookups of %s: %s", s.key, e)
+                resting, meta = True, _youtube_song(con, None, t)
             if key in retry and not meta.get("isrc"):
                 continue  # still not on Spotify: as it was
             old = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
@@ -559,8 +570,9 @@ def _fetch_youtube_list(
                 _rename_file(con, run, old, meta)
     if run.stop.is_set():
         raise youtube_api.YouTubeError("stopped while reading")
-    with con:
-        db.set_meta(con, f"youtube_lookup:{s.key}", LOOKUP)
+    if not resting:
+        with con:
+            db.set_meta(con, f"youtube_lookup:{s.key}", LOOKUP)
     sql = "SELECT song_key, state FROM availability WHERE song_key LIKE 'youtube:%'"
     unplayable = {k for k, state in con.execute(sql) if state in availability.UNPLAYABLE}
     states: dict[str, tuple[str, str | None]] = {}
@@ -570,8 +582,7 @@ def _fetch_youtube_list(
             states[key] = ("available", None)
         elif key in known and key not in unplayable and (found := youtube_api.state(vid)):
             states[key] = found  # (a song never seen playing has no names: left out)
-    title = _default_title(s) if s.name in sources.LIKES else data["title"]  # (Liked Music: as the other likes)
-    _store(con, s, [f"youtube:{vid}" for vid in ids], title, data["image"], snapshot, data.get("author"))
+    _store(con, s, [f"youtube:{vid}" for vid in ids], title, cover, snapshot, data.get("author"))
     availability.apply(con, states)
     return True
 
@@ -599,7 +610,7 @@ def _youtube_read(run: "Run", con: sqlite3.Connection, s: Source) -> tuple[dict[
     return youtube_api.playlist(pid, logins[-1]), True
 
 
-LOOKUP = "3"  # version of _on_spotify: a new one looks up again the songs it did not find
+LOOKUP = "4"  # version of _on_spotify: a new one looks up again the songs it did not find
 
 
 def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: dict[str, Any]) -> None:
@@ -638,6 +649,8 @@ def _youtube_song(con: sqlite3.Connection, sp: spotify.Spotify | None, t: dict[s
         return meta
     try:
         hit = _on_spotify(sp, t, artists, title)
+    except spotify.SpotifyResting:
+        raise
     except spotify.SpotifyError as e:
         log.info("spotify lookup of %s - %s: %s", artist, title, e)
         return meta
@@ -665,12 +678,14 @@ def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
     it was read."""
     pid = deezer_api.playlist_id(s.url) or ""
     meta = deezer_api.playlist(pid)
+    profile = sources.deezer_profile(con, s.user_id) if s.user_id is not None else None
+    title = deezer_api.title(meta, profile["id"] if profile else None)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
     if row and row["fetched"] and meta["checksum"] and row["snapshot"] == meta["checksum"]:  # unchanged
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
             sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
-            con.execute(sql, (now, s.title or meta["title"], meta["image"], s.key))
+            con.execute(sql, (now, s.title or title, meta["image"], s.key))
         return False
     songs = deezer_api.tracks(pid)
     if not songs and meta["songs"]:
@@ -681,7 +696,7 @@ def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
             _song(con, f"deezer:{t['id']}", "deezer", **names, artists=json.dumps([t["artist"]]))
     added = {f"deezer:{t['id']}": _epoch(t["added"]) for t in songs}
     keys = list(dict.fromkeys(f"deezer:{t['id']}" for t in songs))
-    _store(con, s, keys, meta["title"], meta["image"], meta["checksum"], meta["owner"] or None, added)
+    _store(con, s, keys, title, meta["image"], meta["checksum"], meta["owner"] or None, added)
     return True
 
 
@@ -703,7 +718,7 @@ def _plain(text: str) -> str:
     kept = re.compile(rf"{VERSION.pattern}|\b(?:feat|ft)\b", re.I)
     text = DECORATION.sub(lambda m: m.group(0) if m.group(1) and kept.search(m.group(1)) else "", text)
     text = re.sub(r"\s+[|•]\s.*$", "", text)  # "Title | Label"
-    return re.sub(r"\s+", " ", tagging.clean_title(text, "")).strip()
+    return re.sub(r"\s+", " ", tagging.clean_title(text, "")).strip(" -–—|")  # ("[Genre] - A - T": "A - T")
 
 
 def _upload_names(channel: str, video_title: str) -> tuple[list[str], str]:

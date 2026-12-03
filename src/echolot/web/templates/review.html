@@ -15,6 +15,7 @@
 <section class="card">
   <div class="card-head">
     <h2>Please confirm <span class="count">{{ songs.filed|length|num }}</span></h2>
+    {% if items.filed|rejectattr('decision')|list %}<form method="post" action="/review/confirm-all">{{ csrf_input }}<button title="Perfect match for every song here. Revert takes one back for a few minutes.">Confirm all</button></form>{% endif %}
   </div>
   <p class="lead small">Very probably the right song, already in your library. Give it a last listen. If you do nothing, it stays.</p>
   <div class="review-list">

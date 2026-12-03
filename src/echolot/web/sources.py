@@ -134,20 +134,22 @@ def _youtube_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict
         else:
             card = {"key": f"youtube:playlist:{p['id']}", "url": youtube.playlist_url(p["id"]), "name": p["title"]}
         own = p["own"] or p["liked"]
-        about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": p["image"]}
+        image = youtube.LIKES_IMAGE if p["liked"] else p["image"]
+        about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": image}
         cards.append(card | about | {"service": "youtube", "kind": "own" if own else "other"})
     return cards
 
 
 def _deezer_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
-    """The connected profile's public playlists, Loved Tracks first."""
+    """The connected profile's public playlists, Loved Tracks (as Deezer Likes) first."""
     profile = sources.deezer_profile(con, uid)
     if not profile:
         raise deezer.DeezerError("Deezer is not connected.")
     cards = []
     for p in deezer.playlists(profile["id"]):
         own = p["owner_id"] == profile["id"]
-        card = {"key": f"deezer:playlist:{p['id']}", "service": "deezer", "url": p["url"], "name": p["title"]}
+        name = deezer.title(p, profile["id"])
+        card = {"key": f"deezer:playlist:{p['id']}", "service": "deezer", "url": p["url"], "name": name}
         about = {"owner": "you" if own else p["owner"], "songs": p["songs"], "image": p["image"]}
         cards.append(card | about | {"kind": "own" if own else "other"})
     return cards
@@ -279,7 +281,8 @@ def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) 
     if service == "deezer":
         try:
             meta = deezer.playlist(deezer.playlist_id(url) or "")
-            return meta["title"], meta["image"]
+            profile = sources.deezer_profile(con, request.state.user.id)
+            return deezer.title(meta, profile["id"] if profile else None), meta["image"]
         except deezer.DeezerError:
             return url, None
     if service == "spotify":

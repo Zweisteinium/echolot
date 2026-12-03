@@ -183,6 +183,27 @@ def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings
     assert asked == ["artist ar1"] and audio.picture(p) == SONG
 
 
+def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, monkeypatch) -> None:
+    """While Spotify asks to wait, a song filed gets neither cover nor artist picture (nor a log line for each):
+    the covers job and the artist's next song ask later."""
+    from echolot.jobs import acquire
+    from echolot.library.filing import Want
+    from echolot.services import spotify
+
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    p = settings.library_dir / "Artist N" / "Artist N - New Song.flac"
+    p.parent.mkdir(exist_ok=True)
+    shutil.copy(AUDIO / "silence.flac", p)
+    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
+    monkeypatch.setattr(covers, "Covers", lambda con, run: pytest.fail("asked for a cover"))
+    monkeypatch.setattr(spotify, "Spotify", lambda con, vault: pytest.fail("asked for the artist"))
+    monkeypatch.setattr(spotify, "resting_until", lambda con: time.time() + 3600)
+    con = db.connect(settings.db_path)
+    acquire.pictures(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"), None)
+    con.close()
+    assert audio.picture(p) is None and not (p.parent / "artist.jpg").exists()
+
+
 def test_a_discover_songs_cover(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     """A song hearted in a player: the album of the Spotify track with its ISRC; without one (or Spotify
     knows none), the picture Discover showed, large."""

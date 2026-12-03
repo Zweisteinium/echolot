@@ -138,8 +138,9 @@ def test_liked_music_and_a_private_list_are_read_with_a_login(settings: Settings
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     assert [r[0] for r in con.execute(listed, ("youtube:likes:1",))] == ["youtube:v1"]
     assert [r[0] for r in con.execute(listed, (f"youtube:playlist:{PRIVATE}",))] == ["youtube:v1", "youtube:v3"]
-    titles = dict(con.execute("SELECT key, title FROM lists WHERE service = 'youtube'").fetchall())
-    assert titles == {"youtube:likes:1": "YouTube Likes", f"youtube:playlist:{PRIVATE}": "Secret"}
+    titles = {r[0]: r[1:] for r in con.execute("SELECT key, title, cover_url FROM lists WHERE service = 'youtube'")}
+    assert titles["youtube:likes:1"] == ("YouTube Likes", youtube.LIKES_IMAGE)  # as the other likes: their own
+    assert titles[f"youtube:playlist:{PRIVATE}"][0] == "Secret"
     con.close()
 
 
@@ -163,6 +164,7 @@ def test_the_account_on_the_playlists_page(
     assert "YouTube Music: connected as Rick D" in client.get("/accounts/line").text
     cards = client.get("/sources/found/youtube").text
     assert cards.index("YouTube Likes") < cards.index("Secret") < cards.index("By YouTube Music")
+    assert youtube.LIKES_IMAGE in cards
     uid = int(cards.split('value="youtube:likes:')[1].split('"')[0])
     form = {"key": f"youtube:likes:{uid}", "service": "youtube", "url": "likes", "mode": "playlist"}
     assert client.post("/sources/follow", data=form).status_code == 200

@@ -394,7 +394,7 @@ class FakeYtDlp:
         self.queries.append(query)
         return self.results.get(site, [])
 
-    def fetch(self, url: str, dest: Path, stop: threading.Event) -> tuple[Path | None, str]:
+    def fetch(self, url: str, dest: Path, stop: threading.Event, info: dict | None = None) -> tuple[Path | None, str]:
         self.fetched.append(url)
         if url in self.errors:
             return None, self.errors[url]

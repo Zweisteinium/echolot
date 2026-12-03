@@ -12,7 +12,6 @@
       <div class="wanted">{{ song_link(w.song, w.song_url, lead.artists ~ ' – ' ~ w.title) }}</div>
       <div class="song-facts">{{ lead.length|mmss }}
         {%- if g.tries %} · searched {{ g.tries }}×{% endif %}
-        {%- if lead.kind == 'kept' and w.song_file %} · you have it as {{ quality(w.song_quality, w.song_kbps) }}{% endif %}
         {%- if g.items|length > 1 %} · {{ g.items|length }} downloads{% endif %}</div>
     </div>
     {% if lead.kind == 'kept' and not taken and g.undecided|length > 1 %}
@@ -26,6 +25,15 @@
         <span class="when-paused">{{ icon('play', 16) }}</span><span class="when-playing">{{ icon('pause', 16) }}</span></button>
       <div class="download-body">
         <div class="download-name">The release's preview <span class="muted small">· 30 s, found by the song's ISRC · <a href="{{ lead.preview.url }}" target="_blank" rel="noopener">Deezer ↗</a></span></div>
+        <div class="seek" title="Jump to"><span class="seek-done"></span></div>
+        <div class="facts"><span class="play-time"></span></div>
+      </div>
+    </li>{% endif %}
+    {% if lead.kind == 'kept' and w.song_file %}<li class="download reference" data-event="copy-{{ w.id }}">
+      <button type="button" class="play" data-play="/review/{{ w.id }}/copy" title="Play your copy" aria-label="Play your copy">
+        <span class="when-paused">{{ icon('play', 16) }}</span><span class="when-playing">{{ icon('pause', 16) }}</span></button>
+      <div class="download-body">
+        <div class="download-name">Your copy <span class="muted small">· {{ quality(w.song_quality, w.song_kbps) }}, the one a Perfect match replaces</span></div>
         <div class="seek" title="Jump to"><span class="seek-done"></span></div>
         <div class="facts"><span class="play-time"></span></div>
       </div>

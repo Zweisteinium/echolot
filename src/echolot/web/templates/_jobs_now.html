@@ -5,6 +5,6 @@
 {% set run = active[0].running[0].run if active else none %}
 <a class="jobs-now" href="/jobs" hx-get="/jobs/now" hx-trigger="every {{ '4s' if active else '60s' }}[document.visibilityState === 'visible']" hx-swap="outerHTML" title="{{ run.progress if run and user.admin and run.progress else 'What runs, and when' }}">
   {%- if paused %}<span class="idle-mark bad" aria-hidden="true"></span><span class="what"><b>Jobs paused</b></span>
-  {%- elif active %}{{ echo() }}<span class="what"><b>{{ active[0].task.label }}</b>{% if active|length > 1 %} +{{ active|length - 1 }}{% endif %}</span>{% if run.total %}<span class="n">{{ run.done|num }}/{{ run.total|num }}</span>{% endif %}
-  {%- else %}{% set due = tasks|selectattr('next')|selectattr('task.group', 'equalto', 'music')|sort(attribute='next')|first %}<span class="idle-mark" aria-hidden="true"></span><span class="what">Jobs idle{% if due %} · {{ due.task.label }} {{ due.next|until }}{% endif %}</span>{% endif -%}
+  {%- elif active %}{{ echo() }}<span class="what"><b>{{ active[0].task.label }}</b></span>{% if run.total %}<span class="n">{{ run.done|num }}/{{ run.total|num }}</span>{% endif %}
+  {%- else %}<span class="idle-mark" aria-hidden="true"></span><span class="what">Jobs idle</span>{% endif -%}
 </a>

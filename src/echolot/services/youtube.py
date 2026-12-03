@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 ACCOUNT_LISTS = {"LL": "your liked videos", "LM": "your liked music", "WL": "Watch later"}
 KINDS = {"MUSIC_VIDEO_TYPE_ATV": "atv", "MUSIC_VIDEO_TYPE_OMV": "omv", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC": "omv"}
 LIKED_MUSIC = "LM"  # an account's Liked Music, as a playlist
+LIKES_IMAGE = "/static/youtube-likes.png"  # the likes' cover (tools/icons.py draws it)
 NOT_MUSIC = {"SE"}  # the library's Episodes for later
 LOGIN = "youtube.login"  # LOGIN:<user id>: a user's browser login (JSON: cookie, authuser)
 SIGNED = "__Secure-3PAPISID"  # the cookie a login needs: requests are signed with it

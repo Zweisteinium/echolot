@@ -1,8 +1,10 @@
 """YouTube playlists as a source (jobs/lists.youtube): links, reading a list (names from Spotify where it
 has them, dead videos kept) and searching a YouTube song (its own video first)."""
 
+import logging
 import shutil
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -155,12 +157,17 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
 
 
 def test_a_youtube_song_is_searched_with_its_own_video_first(settings: Settings, monkeypatch) -> None:
+    """Its own video is downloaded from the metadata asked for it (YouTube is not asked again), then the
+    search's results without it."""
+    info = {"title": "Artist A - Song A", "uploader": "Artist A", "duration": 201, "formats": [{}]}
+
     class Ydl:
         def __init__(self) -> None:
             self.fetched: list[str] = []
+            self.infos: list[dict | None] = []
 
         def meta(self, url: str, stop) -> dict:
-            return {"title": "Artist A - Song A", "uploader": "Artist A", "duration": 201, "formats": [{}]}
+            return info
 
         def search(self, query: str, site: str, stop) -> list[dict]:
             other = {
@@ -177,8 +184,9 @@ def test_a_youtube_song_is_searched_with_its_own_video_first(settings: Settings,
             }
             return [other, again] if site == "youtube" else []
 
-        def fetch(self, url: str, dest: Path, stop) -> tuple[None, str]:
+        def fetch(self, url: str, dest: Path, stop, info: dict | None = None) -> tuple[None, str]:
             self.fetched.append(url)
+            self.infos.append(info)
             return None, "failed"
 
     run = Run(BY_NAME["fallback"], settings, Vault.from_env(settings.data_dir, {}), "manual")
@@ -189,7 +197,7 @@ def test_a_youtube_song_is_searched_with_its_own_video_first(settings: Settings,
     ydl = Ydl()
     action, report = acquire._fallback_song(run, con, ydl, want, 1, True, listed)  # type: ignore[arg-type]
     con.close()
-    assert action == "not found" and ydl.fetched[0] == listed
+    assert action == "not found" and ydl.fetched[0] == listed and ydl.infos == [info, None]
     assert report["listed"] == ["Artist A - Song A", "download failed", "failed"]
     assert report["youtube"]["results"] == 1  # not its own video again, however the search writes it
 
@@ -211,6 +219,7 @@ def test_an_uploads_names() -> None:
         ("Label", "Artist - Title - Extended Mix"): (["Artist"], "Title - Extended Mix"),
         ("Label", "Artist - Title | Label Records"): (["Artist"], "Title"),
         ("Channel", "Artist - Fire II : Dragon Return"): (["Artist"], "Fire II : Dragon Return"),
+        ("Monstercat", "[Electro] - Rogue - Ultimatum [Monstercat Release]"): (["Rogue"], "Ultimatum"),
     }
     for (channel, title), names in cases.items():
         assert lists._upload_names(channel, title) == names
@@ -232,15 +241,18 @@ def test_follow_a_youtube_list_by_its_link(settings: Settings, login, monkeypatc
 
 
 def test_a_refused_stream_is_asked_for_once_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A refused stream (HTTP 403) is tried once more, other errors not."""
+    """A refused stream (HTTP 403) is tried once more, its metadata asked anew; other errors not."""
     answers = [(None, "unable to download video data: HTTP Error 403: Forbidden"), (tmp_path / "a.opus", "")]
     tries = []
-    monkeypatch.setattr(ytdlp.YtDlp, "_fetch", lambda self, url, dest, stop: tries.append(url) or answers.pop(0))
-    ydl = ytdlp.YtDlp(tmp_path)
-    assert ydl.fetch("https://www.youtube.com/watch?v=x", tmp_path / "a", threading.Event()) == (
-        tmp_path / "a.opus",
-        "",
-    )
+
+    def fetch(self, url: str, dest: Path, stop, info: dict | None = None) -> tuple[Path | None, str]:
+        tries.append((url, info))
+        return answers.pop(0)
+
+    monkeypatch.setattr(ytdlp.YtDlp, "_fetch", fetch)
+    ydl, url, info = ytdlp.YtDlp(tmp_path), "https://www.youtube.com/watch?v=x", {"formats": [{}]}
+    assert ydl.fetch(url, tmp_path / "a", threading.Event(), info) == (tmp_path / "a.opus", "")
+    assert tries == [(url, info), (url, None)]
     answers[:] = [(None, "DRM-protected")]
     assert ydl.fetch("u", tmp_path / "b", threading.Event()) == (None, "DRM-protected") and len(tries) == 3
 
@@ -306,4 +318,34 @@ def test_a_video_found_on_spotify_later_keeps_its_copy(
     catalog.match_songs(con)
     assert con.execute("SELECT file FROM songs WHERE key = 'youtube:v3'").fetchone()[0] == path
     assert spotify_links.get(con, "youtube:v3")["track_id"] == "sO"
+    con.close()
+
+
+def test_lookups_spotify_cuts_short_are_made_at_the_next_read(
+    settings: Settings, youtube: dict, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While Spotify asks to wait, the list's songs keep YouTube's names (one log line, not one per song); the
+    next read looks them up."""
+    con = Run(BY_NAME["youtube"], settings, Vault.from_env(settings.data_dir, {}), "manual").connect()
+    sources.add_list(con, 1, URL)
+    youtube["order"] = youtube["playing"] = ["v1", "v2"]
+    asked: list[str] = []
+    found = FakeSpotify.search
+
+    def resting(self, q: str, limit: int = 5) -> list[dict]:
+        asked.append(q)
+        raise spotify.SpotifyResting(time.time() + 3600)
+
+    monkeypatch.setattr(FakeSpotify, "search", resting)
+    caplog.set_level(logging.INFO)
+    read(settings)
+    assert len(asked) == 1 and len([r for r in caplog.records if "spotify lookup" in r.getMessage()]) == 1
+    names = "SELECT key, artist, isrc FROM songs WHERE service = 'youtube' ORDER BY key"
+    assert [tuple(r) for r in con.execute(names)] == [
+        ("youtube:v1", "Artist A", None),
+        ("youtube:v2", "Artist B", None),
+    ]
+    monkeypatch.setattr(FakeSpotify, "search", found)  # (the wait is over)
+    read(settings)
+    assert [r[2] for r in con.execute(names)] == ["ISRC-Song A", "ISRC-Tune"]
     con.close()

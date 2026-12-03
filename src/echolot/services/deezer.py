@@ -107,6 +107,13 @@ def playlists(uid: str) -> list[dict[str, Any]]:
     return sorted((p for p in found if p["public"]), key=lambda p: not p["loved"])
 
 
+def title(p: dict[str, Any], profile_id: str | None) -> str:
+    """A playlist's name: Loved Tracks as Deezer Likes (another profile's: '<owner> – Deezer Likes')."""
+    if not p["loved"]:
+        return p["title"]
+    return "Deezer Likes" if p["owner_id"] == profile_id else f"{p['owner']} – Deezer Likes"
+
+
 def playlist(pid: str) -> dict[str, Any]:
     """A public playlist's facts (as playlists gives them), without its songs."""
     return _playlist(_get(f"{API}/playlist/{pid}"))

@@ -104,7 +104,7 @@ def dz(monkeypatch: pytest.MonkeyPatch) -> dict:
         if state["fail"]:
             raise deezer.DeezerError(state["fail"])
         facts = {"id": pid, "title": "Deep Tunes", "image": "https://img/deep", "songs": len(state["tracks"])}
-        return facts | {"owner": "Someone", "owner_id": "7", "checksum": state["checksum"], "url": URL}
+        return facts | {"owner": "Someone", "owner_id": "7", "checksum": state["checksum"], "url": URL, "loved": False}
 
     def tracks(pid: str) -> list[dict]:
         state["read"] += 1
@@ -157,11 +157,20 @@ def test_a_deezer_list(settings: Settings, dz: dict) -> None:
     con.close()
 
 
+def test_loved_tracks_are_deezer_likes() -> None:
+    """Loved Tracks, whatever Deezer calls them in the profile's language, are Deezer Likes; another profile's
+    are named after it, as SoundCloud's likes are."""
+    loved = {"title": "Lieblingssongs", "loved": True, "owner": "Rick D", "owner_id": "1"}
+    assert deezer.title(loved, "1") == "Deezer Likes"
+    assert deezer.title(loved, "2") == deezer.title(loved, None) == "Rick D – Deezer Likes"
+    assert deezer.title(loved | {"loved": False}, "1") == "Lieblingssongs"
+
+
 def test_the_account_by_a_profile_link(
     settings: Settings, login: Callable[..., TestClient], dz: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A profile's link connects it: its public playlists show as cards, Loved Tracks first; a playlist link syncs
-    a list; disconnecting keeps the lists."""
+    """A profile's link connects it: its public playlists show as cards, Loved Tracks first (as Deezer Likes); a
+    playlist link syncs a list; disconnecting keeps the lists."""
     me = {"id": "1234567", "name": "Rick D", "image": None}
     loved = {"id": "55", "title": "Loved Tracks", "image": None, "songs": 3, "loved": True, "owner": "Rick D"}
     loved |= {"owner_id": "1234567", "url": "https://www.deezer.com/playlist/55"}
@@ -176,7 +185,7 @@ def test_the_account_by_a_profile_link(
     r = client.post("/accounts/deezer", data={"profile": "https://www.deezer.com/de/profile/1234567"})
     assert "Deezer connected as Rick D." in r.text and "Connected as Rick D" in r.text
     cards = client.get("/sources/found/deezer").text
-    assert cards.index("Loved Tracks") < cards.index("Deep Tunes") and f'value="deezer:playlist:{PID}"' in cards
+    assert cards.index("Deezer Likes") < cards.index("Deep Tunes") and f'value="deezer:playlist:{PID}"' in cards
     r = client.post("/sources/add", data={"url": f"https://www.deezer.com/fr/playlist/{PID}"}, follow_redirects=False)
     assert "Syncing+Deep+Tunes" in r.headers["location"] and "deezer" in client.app.state.worker.requested
     r = client.post("/accounts/deezer/disconnect")

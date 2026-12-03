@@ -81,6 +81,8 @@ PERMITTED: dict[tuple[str, str], str] = {  # (method, route path) -> permission 
     ("GET", "/review"): "review",
     ("GET", "/review/{event_id}/audio"): "review",
     ("GET", "/review/{event_id}/preview"): "review",
+    ("GET", "/review/{event_id}/copy"): "review",
+    ("POST", "/review/confirm-all"): "review",
     ("POST", "/review/{event_id}"): "review",
     ("POST", "/review/{event_id}/discard-all"): "review",
     ("POST", "/review/{event_id}/revert"): "review",

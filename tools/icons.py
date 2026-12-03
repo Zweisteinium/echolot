@@ -1,7 +1,7 @@
 """Draw Echolot's icon: a dot and three rings like a sonar ping, dark blue in the middle, fading and
 lighter outwards. Writes the SVG (header, README) and, from the same geometry, favicon.ico (16, 32, 48 px)
-and apple-touch-icon.png (180 px on white). Also the cover of SoundCloud likes (SoundCloud has none): a
-white heart on its orange, like Spotify's Liked Songs. numpy and the standard library only.
+and apple-touch-icon.png (180 px on white). Also the covers of SoundCloud's and YouTube's likes (neither has
+one): a white heart on the service's colour, like Spotify's Liked Songs. numpy and the standard library only.
 
   uv run python tools/icons.py
 """
@@ -52,19 +52,20 @@ def render(size: int, pad: float = 0.0, background: str | None = None) -> np.nda
     return np.dstack([colour, a * 255]).round().clip(0, 255).astype(np.uint8)
 
 
-LIKES = ("#d93a00", "#ff5500", "#ffb37a")  # SoundCloud Orange (#FF5500) darker to lighter, top left to bottom right
+# each service's colour darker to lighter, top left to bottom right: SoundCloud Orange (#FF5500), YouTube Red (#FF0000)
+LIKES = {"soundcloud": ("#d93a00", "#ff5500", "#ffb37a"), "youtube": ("#b00000", "#ff0000", "#ff8080")}
 HEART = 0.36  # the heart's width, as a share of the cover's
 
 
-def likes_cover(size: int, ss: int = 3) -> np.ndarray:
-    """RGBA pixels of SoundCloud likes' cover, `ss` x `ss` supersampled: the orange as a diagonal gradient, a
-    white heart in the middle, the icon's: a square on its corner (half diagonal d) and a circle on each upper
-    side, 2.41 d wide, from d below its middle to 1.21 d above."""
+def likes_cover(size: int, colours: tuple[str, str, str], ss: int = 3) -> np.ndarray:
+    """RGBA pixels of a likes cover, `ss` x `ss` supersampled: the colours as a diagonal gradient, a white
+    heart in the middle, the icon's: a square on its corner (half diagonal d) and a circle on each upper side,
+    2.41 d wide, from d below its middle to 1.21 d above."""
     n = size * ss
     c = (np.arange(n, dtype=np.float32) + 0.5) / n
     x, y = np.meshgrid(c, c)
     t = ((x + y) / 2)[..., None]
-    dark, mid, light = (_rgb(h).astype(np.float32) for h in LIKES)
+    dark, mid, light = (_rgb(h).astype(np.float32) for h in colours)
     rgb = np.where(t < 0.5, dark + (mid - dark) * (t * 2), mid + (light - mid) * (t * 2 - 1))
     d = HEART / (1 + 2**0.5)
     u, v = x - 0.5, 0.5 - y + 0.1035 * d  # (v up; the heart's middle on the cover's)
@@ -104,5 +105,6 @@ if __name__ == "__main__":
     (STATIC / "echolot.svg").write_text(svg())
     (STATIC / "favicon.ico").write_bytes(ico({s: png(render(s)) for s in (16, 32, 48)}))
     (STATIC / "apple-touch-icon.png").write_bytes(png(render(180, pad=0.14, background="#ffffff")))
-    (STATIC / "soundcloud-likes.png").write_bytes(png(likes_cover(640)))
-    print("wrote", ", ".join(p for p in ("echolot.svg", "favicon.ico", "apple-touch-icon.png", "soundcloud-likes.png")))
+    for service, colours in LIKES.items():
+        (STATIC / f"{service}-likes.png").write_bytes(png(likes_cover(640, colours)))
+    print("wrote echolot.svg, favicon.ico, apple-touch-icon.png,", ", ".join(f"{s}-likes.png" for s in LIKES))

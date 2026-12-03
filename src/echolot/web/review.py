@@ -66,6 +66,15 @@ def _answer(
     return page(request, "_review_group.html", g=g, card_error=error, error_id=event_id, tried=name)
 
 
+@router.post("/review/confirm-all")
+def review_confirm_all(request: Request, con: DB) -> Response:
+    """Perfect match for every download in Please confirm that has no decision yet."""
+    user = request.state.user
+    n = review.confirm_all(con, music_dir(request), stats.scope(user), user.id)
+    songs = f"{n} song{'s' if n != 1 else ''}"
+    return back("/review", ok=f"{songs} confirmed. Applied in a few minutes, Revert takes one back until then.")
+
+
 @router.post("/review/{event_id}")
 def review_decide(request: Request, con: DB, event_id: int, decision: Field, name: Field = "") -> Response:
     _own(request, con, event_id)
@@ -109,6 +118,17 @@ def review_audio(request: Request, con: DB, event_id: int) -> FileResponse:
     if item is None:
         raise HTTPException(404, "Not up for review.")
     return FileResponse(item.file)
+
+
+@router.get("/review/{event_id}/copy")
+def review_copy(request: Request, con: DB, event_id: int) -> FileResponse:
+    """The song's library copy a download would replace, to hear beside it."""
+    _own(request, con, event_id)
+    item = review.find(con, music_dir(request), event_id)
+    copy = review.partner(con, item.event, music_dir(request)) if item is not None and item.kind == "kept" else None
+    if copy is None:
+        raise HTTPException(404, "No copy.")
+    return FileResponse(copy)
 
 
 @router.get("/review/{event_id}/preview")

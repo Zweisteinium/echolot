@@ -454,6 +454,16 @@ def find(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item | None
     return next((i for i in g.items if i.event["id"] == event_id), None) if g else None
 
 
+def confirm_all(con: sqlite3.Connection, music_dir: Path, uid: int | None, user_id: int | None) -> int:
+    """Perfect match for every probable match without a decision (Please confirm) of `uid`'s songs (None:
+    everyone's), applied as decide's are; how many."""
+    todo = [(i.id, i.event["id"], _now(), user_id) for i in items(con, music_dir, uid)["filed"] if not i.decision]
+    sql = "INSERT OR IGNORE INTO review_decisions (id, event_id, decision, decided, user_id) VALUES (?, ?, 'ok', ?, ?)"
+    with con:
+        con.executemany(sql, todo)
+    return len(todo)
+
+
 def split_name(name: str) -> tuple[str, str]:
     artist, _, title = (name or "").partition(" - ")
     return artist.strip(), title.strip()

@@ -330,16 +330,18 @@ def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: P
 def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: Path | None) -> None:
     """The song's cover in place of the uploader's (`cover`: a SoundCloud download's artwork, else
     covers.Covers), noted done for the covers job, and the artist picture from Spotify (its artist from the
-    track the cover's search found, else asked). Never for an unreleased song (library/unreleased)."""
+    track the cover's search found, else asked). Never for an unreleased song (library/unreleased); while
+    Spotify asks to wait, only an uploader's cover (the covers job and the artist's next song do the rest)."""
     from echolot.jobs import covers
 
     if want.key.startswith(f"{catalog.LOCAL}:"):
         return
 
     finder: covers.Covers | None = None
+    resting = spotify.resting_until(con) > time.time()
     try:
         song = tagging.lead(con, dest.relative_to(run.paths.tracks).as_posix(), want.key)
-        finder = covers.Covers(con, run) if song and not (cover and cover.is_file()) else None
+        finder = covers.Covers(con, run) if song and not (cover and cover.is_file()) and not resting else None
         jpg = cover.read_bytes() if cover and cover.is_file() else finder.of(song) if finder else None
         kept = jpg and covers.keeps(audio.picture(dest), jpg)  # the uploader's is the song's, larger
         if jpg and (kept or audio.embed_cover(dest, jpg, replace=True)) and (data := getattr(run, "data", None)):
@@ -349,8 +351,8 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
     if cover and not want.key.startswith("spotify:"):
         return  # a SoundCloud download: its uploader's name is no Spotify artist to look up
     picture = dest.parent / "artist.jpg"
-    if picture.exists():
-        return  # the artist's folder has its picture: nothing to ask
+    if picture.exists() or resting:
+        return  # the artist's folder has its picture, or Spotify asks to wait
     try:
         sp = spotify.Spotify(con, run.vault)
         if want.key.startswith("spotify:"):
@@ -853,7 +855,8 @@ def _fallback_song(
 
     def fetch(site: str, r: dict) -> tuple[str, str]:
         track(run, want.key, "downloading")
-        got, error = ydl.fetch(r["url"], run.paths.inbox("fallback") / want.key.replace(":", "-"), run.stop)
+        dest = run.paths.inbox("fallback") / want.key.replace(":", "-")
+        got, error = ydl.fetch(r["url"], dest, run.stop, r.get("info"))
         if not got:
             track(run, want.key, "other sources")
             return "download failed", error
@@ -927,11 +930,13 @@ def _fallback_song(
             report[site] = {"failed": str(e)}
             log.warning("fallback: %s", e)
             continue
-        results = list({_video_id(r["url"]): r for r in ([own] if own and site == "youtube" else []) + found}.values())
+        results: dict[str, dict] = {}  # (the listed video first, with its metadata)
+        for r in ([own] if own and site == "youtube" else []) + found:
+            results.setdefault(_video_id(r["url"]), r)
         if listed and not own:
-            results = [r for r in results if _video_id(r["url"]) != _video_id(listed)]
+            results.pop(_video_id(listed), None)
         judged, rejected = [], collections.Counter()
-        for i, r in enumerate(results):
+        for i, r in enumerate(results.values()):
             if filing.was_rejected(before, r["title"], r["duration"] or 0):
                 rejected["rejected before"] += 1
                 continue
@@ -960,12 +965,14 @@ def _fallback_song(
 
 
 def _video(ydl: ytdlp.YtDlp, url: str, stop: threading.Event) -> dict | None:
-    """A video as a search result: {url, title, uploader, duration}; None if it does not play."""
+    """A video as a search result: {url, title, uploader, duration, info (its metadata: fetch asks no more)};
+    None if it does not play."""
     meta = ydl.meta(url, stop)
     if not meta or not meta.get("formats"):
         return None
     uploader = meta.get("uploader") or meta.get("channel") or ""
-    return {"url": url, "title": meta.get("title") or "", "uploader": uploader, "duration": meta.get("duration") or 0}
+    found = {"url": url, "title": meta.get("title") or "", "uploader": uploader, "duration": meta.get("duration") or 0}
+    return found | {"info": meta}
 
 
 def _video_id(url: str) -> str:

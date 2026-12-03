@@ -688,6 +688,34 @@ def test_a_review_card_tells_its_evidence_and_details_tell_all(
     assert 'id="song-part-download"' not in other  # not that song's download
 
 
+def test_review_plays_your_copy_and_confirms_all(client: TestClient, settings: Settings) -> None:
+    """A FLAC that would replace your lossy copy plays beside it. Confirm all answers Perfect match for every
+    probable match in Please confirm that has no answer yet, and leaves the others."""
+    music, paths = settings.library_dir.parent, Paths(settings.library_dir.parent)
+    kept = music / "inbox" / "review" / "2026-12-03" / "Artist A - First Song [soulseek].flac"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"flac")
+    con = db.connect(settings.db_path)
+    info = {"song": "spotify:s1", "artist": "Artist A", "title": "First Song", "source": "soulseek"}
+    filing.event(con, paths, "wrong-song", kept, found="First Song", reason="audio unclear", **info)
+    copy = con.execute("SELECT max(id) FROM events").fetchone()[0]
+    for key, song in (("spotify:s2", "Artist B/Artist B - Second Song.flac"), ("spotify:s3", "Other/Other - Song.txt")):
+        filing.event(con, paths, "new", paths.tracks / song, song=key, artist="A", title="T", matched="probable")
+    filed = [r[0] for r in con.execute("SELECT id FROM events WHERE id > ? ORDER BY id", (copy,))]
+    card = client.get("/review").text.split('id="song-spotify-s1"')[1].split("</article>")[0]
+    assert f'data-play="/review/{copy}/copy"' in card and ">Your copy <" in card
+    assert client.get(f"/review/{copy}/copy").content == b"0123456789"  # the library's MP3
+    assert client.get(f"/review/{filed[0]}/copy").status_code == 404  # a probable match replaces nothing
+    client.post(f"/review/{filed[1]}", data={"decision": "wrong"})
+    assert "Confirm all</button>" in client.get("/review").text
+    r = client.post("/review/confirm-all", follow_redirects=False)
+    assert "1+song+confirmed" in r.headers["location"]
+    decided = dict(con.execute("SELECT event_id, decision FROM review_decisions").fetchall())
+    assert decided == {filed[0]: "ok", filed[1]: "wrong"}  # the kept FLAC waits for you
+    assert "Confirm all</button>" not in client.get("/review").text
+    con.close()
+
+
 def test_every_close_match_button_is_wired(client: TestClient, settings: Settings) -> None:
     """Every data-close-line points at a line whose input and button submit a decision=close form."""
     two_kept_downloads(settings)

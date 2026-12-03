@@ -159,18 +159,27 @@ class YtDlp:
                             "uploader": e.get("uploader") or e.get("channel") or ""})  # fmt: skip
         return out
 
-    def fetch(self, url: str, dest: Path, stop: threading.Event) -> tuple[Path | None, str]:
-        """Best audio of a found video or track as dest.<ext>: (path, '') or (None, why). A YouTube 403 is
-        asked once more (it hands out a new stream)."""
-        got, why = self._fetch(url, dest, stop)
+    def fetch(self, url: str, dest: Path, stop: threading.Event, info: dict | None = None) -> tuple[Path | None, str]:
+        """Best audio of a found video or track as dest.<ext>: (path, '') or (None, why). `info`: its metadata
+        (meta), so YouTube is not asked for it again (half of a video's time: its player and JavaScript). A
+        YouTube 403 is asked once more, anew (it hands out a new stream)."""
+        got, why = self._fetch(url, dest, stop, info)
         if got is None and "403" in why and not stop.is_set():
             got, why = self._fetch(url, dest, stop)
         return got, why
 
-    def _fetch(self, url: str, dest: Path, stop: threading.Event) -> tuple[Path | None, str]:
-        r = self.run(["-f", "bestaudio/best", "-x", "--audio-quality", "0", "--embed-metadata",
-                      "--no-playlist", "-o", f"{dest}.%(ext)s", "--print", "after_move:filepath", url],
-                     stop, 900)  # fmt: skip
+    def _fetch(self, url: str, dest: Path, stop: threading.Event, info: dict | None = None) -> tuple[Path | None, str]:
+        loaded = dest.with_name(f"{dest.name}.info.json")
+        if info:
+            loaded.parent.mkdir(parents=True, exist_ok=True)
+            loaded.write_text(json.dumps(info), encoding="utf-8")
+        source = ["--load-info-json", str(loaded)] if info else [url]
+        try:
+            r = self.run(["-f", "bestaudio/best", "-x", "--audio-quality", "0", "--embed-metadata",
+                          "--no-playlist", "-o", f"{dest}.%(ext)s", "--print", "after_move:filepath", *source],
+                         stop, 900)  # fmt: skip
+        finally:
+            loaded.unlink(missing_ok=True)
         out = [line for line in r.stdout.splitlines() if line.strip()]
         if r.returncode == 0 and out and os.path.isfile(out[-1]):
             return Path(out[-1]), ""
