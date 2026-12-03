@@ -1,0 +1,8 @@
+{# library songs a held upload may be (web/held.match): one click links it -#}
+{% if q.strip() and not found %}<p class="muted small">No song in your library matches “{{ q }}”.</p>
+{% elif found %}
+<form class="held-picks" method="post" action="/held/same" hx-post="/held/same" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
+  <input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ song }}">
+  {% for f in found %}<button name="to" value="{{ f.key }}" title="It plays this copy. Nothing is downloaded.">{{ f.artist }} – {{ f.title }} <span class="muted">· {{ f.length|mmss }}</span></button>{% endfor %}
+</form>
+{% endif %}

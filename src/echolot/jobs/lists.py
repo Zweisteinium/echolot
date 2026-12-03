@@ -2,8 +2,9 @@
 through yt-dlp, YouTube through YouTube Music (a private list and Liked Music with a follower's login) and
 yt-dlp, Deezer through its API. A list that can't be read keeps its last state.
 
-Songs are never forgotten (their links, attempts and downloads stay); list_songs holds what a list has now,
-list_history what it ever had; songs coming and going are changes (availability.record_list).
+Songs are never forgotten (their links, attempts and downloads stay); list_songs holds what a list has now and
+Echolot takes, list_held the rest (library/takes), list_history what it ever had; songs coming and going are
+changes (availability.record_list).
 """
 
 import datetime
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
-from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging
+from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
 from echolot.services import soundcloud as sc_api
@@ -75,39 +76,40 @@ def _store(
     creator: str | None = None,
     added: dict[str, str | None] | None = None,
 ) -> None:
-    """A list's current songs (keys in order; songs not yet known are left out), its history, and what
-    changed since its last reading (availability.record_list). `added`: when the source says each song came
-    into the list; one it says nothing of keeps its time, a new one gets now."""
+    """A list's current songs (keys in order; songs not yet known are left out) into list_songs and list_held
+    (library/takes), its history, and what changed since its last reading (availability.record_list: of the
+    songs it takes). `added`: when the source says each song came into the list; one it says nothing of keeps
+    its time, a new one gets now."""
     today = datetime.date.today().isoformat()
     known = {r[0] for r in con.execute(f"SELECT key FROM songs WHERE key IN ({', '.join('?' * len(ids))})", ids)}
-    sql = "SELECT song_key, added FROM list_songs WHERE list_key = ? ORDER BY position"
-    rows = con.execute(sql, (s.key,)).fetchall()
-    before, since = [r[0] for r in rows], {r[0]: r[1] for r in rows if r[1]}
+    ids = [k for k in ids if k in known]
+    rows = con.execute(f"SELECT song_key, added, 1 FROM list_songs WHERE list_key = ? UNION ALL {HELD}", (s.key,) * 2)
+    rows = rows.fetchall()
+    before, since = [r[0] for r in rows if r[2]], {r[0]: r[1] for r in rows if r[1]}
     now, added = _utc(datetime.datetime.now(datetime.UTC).isoformat()), added or {}
     state = con.execute("SELECT fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
     if state is None:  # unfollowed while the job read it (sources.sync_table dropped it): nothing to keep
         return
     first = not state["fetched"]  # its songs were there before Echolot knew the list
+    whys = takes.split(con, s.key, ids)
     with con:
-        availability.record_list(con, s.key, before, [k for k in ids if k in known], first)
-        con.execute("DELETE FROM list_songs WHERE list_key = ?", (s.key,))
-        con.executemany(
-            "INSERT INTO list_songs (list_key, position, song_key, added) VALUES (?, ?, ?, ?)",
-            [
-                (s.key, n, k, _utc(added.get(k)) or since.get(k) or now)
-                for n, k in enumerate(k for k in ids if k in known)
-            ],
-        )
+        taken = [k for k, why in zip(ids, whys, strict=True) if why is None]
+        availability.record_list(con, s.key, before, taken, first)
+        songs = [(n, k, _utc(added.get(k)) or since.get(k) or now) for n, k in enumerate(ids)]
+        takes.write(con, s.key, songs, whys)
         con.executemany(
             "INSERT INTO list_history (list_key, song_key, first_seen, last_seen) VALUES (?, ?, ?, ?) "
             "ON CONFLICT (list_key, song_key) DO UPDATE SET last_seen = excluded.last_seen",
-            [(s.key, k, today, today) for k in ids if k in known],
+            [(s.key, k, today, today) for k in ids],
         )
         con.execute(
             "UPDATE lists SET title = ?, cover_url = coalesce(?, cover_url), snapshot = coalesce(?, snapshot), "
             "fetched = 1, fetched_at = ?, creator = coalesce(?, creator) WHERE key = ?",
             (s.title or title, cover, snapshot, datetime.datetime.now().isoformat(timespec="seconds"), creator, s.key),
         )
+
+
+HELD = "SELECT song_key, added, 0 FROM list_held WHERE list_key = ?"  # (a list's songs it does not take)
 
 
 def _utc(when: str | None) -> str | None:
@@ -523,7 +525,8 @@ def _fetch_youtube_list(
 ) -> bool:
     """Read one list: its videos in order through yt-dlp (also those that no longer play; a list only a login
     reads: as YouTube Music lists them), their names through YouTube Music. True if its songs or their states
-    changed. A video that no longer plays stays in the list, its state asked until it is known unplayable."""
+    changed. A video that no longer plays stays in the list, its state asked until it is known unplayable. Songs
+    that leave it go once two reads agree (_gone_twice); the uploads are judged (takes.judge) before it is stored."""
     data, login = _youtube_read(run, con, s)
     order = ydl.video_ids(s.url, run.stop) if not login else None  # (yt-dlp has no login)
     if order is None and not login:
@@ -531,7 +534,9 @@ def _fetch_youtube_list(
     order = data["listed"] if order is None else order
     playing = {t["id"]: t for t in data["songs"]}
     ids = list(dict.fromkeys(order + list(playing)))  # (YouTube Music's own songs, should yt-dlp miss one)
-    if not ids and con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (s.key,)).fetchone():
+    sql = f"SELECT song_key, added, 1 FROM list_songs WHERE list_key = ? UNION ALL {HELD}"
+    stored = {r[0] for r in con.execute(sql, (s.key,) * 2)}
+    if not ids and stored:
         raise youtube_api.YouTubeError("no songs listed although it had some")
     snapshot = hashlib.sha1(f"{' '.join(ids)}|{' '.join(sorted(playing))}".encode()).hexdigest()[:16]
     likes = s.name in sources.LIKES
@@ -539,10 +544,12 @@ def _fetch_youtube_list(
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
     retry = set()  # songs without Spotify's names, looked up again once the lookup changed (LOOKUP)
     if db.get_meta(con, f"youtube_lookup:{s.key}") != LOOKUP:
-        sql = "SELECT s.key FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE ls.list_key = ? AND s.isrc IS NULL"
-        retry = {r[0] for r in con.execute(sql, (s.key,))}
-    if row and row["fetched"] and row["snapshot"] == snapshot and not retry:  # the same songs, the same ones playing
+        sql = "SELECT key FROM songs WHERE key IN (SELECT value FROM json_each(?)) AND isrc IS NULL"
+        retry = {r[0] for r in con.execute(sql, (json.dumps(sorted(stored)),))}
+    waiting = con.execute("SELECT 1 FROM list_held WHERE list_key = ? AND why = ?", (s.key, takes.WAIT)).fetchone()
+    if row and row["fetched"] and row["snapshot"] == snapshot and not retry and not waiting:  # the same songs
         with con:
+            con.execute("DELETE FROM meta WHERE key = ?", (GONE + s.key,))  # (the songs a read lacked are back)
             now = datetime.datetime.now().isoformat(timespec="seconds")
             sets = "fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url), creator = coalesce(?, creator)"
             values = (now, s.title or title, cover, data.get("author"), s.key)
@@ -550,6 +557,7 @@ def _fetch_youtube_list(
         return False
     known = {r[0] for r in con.execute("SELECT key FROM songs WHERE service = 'youtube'")}
     resting = False  # Spotify asked to wait: the rest keep YouTube's names, looked up at the next read
+    named = False  # a song stored with new names
     for vid, t in playing.items():
         key = f"youtube:{vid}"
         if (key not in known or key in retry) and not run.stop.is_set():
@@ -564,15 +572,28 @@ def _fetch_youtube_list(
             with con:
                 if _song(con, key, "youtube", **meta):
                     known.add(key)
+                    named = True
+                if meta.get("isrc"):
+                    takes.mark(con, [("release", key)])  # (Spotify has it: a song, whatever else it is)
             if key in known and (meta.get("spotify") or {}).get("id"):
                 spotify_links.keep(con, key, meta["spotify"], "names")  # (refresh asks whether it plays here)
             if old is not None and old["file"]:
                 _rename_file(con, run, old, meta)
     if run.stop.is_set():
         raise youtube_api.YouTubeError("stopped while reading")
-    if not resting:
-        with con:
+    with con:
+        if not resting:
             db.set_meta(con, f"youtube_lookup:{s.key}", LOOKUP)
+        sql = (
+            "INSERT INTO song_uploads (song_key, video_title) VALUES (?, ?) "
+            "ON CONFLICT (song_key) DO UPDATE SET video_title = excluded.video_title"
+        )
+        titles = [(f"youtube:{vid}", t["title"]) for vid, t in playing.items()]
+        con.executemany(sql, [(k, title) for k, title in titles if k in known])
+    keys = [f"youtube:{vid}" for vid in ids]
+    if not _gone_twice(con, s.key, stored - set(keys), len(stored)):
+        return False
+    takes.judge(con, s.key, [k for k in keys if k in known], {f"youtube:{vid}": t for vid, t in playing.items()})
     sql = "SELECT song_key, state FROM availability WHERE song_key LIKE 'youtube:%'"
     unplayable = {k for k, state in con.execute(sql) if state in availability.UNPLAYABLE}
     states: dict[str, tuple[str, str | None]] = {}
@@ -582,8 +603,33 @@ def _fetch_youtube_list(
             states[key] = ("available", None)
         elif key in known and key not in unplayable and (found := youtube_api.state(vid)):
             states[key] = found  # (a song never seen playing has no names: left out)
-    _store(con, s, [f"youtube:{vid}" for vid in ids], title, cover, snapshot, data.get("author"))
+    taken = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
+    before = con.execute(taken, (s.key,)).fetchall()
+    _store(con, s, keys, title, cover, snapshot, data.get("author"))
     availability.apply(con, states)
+    after = con.execute(taken, (s.key,)).fetchall()
+    return named or before != after or not (row and row["fetched"] and row["snapshot"] == snapshot)
+
+
+GONE = "youtube_gone:"  # meta GONE<list key>: the songs the list's last read lacked (a hash), until a read agrees
+DROP = "list_drop:"  # meta DROP<list key>: JSON [songs before, after, when] of the list's last big drop
+BIG_DROP = 10, 0.2  # songs and share of the list: a drop the list's card tells of
+
+
+def _gone_twice(con: sqlite3.Connection, key: str, gone: set[str], had: int) -> bool:
+    """Songs a list lost go once two reads in a row lack them: YouTube Music sometimes hands out part of a list
+    (300 of 413), or drops a song for an hour. The first read that lacks them is only noted. A big drop that goes
+    is kept for the list's card (a user who turned off their YouTube likes in YouTube Music)."""
+    mark = hashlib.sha1(" ".join(sorted(gone)).encode()).hexdigest()[:16]
+    with con:
+        if gone and db.get_meta(con, GONE + key) != mark:
+            db.set_meta(con, GONE + key, mark)
+            log.info("%s: %d songs gone, kept until the next read agrees", key, len(gone))
+            return False
+        con.execute("DELETE FROM meta WHERE key = ?", (GONE + key,))
+        if len(gone) >= BIG_DROP[0] and len(gone) >= BIG_DROP[1] * had:
+            when = datetime.datetime.now().isoformat(timespec="seconds")
+            db.set_meta(con, DROP + key, json.dumps([had, had - len(gone), when]))
     return True
 
 
@@ -627,8 +673,11 @@ def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: di
         link = json.dumps([meta["artist"], meta["title"], entry.duration]) if cut else None
         with con:
             con.execute("UPDATE songs SET file = ?, link = coalesce(?, link) WHERE key = ?", (rel, link, old["key"]))
-        if tags := tagging.for_file(con, rel, dest, old["key"]):
-            tagging.write(dest, tags)  # all of Spotify's names and facts
+        try:
+            if tags := tagging.for_file(con, rel, dest, old["key"]):
+                tagging.write(dest, tags)  # all of Spotify's names and facts
+        except Exception as e:  # (a file mutagen can't read: renamed all the same)
+            log.warning("tags of %s not written: %s", dest, e)
 
 
 def _youtube_song(con: sqlite3.Connection, sp: spotify.Spotify | None, t: dict[str, Any]) -> dict[str, Any]:
@@ -838,6 +887,7 @@ def soundcloud(run: "Run") -> str:
             continue  # keep the last listing
         _readable(run, s.key, True)
         listed[s.key] = tracks
+        _forget_meta(run, READ_AGAIN + s.key)
         run.note(f"SoundCloud: {names[s.key]} read, {len(tracks)} songs")
         con = run.connect()
         try:
@@ -857,9 +907,17 @@ def soundcloud(run: "Run") -> str:
     con = run.connect()
     try:
         have = {r[0] for r in con.execute(SC_HAVE)}
+        lists_of: dict[str, set[str]] = {}
+        stored = f"SELECT song_key, list_key FROM list_songs WHERE list_key LIKE 'soundcloud:%' UNION ALL {HELD_ALL}"
+        for k, key in con.execute(stored):
+            lists_of.setdefault(k, set()).add(key)
+        for key, tracks in listed.items():
+            for tid, _ in tracks:
+                lists_of.setdefault(f"soundcloud:{tid}", set()).add(key)
+        limits = takes.download_limits(con, {f"soundcloud:{tid}": lists_of[f"soundcloud:{tid}"] for tid in urls})
     finally:
         con.close()
-    new = [(tid, url) for tid, url in urls.items() if tid not in have and url]
+    new = [(tid, url) for tid, url in urls.items() if tid not in have and url and limits[f"soundcloud:{tid}"] != 0]
     if new:
         run.say(f"looking for {len(new)} new song{'s' if len(new) != 1 else ''} in the library")
     new, known = _filed_before(run, ydl, any_token, new) if new else (new, 0)
@@ -867,7 +925,10 @@ def soundcloud(run: "Run") -> str:
     if new and not run.stop.is_set():
         run.claim()  # a running fallback gives way now
         run.say(f"downloading {len(new)} new songs")
-        for d in ydl.download(new, work, run.stop):
+        batches: dict[float | None, list[tuple[str, str]]] = {}  # by the longest a song of it may be (takes)
+        for tid, url in new:
+            batches.setdefault(limits[f"soundcloud:{tid}"], []).append((tid, url))
+        for d in (d for limit, batch in batches.items() for d in ydl.download(batch, work, run.stop, limit)):
             try:
                 filed = _file_sc(run, d, urls[d["id"]], work)
             except Exception:  # one song's trouble never stops the others, nor the lists' store after them
@@ -879,16 +940,18 @@ def soundcloud(run: "Run") -> str:
             )
         con = run.connect()
         try:
-            for tid, url in new:  # not downloaded: SoundCloud's protected releases, or a hiccup (next run)
+            for tid, url in new:  # not downloaded: SoundCloud's protected releases, too long, or a hiccup (next run)
                 if con.execute("SELECT 1 FROM songs WHERE key = ? AND archived = 1", (f"soundcloud:{tid}",)).fetchone():
                     continue
                 meta = ydl.meta(url, run.stop)
-                if meta and not meta.get("formats"):
+                locked = meta is not None and not meta.get("formats")
+                limit = limits[f"soundcloud:{tid}"]
+                if meta and (locked or (limit and (meta.get("duration") or 0) > limit)):  # (a long one: held)
                     artist, title = _names(con, meta.get("uploader") or "", meta.get("artist") or "",
                                            meta.get("title") or "")  # fmt: skip
                     with con:
                         if _song(con, f"soundcloud:{tid}", "soundcloud", artist=artist, title=title,
-                                 length=meta.get("duration") or 0, url=url):  # fmt: skip
+                                 length=meta.get("duration") or 0, url=url) and locked:  # fmt: skip
                             con.execute("UPDATE songs SET unavailable = ? WHERE key = ?",
                                         (NOT_ON_SOUNDCLOUD, f"soundcloud:{tid}"))  # fmt: skip
         finally:
@@ -899,6 +962,7 @@ def soundcloud(run: "Run") -> str:
             if s.key in listed:
                 row = con.execute("SELECT title FROM lists WHERE key = ?", (s.key,)).fetchone()
                 ids = [f"soundcloud:{tid}" for tid, _ in listed[s.key]]
+                takes.judge(con, s.key, ids)  # (its long uploads: releases?)
                 _store(con, s, ids, row["title"], None, states.get(s.url), added=liked.get(s.key))
     finally:
         con.close()
@@ -922,9 +986,8 @@ def _undated(con: sqlite3.Connection, s: Source, tracks: list[tuple[str, str]]) 
     """A likes list with songs whose like is not timed yet (new ones; all, before Echolot kept the times)."""
     if not s.url.rstrip("/").endswith("/likes"):
         return False  # (a set tells no times)
-    timed = {
-        r[0] for r in con.execute("SELECT song_key FROM list_songs WHERE list_key = ? AND added IS NOT NULL", (s.key,))
-    }
+    sql = f"SELECT * FROM (SELECT song_key, added, 1 FROM list_songs WHERE list_key = ? UNION ALL {HELD})"
+    timed = {r[0] for r in con.execute(f"{sql} WHERE added IS NOT NULL", (s.key,) * 2)}
     return any(f"soundcloud:{tid}" not in timed for tid, _ in tracks)
 
 
@@ -948,7 +1011,22 @@ def _sc_changed(con: sqlite3.Connection, s: Source, states: dict[str, str], refu
     state = states.get(s.url)
     if not (row and row["fetched"] and row["fetched_at"]) or (row["snapshot"] != state if state else not refused):
         return True
+    if db.get_meta(con, READ_AGAIN + s.key):  # (a song kept by hand, to download)
+        return True
     return datetime.datetime.fromisoformat(row["fetched_at"]) < datetime.datetime.now() - datetime.timedelta(hours=1)
+
+
+READ_AGAIN = "read_again:"  # meta READ_AGAIN<list key>: read the list at the next run (web/takes: a song kept)
+HELD_ALL = "SELECT song_key, list_key FROM list_held WHERE list_key LIKE 'soundcloud:%'"
+
+
+def _forget_meta(run: "Run", key: str) -> None:
+    con = run.connect()
+    try:
+        with con:
+            con.execute("DELETE FROM meta WHERE key = ?", (key,))
+    finally:
+        con.close()
 
 
 SC_PAGE = "https://soundcloud.com/"

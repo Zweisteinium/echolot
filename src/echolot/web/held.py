@@ -1,0 +1,155 @@
+"""A list's songs it does not take (library/takes): keep, leave out, "the same song as one you have", the list's
+rule, and hearing them first. The list's followers choose for it (an admin for any list)."""
+
+import sqlite3
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
+
+from echolot import db
+from echolot.jobs import lists
+from echolot.library import takes
+from echolot.web import cache, stats
+from echolot.web.common import DB, back, page
+
+router = APIRouter(include_in_schema=False)
+CHOICES = {"keep": "keep", "out": "out", "undo": None}  # a form's choice -> list_choices.choice
+JOB = {"youtube": "youtube", "soundcloud": "soundcloud"}  # reads (and judges) a list of uploads
+Songs = Annotated[list[str], Form(alias="song")]
+LONGEST = 600  # minutes: the longest a rule's "longest song" may be
+
+
+def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
+    user = request.state.user
+    lst = stats.get_list(con, key, None if user.admin else user.id)
+    if lst is None:
+        raise HTTPException(404, "No such list, or not yours.")
+    return lst
+
+
+def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict[str, Any]:
+    """The list page's held songs: those waiting for a choice by why, maybe the same as a library song, left
+    out, and how many wait for their check; whether the user may choose, the list's rule."""
+    rows = takes.held(con, lst["key"])
+    asked = [r for r in rows if r["why"] in takes.ASKED]
+    long = "Long videos" if lst["service"] == "youtube" else "Long uploads"
+    labels = {"long": long, "unreleased": "No release found"}
+    groups = [(why, label, [r for r in asked if r["why"] == why]) for why, label in labels.items()]
+    index = cache.get(con, takes.title_index) if any(r["service"] == "youtube" for r in asked) else {}
+    out = {"held_groups": [g for g in groups if g[2]], "asked": len(asked), "rule": takes.rule_of(con, lst["key"])}
+    out["maybe"] = {r["key"]: takes.maybe_same(index, r) for r in asked if r["service"] == "youtube"}
+    out["left_out"] = [r for r in rows if r["why"] in takes.LEFT_OUT]
+    out["checking"] = sum(1 for r in rows if r["why"] == takes.WAIT)
+    out["has_rule"], out["default_rule"] = takes.sorted_by_rule(lst["key"]), takes.default(lst["key"])
+    return out
+
+
+def _answer(request: Request, con: sqlite3.Connection, lst: sqlite3.Row, ok: str) -> Response:
+    """The held songs again (htmx), else the list's page."""
+    if request.headers.get("hx-request"):
+        return page(request, "_held.html", lst=lst, **context(request, con, lst))
+    return back(f"/lists/{lst['key']}#held", ok=ok)
+
+
+def _after(request: Request, con: sqlite3.Connection, key: str, taken: set[str], held: set[str]) -> None:
+    """What the songs a list now takes or holds start: their search or download, the playlists and hearts."""
+    worker = request.app.state.worker
+    if taken or held:
+        worker.trigger("library")
+    if any(k.startswith("soundcloud:") for k in taken):
+        with con:
+            db.set_meta(con, lists.READ_AGAIN + key, "1")
+        worker.trigger("soundcloud")
+    if any(not k.startswith("soundcloud:") for k in taken):
+        worker.trigger("search_new")
+
+
+def _of_list(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str]:
+    """The given songs that are on the list (taken or held)."""
+    sql = f"SELECT song_key, 0, 0 FROM list_songs WHERE list_key = ? UNION ALL {lists.HELD}"
+    on = {r[0] for r in con.execute(sql, (key, key))}
+    return [k for k in dict.fromkeys(songs) if k in on]
+
+
+@router.post("/held/choose")
+def choose(
+    request: Request, con: DB, key: Annotated[str, Form()], choice: Annotated[str, Form()], songs: Songs
+) -> Response:
+    """Keep songs of a list, leave them out, or undo that (the list's rule decides again)."""
+    lst = _list(request, con, key)
+    if choice not in CHOICES:
+        raise HTTPException(400, "Unknown choice.")
+    chosen = _of_list(con, key, songs)
+    takes.choose(con, key, chosen, CHOICES[choice], request.state.user.id)
+    taken, held = takes.apply(con, key)
+    _after(request, con, key, taken, held)
+    if choice == "undo":
+        ok = "Back to the list's rule."
+    elif len(chosen) == 1:
+        ok = "It comes in." if choice == "keep" else "It stays out."
+    else:
+        ok = f"{len(chosen)} songs {'come in' if choice == 'keep' else 'stay out'}."
+    return _answer(request, con, lst, ok)
+
+
+@router.post("/held/same")
+def same(
+    request: Request, con: DB, key: Annotated[str, Form()], song: Annotated[str, Form()], to: Annotated[str, Form()]
+) -> Response:
+    """The upload is a song the library has under other names: it plays that file, nothing is downloaded."""
+    lst = _list(request, con, key)
+    if not _of_list(con, key, [song]) or not takes.same_song(con, key, song, to, request.state.user.id):
+        raise HTTPException(404, "No such song in the library.")
+    taken, held = takes.apply(con, key)
+    _after(request, con, key, taken - {song}, held)
+    request.app.state.worker.trigger("library")
+    return _answer(request, con, lst, "Linked. It plays your copy.")
+
+
+@router.post("/held/rule")
+def rule(
+    request: Request,
+    con: DB,
+    key: Annotated[str, Form()],
+    which: Annotated[str, Form(alias="takes")],
+    longest: Annotated[str, Form()] = "",
+) -> Response:
+    """Which songs a list takes; the songs it holds or takes now follow."""
+    _list(request, con, key)
+    if not takes.sorted_by_rule(key) or which not in takes.TAKES:
+        raise HTTPException(400, "Unknown choice.")
+    try:
+        minutes = int(longest) if longest.strip() else None
+    except ValueError:
+        return back(f"/lists/{key}", error="The longest song is a number of minutes.")
+    if minutes is not None and not 1 <= minutes <= LONGEST:
+        return back(f"/lists/{key}", error=f"The longest song is 1 to {LONGEST} minutes. Leave it empty for no limit.")
+    takes.set_rule(con, key, which, minutes)
+    taken, held = takes.apply(con, key)
+    _after(request, con, key, taken, held)
+    request.app.state.worker.trigger(JOB[key.split(":", 1)[0]])  # (songs to judge for the new rule)
+    return back(f"/lists/{key}", ok="Saved. The list follows it now.")
+
+
+@router.get("/held/match", response_class=HTMLResponse)
+def match(request: Request, con: DB, key: str, song: str, q: str = "") -> HTMLResponse:
+    """Library songs a held upload may be, by the words typed (the Search page's "On your lists")."""
+    lst = _list(request, con, key)
+    found = stats.find(con, q, stats.scope(request.state.user), 8) if q.strip() else []
+    found = [r for r in found if r["file"] and r["key"] != song]
+    return page(request, "_held_match.html", lst=lst, song=song, found=found[:5], q=q)
+
+
+@router.get("/held/play")
+def play(request: Request, con: DB, key: Annotated[str, Query()], song: Annotated[str, Query()]) -> FileResponse:
+    """A held song's library copy (one downloaded before the list held it), to hear before choosing."""
+    _list(request, con, key)
+    row = con.execute(
+        "SELECT s.file FROM list_held h JOIN songs s ON s.key = h.song_key WHERE h.list_key = ? AND h.song_key = ?",
+        (key, song),
+    ).fetchone()
+    tracks = request.app.state.settings.library_dir
+    if row is None or not row["file"] or tracks is None or not (tracks / row["file"]).is_file():
+        raise HTTPException(404, "No copy.")
+    return FileResponse(tracks / row["file"])

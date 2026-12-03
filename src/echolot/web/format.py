@@ -65,7 +65,11 @@ def minutes(rule: int | list[str] | None) -> str:
 
 
 def mmss(seconds: float | None) -> str:
-    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}" if seconds else "–"
+    """3:05, an hour or more 1:58:20; – for none."""
+    if not seconds:
+        return "–"
+    h, m, s = int(seconds) // 3600, int(seconds) // 60 % 60, int(seconds) % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
 SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundCloud", "spotify": "Spotify"}

@@ -1,0 +1,39 @@
+{# a held song (_held.html): play it (the library copy, else its video or upload), keep or leave it out, or link it
+   to the library song it may be -#}
+{% from "_icons.html" import icon -%}
+{% set yt = r.service == 'youtube' -%}
+{% set vid = r.key.partition(':')[2] -%}
+{% set name = r.video_title or (r.artist ~ ' – ' ~ r.title) -%}
+{% set sc_player = 'https://w.soundcloud.com/player/?auto_play=true&visual=false&show_artwork=false&url=' ~ (r.url or '')|urlencode -%}
+<li class="held-row">
+  <div class="held-main">
+    <button type="button" class="play" data-held-play {% if r.file %}data-audio="/held/play?key={{ lst.key|urlencode }}&amp;song={{ r.key|urlencode }}"{% else %}data-embed="{{ 'https://www.youtube-nocookie.com/embed/' ~ vid ~ '?autoplay=1' if yt else sc_player }}"{% endif %} title="{{ 'Play your copy' if r.file else 'Play it from ' ~ r.service|source }}" aria-label="Play {{ name }}">
+      <span class="when-paused">{{ icon('play', 16) }}</span><span class="when-playing">{{ icon('pause', 16) }}</span></button>
+    {% if yt %}<img class="held-thumb" src="https://i.ytimg.com/vi/{{ vid }}/mqdefault.jpg" alt="" loading="lazy">{% endif %}
+    <div class="held-text">
+      <div class="held-name">{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener" title="Open it on {{ r.service|source }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</div>
+      <div class="muted small">{{ r.length|mmss }}{% if r.file %} · in the library{% endif %}{% if r.why == 'out' %} · left out by you{% elif r.why == 'skip' %} · left out by the list's rule{% endif %}
+        {%- if r.why in ('long', 'unreleased') %} · <button type="button" class="link" data-held-find aria-expanded="false">Have it already?</button>{% endif %}</div>
+    </div>
+    <form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
+      <input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ r.key }}">
+      {% if r.why in ('out', 'skip') %}<button name="choice" value="keep">Take it</button>
+      {% else %}<button name="choice" value="keep" class="primary">Keep</button><button name="choice" value="out">Leave out</button>{% endif %}
+    </form>
+  </div>
+  {% if r.why in ('long', 'unreleased') %}
+  {% for m in maybe.get(r.key, []) %}
+  <form class="held-same" method="post" action="/held/same" hx-post="/held/same" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
+    <input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ r.key }}">
+    <span class="small"><span class="muted">Maybe you have it:</span> {{ m[1] }} – {{ m[2] }} <span class="muted">· {{ m[3]|mmss }}</span></span>
+    <button name="to" value="{{ m[0] }}" title="It plays your copy. Nothing is downloaded.">Same song</button>
+  </form>
+  {% endfor %}
+  <div class="held-find" hidden>
+    <input type="search" name="q" placeholder="Find it in your library under its other name" aria-label="Find the song in your library" autocomplete="off"
+           hx-get="/held/match?key={{ lst.key|urlencode }}&amp;song={{ r.key|urlencode }}" hx-trigger="input changed delay:250ms, search" hx-target="next .held-found">
+    <div class="held-found"></div>
+  </div>
+  {% endif %}
+  <div class="held-player"></div>
+</li>

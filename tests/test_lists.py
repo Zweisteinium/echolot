@@ -418,7 +418,7 @@ class FakeYtDlp:
             return [*tracks, ("3003", "https://sc/3003")], {}
         return [("2002", "https://sc/2002")], {"title": "Trance", "thumbnails": [{"url": "https://i/x-large.jpg"}]}
 
-    def download(self, tracks: list, folder: Path, stop) -> list[dict]:
+    def download(self, tracks: list, folder: Path, stop, longest: float | None = None) -> list[dict]:
         out = []
         FakeYtDlp.fetched += [tid for tid, _ in tracks]
         for tid, _ in tracks:

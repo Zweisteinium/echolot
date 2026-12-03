@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V46 = "DROP TABLE song_releases; "  # schema 46
+V51 = "DROP TABLE list_held; DROP TABLE list_rules; DROP TABLE list_choices; DROP TABLE song_uploads; "  # schema 51
+V46 = V51 + "DROP TABLE song_releases; "  # schema 46
 V45 = V46 + "ALTER TABLE recording_items DROP COLUMN offered_again; "  # schema 45
 V44 = V45 + "DROP INDEX events_path; DROP INDEX events_song; "  # schema 44
 V43 = V44 + "DROP TABLE origins; "  # schema 43
@@ -268,6 +269,10 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
     con.close()
 
 
+def _undo_last_step(con: sqlite3.Connection) -> None:
+    con.executescript(f"{V51} PRAGMA user_version = {db.VERSION - 1};")
+
+
 def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     """Before its schema changes the database is copied into backups/ (an update by `docker compose pull`
     gets one too), once per version within an hour; the newest ten of these are kept, other files stay."""
@@ -276,8 +281,7 @@ def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    con.execute("DROP TABLE spotify_links")  # (the last step)
-    con.execute(f"PRAGMA user_version = {db.VERSION - 1}")
+    _undo_last_step(con)
     con.close()
     backups = tmp_path / "backups"
     backups.mkdir()
@@ -294,8 +298,7 @@ def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     )
     assert (backups / "echolot-hand-made.db").exists() and len(list(backups.glob("echolot-2026*-v40.db"))) == 9
     con = db.connect(path)
-    con.execute(f"PRAGMA user_version = {db.VERSION - 1}")
-    con.execute("DROP TABLE spotify_links")  # (the last step)
+    _undo_last_step(con)
     con.close()
     db.init(path)
     assert len(list(backups.glob(f"echolot-*-v{db.VERSION - 1}.db"))) == 1  # one this hour already

@@ -15,16 +15,18 @@
       <button type="button" class="danger" data-open="delete-dialog">Delete</button>
       {% elif not local and user.can('upload') %}<button type="button" hx-get="/missing/upload" hx-target="#upload-body" title="Add files you got elsewhere: missing songs or better copies">{{ icon('upload', 14) }} Upload files</button>{% endif %}
       {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" title="Record this list's songs with Mitschnitt">{{ icon('record', 14) }} Record</button>{% endif %}
+      {% if has_rule %}<button type="button" data-open="rule-dialog" title="Which of its songs come into the library">Which songs</button>{% endif %}
       {% if not local %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(lst.service, 14) }} Open on {{ lst.service|source }} ↗</a>{% endif %}
     </div>
 </div>
 <section class="card">
   {% if local %}<p class="lead">Unreleased songs, kept exactly as uploaded{% if missing %} · <span class="bad-text">{{ missing|num }} {{ 'file is' if missing == 1 else 'files are' }} gone</span>{% endif %}{% if not lst.playlist %} · no playlist in the music server{% endif %}</p>
-  {% else %}<p class="lead">{{ have|num }} in the library{% if missing %} · <a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} missing</a>{% endif %}{% if not lst.playlist %} · no playlist in the music server{% endif %}</p>{% endif %}
+  {% else %}<p class="lead">{{ have|num }} in the library{% if missing %} · <a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} missing</a>{% endif %}{% if asked %} · <a href="#held">{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you</a>{% endif %}{% if not lst.playlist %} · no playlist in the music server{% endif %}</p>{% endif %}
   {{ qbar(tiers, large=True) }}
   {{ legend(tiers) }}
 </section>
 {% if recordable and user.can('upload') %}<div id="recording" hx-get="/recordings/panel?list={{ lst.key|urlencode }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+{% if not local %}{% from "_icons.html" import sprite %}{{ sprite(['block']) }}{% include "_held.html" %}{% endif %}
 
 <section class="card">
   {% if filter %}
@@ -39,7 +41,7 @@
   {% endif %}
   <table class="rows songs list-songs row-blocks">
     {% set upload = user.can('upload') and (mine or not local) %}
-    <thead><tr><th class="num">#</th>{{ song_heads() }}<th>Quality</th><th class="hide-narrow">File</th>{% if upload %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th class="num">#</th>{{ song_heads() }}<th>Quality</th><th class="hide-narrow">File</th>{% if upload or not local %}<th></th>{% endif %}</tr></thead>
     <tbody id="list-rows">
     {% include "_list_rows.html" %}
     </tbody>
@@ -163,5 +165,71 @@
     });
   })();
 </script>{% endif %}
+{% if has_rule %}{% set r = rule %}
+<dialog id="rule-dialog" class="modal box" data-light aria-labelledby="rule-title">
+  <form method="post" action="/held/rule">{{ csrf_input }}<input type="hidden" name="key" value="{{ lst.key }}">
+    <h2 id="rule-title">Which songs come in</h2>
+    {% set sc = lst.service == 'soundcloud' %}
+    <div class="choices">
+      <label class="check"><input type="radio" name="takes" value="songs"{% if r.takes == 'songs' %} checked{% endif %}> <span>Songs, and ask me about the rest{% if default_rule.takes == 'songs' %} <span class="muted">· recommended</span>{% endif %}
+        <span class="hint">{{ 'Every upload up to the longest song comes in. You decide on longer ones.' if sc else 'Releases, official videos, remixes and the like come in. You decide on the rest.' }}</span></span></label>
+      <label class="check"><input type="radio" name="takes" value="strict"{% if r.takes == 'strict' %} checked{% endif %}> <span>Songs only
+        <span class="hint">The rest stays out without asking.</span></span></label>
+      <label class="check"><input type="radio" name="takes" value="all"{% if r.takes == 'all' %} checked{% endif %}> <span>Everything{% if default_rule.takes == 'all' %} <span class="muted">· recommended</span>{% endif %}
+        <span class="hint">All of it, up to the longest song.</span></span></label>
+    </div>
+    <label for="rule-longest">Longest song, in minutes<span class="hint">Longer uploads count as sets or mixes. Releases come in at any length. Empty means no limit.</span></label>
+    <input type="number" id="rule-longest" name="longest" min="1" max="600" value="{{ r.longest if r.longest is not none }}" placeholder="No limit" class="short-input">
+    {% if lst.key.startswith('youtube:likes') %}<p class="muted small">YouTube Music also lists the music videos you liked on YouTube. To list only what you liked in YouTube Music, turn off “Show your liked music from YouTube” in its settings.</p>{% endif %}
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% if not local %}
+<script>
+  // a list's held songs: play one (its library copy, else its video or upload in a player under it; one at a
+  // time, a second click stops it), find the library song one is; the rule dialog opens from its button
+  (() => {
+    const audio = new Audio();
+    let current = null;
+    const stop = () => {
+      audio.pause();
+      if (current) {
+        current.classList.remove("playing");
+        current.closest(".held-row")?.querySelector(".held-player")?.replaceChildren();
+      }
+      current = null;
+    };
+    audio.addEventListener("ended", stop);
+    document.addEventListener("click", (e) => {
+      const opener = e.target.closest("[data-open]");
+      if (opener) return document.getElementById(opener.dataset.open)?.showModal();
+      const find = e.target.closest("[data-held-find]");
+      if (find) {
+        const box = find.closest(".held-row").querySelector(".held-find");
+        box.hidden = !box.hidden;
+        find.setAttribute("aria-expanded", String(!box.hidden));
+        if (!box.hidden) box.querySelector("input").focus();
+        return;
+      }
+      const b = e.target.closest("[data-held-play]");
+      if (!b) return;
+      const again = b === current;
+      stop();
+      if (again) return;
+      current = b;
+      b.classList.add("playing");
+      if (b.dataset.audio) {
+        audio.src = b.dataset.audio;
+        audio.play().catch(stop);
+      } else {
+        const frame = Object.assign(document.createElement("iframe"), { src: b.dataset.embed, title: "Player", allow: "autoplay; encrypted-media" });
+        b.closest(".held-row").querySelector(".held-player").append(frame);
+      }
+    });
+    document.body.addEventListener("htmx:beforeSwap", (e) => { if (e.detail.target.id === "held") stop(); });
+  })();
+</script>
+{% endif %}
 {% if recordable and user.can('upload') %}{% include "_record.html" %}{% endif %}
 {% endblock %}

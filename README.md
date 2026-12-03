@@ -20,7 +20,8 @@ are and replaced once a genuine FLAC turns up.
 
 - **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube Music playlists and
   Liked Music, public Deezer playlists and Loved Tracks.
-  New songs arrive within minutes.
+  New songs arrive within minutes. Likes on YouTube and SoundCloud take the songs and ask you about memes and
+  long sets. You can leave out any song of any list.
 - **Finds every song.** On Soulseek, YouTube and SoundCloud, FLAC first. It also gets free downloads from
   Bandcamp and Hypeddit, takes files you upload, and can record songs from Spotify with
   [Mitschnitt](https://github.com/Zweisteinium/mitschnitt).
@@ -121,6 +122,13 @@ Echolot then renews the login every day.
 **YouTube Music.** Public playlists need nothing: sync one by its link. For your library, private playlists and
 Liked Music (synced as YouTube Likes), Echolot uses the cookie of a browser login, as for SoundCloud. The cookie
 is a login to the whole Google account. Echolot keeps it encrypted and only reads with it.
+
+Liked Music also lists every music video you liked on YouTube, back to your first like. So YouTube Likes takes
+releases, official videos, remixes, bootlegs, live versions and the like, and asks you about the rest on the
+list's page: memes, talks, DJ sets longer than 12 minutes. To list only what you liked in YouTube Music, turn off
+"Show your liked music from YouTube" in its settings. That setting hides all your older YouTube likes too.
+SoundCloud Likes takes every upload up to 12 minutes and asks about longer ones. Change this per list under
+**Which songs**: songs and ask me, songs only, or everything up to a length.
 
 **Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
 Playlists page. Its public playlists show there, Loved Tracks as Deezer Likes. Private playlists stay out.

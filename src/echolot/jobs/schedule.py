@@ -48,14 +48,15 @@ JOBS = [
     JobInfo("soundcloud", "New SoundCloud songs", "web", 5, 2,
             "Checks your SoundCloud lists and downloads new songs.",
             "Asks SoundCloud what changed and reads only those lists, each at least hourly. Downloads the uploader's "
-            "own file where allowed, else the stream. A recording the library has is linked, not kept twice.",
-            priority=3, beside=True),
+            "own file where allowed, else the stream. A recording the library has is linked, not kept twice. Likes "
+            "ask you about uploads longer than 12 minutes before downloading them.", priority=3, beside=True),
     JobInfo("youtube", "YouTube lists", "web", 30, 10,
             "Reads your YouTube playlists and Liked Music. New songs start the search.",
             "YouTube reports no changes, so each playlist is read in full: a public one as nobody, a private one and "
             "Liked Music with your YouTube Music login. New songs get Spotify's names, ISRC and "
-            "length where Spotify has them, and are searched like Spotify songs. Videos that no longer play stay in "
-            "the list and show under Availability.", priority=3, beside=True),
+            "length where Spotify has them, and are searched like Spotify songs. Likes take the songs and ask you "
+            "about the rest. Videos that no longer play stay in the list and show under Availability. A song leaves "
+            "a list once two reads agree.", priority=3, beside=True),
     JobInfo("deezer", "Deezer lists", "web", 15, 5,
             "Reads your Deezer playlists. New songs start the search.",
             "Asks Deezer whether each public playlist changed and reads only those. Its songs come with their ISRC "

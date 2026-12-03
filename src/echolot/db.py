@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 51
+VERSION = 52
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -109,6 +109,11 @@ CREATE TABLE songs (                -- every song of every list, once; kept when
     artist_alias TEXT               -- Spotify: the artist's English name if it differs (祖堅 正慶: Masayoshi Soken),
                                     -- searched and matched as well; '' = checked, the same; NULL = not asked yet
 );
+CREATE TABLE song_uploads (         -- what a YouTube or SoundCloud song is as an upload (library/takes)
+    song_key TEXT PRIMARY KEY,
+    kind TEXT,                      -- release, official, version, known, upload (none of these); NULL: not judged
+    video_title TEXT                -- YouTube: the title of the video (the song names are read from it)
+);
 CREATE TABLE song_releases (       -- a song's own release on Spotify (jobs/covers.own_release): its cover, and the
                                     -- album, date and track its file is tagged with; none: the list's release
     song_key TEXT PRIMARY KEY,
@@ -142,6 +147,29 @@ CREATE TABLE list_songs (
     PRIMARY KEY (list_key, position)
 );
 CREATE INDEX list_songs_song ON list_songs(song_key);
+CREATE TABLE list_held (            -- a list's songs it does not take (library/takes): waiting for a choice, left out
+    list_key TEXT NOT NULL REFERENCES lists(key) ON DELETE CASCADE,
+    position INTEGER NOT NULL,      -- its place in the list, as list_songs.position (the two share the numbers)
+    song_key TEXT NOT NULL REFERENCES songs(key),
+    added TEXT,
+    why TEXT NOT NULL,              -- long, unreleased (waiting for a choice); out, skip (left out by one, by the
+                                    -- list's rule); wait (not judged yet)
+    PRIMARY KEY (list_key, position)
+);
+CREATE INDEX list_held_song ON list_held(song_key);
+CREATE TABLE list_rules (           -- which songs a list takes (library/takes); none: takes.default
+    list_key TEXT PRIMARY KEY,
+    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all
+    longest INTEGER                 -- minutes: a longer upload is no song unless released; NULL: no limit
+);
+CREATE TABLE list_choices (         -- a user's choice for a song of a list; kept when the song leaves the list
+    list_key TEXT NOT NULL,
+    song_key TEXT NOT NULL,
+    choice TEXT NOT NULL,           -- keep, out
+    user_id INTEGER,
+    at TEXT NOT NULL,
+    PRIMARY KEY (list_key, song_key)
+);
 CREATE INDEX songs_file ON songs(file);  -- the songs of a file (tags, shared files, merges)
 CREATE INDEX songs_stem ON songs(stem);
 CREATE INDEX songs_isrc ON songs(upper(replace(isrc, '-', '')));  -- one recording's songs (recordings.link_isrc)
@@ -597,6 +625,19 @@ MIGRATIONS = {
     51: [  # songs from elsewhere on Spotify, for recording
         "CREATE TABLE IF NOT EXISTS spotify_links (song_key TEXT PRIMARY KEY, track_id TEXT, plays TEXT, "
         "how TEXT NOT NULL, found TEXT NOT NULL, checked TEXT)"
+    ],
+    52: [  # which songs a list takes (library/takes); SoundCloud likes' long ones in the library stay
+        "CREATE TABLE IF NOT EXISTS song_uploads (song_key TEXT PRIMARY KEY, kind TEXT, video_title TEXT)",
+        "CREATE TABLE IF NOT EXISTS list_held (list_key TEXT NOT NULL REFERENCES lists(key) ON DELETE CASCADE, "
+        "position INTEGER NOT NULL, song_key TEXT NOT NULL REFERENCES songs(key), added TEXT, why TEXT NOT NULL, "
+        "PRIMARY KEY (list_key, position))",
+        "CREATE INDEX IF NOT EXISTS list_held_song ON list_held(song_key)",
+        "CREATE TABLE IF NOT EXISTS list_rules (list_key TEXT PRIMARY KEY, takes TEXT NOT NULL, longest INTEGER)",
+        "CREATE TABLE IF NOT EXISTS list_choices (list_key TEXT NOT NULL, song_key TEXT NOT NULL, choice TEXT NOT "
+        "NULL, user_id INTEGER, at TEXT NOT NULL, PRIMARY KEY (list_key, song_key))",
+        "INSERT OR IGNORE INTO list_choices (list_key, song_key, choice, at) SELECT ls.list_key, ls.song_key, "
+        "'keep', datetime('now', 'localtime') FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        "WHERE ls.list_key LIKE 'soundcloud:%/likes' AND s.file IS NOT NULL AND s.length > 720",
     ],
 }
 

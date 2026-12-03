@@ -10,7 +10,11 @@
     {% set about %}{% if c.owner %}{{ 'Yours' if c.owner == 'you' else 'By ' ~ c.owner }}{% else %}{{ c.service|source }}{% endif %}{% if c.kind == 'collab' %} · collaborative{% endif %}{% if c.songs is not none %} · {{ c.songs|num }} songs{% endif %}{% endset %}
     <div class="pl-meta" title="{{ about }}">{{ about }}</div>
     <div class="pl-meta">{% if not on %}Not synced{% elif c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif c.fetched %}It has no songs{% else %}Its songs come with the next run{% endif %}</div>
+    {% if on and c.asks %}<div class="pl-meta"><a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a></div>{% endif %}
     {% if c.note %}<p class="pl-note">{{ c.note }}</p>{% endif %}
+    {% set yt_likes = c.key.startswith('youtube:likes') %}
+    {% if on and c.drop %}<p class="pl-note">Went from {{ c.drop[0]|num }} to {{ c.drop[1]|num }} songs {{ c.drop[2]|ago }}.{% if yt_likes %} Did you turn off your YouTube likes in YouTube Music?{% endif %}</p>{% endif %}
+    {% if yt_likes %}<p class="pl-note info">It holds your YouTube likes too. Echolot asks about what seems no song.</p>{% endif %}
     {{ sync_form(c, csrf_input, fresh) }}
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>

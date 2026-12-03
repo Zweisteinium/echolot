@@ -51,11 +51,12 @@ def page(request: Request, template: str, status_code: int = 200, **context: Any
 
 def sidebar(request: Request, user: Any) -> dict[str, Any]:
     """The sidebar's parts, rendered with the page so they stay put from page to page: the counts, shared by all
-    pages (web/cache), Missing, Buy, Discogs (None while it is off) and the songs waiting in Review; the jobs line;
+    pages (web/cache), Missing, Buy, Discogs (None while it is off), the songs waiting in Review and the songs of the
+    user's lists waiting for their choice (Playlists); the jobs line;
     the services' last line (accounts.connection_line renews it once the page has loaded)."""
     if user is None:
         return {}
-    from echolot.library import review
+    from echolot.library import review, takes
     from echolot.web import jobs, pages, stats
 
     library = request.app.state.settings.library_dir
@@ -63,6 +64,7 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
     try:
         uid = stats.scope(user)
         counts: dict[str, int | None] = dict(cache.get(con, pages.library_tabs, uid))
+        counts["asks"] = cache.get(con, takes.asks, user.id)  # (their lists' songs waiting for their choice)
         if library is not None and user.can("review"):
             waiting = cache.get(con, review.waiting_count, library.parent, uid)
             counts["review"] = waiting

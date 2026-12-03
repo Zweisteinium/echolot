@@ -1679,3 +1679,40 @@ label.check input { flex: none; }
   .side-nav a, .side-group { padding-inline: 1.6rem; }
   .user-menu[popover] { inset: auto 1rem calc(5rem + env(safe-area-inset-bottom)) 1rem; }
 }
+
+/* a list's held songs (_held.html): those waiting for a choice by why, then the left out */
+.held .held-group + .held-group { margin-top: 1rem; }
+.held-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; }
+.held-head h3 { margin: 0; }
+.held-head h3 .count { color: var(--muted); font-weight: 400; margin-left: 0.25rem; }
+.held-actions { display: flex; gap: 0.5rem; flex: none; }
+.held-rows { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.held-row { padding: 0.55rem 0; border-top: 1px solid var(--rule); }
+.held-main { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; }
+.held-thumb { width: 5.5rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--rule); }
+.held-row:not(:has(.held-thumb)) .held-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+.held-name { font-weight: 500; overflow-wrap: anywhere; }
+.held-name a { color: var(--text); }
+.held-name a:hover { color: var(--accent); }
+.held-row .play.playing { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.held-row .play.playing .when-paused { display: none; }
+.held-row .play.playing .when-playing { display: flex; }
+.held-same, .held-find { margin: 0.35rem 0 0 2.75rem; }
+.held-same { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.held-find input { width: min(100%, 24rem); }
+.held-text .link { font-size: inherit; }
+.held-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.held-player:not(:empty) { margin: 0.5rem 0 0 2.75rem; }
+.held-player iframe { width: min(100%, 32rem); aspect-ratio: 16 / 9; border: 0; border-radius: 8px; }
+.held-row:not(:has(.held-thumb)) .held-player iframe { aspect-ratio: auto; height: 7rem; }
+.held-left { margin-top: 1rem; }
+.held-left summary { cursor: pointer; font-weight: 600; }
+.inline-form { display: inline; }
+.pl-note.info { color: var(--muted); }
+.short-input { width: 8rem; }
+@media (max-width: 40rem) {
+  .held-main { grid-template-columns: auto minmax(0, 1fr); }
+  .held-thumb { display: none; }
+  .held-main .held-actions { grid-column: 1 / -1; }
+  .held-same, .held-find, .held-player:not(:empty) { margin-left: 0; }
+}

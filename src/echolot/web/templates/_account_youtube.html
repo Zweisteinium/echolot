@@ -11,6 +11,7 @@
     <li>Close the window without logging out. Logging out ends Echolot's login too.</li>
   </ol>
   {% endif %}
+  <p class="muted small">Liked Music also lists the music videos you liked on YouTube, back to your first like. Echolot takes the songs among them and asks you about the rest. To list only what you liked in YouTube Music, turn off “Show your liked music from YouTube” in its settings.</p>
   <p class="muted small">The cookie is a login to your whole Google account. Echolot keeps it encrypted and only reads your music with it. To end it, sign out that device in your Google account, under Security.</p>
   <form method="post" action="/accounts/youtube" class="row-form">{{ csrf_input }}
     <input type="password" name="login" class="grow" placeholder="cookie: … __Secure-3PAPISID=…" aria-label="YouTube Music cookie (a request's cookie header)" autocomplete="off" required>

@@ -144,6 +144,8 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
     assert {r[0] for r in acquire._missing(con)} >= {"youtube:v1", "youtube:v2", "youtube:v3"}  # searched
 
     youtube["order"], youtube["playing"] = ["v1", "v2", "v4"], ["v1"]  # v2 deleted (it stays), v3 taken out
+    assert read(settings)[0] == "1 lists, 0 changed"  # a song gone: once the next read agrees
+    assert [r[0] for r in con.execute(listed, (f"youtube:playlist:{PID}",))] == [f"youtube:v{n}" for n in (1, 2, 3)]
     assert read(settings)[0].startswith("1 lists, 1 changed")
     assert [r[0] for r in con.execute(listed, (f"youtube:playlist:{PID}",))] == ["youtube:v1", "youtube:v2"]
     changes = "SELECT song_key, change, detail FROM changes ORDER BY id"

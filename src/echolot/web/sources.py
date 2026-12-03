@@ -3,6 +3,7 @@ lists by link. A list two users follow is fetched once; unfollowing deletes noth
 
 import collections
 import contextlib
+import datetime
 import json
 import logging
 import sqlite3
@@ -17,7 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
-from echolot.library import recording
+from echolot.library import recording, takes
 from echolot.services import deezer, soundcloud, spotify, youtube
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
@@ -38,21 +39,31 @@ FAILED = (spotify.SpotifyError, soundcloud.SoundCloudError, youtube.YouTubeError
 
 
 def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
-    """A user's followed lists by key: mode, songs, have, fetched, title."""
+    """A user's followed lists by key: mode, songs, have, fetched, title, asks (songs waiting for their choice)
+    and drop (a big drop within DROP_SHOWN: songs before, after, when)."""
     counts = {r["key"]: r for r in cache.get(con, stats.lists, None)}
+    asks = dict(con.execute(f"SELECT list_key, count(*) FROM list_held WHERE why IN {takes.ASKED} GROUP BY list_key"))
+    since = (datetime.datetime.now() - DROP_SHOWN).isoformat(timespec="seconds")
+    drops = {k.removeprefix(lists.DROP): json.loads(v) for k, v in con.execute(DROPS, (lists.DROP + "%",))}
     out = {}
     for s in sources.user_lists(con, uid):
-        c = counts.get(s.key)
+        c, drop = counts.get(s.key), drops.get(s.key)
         out[s.key] = {"mode": "playlist" if s.playlist else "songs", "songs": c["songs"] if c else 0,
                       "have": c["have"] if c else 0, "fetched": bool(c and c["fetched"]),
                       "title": c["title"] if c else s.title}  # fmt: skip
+        out[s.key] |= {"asks": asks.get(s.key, 0), "drop": drop if drop and drop[2] >= since else None}
     return out
+
+
+DROPS = "SELECT key, value FROM meta WHERE key LIKE ?"
+DROP_SHOWN = datetime.timedelta(days=14)  # how long a list's card tells of its big drop (lists._gone_twice)
 
 
 def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, Any]:
     s = state.get(card["key"])
-    return {**card, "mode": s["mode"] if s else "off", "have": s["have"] if s else None,
-            "in_library": s["songs"] if s else None, "fetched": bool(s and s["fetched"])}  # fmt: skip
+    out = {**card, "mode": s["mode"] if s else "off", "have": s["have"] if s else None,
+           "in_library": s["songs"] if s else None, "fetched": bool(s and s["fetched"])}  # fmt: skip
+    return out | {"asks": s["asks"] if s else 0, "drop": s["drop"] if s else None}
 
 
 def _cards_of(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:

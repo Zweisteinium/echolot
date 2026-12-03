@@ -98,9 +98,13 @@ class YtDlp:
             return None
         return [str(e["id"]) for e in entries if e and e.get("id")]
 
-    def download(self, tracks: list[tuple[str, str]], folder: Path, stop: threading.Event) -> list[dict[str, str]]:
+    def download(
+        self, tracks: list[tuple[str, str]], folder: Path, stop: threading.Event, longest: float | None = None
+    ) -> list[dict[str, str]]:
         """Download (id, url) tracks into folder: [{id, uploader, artist, title, duration, path}] of the
-        finished ones, thumbnails as <id>.jpg. After a 429 the rest is tried again after a pause."""
+        finished ones, thumbnails as <id>.jpg; one longer than `longest` s is skipped. After a 429 the rest is
+        tried again after a pause."""
+        only = ["--match-filter", f"duration <=? {int(longest)}"] if longest else []
         folder.mkdir(parents=True, exist_ok=True)
         done_file, batch = folder / "done.tsv", folder / "batch.txt"
         done: dict[str, dict[str, str]] = {}
@@ -114,7 +118,7 @@ class YtDlp:
                           "--convert-thumbnails", "jpg", "--embed-metadata", "--no-embed-thumbnail",
                           "-o", str(folder / "%(id)s.%(ext)s"), "-o", "thumbnail:" + str(folder / "%(id)s"),
                           "--print-to-file", "after_move:%(id)s\t%(uploader)s\t%(artist)s\t%(title)s\t"
-                          "%(duration)s\t%(filepath)s", str(done_file), "-a", str(batch)],
+                          "%(duration)s\t%(filepath)s", str(done_file), *only, "-a", str(batch)],
                          stop)  # fmt: skip
             lines = done_file.read_text(encoding="utf-8", errors="replace").splitlines() if done_file.exists() else []
             for line in lines:

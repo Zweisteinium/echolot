@@ -27,7 +27,7 @@
       <a class="logo" href="/"><img src="{{ asset('echolot.svg') }}" alt="" width="26" height="26"><span>Echolot</span></a>
       <nav class="side-nav" aria-label="Pages">
         {{ item('/', 'Search', 'search', nav == 'search') }}
-        {{ item('/playlists', 'Playlists', 'playlist', nav == 'playlists') }}
+        {{ item('/playlists', 'Playlists', 'playlist', nav == 'playlists', counts.get('asks'), true) }}
         {{ item('/library', 'Library', 'songs', nav == 'library') }}
         <p class="side-group">Your turn</p><span class="side-group-rule" aria-hidden="true"></span>
         {% if user.can('review') %}{{ item('/review', 'Review', 'check', nav == 'review', waiting, true) }}{% endif %}
@@ -73,7 +73,7 @@
   <div class="sheet-backdrop" data-sheet-close></div>
   <nav class="tabbar" aria-label="Main pages">
     <a href="/"{% if nav == 'search' %} aria-current="page"{% endif %}>{{ icon('search', 22) }}<span>Search</span></a>
-    <a href="/playlists"{% if nav == 'playlists' %} aria-current="page"{% endif %}>{{ icon('playlist', 22) }}<span>Playlists</span></a>
+    <a href="/playlists"{% if nav == 'playlists' %} aria-current="page"{% endif %}>{{ icon('playlist', 22) }}<span>Playlists</span>{% if counts.get('asks') %}<span class="nav-count hot"><span class="sr-only">, </span>{{ counts.asks|num }}</span>{% endif %}</a>
     <a href="/library"{% if nav == 'library' %} aria-current="page"{% endif %}>{{ icon('songs', 22) }}<span>Library</span></a>
     {% if user.can('review') %}<a href="/review"{% if nav == 'review' %} aria-current="page"{% endif %}>{{ icon('check', 22) }}<span>Review</span>{% if waiting %}<span class="nav-count hot"><span class="sr-only">, </span>{{ waiting|num }}</span>{% endif %}</a>{% endif %}
     <button type="button" data-sheet aria-controls="sidebar" aria-expanded="false"{% if nav not in main_pages %} class="here"{% endif %}>{{ icon('menu', 22) }}<span>More</span></button>
