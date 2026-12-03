@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 52
+VERSION = 53
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -170,6 +170,28 @@ CREATE TABLE list_choices (         -- a user's choice for a song of a list; kep
     at TEXT NOT NULL,
     PRIMARY KEY (list_key, song_key)
 );
+CREATE TABLE exports (              -- a list's songs as a zip to download (library/exports)
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    list_key TEXT NOT NULL,         -- (no reference: the zip outlives a list unfollowed)
+    title TEXT NOT NULL,            -- the list's name then
+    preset TEXT NOT NULL,           -- exports.PRESETS: opus:256, flac:cd, original
+    split INTEGER NOT NULL DEFAULT 0,  -- in parts of at most 4 GB (FAT32)
+    state TEXT NOT NULL,            -- waiting, running, ready, failed
+    created TEXT NOT NULL,
+    started TEXT,                   -- its encoding began (the time left: web/exports)
+    finished TEXT,
+    expires TEXT,                   -- deleted then: kept days after finishing, or the link's end if later
+    songs INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,   -- songs ready so far
+    size INTEGER NOT NULL DEFAULT 0,   -- bytes of its zips
+    parts INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',  -- why it failed, which songs are not in it
+    link_hash TEXT,                 -- SHA-256 of its link's token (the token itself in the vault)
+    link_until TEXT,                -- the link works until then
+    plan TEXT                       -- JSON: its songs, fixed when it starts (exports.Entry); then in which part each is
+);
+CREATE INDEX exports_link ON exports(link_hash);
 CREATE INDEX songs_file ON songs(file);  -- the songs of a file (tags, shared files, merges)
 CREATE INDEX songs_stem ON songs(stem);
 CREATE INDEX songs_isrc ON songs(upper(replace(isrc, '-', '')));  -- one recording's songs (recordings.link_isrc)
@@ -638,6 +660,14 @@ MIGRATIONS = {
         "INSERT OR IGNORE INTO list_choices (list_key, song_key, choice, at) SELECT ls.list_key, ls.song_key, "
         "'keep', datetime('now', 'localtime') FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
         "WHERE ls.list_key LIKE 'soundcloud:%/likes' AND s.file IS NOT NULL AND s.length > 720",
+    ],
+    53: [  # a list as a zip to download (library/exports)
+        "CREATE TABLE IF NOT EXISTS exports (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE "
+        "CASCADE, list_key TEXT NOT NULL, title TEXT NOT NULL, preset TEXT NOT NULL, split INTEGER NOT NULL DEFAULT "
+        "0, state TEXT NOT NULL, created TEXT NOT NULL, started TEXT, finished TEXT, expires TEXT, songs INTEGER NOT "
+        "NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, parts INTEGER NOT NULL "
+        "DEFAULT 0, message TEXT NOT NULL DEFAULT '', link_hash TEXT, link_until TEXT, plan TEXT)",
+        "CREATE INDEX IF NOT EXISTS exports_link ON exports(link_hash)",
     ],
 }
 

@@ -97,7 +97,25 @@ class Discogs(Section):
     user: str = Field("", description="the Discogs account of the token (shown in the settings)")
 
 
-SECTIONS: list[type[Section]] = [SourceOptions, Metrics, Auth, Navidrome, Files, Jobs, Spotify, Soulseek, Discogs]
+class Exports(Section):
+    SECTION = "exports"
+    cpu: int = Field(80, ge=10, le=100, description="the most of the machine's CPU a download's encoding takes, in %")
+    keep_days: int = Field(7, ge=1, le=90, description="how long a finished download stays")
+    links: bool = Field(True, description="a download may get a link that works without login, for a time")
+
+
+SECTIONS: list[type[Section]] = [
+    SourceOptions,
+    Metrics,
+    Auth,
+    Navidrome,
+    Files,
+    Jobs,
+    Spotify,
+    Soulseek,
+    Discogs,
+    Exports,
+]
 BY_NAME = {s.SECTION: s for s in SECTIONS}
 
 

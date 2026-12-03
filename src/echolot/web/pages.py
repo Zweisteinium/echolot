@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
 from echolot.settings import options
-from echolot.web import cache, charts, discogs, held, stats
+from echolot.web import cache, charts, discogs, exports, held, stats
 from echolot.web.common import DB, back, came_from, page
 from echolot.web.format import num, size
 
@@ -294,7 +294,8 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     extra = {"total": len(songs), "have": have, "tiers": tiers, "others": others, "drop": unreleased.DROP}
     crumb = came_from(request)  # (Library lists every list, Unreleased ones too)
     held_songs = held.context(request, con, lst) if lst["service"] != "local" else {}
-    return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra, **held_songs)
+    downloads = exports.context(request, con, lst)
+    return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra, **held_songs, **downloads)
 
 
 @router.get("/lyrics", response_class=HTMLResponse)

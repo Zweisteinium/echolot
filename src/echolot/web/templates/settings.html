@@ -67,6 +67,25 @@
   </div>
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>
+
+<section class="card" id="downloads">
+  <div class="section-head"><h2>Downloads</h2></div>
+  <div class="fields">
+    <div class="field">
+      <label for="export-cpu">CPU share<span class="hint">The most of the machine a download's encoding takes, counting what everything else uses. It always runs at the lowest priority.</span></label>
+      <div class="control"><input id="export-cpu" type="number" name="export_cpu" value="{{ downloads.cpu }}" min="10" max="100" class="short"> <span class="muted small">%</span></div>
+    </div>
+    <div class="field">
+      <label for="export-keep">Kept for<span class="hint">Then a zip is deleted. One with a link stays until the link stops working.</span></label>
+      <div class="control"><input id="export-keep" type="number" name="export_keep_days" value="{{ downloads.keep_days }}" min="1" max="90" class="short"> <span class="muted small">days</span></div>
+    </div>
+    <div class="field">
+      <div class="label">Links<span class="hint">A download can get a link that works without login, for as many days as its maker sets.</span></div>
+      <div class="control"><label class="switch"><input type="checkbox" role="switch" name="export_links" value="1" {% if downloads.links %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Allowed</label></div>
+    </div>
+  </div>
+  <div class="section-actions"><button class="primary">Save</button></div>
+</section>
 </form>
 
 <form method="post" action="/settings/access">{{ csrf_input }}

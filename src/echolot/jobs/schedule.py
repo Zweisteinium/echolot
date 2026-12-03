@@ -124,6 +124,11 @@ JOBS = [
             "Finds the releases of a list that Discogs lacks.",
             "Looks up each release on Discogs, about one a second, and on Beatport for what to submit. Nothing is "
             "submitted.", started_by="Check on the Discogs page"),
+    JobInfo("export", "Downloads", "export", None, 1,
+            "Makes the zips of lists to download.",
+            "Encodes each list's songs in the format asked, at the lowest priority and with as many encoders as the "
+            "CPU share in the settings allows. Files already in that format are taken as they are.",
+            started_by="Download on a list's page"),
 ]  # fmt: skip
 BY_NAME = {j.name: j for j in JOBS}
 STEPS = {  # each job's short name inside its task

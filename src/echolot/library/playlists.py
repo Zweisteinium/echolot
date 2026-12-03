@@ -57,6 +57,15 @@ def _m3u(folder: Path, name: str, title: str, files: list[str]) -> bool:
     return _write(folder / f"{name}.m3u", "\n".join(lines) + "\n")
 
 
+def picture(url: str) -> bytes:
+    """A list's cover: one of Echolot's own (/static/...) or fetched; OSError if it can't be had."""
+    if url.startswith("/static/"):
+        return (STATIC / url.removeprefix("/static/")).read_bytes()
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
 def _cover(
     con: sqlite3.Connection, folder: Path, name: str, key: str, url: str | None, saved: str | None
 ) -> str | None:
@@ -66,12 +75,7 @@ def _cover(
     if not url or (saved == url and have):
         return have[0] if have else None
     try:
-        if url.startswith("/static/"):
-            data = (STATIC / url.removeprefix("/static/")).read_bytes()
-        else:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                data = r.read()
+        data = picture(url)
     except OSError as e:
         log.info("cover of %s not fetched: %s", name, e)
         return have[0] if have else None

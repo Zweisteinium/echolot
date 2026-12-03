@@ -1716,3 +1716,23 @@ label.check input { flex: none; }
   .held-main .held-actions { grid-column: 1 / -1; }
   .held-same, .held-find, .held-player:not(:empty) { margin-left: 0; }
 }
+/* a list's downloads (_exports.html) and the dialog that asks for one */
+#export-dialog label:not(.check) { display: block; margin: 0.8rem 0 0.3rem; font-weight: 500; }
+#export-dialog select { width: 100%; }
+#export-dialog label.check { margin-top: 0.9rem; }
+.export-quality[hidden] { display: none; }
+.export-estimate-box { min-height: 3.4rem; margin: 0.9rem 0 0.2rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm);
+  background: var(--track); }
+.export-estimate-box p { margin: 0; }
+.export-estimate-box p + p { margin-top: 0.25rem; }
+.export-rows { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.export-row { display: grid; gap: 0.5rem; padding: 0.75rem 0; border-top: 1px solid var(--rule); }
+.export-row > p { margin: 0; }
+.export-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.export-text { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.export-row .wish-progress { max-width: none; margin: 0; }
+.export-link, .export-link-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.export-link input[type="text"] { flex: 1 1 16rem; min-width: 0; font-size: var(--fs-sm); }
+.share-card h1 { overflow-wrap: anywhere; }
+.share-card .stack { width: 100%; }

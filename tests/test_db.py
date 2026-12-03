@@ -24,7 +24,10 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V51 = "DROP TABLE list_held; DROP TABLE list_rules; DROP TABLE list_choices; DROP TABLE song_uploads; "  # schema 51
+V52 = "DROP TABLE exports; "  # schema 52
+V51 = (
+    V52 + "DROP TABLE list_held; DROP TABLE list_rules; DROP TABLE list_choices; DROP TABLE song_uploads; "
+)  # schema 51
 V46 = V51 + "DROP TABLE song_releases; "  # schema 46
 V45 = V46 + "ALTER TABLE recording_items DROP COLUMN offered_again; "  # schema 45
 V44 = V45 + "DROP INDEX events_path; DROP INDEX events_song; "  # schema 44
@@ -270,7 +273,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V51} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V52} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:

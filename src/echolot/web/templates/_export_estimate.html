@@ -1,0 +1,7 @@
+{# what a download comes to (web/exports.estimate), in its dialog -#}
+{% if songs %}
+<p class="export-estimate"><b>{{ songs|num }} song{{ 's' if songs != 1 }}</b> · about {{ size }} · ready in {{ 'a minute or two' if minutes < 2 else 'about ' ~ (minutes * 60)|span }}</p>
+<p class="muted small">{{ hint }}{% if copied and encoded %} {{ copied|num }} {{ 'goes' if copied == 1 else 'go' }} in as {{ 'it is' if copied == 1 else 'they are' }}.{% endif %}{% if big %} It's bigger than 4 GB, so a FAT32 stick needs it in parts.{% endif %}</p>
+{% else %}
+<p class="export-estimate">None of its songs is in the library yet.</p>
+{% endif %}

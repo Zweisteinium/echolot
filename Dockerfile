@@ -11,14 +11,14 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-edi
 
 # An audio-only ffmpeg. Debian's package pulls in about 450 MB of video and GPU libraries.
 # The versions match Debian 13 (ffmpeg 7.1.5, chromaprint 1.5.1 with kissfft), so fingerprints and
-# resampling come out the same.
+# resampling come out the same. Opus and Vorbis are for downloads of lists (library/exports).
 FROM python:3.13-slim AS ffmpeg
 ARG FFMPEG_VERSION=7.1.5 \
     FFMPEG_SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f \
     CHROMAPRINT_VERSION=1.5.1 \
     CHROMAPRINT_SHA256=a1aad8fa3b8b18b78d3755b3767faff9abb67242e01b478ec9a64e190f335e1c
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake nasm pkg-config curl \
-    ca-certificates xz-utils libsoxr-dev libmp3lame-dev libssl-dev zlib1g-dev \
+    ca-certificates xz-utils libsoxr-dev libmp3lame-dev libopus-dev libvorbis-dev libssl-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 -o chromaprint.tar.gz \
@@ -36,7 +36,8 @@ RUN for url in "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
     && test -f ffmpeg.tar.xz && tar xJf ffmpeg.tar.xz && cd "ffmpeg-${FFMPEG_VERSION}" \
     && ./configure --prefix=/usr/local --enable-shared --disable-static --extra-libs="-lstdc++ -lm" --enable-version3 \
        --disable-debug --disable-doc --disable-ffplay --disable-autodetect --disable-hwaccels --disable-devices \
-       --enable-chromaprint --enable-libsoxr --enable-libmp3lame --enable-openssl --enable-zlib --enable-iconv \
+       --enable-chromaprint --enable-libsoxr --enable-libmp3lame --enable-libopus --enable-libvorbis --enable-openssl \
+       --enable-zlib --enable-iconv \
     && make -j "$(nproc)" && make install
 
 # lossprint (github.com/maxdjohnson/lossprint) is the second check for lossy audio, a CNN on spectrograms.
@@ -63,7 +64,8 @@ LABEL org.opencontainers.image.title="Echolot" \
       org.opencontainers.image.revision="${ECHOLOT_COMMIT}"
 # QuickJS runs YouTube's JavaScript for yt-dlp, Debian's Node is too old for it; /etc/yt-dlp.conf makes manual
 # runs in the container use it too. curl fetches Bandcamp pages.
-RUN apt-get update && apt-get install -y --no-install-recommends libsoxr0 libmp3lame0 quickjs ca-certificates curl \
+RUN apt-get update && apt-get install -y --no-install-recommends libsoxr0 libmp3lame0 libopus0 libvorbis0a libvorbisenc2 \
+    quickjs ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* && echo "--js-runtimes quickjs" > /etc/yt-dlp.conf
 COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/
 COPY --from=ffmpeg /usr/local/lib/*.so.* /usr/local/lib/

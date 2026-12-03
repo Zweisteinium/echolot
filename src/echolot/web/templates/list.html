@@ -16,6 +16,7 @@
       {% elif not local and user.can('upload') %}<button type="button" hx-get="/missing/upload" hx-target="#upload-body" title="Add files you got elsewhere: missing songs or better copies">{{ icon('upload', 14) }} Upload files</button>{% endif %}
       {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" title="Record this list's songs with Mitschnitt">{{ icon('record', 14) }} Record</button>{% endif %}
       {% if has_rule %}<button type="button" data-open="rule-dialog" title="Which of its songs come into the library">Which songs</button>{% endif %}
+      {% if have %}<button type="button" data-export-open title="Download the list's songs as a zip">{{ icon('download', 14) }} Download</button>{% endif %}
       {% if not local %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(lst.service, 14) }} Open on {{ lst.service|source }} ↗</a>{% endif %}
     </div>
 </div>
@@ -27,6 +28,7 @@
 </section>
 {% if recordable and user.can('upload') %}<div id="recording" hx-get="/recordings/panel?list={{ lst.key|urlencode }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 {% if not local %}{% from "_icons.html" import sprite %}{{ sprite(['block']) }}{% include "_held.html" %}{% endif %}
+{% include "_exports.html" %}
 
 <section class="card">
   {% if filter %}
@@ -231,5 +233,60 @@
   })();
 </script>
 {% endif %}
+<dialog id="export-dialog" class="modal box" data-light aria-labelledby="export-title">
+  <form id="export-form" method="post" action="/exports" hx-post="/exports" hx-target="#exports" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="key" value="{{ lst.key }}">
+    <h2 id="export-title">Download {{ lst.title }}</h2>
+    <p class="muted small">A zip of its songs in your library, in list order, with a playlist file and the covers. It's made in the background, and you get it from this page.</p>
+    <label for="export-format">Format</label>
+    <select id="export-format" name="format">
+      {% for name, f in formats.items() %}<option value="{{ name }}"{% if name == 'opus' %} selected{% endif %}>{{ f.label }}{% if name == 'opus' %} · recommended{% endif %}</option>{% endfor %}
+    </select>
+    {% for name, f in formats.items() if f.qualities %}
+    <div class="export-quality" data-format="{{ name }}"{% if name != 'opus' %} hidden{% endif %}>
+      <label for="export-quality-{{ name }}">Quality</label>
+      <select id="export-quality-{{ name }}" name="quality"{% if name != 'opus' %} disabled{% endif %}>
+        {% for value, text in f.qualities %}<option value="{{ value }}"{% if value == f.default %} selected{% endif %}>{{ text }}{% if value == f.default %} · recommended{% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="split" value="true"> <span>Parts of at most 4 GB
+      <span class="hint">For FAT32 USB sticks, which many car stereos need. Each part has the playlist file.</span></span></label>
+    <div id="export-estimate" class="export-estimate-box" aria-live="polite" hx-get="/exports/estimate" hx-trigger="open, change from:#export-form" hx-include="#export-form" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"><p class="muted small">Counting …</p></div>
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Make the zip</button></div>
+  </form>
+</dialog>
+<script>
+  // the download dialog: the quality of the chosen format (the others off, so the form sends one), closed when
+  // the zip is asked for; a link's Copy button
+  (() => {
+    const dialog = document.getElementById("export-dialog"), format = document.getElementById("export-format");
+    format.addEventListener("change", () => {  // (on the select itself: before the form's change asks for the estimate)
+      for (const box of dialog.querySelectorAll(".export-quality")) {
+        const on = box.dataset.format === format.value;
+        box.hidden = !on;
+        box.querySelector("select").disabled = !on;
+      }
+    });
+    document.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-export-open]")) {
+        dialog.showModal();
+        return htmx.trigger("#export-estimate", "open");  // (counted when it opens: the list may have grown)
+      }
+      const copy = e.target.closest("[data-copy]");
+      if (copy) {
+        try { await navigator.clipboard.writeText(copy.dataset.copy); toast("Link copied."); }
+        catch { copy.closest(".export-link")?.querySelector("[data-select]")?.select(); }
+        return;
+      }
+      if (e.target.matches("[data-select]")) e.target.select();
+    });
+    document.body.addEventListener("htmx:afterRequest", (e) => {
+      if (e.detail.elt.id === "export-form" && e.detail.successful) {
+        dialog.close();
+        document.getElementById("exports")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  })();
+</script>
 {% if recordable and user.can('upload') %}{% include "_record.html" %}{% endif %}
 {% endblock %}

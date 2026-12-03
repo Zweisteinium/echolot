@@ -78,6 +78,7 @@ development.
 | Unreleased music | A friend's songs or an edit deleted everywhere, the audio untouched, in lists of their own. |
 | Buy | Lossy SoundCloud songs whose page links to Bandcamp, with the price. Free Bandcamp downloads come in by themselves, Hypeddit ones with one click. |
 | Lyrics | From [LRCLIB](https://lrclib.net), synced where available, only when they surely belong to the song. |
+| Downloads | A list as a zip, in list order with a playlist file, tags and covers. Opus 256k by default, or MP3, AAC, Vorbis, FLAC, ALAC, WAV or AIFF in the quality you pick. Parts of 4 GB for FAT32 sticks, and a link that works without login for as many days as you set. |
 | Statistics | Growth over time and quality by file, song and list. Prometheus metrics and an API. |
 | Users | Everyone logs in with their Navidrome account and gets their own lists, playlists and likes. |
 | Discogs | Optional. The releases of your songs that Discogs lacks, with what to submit for them. |

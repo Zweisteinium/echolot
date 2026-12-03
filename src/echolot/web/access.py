@@ -1,7 +1,8 @@
 """Login (session cookie or API token), CSRF and per-route rights.
 
 Navidrome checks the password; Echolot keeps none. Public: PUBLIC, /static, /rest (Subsonic, checked by
-web/subsonic), /api/recorder except its export (device tokens, web/recorders) and /metrics if allowed.
+web/subsonic), /api/recorder except its export (device tokens, web/recorders), /share (a download's link,
+web/exports) and /metrics if allowed.
 A session's unsafe requests need its CSRF token (form field csrf_token or header X-CSRF-Token).
 
 Rights (allowed): admins everything; others the routes in USER (pages scoped to their own songs) and in
@@ -76,6 +77,13 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/held/rule"),
     ("GET", "/held/match"),
     ("GET", "/held/play"),
+    ("GET", "/exports/estimate"),  # (a user's own downloads of their lists, an admin's of any: web/exports)
+    ("POST", "/exports"),
+    ("GET", "/exports/panel"),
+    ("GET", "/exports/{export_id}/download"),
+    ("POST", "/exports/{export_id}/link"),
+    ("POST", "/exports/{export_id}/unlink"),
+    ("POST", "/exports/{export_id}/delete"),
     ("GET", "/activity"),
     ("GET", "/accounts/line"),
     ("GET", "/jobs"),
@@ -132,7 +140,7 @@ def _identify(request: Request) -> tuple[auth.User | None, str, str, bool]:
     con = db.connect(request.app.state.settings.db_path)
     try:
         path = request.url.path
-        public = path in PUBLIC or path.startswith(("/static/", "/rest/"))
+        public = path in PUBLIC or path.startswith(("/static/", "/rest/", "/share/"))
         public = public or (path.startswith("/api/recorder/") and path != "/api/recorder/export")
         if path == "/metrics":
             public = options.get(con, options.Metrics).public

@@ -23,7 +23,7 @@ from typing import Any
 from echolot import db
 from echolot.config import Settings
 from echolot.jobs import acquire, availability, bandcamp, covers, discogs, lists, lossycheck, lyrics, schedule
-from echolot.library import catalog, filing, history, playlists, recordings, review, stars
+from echolot.library import catalog, exports, filing, history, playlists, recordings, review, stars
 from echolot.services import navidrome, slskd, soulseek
 from echolot.settings import auth, options, sources
 from echolot.settings.vault import Vault
@@ -115,7 +115,7 @@ class Run:
 def upkeep(run: Run) -> str:
     """The library upkeep job: users, review decisions, rescan, merges, playlists, slskd's share, hearts,
     the hourly snapshot and the daily purge (and the database's statistics); the covers of a Covers switch when
-    they wait (covers.resync)."""
+    they wait (covers.resync); downloads past their time, and the export job for those waiting."""
     con = run.connect()
     try:
         parts = []
@@ -168,6 +168,10 @@ def upkeep(run: Run) -> str:
                 db.set_meta(con, "purged", today)
         if covers.resync_due(con):  # the Covers switch changed (or a library from before it): those files
             run.after.add("covers_release")
+        if gone := exports.purge(con, run.vault, run.paths.music):
+            parts.append(f"downloads past their time deleted: {', '.join(gone)}")
+        if exports.waiting(con) and not exports.BUSY.is_set():  # (one cut off by a restart)
+            run.after.add("export")
         return "; ".join(parts)
     finally:
         con.close()
@@ -218,6 +222,7 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "bandcamp": bandcamp.run,
     "hypeddit": bandcamp.gates,
     "discogs": discogs.run,
+    "export": exports.run,
 }
 
 

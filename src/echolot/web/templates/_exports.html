@@ -1,0 +1,44 @@
+{# the user's downloads of a list (web/exports.context): polled while one is made; every button swaps the section.
+   hx-trigger only while one is made, as on the recording panel -#}
+{% from "_icons.html" import icon %}
+{% set making = exports|selectattr('state', 'in', ['waiting', 'running'])|list %}
+<section class="card exports" id="exports"{% if not exports %} hidden{% endif %}{% if making %} hx-get="/exports/panel?key={{ lst.key|urlencode }}" hx-trigger="every 3s[document.visibilityState === 'visible']" hx-swap="outerHTML"{% endif %}>
+  <h2>Downloads</h2>
+  <ul class="export-rows">
+  {% for x in exports %}
+    <li class="export-row {{ x.state }}">
+      <div class="export-head">
+        <div class="export-text">
+          <div><b>{{ x.label }}</b> <span class="muted small">{% if x.songs %}· {{ x.songs|num }} song{{ 's' if x.songs != 1 }}{% endif %}{% if x.size_text %} · {{ x.size_text }}{% endif %}{% if x.parts > 1 %} in {{ x.parts }} parts{% endif %}</span></div>
+          <div class="muted small">
+            {%- if x.state == 'waiting' %}Waits for its turn. You can close this page.
+            {%- elif x.state == 'running' %}{{ x.done|num }} of {{ x.songs|num }} songs ready{% if x.message %} · {{ x.message }}{% endif %}. You can close this page.
+            {%- elif x.state == 'ready' %}Ready · deleted {{ x.expires|until }}{% if x.message %} · <span class="warn-text">{{ x.message }}</span>{% endif %}
+            {%- else %}<span class="bad-text">{{ x.message or 'It failed.' }}</span>{% endif %}</div>
+        </div>
+        <div class="export-actions">
+          {% if x.state == 'ready' %}{% for n in range(1, x.parts + 1) %}<a class="button{{ ' primary' if loop.first }}" href="/exports/{{ x.id }}/download?part={{ n }}" download>{{ icon('download', 14) }} {{ 'Download' if x.parts == 1 else 'Part ' ~ n }}</a>{% endfor %}{% endif %}
+          <form method="post" action="/exports/{{ x.id }}/delete" hx-post="/exports/{{ x.id }}/delete" hx-target="#exports" hx-swap="outerHTML">{{ csrf_input }}<button>{{ 'Cancel' if x.state in ('waiting', 'running') else 'Delete' }}</button></form>
+        </div>
+      </div>
+      {% if x.state == 'running' %}<div class="wish-progress" role="progressbar" aria-label="{{ x.done }} of {{ x.songs }} songs" aria-valuenow="{{ x.done }}" aria-valuemin="0" aria-valuemax="{{ x.songs }}"><span style="width: {{ x.pct }}%"></span></div>{% endif %}
+      {% if x.state == 'ready' and links_on %}
+      {% if x.link %}
+      <div class="export-link">
+        <input type="text" readonly value="{{ x.link }}" aria-label="The link" data-select>
+        <button type="button" data-copy="{{ x.link }}">Copy</button>
+        <form method="post" action="/exports/{{ x.id }}/unlink" hx-post="/exports/{{ x.id }}/unlink" hx-target="#exports" hx-swap="outerHTML">{{ csrf_input }}<button>Take back</button></form>
+      </div>
+      <p class="muted small">Anyone with the link can download the zip, without logging in. It stops working {{ x.link_until|until }}.</p>
+      {% else %}
+      <form class="export-link-form" method="post" action="/exports/{{ x.id }}/link" hx-post="/exports/{{ x.id }}/link" hx-target="#exports" hx-swap="outerHTML">{{ csrf_input }}
+        <span class="muted small">Share it with a link that works without login, for</span>
+        <input type="number" name="days" value="7" min="1" max="365" class="short-input" aria-label="Days the link works"> <span class="muted small">days</span>
+        <button>Make a link</button>
+      </form>
+      {% endif %}
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+</section>

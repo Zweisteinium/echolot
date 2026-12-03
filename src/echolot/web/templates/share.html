@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{# a download's page for anyone with its link (web/exports.shared): no login, no menu #}
+{% block title %}{{ row.title }} · Echolot{% endblock %}
+{% block body_class %} class="login-page"{% endblock %}
+{% block header %}{% endblock %}
+{% block main %}
+<main class="login">
+  <div class="sonar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  <section class="login-card share-card">
+    <img class="login-logo" src="{{ asset('echolot.svg') }}" alt="" width="64" height="64">
+    <h1>{{ row.title }}</h1>
+    <p class="muted">{{ row.songs|num }} song{{ 's' if row.songs != 1 }} · {{ label }} · {{ size }}</p>
+    <div class="stack">
+      {% for n in range(1, row.parts + 1) %}<a class="button primary" href="/share/{{ token }}/{{ n }}" download>{{ icon('download', 16) }} Download{% if row.parts > 1 %} part {{ n }} of {{ row.parts }}{% endif %}</a>{% endfor %}
+    </div>
+    <p class="muted small">A zip with the songs, in list order, and a playlist file. The link stops working {{ row.link_until|until }}.</p>
+  </section>
+</main>
+{% endblock %}
