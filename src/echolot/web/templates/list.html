@@ -41,9 +41,9 @@
     </span>
   </form>
   {% endif %}
-  <table class="rows songs list-songs row-blocks">
+  <table class="rows songs list-songs">
     {% set upload = user.can('upload') and (mine or not local) %}
-    <thead><tr><th class="num">#</th>{{ song_heads() }}<th>Quality</th><th class="hide-narrow">File</th>{% if upload or not local %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th class="num">#</th>{{ song_heads() }}<th>Quality</th><th class="hide-narrow file-cell">File</th>{% if upload or not local %}<th></th>{% endif %}</tr></thead>
     <tbody id="list-rows">
     {% include "_list_rows.html" %}
     </tbody>

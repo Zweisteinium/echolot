@@ -220,7 +220,7 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .page-title h1 { display: flex; flex-wrap: wrap; gap: 0 0.5rem; min-height: var(--h); align-items: center; overflow-wrap: anywhere; }
 .page-title h1 .count { margin: 0; }
 .page-title .lead, .page-title .intro { margin: 0; }
-.page-head > .actions { min-height: var(--h); }
+.page-head > .actions { min-height: var(--h); min-width: 0; max-width: 100%; }
 .narrow { max-width: 24rem; margin: 3rem auto 0; width: 100%; }
 .narrow input[type=text], .narrow input[type=password] { width: 100%; }
 .stack { display: grid; gap: 0.75rem; }
@@ -568,11 +568,45 @@ dialog#song-panel { width: min(40rem, calc(100vw - 2rem)); }
 [data-lists] .card-head input[type="search"] { width: min(100%, 18rem); }
 .file { color: var(--muted); font-size: var(--fs-sm); max-width: 28rem; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
-/* a list's file column gives way first: cut to one line, its narrowest is a letter (break-all) */
+/* a list's file column gives way first: cut to one line (its narrowest a letter, break-all), gone in a narrower
+   table (below) */
 td.file-cell .file { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; white-space: normal;
   word-break: break-all; }
-/* a short artist or title (song_cells) on one line where the table has the room for it */
-@media (min-width: 1300px) { td.short { white-space: nowrap; } }
+td.file-cell { min-width: 8rem; }
+td.file-cell > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* a short artist or title (song_cells) on one line where the table has the room for it (its panel: below) */
+@container rows (min-width: 84rem) { td.short { white-space: nowrap; } }
+/* a song's quality, then the offers for a better copy (wrapping under it in a narrow column) */
+.quality-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; }
+
+/* a panel with a table is a container: the table fits itself to the panel's width, whatever the screen and the
+   sidebar's state. Narrower than 60rem a list's file column goes; narrower than 52rem a song's artist and length go
+   under its title, and .row-blocks tables become blocks (small screens, below) */
+.card:has(table.rows) { container: rows / inline-size; }
+@container rows (max-width: 60rem) { table.list-songs .file-cell { display: none; } }
+@container rows (min-width: 65rem) { table.list-songs .quality-line { flex-wrap: nowrap; } }  /* (room for it) */
+@container rows (max-width: 52rem) {
+  .song-artist, .song-length, table.rows .hide-narrow { display: none; }
+  .song-meta { display: block; }
+}
+/* a list's songs narrower than 36rem: a block each, its number, the song with its quality under it, its buttons */
+@container rows (max-width: 36rem) {
+  table.list-songs, table.list-songs tbody { display: block; }
+  table.list-songs thead { display: none; }
+  table.list-songs tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0.3rem 0.6rem;
+    padding: 0.6rem 0.25rem; border-top: 1px solid var(--rule); }
+  table.list-songs tr:first-child { border-top: none; }
+  table.list-songs td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.list-songs :is(.song-artist, .song-length, .file-cell) { display: none; }
+  table.list-songs td.num { grid-area: 1 / 1 / span 2; min-width: 1.4rem; }
+  table.list-songs td:nth-child(3) { grid-area: 1 / 2; }
+  table.list-songs td.quality-cell { grid-area: 2 / 2; }
+  table.list-songs td.row-action { grid-area: 1 / 3 / span 2; width: auto; }
+  table.list-songs td[colspan] { grid-column: 1 / -1; }
+  table.list-songs.rows tr:is(.missing, :hover) > td { background: none; }
+  table.list-songs tr { border-radius: var(--radius-sm); }
+  table.list-songs tr.missing { background: color-mix(in srgb, var(--q-missing) 7%, transparent); }
+}
 table.lists { table-layout: fixed; }
 table.lists col.c-num { width: 5.5rem; }
 table.lists col.c-bar { width: 34%; }
@@ -772,6 +806,7 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .control input.half { width: min(100%, 11.6rem); }
 .control > code, .control > span > code { overflow-wrap: anywhere; }
 .control > .muted.small { white-space: nowrap; }
+.control > .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }  /* (a long note) */
 .field-group { margin: 1.4rem 0 -0.35rem; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
 .section-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
 /* the offer of the service account (_service_offer.html) */
@@ -808,7 +843,7 @@ ol.steps form { margin-top: 0.5rem; }
 .omni button { height: calc(var(--h) - 8px); }
 .omni-hint { flex-basis: 100%; margin: -0.15rem 0 0 0.2rem; font-size: var(--fs-sm); color: var(--muted); }
 .pl-jump { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.pl-jump a { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: var(--h-sm); padding: 0 0.8rem;
+.pl-jump a { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: var(--h-sm); padding: 0 0.8rem;
   font-size: var(--fs-sm); font-weight: 500; color: var(--muted); background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-sm); transition: color 0.15s, border-color 0.15s, background 0.15s; }
 .pl-jump a:hover { color: var(--text); text-decoration: none; }
@@ -824,7 +859,7 @@ ol.steps form { margin-top: 0.5rem; }
 .pl-head h2 { display: inline-flex; align-items: center; gap: 0.55rem; margin: 0; }
 .pl-head .kind-filter { height: var(--h-sm); }
 .pl-head .kind-filter label { padding: 0 0.65rem; font-size: var(--fs-sm); }
-.pl-head .end button { height: var(--h-sm); padding: 0 0.7rem; font-size: var(--fs-sm); }
+.pl-head > button { height: var(--h-sm); padding: 0 0.7rem; font-size: var(--fs-sm); }
 .pl-head .pill[hidden], .pl-empty[hidden], .pl[hidden] { display: none; }
 .pl-empty { color: var(--muted); font-size: var(--fs-sm); }
 .pl-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
@@ -883,10 +918,17 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
 @media (max-width: 640px) {
   .pl-tools { top: calc(-2 * var(--h) - 1rem); }  /* the field and the filter scroll away, the jump marks stay */
   .pl-tools > .seg { flex: 1 1 100%; }
-  .pl-tools > .seg label, .pl-jump a { flex: 1; }
-  .pl-jump { flex-wrap: nowrap; }
-  .pl-jump a { min-width: 0; padding: 0 0.5rem; }
+  .pl-tools > .seg label { flex: 1; }
+  /* the jump marks in one row, filling it; more than fit scroll sideways (sources.html keeps the current one in
+     view), the padding leaves room for the focus ring */
+  .pl-jump { flex-basis: calc(100% + 8px); flex-wrap: nowrap; min-width: 0; margin: -4px; padding: 4px; overflow-x: auto;
+    scrollbar-width: none; }
+  .pl-jump::-webkit-scrollbar { display: none; }
+  .pl-jump a { flex: 1 0 auto; padding: 0 0.65rem; }
   .pl-jump .icon { display: none; }
+  /* a source's name with Account beside it on top, how it stands under them, then the filter */
+  .pl-head > button { order: 1; margin-left: auto; }
+  .pl-head:has(> button) > .end { order: 2; flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
   .pl-head .kind-filter { order: 3; max-width: 100%; overflow-x: auto; }
   .pl-head .kind-filter .n { display: none; }  /* (the counts come back on a wider screen) */
   .pl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
@@ -1265,6 +1307,12 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
   td.row-actions > * { margin-block: 0.15rem; }
 }
 @media (max-width: 720px) {
+  /* a page's actions: a choice of list fills its row; a segmented control is never wider than the screen */
+  .page-head > .actions > form:has(> select) { display: flex; flex-wrap: wrap; gap: 0.4rem; flex: 1 1 12rem; min-width: 0; }
+  .page-head > .actions > form > select { flex: 1 1 9rem; min-width: 0; max-width: none; }
+  :is(.seg, .segmented, .tabs) { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  [data-lists] .card-head input[type="search"] { width: 100%; }
+  .discogs-check select { flex: 1 1 14rem; max-width: none; }
   .field { grid-template-columns: minmax(0, 1fr); }
   :root { --pad-y: 0.9rem; --pad-x: 1rem; }  /* (every panel: cards, jobs, the key figures, the graph and the ring) */
   .hide-narrow { display: none; }
@@ -1277,6 +1325,10 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
   .growth-panels.graphs-wait { min-height: 29.1rem; }
 }
 @media (max-width: 420px) { .growth .dates span:nth-child(even) { display: none; } }  /* three dates fit */
+@media (max-width: 480px) {  /* a segmented control's parts tighter, a long one on two lines */
+  :is(.seg, .segmented, .tabs) :is(label, a) { flex-wrap: wrap; row-gap: 0; padding: 0 0.55rem; white-space: normal; line-height: 1.15;
+    text-align: center; }
+}
 @media (max-width: 380px) {
   .rows th, .rows td { padding-left: 0.35rem; padding-right: 0.35rem; }
   .recorders td:last-child button { padding: 0; border: 0; background: none; }
@@ -1483,7 +1535,11 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   table.lists td.num::before { content: attr(data-label); display: block; font-size: var(--fs-2xs); font-weight: 600;
     color: var(--muted); }
 
-  /* .row-blocks tables: a block per row, cells wrapping */
+  .rows td, .rows th { padding-left: 0.35rem; padding-right: 0.35rem; }
+  .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }
+}
+/* .row-blocks tables in a panel narrower than 52rem: a block per row, cells wrapping */
+@container rows (max-width: 52rem) {
   table.row-blocks, table.row-blocks tbody { display: block; }
   table.row-blocks thead { display: none; }
   table.row-blocks tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.6rem 0.2rem;
@@ -1498,12 +1554,8 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   table.row-blocks td[data-label] { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-sm); }
   table.row-blocks td[data-label]::before { content: attr(data-label); color: var(--muted); order: 2; }
   table.missing.row-blocks td:nth-child(2), table.songs.row-blocks td:nth-child(2) { flex: 1 1 100%; order: -1; }
-  table.list-songs.row-blocks td:nth-child(2) { order: 0; }
-  table.list-songs.row-blocks td:nth-child(3) { flex: 1 1 0; min-width: 0; }  /* #, song and quality in one row */
-  table.list-songs.row-blocks tr { flex-wrap: nowrap; align-items: flex-start; }
   table.missing.row-blocks td.tried { min-width: 0; flex: 1 1 auto; }
-  .rows td, .rows th { padding-left: 0.35rem; padding-right: 0.35rem; }
-  .pill { white-space: normal; }
+  .rows.row-blocks tbody tr:hover > td { background: none; }  /* (a tint per cell would be patchy) */
 }
 /* an Unreleased list's page: a song's handle, edit and remove; its order dragged by the handle */
 .song-actions .icon-button { padding: 0.25rem; }
@@ -1561,10 +1613,19 @@ table.users tr.gone-row .avatar { color: var(--muted); background: var(--track);
 .new-users h2 { margin: 0 0 0.15rem; }
 .new-users p { margin: 0; }
 .users .narrow-word { display: none; }
-@media (max-width: 720px) {
+@container rows (max-width: 60rem) {  /* a block per person (as .row-blocks), a little sooner: the rights side by side */
+  table.users, table.users tbody { display: block; }
+  table.users thead { display: none; }
+  table.users tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 0.6rem; padding: 0.6rem 0.2rem;
+    border-top: 1px solid var(--rule); }
+  table.users tr:first-child { border-top: none; }
+  table.users td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.users td.lead-cell { flex: 1 1 100%; order: -1; font-weight: 500; }
+  table.users td.row-action { margin-left: auto; width: auto; }
+  table.users .hide-narrow { display: none; }
+  table.users tbody tr:hover > td { background: none; }
+  table.users .toggle-chips { flex-wrap: wrap; }
   .users .narrow-word { display: inline; }
-  table.users td { padding: 0; }
-  table.users tr { gap: 0.55rem 0.6rem; }
   table.users tr.group-row { display: block; padding-bottom: 0.2rem; }
   table.users tr.group-row th { display: block; padding: 0.6rem 0 0; }
   table.users tr.group-row + tr { border-top: none; }
@@ -1677,6 +1738,7 @@ label.check input { flex: none; }
   .side-inner { padding: 1rem; }
   .side-nav { margin-inline: -1rem; }
   .side-nav a, .side-group { padding-inline: 1.6rem; }
+  .side-nav a:is([href="/"], [href="/playlists"], [href="/library"], [href="/review"]) { display: none; }  /* (in the tab bar) */
   .user-menu[popover] { inset: auto 1rem calc(5rem + env(safe-area-inset-bottom)) 1rem; }
 }
 

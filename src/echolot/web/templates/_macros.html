@@ -9,9 +9,9 @@
 {%- else %}{{ text }}{% endif %}
 {%- endmacro %}
 
-{# Artist, Title, Length columns; on narrow screens artist and length go under the title #}
+{# Artist, Title, Length columns; in a narrow table artist and length go under the title (style.css, .song-meta) #}
 {% macro song_heads() -%}
-<th class="hide-narrow">Artist</th><th>Title</th><th class="num hide-narrow">Length</th>
+<th class="hide-narrow song-artist">Artist</th><th>Title</th><th class="num hide-narrow song-length">Length</th>
 {%- endmacro %}
 
 {# the word joiner keeps the button on the title's last line; Chromium skips it with some fonts (DejaVu Sans), the
@@ -22,9 +22,9 @@
 
 {# a short artist or title stays on one line on a wide screen (style.css, td.short) #}
 {% macro song_cells(s, mark='') -%}
-<td class="hide-narrow{{ ' short' if (s.artist or '')|length <= 30 }}">{{ s.artist }}</td>
-      <td{% if (s.title or '')|length <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
-      <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
+<td class="hide-narrow song-artist{{ ' short' if (s.artist or '')|length <= 30 }}">{{ s.artist }}</td>
+      <td{% if (s.title or '')|length <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow song-meta muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
+      <td class="num muted hide-narrow song-length">{{ s.length|mmss }}</td>
 {%- endmacro %}
 
 {% macro quality(key, kbps=None, label=None) -%}

@@ -37,8 +37,8 @@
     <span class="end">{% if ok %}<span class="pill" data-followed>{% if followed[service] %}{{ followed[service] }} synced{% endif %}</span>{% endif %}
       {% if a.resting %}<span class="pill warn-pill tip" tabindex="0" title="{{ a.resting }} Your login is fine.">Waiting until {{ a.until }}</span>
       {% elif ok %}<span class="pill ok-pill">{{ icon('check', 13) }} Connected</span>
-      {% elif a.error %}<span class="pill bad-pill">Not working</span>{% else %}<span class="pill">Not connected</span>{% endif %}
-      {% if ok %}<button type="button" data-account="{{ service }}-account">Account</button>{% endif %}</span></header>
+      {% elif a.error %}<span class="pill bad-pill">Not working</span>{% else %}<span class="pill">Not connected</span>{% endif %}</span>
+    {% if ok %}<button type="button" data-account="{{ service }}-account">Account</button>{% endif %}</header>
   {% if ok %}
   <div hx-get="/sources/found/{{ service }}" hx-trigger="load" hx-swap="outerHTML">{{ loading(6) }}</div>
   {% else %}
@@ -123,8 +123,14 @@
       if (scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = sections.at(-1);
       current = pinned || current;
       for (const a of $$(".pl-jump a", tools)) {
-        if (a.hash === "#" + current.id) a.setAttribute("aria-current", "true");
-        else a.removeAttribute("aria-current");
+        if (a.hash !== "#" + current.id) a.removeAttribute("aria-current");
+        else if (!a.hasAttribute("aria-current")) {
+          a.setAttribute("aria-current", "true");
+          const row = a.parentElement, r = a.getBoundingClientRect(), box = row.getBoundingClientRect();
+          if (row.scrollWidth > row.clientWidth) {  // (the marks scroll sideways on a phone) the current one in view
+            row.scrollTo({ left: row.scrollLeft + r.left - box.left - (box.width - r.width) / 2, behavior: smooth });
+          }
+        }
       }
     }
     const jump = (section, behavior = smooth) => {
