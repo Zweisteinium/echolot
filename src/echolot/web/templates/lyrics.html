@@ -18,7 +18,7 @@
     {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Find a song: artist or title" aria-label="Find a song: artist or title" autocomplete="off">
   </form>
-  <table class="rows">
+  <table class="rows lyrics row-blocks">
     <thead><tr>{{ song_heads() }}<th>Lyrics</th></tr></thead>
     <tbody id="lyrics-rows">
     {% for r in rows %}

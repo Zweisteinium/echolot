@@ -1,17 +1,17 @@
 {% from "_icons.html" import icon, use %}
 {# a song's title linked to its source; Spotify tries the desktop app first (base.html). url: db.play_url
-   (a relinked Spotify song plays as that release's track) #}
+   (a relinked Spotify song plays as that release's track). A long word in it may break (format.breakable) #}
 {% macro song_link(key, url, text) -%}
 {% set service, _, sid = (key or '').partition(':') -%}
 {% if service == 'spotify' and (url or '').startswith('https://open.spotify.com/track/') %}{% set sid = url.rpartition('/')[2] %}{% endif -%}
-{% if service == 'spotify' and sid %}<a href="https://open.spotify.com/track/{{ sid }}" data-app="spotify:track:{{ sid }}" target="_blank" rel="noopener">{{ text }}</a>
-{%- elif (service == 'soundcloud' and (url or '').startswith('https://soundcloud.com/')) or (service == 'youtube' and (url or '').startswith('https://www.youtube.com/')) %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text }}</a>
-{%- else %}{{ text }}{% endif %}
+{% if service == 'spotify' and sid %}<a href="https://open.spotify.com/track/{{ sid }}" data-app="spotify:track:{{ sid }}" target="_blank" rel="noopener">{{ text|breakable }}</a>
+{%- elif (service == 'soundcloud' and (url or '').startswith('https://soundcloud.com/')) or (service == 'youtube' and (url or '').startswith('https://www.youtube.com/')) %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text|breakable }}</a>
+{%- else %}{{ text|breakable }}{% endif %}
 {%- endmacro %}
 
-{# Artist, Title, Length columns; in a narrow table artist and length go under the title (style.css, .song-meta) #}
+{# Artist, Title, Length columns; in a narrow table artist and length go under the title (style.css, .show-narrow) #}
 {% macro song_heads() -%}
-<th class="hide-narrow song-artist">Artist</th><th>Title</th><th class="num hide-narrow song-length">Length</th>
+<th class="hide-narrow">Artist</th><th>Title</th><th class="num hide-narrow">Length</th>
 {%- endmacro %}
 
 {# the word joiner keeps the button on the title's last line; Chromium skips it with some fonts (DejaVu Sans), the
@@ -20,11 +20,11 @@
 <span class="nowrap">&#8288;<button type="button" class="icon-button song-more" hx-get="/song?key={{ key|urlencode }}" hx-target="#song-panel-body" title="About this song" aria-label="About {{ title }}">{{ icon('more', 16) }}</button></span>
 {%- endmacro %}
 
-{# a short artist or title stays on one line on a wide screen (style.css, td.short) #}
+{# a short artist or title (as wide as 30 and 40 letters) stays on one line in a wide table (style.css, td.short) #}
 {% macro song_cells(s, mark='') -%}
-<td class="hide-narrow song-artist{{ ' short' if (s.artist or '')|length <= 30 }}">{{ s.artist }}</td>
-      <td{% if (s.title or '')|length <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow song-meta muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
-      <td class="num muted hide-narrow song-length">{{ s.length|mmss }}</td>
+<td class="hide-narrow{{ ' short' if s.artist|width <= 30 }}">{{ s.artist|breakable }}</td>
+      <td{% if s.title|width <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
+      <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
 {%- endmacro %}
 
 {% macro quality(key, kbps=None, label=None) -%}

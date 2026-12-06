@@ -31,7 +31,7 @@
         {%- elif a.quality %}{{ facts(a.source, a.seconds, a.diff, a.quality[0], a.quality[1], a.bytes) }}
         {%- else %}{{ facts(a.source) }}{% endif %}
         {%- if a.tag %}<span class="pill{{ ' ' ~ a.tag[1] ~ '-pill' if a.tag[1] }}">{{ a.tag[0]|sentence }}</span>{% endif %}
-        {%- if a.note %}<span class="note">{{ a.note }}</span>{% endif %}</div></td>
+        {%- if a.note %}<span class="note">{{ a.note|breakable }}</span>{% endif %}</div></td>
     </tr>
     {% else %}
     <tr><td colspan="4" class="muted">{% if q %}Nothing in the history matches “{{ q }}”.{% else %}Nothing happened yet.{% endif %}</td></tr>

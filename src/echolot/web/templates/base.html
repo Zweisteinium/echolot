@@ -19,26 +19,27 @@
   {% if user %}
   {% set counts = nav_counts or {} %}{% set waiting = counts.get('review', 0) %}
   {% set main_pages = ('search', 'playlists', 'library', 'review') %}
-  {% macro item(href, label, icon_name, here, count=none, hot=false) -%}
-  <a href="{{ href }}"{% if here %} aria-current="page"{% endif %} title="{{ label }}{{ ': ' ~ count|num if count }}">{{ icon(icon_name, 18) }}<span class="label">{{ label }}</span>{% if count %}<span class="nav-count{{ ' hot' if hot }}"><span class="sr-only">, </span>{{ count|num }}</span>{% endif %}</a>
+  {# a page in the menu; one of the tab bar's (main_pages) is left out of the sheet on a phone (style.css, data-tab) #}
+  {% macro item(href, label, icon_name, key, count=none, hot=false) -%}
+  <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}{% if key in main_pages %} data-tab{% endif %} title="{{ label }}{{ ': ' ~ count|num if count }}">{{ icon(icon_name, 18) }}<span class="label">{{ label }}</span>{% if count %}<span class="nav-count{{ ' hot' if hot }}"><span class="sr-only">, </span>{{ count|num }}</span>{% endif %}</a>
   {%- endmacro %}
   <aside class="sidebar" id="sidebar" aria-label="Menu">
     <div class="side-inner">
       <a class="logo" href="/"><img src="{{ asset('echolot.svg') }}" alt="" width="26" height="26"><span>Echolot</span></a>
       <nav class="side-nav" aria-label="Pages">
-        {{ item('/', 'Search', 'search', nav == 'search') }}
-        {{ item('/playlists', 'Playlists', 'playlist', nav == 'playlists', counts.get('asks'), true) }}
-        {{ item('/library', 'Library', 'songs', nav == 'library') }}
+        {{ item('/', 'Search', 'search', 'search') }}
+        {{ item('/playlists', 'Playlists', 'playlist', 'playlists', counts.get('asks'), true) }}
+        {{ item('/library', 'Library', 'songs', 'library') }}
         <p class="side-group">Your turn</p><span class="side-group-rule" aria-hidden="true"></span>
-        {% if user.can('review') %}{{ item('/review', 'Review', 'check', nav == 'review', waiting, true) }}{% endif %}
-        {{ item('/missing', 'Missing', 'search-off', nav == 'missing', counts.get('missing')) }}
-        {% if counts.get('buy') or nav == 'buy' %}{{ item('/buy', 'Buy', 'bag', nav == 'buy', counts.get('buy')) }}{% endif %}
-        {% if counts.get('discogs') is not none %}{{ item('/discogs', 'Discogs', 'album', nav == 'discogs', counts.get('discogs')) }}{% endif %}
+        {% if user.can('review') %}{{ item('/review', 'Review', 'check', 'review', waiting, true) }}{% endif %}
+        {{ item('/missing', 'Missing', 'search-off', 'missing', counts.get('missing')) }}
+        {% if counts.get('buy') or nav == 'buy' %}{{ item('/buy', 'Buy', 'bag', 'buy', counts.get('buy')) }}{% endif %}
+        {% if counts.get('discogs') is not none %}{{ item('/discogs', 'Discogs', 'album', 'discogs', counts.get('discogs')) }}{% endif %}
         <p class="side-group">Status</p><span class="side-group-rule" aria-hidden="true"></span>
-        {{ item('/jobs', 'Jobs', 'clock', nav == 'jobs') }}
-        {{ item('/activity', 'History', 'list', nav == 'activity') }}
-        {{ item('/changes', 'Changes', 'swap', nav == 'changes') }}
-        {{ item('/availability', 'Availability', 'block', nav == 'availability') }}
+        {{ item('/jobs', 'Jobs', 'clock', 'jobs') }}
+        {{ item('/activity', 'History', 'list', 'activity') }}
+        {{ item('/changes', 'Changes', 'swap', 'changes') }}
+        {{ item('/availability', 'Availability', 'block', 'availability') }}
       </nav>
       <div class="side-foot">
         {# rendered with the page, so the foot stays put from page to page; the services renew once it has loaded #}

@@ -2,8 +2,11 @@
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+
+from markupsafe import Markup, escape
 
 
 def num(n: int | None) -> str:
@@ -111,9 +114,30 @@ def sentence(text: str | None) -> str:
     return text[:1].upper() + text[1:] if text else ""
 
 
+def breakable(text: str | None) -> Markup:
+    """A name that wraps even where a word of it is wider than its place (a long one without spaces, like
+    Some_Song_Extended_Mix): a word of 25 letters or more may break after - _ . / and every 15 letters. Only there
+    (<wbr>, nothing changes when it is copied); a shorter word stays whole, as the browser would keep it."""
+    out = []
+    for i, part in enumerate(re.split(r"(\S{25,})", text or "")):
+        if i % 2:
+            pieces = [p[j : j + 15] for p in re.split(r"(?<=[-_./])", part) for j in range(0, len(p), 15)]
+            out.append(Markup("<wbr>").join(escape(p) for p in pieces if p))
+        else:
+            out.append(escape(part))
+    return Markup("").join(out)
+
+
+def width(text: str | None) -> int:
+    """How wide a text shows, in Latin letters: a wide character (Chinese, Japanese, Korean, most emoji) counts two."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text or "")
+
+
 FILTERS = {"num": num, "size": size, "ago": ago, "until": until, "mmss": mmss, "minutes": minutes, "source": source}
 FILTERS["sentence"] = sentence
 FILTERS["scores"] = scores
+FILTERS["width"] = width
+FILTERS["breakable"] = breakable
 FILTERS["fromjson"] = lambda text: json.loads(text) if text else []
 FILTERS["span"] = span
 FILTERS["price"] = price

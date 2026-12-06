@@ -26,7 +26,7 @@
   </div>
   {% call how('recorders', 'Mitschnitt on your Windows or Linux PC records songs from Spotify, bit-exact, into your library.') %}Choose what to record with Record on a Spotify list. Your devices are yours alone: nobody else sees them or records on them. In Mitschnitt, <em>Connect Echolot</em> with the address <code>{{ base }}</code> works too.{% endcall %}
   {% if devices %}
-  <table class="rows recorders">
+  <table class="rows recorders row-blocks">
     <thead><tr><th>Device</th><th>Status</th><th class="hide-narrow">App</th><th class="hide-narrow">Connected</th><th></th></tr></thead>
     {% for d in devices %}
     <tr>
@@ -36,7 +36,7 @@
         {% else %}<span class="pill">Offline</span> <span class="muted">{{ d.last_seen|ago if d.last_seen else 'never seen' }}</span>{% endif %}</td>
       <td class="small muted hide-narrow">{{ d.app or '–' }}</td>
       <td class="small nowrap hide-narrow" title="{{ d.created }}">{{ d.created|ago }}</td>
-      <td><form method="post" action="/recorders/{{ d.id }}/disconnect" data-confirm="Disconnect {{ d.name }}?" data-confirm-text="It can no longer record for you. Its sessions go.">{{ csrf_input }}<button class="danger">Disconnect</button></form></td>
+      <td class="row-action"><form method="post" action="/recorders/{{ d.id }}/disconnect" data-confirm="Disconnect {{ d.name }}?" data-confirm-text="It can no longer record for you. Its sessions go.">{{ csrf_input }}<button class="danger">Disconnect</button></form></td>
     </tr>
     {% endfor %}
   </table>
@@ -51,14 +51,14 @@
   <div class="flash ok" role="status">Token <strong>{{ new_token_name }}</strong> created. Copy it now, it is not shown again:
     <div class="copy-row"><input id="new-token" type="text" value="{{ new_token }}" readonly aria-label="New token"><button type="button" data-copy="#new-token">Copy</button></div></div>
   {% endif %}
-  <table class="rows">
+  <table class="rows row-blocks">
     <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
     {% for t in tokens %}
     <tr>
-      <td>{{ t.name }}</td>
+      <td class="lead-cell">{{ t.name }}</td>
       <td class="small nowrap" title="{{ t.created }}">{{ t.created|ago }}</td>
       <td class="small nowrap">{{ t.last_used|ago }}</td>
-      <td><form method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke this token?" data-confirm-text="Apps and scripts that use it lose access.">{{ csrf_input }}<button class="danger">Revoke</button></form></td>
+      <td class="row-action"><form method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke this token?" data-confirm-text="Apps and scripts that use it lose access.">{{ csrf_input }}<button class="danger">Revoke</button></form></td>
     </tr>
     {% else %}
     <tr><td colspan="4" class="muted">No tokens.</td></tr>

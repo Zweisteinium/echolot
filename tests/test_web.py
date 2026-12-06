@@ -54,6 +54,18 @@ def test_sizes_and_shares() -> None:
     assert [format.share(*a) for a in cases] == ["83.5", "< 0.1", "99.9", "0.0", "100.0", "0.0"]
 
 
+def test_names_fit_their_column() -> None:
+    """A long word may break (after - _ . / and every 15 letters), a shorter one not; the text stays escaped. A
+    wide character counts two letters."""
+    from echolot.web import format
+
+    assert format.breakable("Kids (2026 Trance Rework) <b>") == "Kids (2026 Trance Rework) &lt;b&gt;"
+    long = format.breakable("Supercalifragilistic_Extended_Mix & more")
+    assert long == "Supercalifragil<wbr>istic_<wbr>Extended_<wbr>Mix &amp; more"
+    assert str(long).replace("<wbr>", "") == "Supercalifragilistic_Extended_Mix &amp; more"
+    assert [format.width(t) for t in ("Abba", "夜に駆ける", "🔥 x", None)] == [4, 10, 4, 0]
+
+
 def test_overview_growth_graph(client: TestClient, settings: Settings) -> None:
     """Graphs load from /library/graphs: none without a snapshot; with one, from it to now, the last point
     being the current value."""

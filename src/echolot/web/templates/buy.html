@@ -39,7 +39,7 @@
     {% for s in songs %}
       <tr>
         <td class="muted">{{ s.artist }}</td>
-        <td class="lead-cell">{{ s.title }}</td>
+        <td class="lead-cell">{{ s.title|breakable }}</td>
         <td>{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}</td>
         <td class="offers">
           {% if s.offer %}<div class="offer">{{ bandcamp({'url': s.offer, 'artist': s.offer_artist, 'title': s.offer_title, 'price': s.price, 'currency': s.currency, 'free': s.free}) }}{% if s.free and s.result %}{{ came(s.result) }}{% endif %}</div>{% endif %}

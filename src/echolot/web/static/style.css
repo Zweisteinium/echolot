@@ -111,7 +111,7 @@ h1 .count, h2 .count { color: var(--muted); font-weight: 400; margin-left: 0.25r
 .muted { color: var(--muted); }
 .small { font-size: var(--fs-sm); }
 .nowrap { white-space: nowrap; }
-.show-narrow { display: none; }  /* stands in for .hide-narrow columns on narrow screens */
+.show-narrow { display: none; }  /* stands in for .hide-narrow cells in a narrow table (tables: containers) */
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bad-text { color: var(--bad); }
 .ok-text { color: var(--ok); }
@@ -254,9 +254,10 @@ h1, h2, h3 { text-wrap: balance; }
 .card-head h1, .card-head h2 { margin: 0; }
 .lead { color: var(--muted); margin: 0.25rem 0 0.75rem; }
 
-/* badges: one size; the tone says how it is, the words what */
-.pill, .job-state { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.25rem; padding: 0 0.5rem;
-  border-radius: var(--radius-xs); font-size: var(--fs-xs); font-weight: 500; line-height: 1; white-space: nowrap; vertical-align: 1px;
+/* badges: one size; the tone says how it is, the words what. One line, unless where it sits lets a long one wrap
+   (white-space: normal): its height grows with it */
+.pill, .job-state { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.25rem; padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-xs); font-size: var(--fs-xs); font-weight: 500; line-height: 1.3; white-space: nowrap; vertical-align: 1px;
   color: var(--muted); background: var(--track); }
 .pill.ok-pill, .job-state.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
 .pill.bad-pill, .job-state.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
@@ -521,9 +522,10 @@ table.rows { width: 100%; border-collapse: collapse; }
 .rows th.num { text-align: right; }
 .rows td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--rule); vertical-align: middle; }
 .rows tr:first-child td { border-top: none; }
-.rows tbody tr:hover td, .rows > tr:hover td { background: color-mix(in srgb, var(--track) 55%, transparent); }
-.rows tr.missing td { background: color-mix(in srgb, var(--q-missing) 7%, transparent); }
-.rows tr.missing:hover td { background: color-mix(in srgb, var(--q-missing) 11%, transparent); }
+/* a row's tint on the row, not its cells: whole also where the row is a block (narrow tables, below) */
+.rows tbody tr:hover { background: color-mix(in srgb, var(--track) 55%, transparent); }
+.rows tr.missing { background: color-mix(in srgb, var(--q-missing) 7%, transparent); }
+.rows tr.missing:hover { background: color-mix(in srgb, var(--q-missing) 11%, transparent); }
 .rows tr.same td { opacity: 0.55; }  /* a recording's second entry in a list */
 /* song names link to their source in ink, blue under the pointer: a page of blue links reads as noise */
 table.songs td a:not(.pill, .chip), table.missing td a:not(.pill, .chip), .rows td.lead-cell > a { color: var(--text); }
@@ -568,44 +570,42 @@ dialog#song-panel { width: min(40rem, calc(100vw - 2rem)); }
 [data-lists] .card-head input[type="search"] { width: min(100%, 18rem); }
 .file { color: var(--muted); font-size: var(--fs-sm); max-width: 28rem; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
-/* a list's file column gives way first: cut to one line (its narrowest a letter, break-all), gone in a narrower
-   table (below) */
-td.file-cell .file { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; white-space: normal;
-  word-break: break-all; }
-td.file-cell { min-width: 8rem; }
-td.file-cell > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* a short artist or title (song_cells) on one line where the table has the room for it (its panel: below) */
-@container rows (min-width: 84rem) { td.short { white-space: nowrap; } }
-/* a song's quality, then the offers for a better copy (wrapping under it in a narrow column) */
+/* a list's file column gives way first: its name or note cut to one line (its narrowest a letter), the column gone
+   in a narrower table (below) */
+td.file-cell > * { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+  white-space: normal; word-break: break-all; }
+/* a song's quality with its mark, then the offers for a better copy, wrapping where the column is narrow */
 .quality-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; }
 
-/* a panel with a table is a container: the table fits itself to the panel's width, whatever the screen and the
-   sidebar's state. Narrower than 60rem a list's file column goes; narrower than 52rem a song's artist and length go
-   under its title, and .row-blocks tables become blocks (small screens, below) */
+/* Tables fit their panel, not the screen: a panel with a table is a container, so the sidebar's state counts too.
+   Its widths, wide to narrow (set by the columns, not by what is in them):
+   - 64rem: room for a short artist and title on one line each (song_cells: as wide as 30 and 40 letters; at those
+     limits in capitals and a wide font they need about 63rem)
+   - 60rem: a list's file column goes
+   - 52rem: narrow: .hide-narrow cells go, .show-narrow ones show (a song's artist and length under its title),
+     .row-blocks tables become a block per row (small screens, below)
+   - 36rem: a list's songs become blocks too, their own way */
 .card:has(table.rows) { container: rows / inline-size; }
+@container rows (min-width: 64rem) { td.short { white-space: nowrap; } }
 @container rows (max-width: 60rem) { table.list-songs .file-cell { display: none; } }
-@container rows (min-width: 65rem) { table.list-songs .quality-line { flex-wrap: nowrap; } }  /* (room for it) */
 @container rows (max-width: 52rem) {
-  .song-artist, .song-length, table.rows .hide-narrow { display: none; }
-  .song-meta { display: block; }
+  table.rows :is(th, td).hide-narrow { display: none; }
+  table.rows .show-narrow { display: block; }
 }
-/* a list's songs narrower than 36rem: a block each, its number, the song with its quality under it, its buttons */
+/* a list's songs as blocks: the number, the song with its quality under it, its buttons; the rows share their
+   columns (subgrid), so numbers and buttons line up however long the list */
 @container rows (max-width: 36rem) {
-  table.list-songs, table.list-songs tbody { display: block; }
+  table.list-songs { display: block; }
   table.list-songs thead { display: none; }
-  table.list-songs tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0.3rem 0.6rem;
+  table.list-songs tbody { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.6rem; }
+  table.list-songs tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; row-gap: 0.3rem;
     padding: 0.6rem 0.25rem; border-top: 1px solid var(--rule); }
   table.list-songs tr:first-child { border-top: none; }
-  table.list-songs td { display: block; padding: 0; border: 0; min-width: 0; }
-  table.list-songs :is(.song-artist, .song-length, .file-cell) { display: none; }
-  table.list-songs td.num { grid-area: 1 / 1 / span 2; min-width: 1.4rem; }
-  table.list-songs td:nth-child(3) { grid-area: 1 / 2; }
-  table.list-songs td.quality-cell { grid-area: 2 / 2; }
+  table.list-songs td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  table.list-songs td.num { grid-area: 1 / 1 / span 2; }
+  table.list-songs td.quality-cell { grid-area: 2 / 2; }  /* (the song takes the place left in the first row) */
   table.list-songs td.row-action { grid-area: 1 / 3 / span 2; width: auto; }
-  table.list-songs td[colspan] { grid-column: 1 / -1; }
-  table.list-songs.rows tr:is(.missing, :hover) > td { background: none; }
-  table.list-songs tr { border-radius: var(--radius-sm); }
-  table.list-songs tr.missing { background: color-mix(in srgb, var(--q-missing) 7%, transparent); }
+  table.list-songs td[colspan] { grid-column: 1 / -1; }  /* (no song matches, more to load) */
 }
 table.lists { table-layout: fixed; }
 table.lists col.c-num { width: 5.5rem; }
@@ -806,7 +806,7 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .control input.half { width: min(100%, 11.6rem); }
 .control > code, .control > span > code { overflow-wrap: anywhere; }
 .control > .muted.small { white-space: nowrap; }
-.control > .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }  /* (a long note) */
+.control > .pill { white-space: normal; }  /* (a long note) */
 .field-group { margin: 1.4rem 0 -0.35rem; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
 .section-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
 /* the offer of the service account (_service_offer.html) */
@@ -843,7 +843,7 @@ ol.steps form { margin-top: 0.5rem; }
 .omni button { height: calc(var(--h) - 8px); }
 .omni-hint { flex-basis: 100%; margin: -0.15rem 0 0 0.2rem; font-size: var(--fs-sm); color: var(--muted); }
 .pl-jump { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.pl-jump a { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: var(--h-sm); padding: 0 0.8rem;
+.pl-jump a { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: var(--h-sm); padding: 0 0.8rem;
   font-size: var(--fs-sm); font-weight: 500; color: var(--muted); background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-sm); transition: color 0.15s, border-color 0.15s, background 0.15s; }
 .pl-jump a:hover { color: var(--text); text-decoration: none; }
@@ -920,11 +920,11 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
   .pl-tools > .seg { flex: 1 1 100%; }
   .pl-tools > .seg label { flex: 1; }
   /* the jump marks in one row, filling it; more than fit scroll sideways (sources.html keeps the current one in
-     view), the padding leaves room for the focus ring */
-  .pl-jump { flex-basis: calc(100% + 8px); flex-wrap: nowrap; min-width: 0; margin: -4px; padding: 4px; overflow-x: auto;
-    scrollbar-width: none; }
+     view), their focus ring inside them */
+  .pl-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .pl-jump::-webkit-scrollbar { display: none; }
   .pl-jump a { flex: 1 0 auto; padding: 0 0.65rem; }
+  .pl-jump a:focus-visible { outline-offset: -2px; }
   .pl-jump .icon { display: none; }
   /* a source's name with Account beside it on top, how it stands under them, then the filter */
   .pl-head > button { order: 1; margin-left: auto; }
@@ -934,11 +934,10 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
   .pl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 }
 
-/* missing: what was tried */
-table.missing td.tried { min-width: 18rem; }
-/* a wide screen: fixed columns (the head's), each row two lines high (two badges, the search line), its lists on
-   one line; below 1400px without the lists (the song panel has them) */
-@media (min-width: 1200px) {
+/* missing: what was tried. As a table: fixed columns (the head's), each row two lines high (two badges, the search
+   line), its lists on one line where it is wide enough (else the song panel has them); as blocks (narrow) what was
+   tried and a row's buttons wrap */
+@container rows (width > 52rem) {
   table.missing { table-layout: fixed; }
   table.missing th:nth-child(1) { width: 16%; }
   table.missing th:nth-child(3) { width: 4rem; }
@@ -947,13 +946,17 @@ table.missing td.tried { min-width: 18rem; }
   table.missing th:nth-child(6) { width: 2.75rem; }
   table.missing td { overflow-wrap: anywhere; }
   table.missing td.short { white-space: normal; }
-  table.missing td.tried { min-width: 0; }
   table.missing td.lists-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tried-box { display: flex; flex-direction: column; justify-content: center; min-height: 3.1rem; }
   .tried .chips { overflow: hidden; }
 }
-@media (max-width: 1399px) {
-  table.missing :is(th, td):nth-child(4) { display: none; }
+@container rows (max-width: 67rem) { table.missing .lists-cell { display: none; } }
+@container rows (max-width: 52rem) {
+  table.missing .tried-line { white-space: normal; }
+  table.missing .chips { flex-wrap: wrap; }
+  table.missing .chips .pill { white-space: normal; }
+  td.row-actions { white-space: normal; }
+  td.row-actions > * { margin-block: 0.15rem; }
 }
 .tried .chips { display: flex; flex-wrap: nowrap; gap: 0.25rem; margin-bottom: 0.2rem; }  /* one line: two at most */
 .tried .chips .pill { white-space: nowrap; }
@@ -1291,35 +1294,21 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 .record-summary { margin: 0.6rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.15rem; }
 .record-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
 .record-actions button { display: inline-flex; align-items: center; gap: 0.35rem; }
-.recorders .rename { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
-.recorders .rename input { width: min(13rem, 40vw); }
+.recorders .rename { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.5rem; margin: 0; }
+.recorders .rename input { width: 13rem; max-width: 100%; }
 .connect-recorder h1 { display: flex; align-items: center; gap: 0.5rem; }
 .connect-recorder ul { margin: 0.75rem 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
 
 /* ------------------------------------------------------------------ small screens */
-/* what was tried and a row's buttons wrap before the Missing tables outgrow their card */
-@media (max-width: 960px) {
-  table.missing td.tried { min-width: 10rem; }
-  .tried-line { white-space: normal; }
-  .tried .chips { flex-wrap: wrap; }
-  .tried .chips .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }
-  td.row-actions { white-space: normal; }
-  td.row-actions > * { margin-block: 0.15rem; }
-}
 @media (max-width: 720px) {
   /* a page's actions: a choice of list fills its row; a segmented control is never wider than the screen */
   .page-head > .actions > form:has(> select) { display: flex; flex-wrap: wrap; gap: 0.4rem; flex: 1 1 12rem; min-width: 0; }
   .page-head > .actions > form > select { flex: 1 1 9rem; min-width: 0; max-width: none; }
   :is(.seg, .segmented, .tabs) { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   [data-lists] .card-head input[type="search"] { width: 100%; }
-  .discogs-check select { flex: 1 1 14rem; max-width: none; }
+  .discogs-check select { flex: 1 1 14rem; min-width: 0; max-width: none; }
   .field { grid-template-columns: minmax(0, 1fr); }
   :root { --pad-y: 0.9rem; --pad-x: 1rem; }  /* (every panel: cards, jobs, the key figures, the graph and the ring) */
-  .hide-narrow { display: none; }
-  .show-narrow { display: block; }
-  .recorders .rename { flex-wrap: wrap; gap: 0.15rem 0.5rem; }
-  .recorders .rename input { width: 100%; min-width: 6rem; }
-  .recorders td:last-child button { padding: 0.32rem 0.55rem; }
   .growth-panels > .graph-bar { position: static; margin-bottom: 0.6rem; }
   .growth-panels .headline { padding-right: 0; }
   .growth-panels.graphs-wait { min-height: 29.1rem; }
@@ -1331,8 +1320,6 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 }
 @media (max-width: 380px) {
   .rows th, .rows td { padding-left: 0.35rem; padding-right: 0.35rem; }
-  .recorders td:last-child button { padding: 0; border: 0; background: none; }
-  .recorders .rename input { min-width: 5rem; }
   .kpi .value { font-size: var(--fs-xl); }
   .headline .figure { font-size: var(--fs-2xl); }
   .growth .plot { height: 180px; padding-left: 3rem; }
@@ -1536,7 +1523,7 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
     color: var(--muted); }
 
   .rows td, .rows th { padding-left: 0.35rem; padding-right: 0.35rem; }
-  .pill { height: auto; min-height: 1.25rem; padding-block: 0.15rem; white-space: normal; line-height: 1.3; }
+  .pill { white-space: normal; }
 }
 /* .row-blocks tables in a panel narrower than 52rem: a block per row, cells wrapping */
 @container rows (max-width: 52rem) {
@@ -1545,17 +1532,16 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   table.row-blocks tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.6rem 0.2rem;
     border-top: 1px solid var(--rule); }
   table.row-blocks tr:first-child { border-top: none; }
-  table.row-blocks td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.row-blocks td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
   table.row-blocks td.lead-cell { flex: 1 1 100%; order: -1; font-weight: 500; }
   table.row-blocks td.row-action { margin-left: auto; width: auto; }
   table.buy td.offers { flex: 1 1 14rem; }  /* Buy: the offers on a line of their own, the upload button at its end */
   table.row-blocks .facts { font-size: var(--fs-xs); }
-  table.row-blocks td.hide-narrow { display: none; }
   table.row-blocks td[data-label] { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fs-sm); }
   table.row-blocks td[data-label]::before { content: attr(data-label); color: var(--muted); order: 2; }
   table.missing.row-blocks td:nth-child(2), table.songs.row-blocks td:nth-child(2) { flex: 1 1 100%; order: -1; }
-  table.missing.row-blocks td.tried { min-width: 0; flex: 1 1 auto; }
-  .rows.row-blocks tbody tr:hover > td { background: none; }  /* (a tint per cell would be patchy) */
+  table.missing.row-blocks td.tried { flex: 1 1 auto; }
+  table.lyrics td:last-child { margin-left: auto; }  /* (its badge at the end, lined up) */
 }
 /* an Unreleased list's page: a song's handle, edit and remove; its order dragged by the handle */
 .song-actions .icon-button { padding: 0.25rem; }
@@ -1600,32 +1586,23 @@ tr.dragging .drag-handle { cursor: grabbing; color: var(--accent); }
 .person-text { min-width: 0; }
 .person-name { font-weight: 500; }
 .person .end { align-self: center; }
-table.users .toggle-chips { flex-wrap: nowrap; }
 table.users td { padding-top: 0.6rem; padding-bottom: 0.6rem; }
 table.users button { height: var(--h-sm); padding: 0 0.7rem; font-size: var(--fs-sm); }
 table.users td.row-action { text-align: right; }
 table.users tr.group-row th { padding: 1.2rem 0.5rem 0.4rem; font-size: var(--fs-sm); color: var(--text); white-space: normal; }
 table.users tr.group-row th .muted { margin-left: 0.4rem; font-weight: 400; }
-table.users tr.group-row:hover th { background: none; }
+table.users tr.group-row:hover { background: none; }
 table.users tr.gone-row td { color: var(--muted); }
 table.users tr.gone-row .avatar { color: var(--muted); background: var(--track); }
 .new-users { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1.5rem; }
 .new-users h2 { margin: 0 0 0.15rem; }
 .new-users p { margin: 0; }
 .users .narrow-word { display: none; }
-@container rows (max-width: 60rem) {  /* a block per person (as .row-blocks), a little sooner: the rights side by side */
-  table.users, table.users tbody { display: block; }
-  table.users thead { display: none; }
-  table.users tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 0.6rem; padding: 0.6rem 0.2rem;
-    border-top: 1px solid var(--rule); }
-  table.users tr:first-child { border-top: none; }
-  table.users td { display: block; padding: 0; border: 0; min-width: 0; }
-  table.users td.lead-cell { flex: 1 1 100%; order: -1; font-weight: 500; }
-  table.users td.row-action { margin-left: auto; width: auto; }
-  table.users .hide-narrow { display: none; }
-  table.users tbody tr:hover > td { background: none; }
-  table.users .toggle-chips { flex-wrap: wrap; }
+@container rows (max-width: 52rem) {  /* a block per person (.row-blocks): name and badges, then role and rights */
   .users .narrow-word { display: inline; }
+  .person { min-width: 0; }
+  table.users td { padding: 0; }
+  table.users tr { gap: 0.55rem 0.6rem; }
   table.users tr.group-row { display: block; padding-bottom: 0.2rem; }
   table.users tr.group-row th { display: block; padding: 0.6rem 0 0; }
   table.users tr.group-row + tr { border-top: none; }
@@ -1738,7 +1715,7 @@ label.check input { flex: none; }
   .side-inner { padding: 1rem; }
   .side-nav { margin-inline: -1rem; }
   .side-nav a, .side-group { padding-inline: 1.6rem; }
-  .side-nav a:is([href="/"], [href="/playlists"], [href="/library"], [href="/review"]) { display: none; }  /* (in the tab bar) */
+  .side-nav [data-tab] { display: none; }  /* (in the tab bar) */
   .user-menu[popover] { inset: auto 1rem calc(5rem + env(safe-area-inset-bottom)) 1rem; }
 }
 

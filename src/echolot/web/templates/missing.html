@@ -30,7 +30,7 @@
 </div>
 <section class="card">
   <table class="rows missing row-blocks">
-    <thead><tr>{{ song_heads() }}<th class="hide-narrow" title="The lists with the song, and its place in each">Lists</th><th>What was tried</th>{% if upload %}<th></th>{% endif %}</tr></thead>
+    <thead><tr>{{ song_heads() }}<th class="hide-narrow lists-cell" title="The lists with the song, and its place in each">Lists</th><th>What was tried</th>{% if upload %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for s in songs %}
     <tr data-song="{{ s.key }}">
