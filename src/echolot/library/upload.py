@@ -630,10 +630,10 @@ def import_files(
         if n in (close or {}):
             out += _file_close(con, paths, _Run(paths, vault, data), f, song, close[n], source, n in remove)
             continue
-        close = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
-        want, fake, have = Want.of(song), f.tier == "fake", None if close else song["file"]
+        covered = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
+        want, fake, have = Want.of(song), f.tier == "fake", None if covered else song["file"]
         if not have:
-            _link(con, key, want, f.seconds if close else 0)  # this file whatever its length
+            _link(con, key, want, f.seconds if covered else 0)  # this file whatever its length
         kind = (origins or {}).get(n, "")
         what, why = (review or {}).get(n, ("", ""))
         info = {
@@ -652,15 +652,15 @@ def import_files(
             if kind:
                 origin.note(con, key, dest.relative_to(paths.tracks).as_posix(), kind)
         if not have and action in ("new", "upgrade", "duplicate"):
-            _link(con, key, want, f.seconds if close else 0)
+            _link(con, key, want, f.seconds if covered else 0)
         elif have and dest and action == "upgrade":  # linked to its new copy, whatever that copy's length
             e = next((x for x in catalog.Catalog.from_db(con).entries if paths.tracks / x.path == dest), None)
             if e is not None:
                 link = json.dumps([e.path.partition("/")[0], e.title, round(e.duration)])
                 with con:
                     con.execute("UPDATE songs SET link = ? WHERE key = ?", (link, key))
-        if close and n in remove and dest and action in ("new", "upgrade"):
-            out.append(_remove_close(con, paths, key, close))
+        if covered and n in remove and dest and action in ("new", "upgrade"):
+            out.append(_remove_close(con, paths, key, covered))
         where = dest.relative_to(paths.tracks).as_posix() if dest else ""
         label = {"new": "filed as", "upgrade": "replaced the copy:", "duplicate": "the library has a better copy:"}
         line = f"{want.artist} – {want.title}: {label.get(action, action)} {where}".strip()

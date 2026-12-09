@@ -537,3 +537,34 @@ def test_an_uploaded_json_is_no_record_of_the_batch(settings: Settings) -> None:
     (d / "02.json").write_text('{"n": 2, "name": "y", "path": "/etc/hostname"}')
     found = upload.files(paths, batch)
     assert [f.n for f in found] == [2] and found[0].path is None
+
+
+def test_each_file_of_a_batch_keeps_its_own_close_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A close match chosen for a later file of the batch stays one, after a song covered by a close match too."""
+    import io
+
+    from echolot.settings import vault
+
+    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    paths = Paths(tmp_path / "music")
+    paths.create()
+    db.init(tmp_path / "data" / "echolot.db")
+    con = db.connect(tmp_path / "data" / "echolot.db")
+    remix = paths.tracks / "Artist A" / "Artist A - One (Remix).mp3"
+    remix.parent.mkdir(parents=True)
+    remix.write_bytes(b"not really audio")
+    covered = ("Artist A/Artist A - One (Remix).mp3", '["Artist A", "One (Remix)", 1]')
+    sql = "INSERT INTO songs (key, service, artist, title, length) VALUES (?, 'spotify', ?, ?, 1)"
+    with con:
+        con.execute(sql, ("spotify:one", "Artist A", "One"))
+        con.execute(sql, ("spotify:two", "Artist B", "Two"))
+        con.execute("UPDATE songs SET file = ?, close_match = 1, link = ? WHERE key = 'spotify:one'", covered)
+    batch = upload.start(paths)
+    for name in ("a.flac", "b.flac"):
+        upload.add(paths, batch, name, io.BytesIO((AUDIO / "silence.flac").read_bytes()))
+    chosen = {1: "spotify:one", 2: "spotify:two"}
+    v = vault.Vault.from_env(tmp_path / "data", {})
+    upload.import_files(con, paths, v, batch, chosen, close={2: ("Artist B", "Two (Live Version)")})
+    row = con.execute("SELECT file, close_match FROM songs WHERE key = 'spotify:two'").fetchone()
+    assert tuple(row) == ("Artist B/Artist B - Two (Live Version).flac", 1)
+    con.close()
