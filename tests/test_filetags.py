@@ -273,7 +273,8 @@ def test_a_files_own_tags_follow_it(env) -> None:
 
 def test_the_job_saves_the_files_from_before_then_follows_the_setting(bare_settings: Settings) -> None:
     """A library from before (Keep): the job saves every file's tags and changes none; switched to Clean, it
-    cleans the files Echolot tags; back on Keep, it puts all back. Nothing waits after a run (upkeep: due)."""
+    cleans the files Echolot tags; back on Keep, it puts all back, also in a file that names another song since.
+    Nothing waits after a run (upkeep: due), a file is noted as cleaned only once it is."""
     settings = bare_settings
     tracks = settings.library_dir
     p = tracks / f"{REL}.flac"
@@ -302,5 +303,15 @@ def test_the_job_saves_the_files_from_before_then_follows_the_setting(bare_setti
     assert "PMEDIA" not in tagging.read(p)["text"]
     with con:
         options.update(con, options.Files, tags="keep")
+    assert run() == "1 put back" and not filetags.due(con) and theirs(p) == before
+    with con:
+        options.update(con, options.Files, tags="clean")
+    assert run() == "1 cleaned"
+    with con:  # (the song now has another name: a file naming another song is not Echolot's to clean)
+        con.execute("UPDATE songs SET title = 'Zebrastreifen'")
+        options.update(con, options.Files, tags="keep")
+    tags = tagging.for_file(con, f"{REL}.flac", p)  # (another job's look that writes nothing)
+    assert originals.state(con, f"{REL}.flac")["mode"] == "clean" and filetags.due(con)  # (noted once it is so)
+    assert tags.mode == "keep" and tagging.conflict(tagging.read(p)["title"], tags.title)
     assert run() == "1 put back" and not filetags.due(con) and theirs(p) == before
     con.close()

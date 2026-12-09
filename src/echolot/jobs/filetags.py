@@ -2,7 +2,8 @@
 them saved as it comes), then gives the files the File tags setting (options.Files.tags): cleans them, resets
 them or, back on Keep, puts back what was taken. Also the files whose album facts changed (a file of their album
 came or went: originals.agrees). Upkeep starts it while files wait (due). Files Echolot doesn't tag (unreleased
-songs', files no song has) are not cleaned, nor are those whose tags name another song (tagging.conflict)."""
+songs', files no song has) are not cleaned, nor are those whose tags name another song (tagging.conflict): they
+get back what cleaning took before."""
 
 import logging
 import sqlite3
@@ -70,10 +71,10 @@ def _summary(counts: Counter[str], run: "Run") -> str:
     return ", ".join(parts + ([f"{run.left} left"] if run.left else [])) or "no file changes"
 
 
-def _done(con: sqlite3.Connection, rel: str) -> None:
+def _done(con: sqlite3.Connection, rel: str, album: str = "") -> None:
     """A file the setting has nothing to do in (or failed in): noted as it, not tried again."""
     setting = options.get(con, options.Files).tags
-    originals.note(con, rel, "", "" if setting == "keep" else setting, False)
+    originals.note(con, rel, album, "" if setting == "keep" else setting, False)
 
 
 def _one(run: "Run", con: sqlite3.Connection, rel: str) -> str:
@@ -82,15 +83,17 @@ def _one(run: "Run", con: sqlite3.Connection, rel: str) -> str:
         _done(con, rel)
         return "skipped"
     with filing.LOCK:
-        tags = tagging.for_file(con, rel, path)  # (notes how it is cleaned now)
+        tags = tagging.for_file(con, rel, path)  # (noted as cleaned once it is: differs, write)
         if tags is None:  # not Echolot's to tag (any more): only what cleaning took comes back
             row, snap = originals.state(con, rel), originals.load(con, rel)
             back = bool(row and row["mode"] and snap and tagging.restore(path, snap))
             _done(con, rel)
             return "put back" if back else "unchanged"
         now = tagging.read(path)
-        if not now["download"] and tagging.conflict(now["title"], tags.title):
-            return "left alone"  # (names another song: as normalize leaves it)
+        if not now["download"] and tagging.conflict(now["title"], tags.title):  # (names another song: as normalize)
+            back = bool(tags.original and tagging.restore(path, tags.original))  # (cleaned before it did)
+            _done(con, rel, originals.state(con, rel)["album"])
+            return "put back" if back else "left alone"
         if not tagging.differs(path, tags):
             return "unchanged"
         tagging.write(path, tags)

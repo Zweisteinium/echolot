@@ -80,6 +80,7 @@ class Tags:
     album_facts: bool = False  # the file's album facts are its album's (originals.agrees): cleaning keeps them
     page: str = ""  # the song's page, for an empty comment (cleaning)
     original: dict | None = None  # the file's own tags, put back first (it was cleaned before: originals.put_back)
+    noting: Callable[[], None] | None = field(default=None, compare=False, repr=False)  # once the file is so (_plan)
 
     @property
     def artist(self) -> str:
@@ -191,8 +192,9 @@ def for_file(con: sqlite3.Connection, rel: str, path: Path, key: str = "", note:
 
 def _plan(con: sqlite3.Connection, rel: str, path: Path, tags: Tags, link: str, note: bool) -> None:
     """What writing the tags cleans (the File tags setting), in a file whose own tags are saved, noted beside them
-    (originals.note: the album it is in, how it is cleaned; a file cleaned before has its own tags put back first,
-    so a change of the setting or of its album's facts applies, Keep brings them back)."""
+    (originals.note: the album it is in at once, how it is cleaned once the file is so: written, or nothing to
+    write; a file cleaned before has its own tags put back first, so a change of the setting or of its album's
+    facts applies, Keep brings them back)."""
     row = originals.state(con, rel)
     if row is None:
         return
@@ -208,8 +210,8 @@ def _plan(con: sqlite3.Connection, rel: str, path: Path, tags: Tags, link: str, 
         return
     tags.mode, tags.page = setting, link
     tags.album_facts = bool(mode) and originals.agrees(con, album)
-    if note:
-        originals.note(con, rel, album, mode, tags.album_facts)
+    if note:  # (not before: a write that fails or is left out leaves the file as it was)
+        tags.noting = lambda: originals.note(con, rel, album, mode, tags.album_facts)
 
 
 def facts(song: sqlite3.Row, own: sqlite3.Row | None = None) -> dict[str, str]:
@@ -378,7 +380,15 @@ def _values(t: Any) -> list[Any]:
 
 
 def differs(path: Path, tags: Tags) -> list[str]:
-    """The fields that writing these tags would change (empty: nothing to do)."""
+    """The fields that writing these tags would change (empty: nothing to do, the file is as the File tags
+    setting has it: noted, tags.noting)."""
+    fields = _differs(path, tags)
+    if not fields and tags.noting:
+        tags.noting()
+    return fields
+
+
+def _differs(path: Path, tags: Tags) -> list[str]:
     now = read(path)
     album = tags.album if tags.album is not None else now["album"]
     wanted = {"artists": tags.artists, "albumartist": tags.albumartist, "title": tags.title, "album": album}
@@ -416,6 +426,8 @@ def write(path: Path, tags: Tags) -> None:
         m.add_tags()
     _apply(m.tags, _kind(m.tags), tags)
     m.save()
+    if tags.noting:
+        tags.noting()
 
 
 def restore(path: Path, snap: dict[str, Any]) -> list[str]:
