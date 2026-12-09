@@ -57,11 +57,11 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="keep_hires" value="1" {% if files.keep_hires %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Keep hi-res as it is</label></div>
     </div>
     <div class="field">
-      <div class="label">Covers<span class="hint">The cover and album name of the release on your lists, as Spotify shows it there. Off: the song's original release, often its first single. A compilation always gets the original.</span></div>
+      <div class="label">Covers<span class="hint">The cover and album name your lists show on Spotify. Off: the song's original release, often its first single. Compilations always get the original.</span></div>
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="covers_as_listed" value="1" {% if files.covers_as_listed %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>As on your lists</label></div>
     </div>
     <div class="field">
-      <div class="label" id="tags-label">File tags<span class="hint">What players show beside Echolot's names, cover and lyrics. Each file's own tags are saved as they came, so every choice can be undone.</span></div>
+      <div class="label" id="tags-label">File tags<span class="hint">What players show besides Echolot's names, cover and lyrics. Each file's original tags are kept, so every choice can be undone.</span></div>
       <div class="control tags-modes">
         <span class="seg" role="radiogroup" aria-labelledby="tags-label" data-was="{{ files.tags }}">
           <label><input type="radio" name="tags" value="keep" {% if files.tags == 'keep' %}checked{% endif %}> Keep all</label>
@@ -85,7 +85,7 @@
   <div class="section-head"><h2>Downloads</h2></div>
   <div class="fields">
     <div class="field">
-      <label for="export-cpu">CPU share<span class="hint">The most of the machine a download's encoding takes, counting what everything else uses. It always runs at the lowest priority.</span></label>
+      <label for="export-cpu">CPU share<span class="hint">The most of the CPU a download's encoding may use, counting everything else. It runs at the lowest priority.</span></label>
       <div class="control"><input id="export-cpu" type="number" name="export_cpu" value="{{ downloads.cpu }}" min="10" max="100" class="short"> <span class="muted small">%</span></div>
     </div>
     <div class="field">
@@ -93,7 +93,7 @@
       <div class="control"><input id="export-keep" type="number" name="export_keep_days" value="{{ downloads.keep_days }}" min="1" max="90" class="short"> <span class="muted small">days</span></div>
     </div>
     <div class="field">
-      <div class="label">Links<span class="hint">A download can get a link that works without login, for as many days as its maker sets.</span></div>
+      <div class="label">Links<span class="hint">A download can get a link that needs no login, for the days its maker sets.</span></div>
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="export_links" value="1" {% if downloads.links %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Allowed</label></div>
     </div>
   </div>
@@ -124,7 +124,7 @@
       <div class="control"><input id="navidrome_url" type="url" name="navidrome_url" value="{{ navidrome.url }}" placeholder="{{ navidrome_env or 'http://192.168.1.10:4533' }}" {% if not navidrome_env %}required{% endif %}></div>
     </div>
     <div class="field">
-      <label for="service_user">Service account<span class="hint">A Navidrome admin. Echolot reads the users with it and sets who owns each playlist. An empty password keeps the saved one.</span></label>
+      <label for="service_user">Service account<span class="hint">A Navidrome admin, to read the users and set who owns each playlist. An empty password keeps the saved one.</span></label>
       <div class="control">
         <input id="service_user" type="text" name="service_user" value="{{ navidrome.service_user }}" class="half" autocomplete="off" aria-label="Service account name">
         <input type="password" name="service_password" class="half" placeholder="Password" autocomplete="new-password" aria-label="Service account password">
@@ -154,7 +154,7 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="enabled" value="1" {% if discogs.enabled %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>On</label></div>
     </div>
     <div class="field">
-      <label for="discogs_token">Token<span class="hint">A personal access token from discogs.com, Settings, Developers. Stored encrypted.</span></label>
+      <label for="discogs_token">Token<span class="hint">A personal access token from discogs.com › Settings › Developers. Stored encrypted.</span></label>
       <div class="control">
         <input id="discogs_token" type="password" name="token" placeholder="{{ 'Saved, empty keeps it' if discogs_token else 'Token' }}" autocomplete="off" data-bwignore data-1p-ignore data-lpignore="true" aria-label="Discogs token">
         {% if discogs_token %}<span class="pill ok-pill">{{ discogs.user or 'Saved' }}</span>{% endif %}

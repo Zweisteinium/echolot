@@ -252,7 +252,13 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .card > :is(h2, h3):first-child { display: flex; align-items: center; gap: 0.4rem; min-height: var(--h); margin-bottom: 0.6rem; }
 .card > p:last-child { margin-bottom: 0; }
 /* explanations: no single word left on the last line */
-p.lead, .card > p.muted, .card > p.small, .section-head + p { text-wrap: pretty; }
+/* line breaks: never a word or two alone on a last line. Short texts wrap in even lines, and on wider screens break
+   where a sentence ends (base.html makes each sentence of them a .s, kept whole while it fits a line). Other text,
+   like names in tables: pretty, where the browser has it */
+body { text-wrap: pretty; }
+p, dd, dt, .hint, .lead, .sub, .muted, .pill, .how-body { text-wrap: balance; }
+@media (min-width: 721px) { .s { display: inline-block; } }
+@media (max-width: 720px) { .how-body, .job-about dd { text-wrap: pretty; } }  /* (long on a phone: more lines than balance takes) */
 h1, h2, h3 { text-wrap: balance; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; flex-wrap: wrap;
   margin-bottom: 0.6rem; min-height: var(--h); }
@@ -835,7 +841,7 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 /* a setting: its words at a reading measure (up to about 75 characters a line) beside its control, which keeps
    room for a full input (24rem); one column when the panel has no room for both */
 .fields { container: fields / inline-size; display: grid; gap: 1.1rem; margin-top: 1.1rem; }
-.field { display: grid; grid-template-columns: minmax(15rem, 34rem) minmax(24rem, 1fr); gap: 0.4rem 2.5rem; align-items: start; }
+.field { display: grid; grid-template-columns: minmax(15rem, 38rem) minmax(24rem, 1fr); gap: 0.4rem 2.5rem; align-items: start; }
 @container fields (max-width: 42rem) { .field { grid-template-columns: minmax(0, 1fr); } }
 .field > label, .field > .label { padding-top: 0.45rem; font-weight: 500; line-height: 1.4; }
 .hint { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; margin-top: 0.15rem; line-height: 1.45; }
@@ -1532,7 +1538,7 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
 .how[open] > summary::after { transform: rotate(-135deg); margin: 0.2rem 0 0; }
 .how:not([open]) + .how-body { display: none; }
 .how-body { flex-basis: 100%; margin-top: 0.25rem; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); background: var(--track);
-  color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; text-wrap: pretty; }
+  color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 
 /* small screens: tighter job cards; .row-blocks tables become blocks */
 @media (max-width: 720px) {

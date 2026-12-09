@@ -260,6 +260,34 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && document.documentElement.classList.contains("nav-open")) sheet(false);
     });
+    // short texts break where a sentence ends (or at a ·), not before a last word or two: each sentence becomes a
+    // unit that wraps within only when it is longer than the line (style.css .s). Again after every swap: a morph
+    // puts the plain text back
+    const SENTENCES = ".hint, .lead, p.muted, div.muted, p.small, dd, dt, .sub, .how-body, .job-about > p";
+    const BREAK = /(?<=[.!?…][”"’)]?)\s+(?=[A-Z0-9“"‘(À-Ž])|(?<=\s·)\s+/;
+    function sentences() {
+      for (const el of document.querySelectorAll(SENTENCES)) {
+        if (el.querySelector(":scope > .s") || !getComputedStyle(el).display.startsWith("block")) continue;
+        const parts = [[]];
+        for (const node of [...el.childNodes]) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            const pieces = node.textContent.split(BREAK);
+            pieces.forEach((text, i) => { if (i) parts.push([]); if (text) parts.at(-1).push(document.createTextNode(text)); });
+          } else if (node.nodeType === Node.ELEMENT_NODE && getComputedStyle(node).display.startsWith("inline")) parts.at(-1).push(node);
+          else if (node.nodeType === Node.ELEMENT_NODE) { parts.length = 0; break; }  // a block inside: left alone
+        }
+        const units = parts.filter((nodes) => nodes.some((n) => n.textContent.trim() || n.nodeType === Node.ELEMENT_NODE));
+        if (units.length < 2) continue;
+        el.replaceChildren(...units.flatMap((nodes, i) => {
+          const unit = document.createElement("span");
+          unit.className = "s";
+          unit.append(...nodes);
+          return i ? [" ", unit] : [unit];
+        }));
+      }
+    }
+    document.addEventListener("DOMContentLoaded", sentences);
+    document.addEventListener("htmx:afterSwap", sentences);
     document.addEventListener("DOMContentLoaded", () => {
       Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) =>
         !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
