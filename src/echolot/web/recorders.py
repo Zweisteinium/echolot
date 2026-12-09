@@ -96,22 +96,33 @@ def device_disconnect(request: Request, con: DB, recorder_id: int) -> RedirectRe
 
 @router.get("/recordings/new", response_class=HTMLResponse)
 def record_dialog(request: Request, con: DB) -> HTMLResponse:
-    """The Record dialog for one Spotify list (?list=) or all of the user's."""
-    return _dialog(request, con, request.query_params.get("list") or None)
+    """The Record dialog for one Spotify list (?list=) or all of the user's (everyone's in the Everyone view)."""
+    key = request.query_params.get("list") or None
+    return _dialog(request, con, key, not key and request.state.user.everyone)
 
 
 @router.post("/recordings/again", response_class=HTMLResponse)
-def record_again(request: Request, con: DB, list_key: Annotated[str, Form(alias="list")] = "") -> HTMLResponse:
+def record_again(
+    request: Request, con: DB, list_key: Annotated[str, Form(alias="list")] = "", lists: Annotated[str, Form()] = ""
+) -> HTMLResponse:
     """Offer the songs of the Record dialog's choice that played as another song lately for recording again
     (Spotify's app at times plays the wrong one); the dialog anew."""
     _list(request, con, list_key or None)
-    songs = recording.played_other(con, request.state.user.id, list_key or None)
+    everyone = _everyone(request, list_key, lists)
+    songs = recording.played_other(con, request.state.user.id, list_key or None, everyone)
     recording.offer_again(con, request.state.user.id, [s["key"] for s in songs])
     n = len(songs)
-    return _dialog(request, con, list_key or None, f"{n} song{'s' if n != 1 else ''} offered for recording again.")
+    note = f"{n} song{'s' if n != 1 else ''} offered for recording again."
+    return _dialog(request, con, list_key or None, everyone, note)
 
 
 NOT_RECORDABLE = "Not one of your lists with songs on Spotify."
+EVERYONE = "everyone"  # the Record dialog's lists=: all lists are everyone's (an admin's, in the Everyone view)
+
+
+def _everyone(request: Request, key: str | None, lists: str) -> bool:
+    """A choice of all lists (no list `key`) covers everyone's: what an admin's dialog said (lists=everyone)."""
+    return not key and lists == EVERYONE and request.state.user.admin
 
 
 def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3.Row | None:
@@ -123,14 +134,15 @@ def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3
     return lst
 
 
-def _dialog(request: Request, con: sqlite3.Connection, key: str | None, note: str = "") -> HTMLResponse:
+def _dialog(request: Request, con: sqlite3.Connection, key: str | None, everyone: bool, note: str = "") -> HTMLResponse:
     user = request.state.user
     lst = _list(request, con, key)
-    (tracks, left_out), played_other = recording.dialog(con, user.id, key)
+    (tracks, left_out), played_other = recording.dialog(con, user.id, key, everyone)
     return page(
         request,
         "_record_dialog.html",
         lst=lst,
+        everyone=everyone,
         choices=recording.choices(tracks),
         left_out=left_out,
         played_other=played_other,
@@ -148,6 +160,7 @@ def record_start(
     recorder: Annotated[int, Form()],
     below: Annotated[str, Form()],
     list_key: Annotated[str, Form(alias="list")] = "",
+    lists: Annotated[str, Form()] = "",
 ) -> Response:
     """A new session, shown on the Library page (or the list's). From the dialog (htmx) without a page load: its
     panel takes the place of the page's, the dialog closes (recording-started), and a failure is a toast while
@@ -161,7 +174,7 @@ def record_start(
         return back("/library", error=NOT_RECORDABLE)
     try:
         old = recording.active(con, recording.device(con, user.id, recorder)["id"])
-        recording.start(con, user.id, recorder, list_key or None, below)
+        recording.start(con, user.id, recorder, list_key or None, below, _everyone(request, list_key, lists))
     except recording.RecordingError as e:
         if htmx:
             raise HTTPException(409, str(e)) from e
@@ -472,7 +485,8 @@ def api_export(request: Request, con: DB, below: str = "lossless") -> Response:
     if key and (lst is None or not recording.recordable(con, [key])):
         raise HTTPException(404, NOT_RECORDABLE)
     try:
-        data = recording.export(con, user.id, user.name, _base(request), key, below)
+        everyone = _everyone(request, key, request.query_params.get("lists", ""))
+        data = recording.export(con, user.id, user.name, _base(request), key, below, everyone)
     except recording.RecordingError as e:
         raise HTTPException(400, str(e)) from e
     name = "echolot-" + "".join(c if c.isalnum() else "-" for c in data["title"].lower()).strip("-")[:60] + ".json"

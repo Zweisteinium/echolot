@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 55
+VERSION = 56
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -410,7 +410,8 @@ CREATE TABLE recordings (           -- recording sessions on a device
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     recorder_id INTEGER NOT NULL REFERENCES recorders(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
-    list_key TEXT,                  -- NULL: all the user's lists
+    list_key TEXT,                  -- NULL: all the user's lists (or everyone's)
+    everyone INTEGER NOT NULL DEFAULT 0,  -- all lists are everyone's (an admin in the Everyone view)
     below TEXT NOT NULL,            -- what it records (recording.BELOW)
     state TEXT NOT NULL,            -- running, paused, done, stopped
     reason TEXT NOT NULL DEFAULT '',  -- paused: by_user, took_over (the user played Spotify)
@@ -701,6 +702,7 @@ MIGRATIONS = {
         "AND songs.length > 0 AND f.duration > 0 AND abs(songs.length - f.duration) > max(10.0, 0.04 * "
         "max(songs.length, f.duration)))"
     ],
+    56: ["ALTER TABLE recordings ADD COLUMN everyone INTEGER NOT NULL DEFAULT 0"],  # an admin records everyone's lists
 }
 
 

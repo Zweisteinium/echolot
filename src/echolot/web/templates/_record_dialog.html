@@ -3,7 +3,8 @@
 {% set nothing = not choices[0].songs %}
 <form method="post" action="/recordings" class="record-form" hx-post="/recordings" hx-disabled-elt="find .dialog-actions .primary">{{ csrf_input }}
   {% if lst %}<input type="hidden" name="list" value="{{ lst.key }}">{% endif %}
-  <h2><span class="record-dot">{{ icon('record', 18) }}</span> Record {{ '“' ~ lst.title ~ '”' if lst else 'all your lists' }}</h2>
+  {% if everyone %}<input type="hidden" name="lists" value="everyone">{% endif %}
+  <h2><span class="record-dot">{{ icon('record', 18) }}</span> Record {{ '“' ~ lst.title ~ '”' if lst else 'everyone\'s lists' if everyone else 'all your lists' }}</h2>
   <p class="muted small">Mitschnitt plays each song in Spotify on your PC and records it, bit-exact, into your library. The worst copies first, each song once.</p>
   {% if nothing %}
   <p class="flash ok">Nothing to record{{ ': ' ~ left_out|join(', ') if left_out }}.</p>
@@ -42,7 +43,7 @@
   <p class="flash">No device yet. <a href="/account#recorders">Connect Mitschnitt</a> on your PC first.</p>
   {% endif %}
   <div class="dialog-actions">
-    {% if not nothing %}<a class="small record-file" data-export="/api/recorder/export?{{ ('list=' ~ lst.key|urlencode ~ '&') if lst }}" href="/api/recorder/export?{{ ('list=' ~ lst.key|urlencode ~ '&') if lst }}below=lossless" title="For Mitschnitt without a connection, with Import queue">{{ icon('download', 15) }} As a file</a>{% endif %}
+    {% if not nothing %}{% set query = ('list=' ~ lst.key|urlencode ~ '&') if lst else 'lists=everyone&' if everyone else '' %}<a class="small record-file" data-export="/api/recorder/export?{{ query }}" href="/api/recorder/export?{{ query }}below=lossless" title="For Mitschnitt without a connection, with Import queue">{{ icon('download', 15) }} As a file</a>{% endif %}
     <button type="button" data-close>Cancel</button>
     <button class="primary"{{ ' disabled' if nothing or not devices }}>Record</button>
   </div>

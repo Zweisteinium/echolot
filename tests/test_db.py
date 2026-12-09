@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V53 = "DROP TABLE tag_originals; "  # schema 53
+V55 = "ALTER TABLE recordings DROP COLUMN everyone; "  # schema 55
+V53 = V55 + "DROP TABLE tag_originals; "  # schema 53 (55 changed data only)
 V52 = V53 + "DROP TABLE exports; "  # schema 52
 V51 = (
     V52 + "DROP TABLE list_held; DROP TABLE list_rules; DROP TABLE list_choices; DROP TABLE song_uploads; "
@@ -274,7 +275,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.execute(f"PRAGMA user_version = {db.VERSION - 1}")  # (55 changes data only)
+    con.executescript(f"{V55} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:
@@ -366,7 +367,7 @@ def test_songs_an_isrc_linked_to_another_edit_are_missing_again(tmp_path: Path) 
         for key in ("long", "same", "again"):
             con.execute(event, (rel, key, f"same recording as {rel} (ISRC X)"))
         con.execute("UPDATE songs SET link = '[\"L\", \"Edit\"]' WHERE key = 'again'")
-    _undo_last_step(con)
+    con.executescript(f"{V55} PRAGMA user_version = 54;")
     con.close()
     db.init(path)
     con = db.connect(path)

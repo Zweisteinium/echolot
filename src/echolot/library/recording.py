@@ -308,10 +308,10 @@ def recordable(con: sqlite3.Connection, list_keys: list[str]) -> set[str]:
     return {r[0] for r in con.execute(sql, list_keys)}
 
 
-def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs:
-    """The songs of a choice (the user's lists, or that one) Spotify plays: its own, and those from elsewhere
-    with a track there (spotify_links: their own source's states do not count). Each recording once (the same
-    song, file or ISRC in several lists), with why it is not to record (None: it is)."""
+def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone: bool = False) -> Songs:
+    """The songs of a choice (the user's lists, everyone's, or that one) Spotify plays: its own, and those from
+    elsewhere with a track there (spotify_links: their own source's states do not count). Each recording once
+    (the same song, file or ISRC in several lists), with why it is not to record (None: it is)."""
     songs = (
         "SELECT s.key, s.artist, s.artists, s.title, s.album, s.length, s.isrc, s.file, s.close_match, "
         f"CASE WHEN {OWN} THEN s.unavailable END AS unavailable, f.quality, a.state, a.detail, a.plays, k.track_id, "
@@ -323,8 +323,12 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs
     if list_key:
         sql, args = f"{songs} WHERE l.key = ? AND {spotify} ORDER BY ls.position", (list_key,)
     else:
-        mine = f"{songs} JOIN sources src ON src.key = l.key WHERE src.user_id = ? AND src.enabled AND {spotify}"
-        sql, args = f"{mine} ORDER BY src.position, ls.position", (user_id,)
+        followed = f"{songs} JOIN sources src ON src.key = l.key WHERE src.enabled AND {spotify}"
+        if everyone:  # (the user's own lists first)
+            sql = f"{followed} ORDER BY src.user_id IS NOT ?, src.user_id, src.position, ls.position"
+        else:
+            sql = f"{followed} AND src.user_id = ? ORDER BY src.position, ls.position"
+        args = (user_id,)
     held, lately = blocks(con), _lately(con, user_id)
     seen: set[str] = set()
     out = []
@@ -339,21 +343,24 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None) -> Songs
     return out
 
 
-def candidates(con: sqlite3.Connection, user_id: int, list_key: str | None = None) -> list[Track]:
-    """The songs to record of the user's lists (or of that one, whoever follows it: the pages decide who may see
-    it), worst first, then in list order, each recording once (_mark: what is left out)."""
-    return survey(con, user_id, list_key)[0]
+def candidates(
+    con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False
+) -> list[Track]:
+    """The songs to record of the user's lists (`everyone`: of everyone's, an admin's choice; or of that one,
+    whoever follows it: the pages decide who may see it), worst first, then in list order, each recording once
+    (_mark: what is left out)."""
+    return survey(con, user_id, list_key, everyone)[0]
 
 
-def survey(con: sqlite3.Connection, user_id: int, list_key: str | None = None) -> Survey:
+def survey(con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False) -> Survey:
     """A choice's songs to record (candidates), and what of it is not, and why (LEFT_OUT: ["41 lossless
     already", "3 Spotify has nothing better of"])."""
-    return _survey(_songs(con, user_id, list_key))
+    return _survey(_songs(con, user_id, list_key, everyone))
 
 
-def dialog(con: sqlite3.Connection, user_id: int, list_key: str | None = None) -> tuple[Survey, list[dict]]:
+def dialog(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone: bool) -> tuple[Survey, list[dict]]:
     """What the Record dialog shows of a choice, read once: survey's, and the songs played_other names."""
-    songs = _songs(con, user_id, list_key)
+    songs = _songs(con, user_id, list_key, everyone)
     return _survey(songs), _played_other(con, user_id, songs)
 
 
@@ -467,9 +474,11 @@ def unblock(con: sqlite3.Connection, key: str) -> bool:
         return con.execute("DELETE FROM spotify_best WHERE song_key = ?", (key,)).rowcount > 0
 
 
-def played_other(con: sqlite3.Connection, user_id: int, list_key: str | None = None) -> list[dict]:
+def played_other(
+    con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False
+) -> list[dict]:
     """The songs of a choice (_songs) left out as played as another song lately: key, artist, title, when."""
-    return _played_other(con, user_id, _songs(con, user_id, list_key))
+    return _played_other(con, user_id, _songs(con, user_id, list_key, everyone))
 
 
 def _played_other(con: sqlite3.Connection, user_id: int, songs: Songs) -> list[dict]:
@@ -516,13 +525,16 @@ def choices(tracks: list[Track]) -> list[dict]:
 # ---------------------------------------------------------------- sessions
 
 
-def start(con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str | None, below: str) -> int:
+def start(
+    con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str | None, below: str, everyone: bool = False
+) -> int:
     """A new session on the user's device: every song of the choice, fixed now. RecordingError when the device
     is another's or busy with a session, or there is nothing to record."""
     if below not in BELOW:
         raise RecordingError("Choose what to record.")
     device(con, user_id, recorder_id)
-    tracks = select(candidates(con, user_id, list_key), below)
+    everyone = everyone and not list_key
+    tracks = select(candidates(con, user_id, list_key, everyone), below)
     if not tracks:
         raise RecordingError("Nothing to record: every song is there in that quality.")
     if old := active(con, recorder_id):  # one session per device: the new one replaces it
@@ -536,9 +548,9 @@ def start(con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str
     tracks.sort(key=lambda t: t.key in trouble)  # (stable: worst first otherwise)
     with con:
         cur = con.execute(
-            "INSERT INTO recordings (user_id, recorder_id, title, list_key, below, state, created) "
-            "VALUES (?, ?, ?, ?, ?, 'running', ?)",
-            (user_id, recorder_id, _title(con, list_key, below), list_key, below, _stamp()),
+            "INSERT INTO recordings (user_id, recorder_id, title, list_key, everyone, below, state, created) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'running', ?)",
+            (user_id, recorder_id, _title(con, list_key, below, everyone), list_key, int(everyone), below, _stamp()),
         )
         con.executemany(
             "INSERT INTO recording_items (recording_id, position, song_key, state) VALUES (?, ?, ?, 'queued')",
@@ -547,9 +559,9 @@ def start(con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str
     return cur.lastrowid
 
 
-def _title(con: sqlite3.Connection, list_key: str | None, below: str) -> str:
+def _title(con: sqlite3.Connection, list_key: str | None, below: str, everyone: bool = False) -> str:
     """A session's title: the list's (or all lists) and the choice."""
-    name = "All your lists"
+    name = "Everyone's lists" if everyone else "All your lists"
     if list_key:
         row = con.execute("SELECT title FROM lists WHERE key = ?", (list_key,)).fetchone()
         name = row["title"] if row else list_key
@@ -688,7 +700,8 @@ def hand_out(con: sqlite3.Connection, recorder_id: int) -> dict | None:
         if row is None:
             _end_if_done(con, s["id"])
             return None
-        track = next((t for t in candidates(con, s["user_id"], s["list_key"]) if t.key == row["song_key"]), None)
+        songs = candidates(con, s["user_id"], s["list_key"], bool(s["everyone"]))
+        track = next((t for t in songs if t.key == row["song_key"]), None)
         if track is None or track.have not in BELOW[s["below"]]:
             _finish(con, row["id"], *_gone(con, row["song_key"]))
             continue
@@ -836,10 +849,13 @@ def _end_if_done(con: sqlite3.Connection, session_id: int) -> None:
             )
 
 
-def export(con: sqlite3.Connection, user_id: int, user: str, base: str, list_key: str | None, below: str) -> dict:
+def export(
+    con: sqlite3.Connection, user_id: int, user: str, base: str, list_key: str | None, below: str, everyone: bool
+) -> dict:
     """The songs of a choice as a file for a recorder without a connection (it records them by itself)."""
     if below not in BELOW:
         raise RecordingError("Choose what to record.")
-    tracks = select(candidates(con, user_id, list_key), below)
-    out = {"echolot": base, "user": user, "title": _title(con, list_key, below), "below": below}
+    everyone = everyone and not list_key
+    tracks = select(candidates(con, user_id, list_key, everyone), below)
+    out = {"echolot": base, "user": user, "title": _title(con, list_key, below, everyone), "below": below}
     return out | {"exported": _iso(_now()), "tracks": [t.item() for t in tracks]}

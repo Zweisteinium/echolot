@@ -10,7 +10,7 @@
   <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ lists|length|num }}</span></h1>
     {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing.{% endcall %}</div>
   <div class="actions">
-    {% if can_upload %}{{ add_music(record) }}{% endif %}
+    {% if can_upload %}{{ add_music(record, user.everyone) }}{% endif %}
   </div>
 </div>
 {{ sprite(['playlist', 'check', 'add']) }}

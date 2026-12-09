@@ -112,6 +112,47 @@ def test_an_admin_records_a_list_only_someone_else_follows(app: FastAPI, login: 
     assert r.headers["location"] == "/lists/spotify:likes:1"  # started: back without a message
 
 
+def test_in_the_everyone_view_an_admin_records_everyones_lists(app: FastAPI, login: Callable[..., TestClient]) -> None:
+    """Record all lists follows the view: an admin's Everyone view records the songs of lists only others follow
+    too, Mine only their own. A user who is no admin gets their own lists, whatever they send."""
+    owner, timon = login(app), login(app, "timon", admin=False)
+    connect(owner, app)
+    key, url = "spotify:playlist:TTT333", "https://open.spotify.com/playlist/TTT333"
+    con = db.connect(app.state.settings.db_path)
+    tid = auth.get_user(con, "timon").id
+    auth.set_rights(con, tid, False, {"upload"})
+    with con:  # a list only timon follows, with a song none of the owner's lists has
+        listed = "INSERT INTO lists (key, service, title, url, position) VALUES (?, 'spotify', 'Erika', ?, 9)"
+        con.execute(listed, (key, url))
+        song = "INSERT INTO songs (key, service, artist, title, length) VALUES ('spotify:t1', 'spotify', ?, ?, 240)"
+        con.execute(song, ("UNKZWN", "Poker Face"))
+        con.execute("INSERT INTO list_songs (list_key, position, song_key) VALUES (?, 0, 'spotify:t1')", (key,))
+        follows = "INSERT INTO sources (user_id, key, service, url, position, added) VALUES (?, ?, 'spotify', ?, 0, '')"
+        con.execute(follows, (tid, key, url))
+    con.close()
+    mine = owner.get("/recordings/new").text
+    assert "Record all your lists" in mine and 'name="lists"' not in mine
+    assert owner.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
+    dialog = owner.get("/recordings/new").text
+    assert "Record everyone&#39;s lists" in dialog and 'name="lists" value="everyone"' in dialog
+    assert "lists=everyone&amp;below=lossless" in dialog  # (as a file too)
+    assert "Record everyone&#39;s lists" in owner.get("/library").text  # the Add music menu's
+    owner.post("/recordings", data={"recorder": 1, "below": "lossless", "lists": "everyone"})
+    con = db.connect(app.state.settings.db_path)
+    session = con.execute("SELECT id, title, everyone FROM recordings").fetchone()
+    assert tuple(session)[1:] == ("Everyone's lists · All but FLAC", 1)
+    keys = [r[0] for r in con.execute("SELECT song_key FROM recording_items ORDER BY position")]
+    assert keys == ["spotify:t1", "spotify:s1", "spotify:s2"]  # the worst first: missing, lossy, fake FLAC
+    with con:  # the device asks for timon's song: it is in the session's choice still
+        con.execute("DELETE FROM recording_items WHERE song_key != 'spotify:t1'")
+    assert recording.hand_out(con, 1)["key"] == "spotify:t1"
+    con.close()
+    export = {"below": "lossless", "lists": "everyone"}
+    assert "spotify:t1" in [t["key"] for t in owner.get("/api/recorder/export", params=export).json()["tracks"]]
+    data = timon.get("/api/recorder/export", params=export).json()
+    assert data["title"] == "All your lists · All but FLAC" and [t["key"] for t in data["tracks"]] == ["spotify:t1"]
+
+
 def test_a_session_song_by_song(app: FastAPI, login: Callable[..., TestClient]) -> None:
     """Songs go out one at a time to an idle device, as the release that plays. lossy_only skips for 30 days,
     took_over pauses, two stalls fail the song."""
@@ -593,6 +634,7 @@ def test_spotify_lossy_only_is_for_good_and_migrated(settings: Settings) -> None
         con.execute("DROP INDEX events_song")
         con.execute("ALTER TABLE recording_items DROP COLUMN offered_again")  # (schema 46's)
         con.execute("DROP TABLE song_releases")  # (schema 47's)
+        con.execute("ALTER TABLE recordings DROP COLUMN everyone")  # (schema 56's)
         con.execute("PRAGMA user_version = 30")
     con.close()
     db.init(settings.db_path)

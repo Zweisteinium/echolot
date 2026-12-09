@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-head">
   <div class="page-title"><h1>{{ 'Your library' if o.scoped else 'Library' }}</h1><p class="lead">Some statistics on how complete and good your music library is :)</p></div>
-  {% if user.can('upload') %}<div class="actions">{{ add_music(record) }}</div>{% endif %}
+  {% if user.can('upload') %}<div class="actions">{{ add_music(record, user.everyone) }}</div>{% endif %}
 </div>
 {% if user.can('upload') %}<div id="recording" hx-get="/recordings/panel" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 {% set unlisted = o.files - o.in_lists %}
