@@ -796,8 +796,11 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .section-head + .lead, .section-head + p, .section-head + .intro { margin-top: 0.25rem; }
 /* a setting: its label and hint on the left, the control on the right, its first line level with the label's;
    settings set apart by space, not lines */
-.fields { display: grid; gap: 1.1rem; margin-top: 1.1rem; }
-.field { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 0.4rem 2.5rem; align-items: start; }
+/* a setting: its words at a reading measure (up to about 75 characters a line) beside its control, which keeps
+   room for a full input (24rem); one column when the panel has no room for both */
+.fields { container: fields / inline-size; display: grid; gap: 1.1rem; margin-top: 1.1rem; }
+.field { display: grid; grid-template-columns: minmax(15rem, 34rem) minmax(24rem, 1fr); gap: 0.4rem 2.5rem; align-items: start; }
+@container fields (max-width: 42rem) { .field { grid-template-columns: minmax(0, 1fr); } }
 .field > label, .field > .label { padding-top: 0.45rem; font-weight: 500; line-height: 1.4; }
 .hint { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; margin-top: 0.15rem; line-height: 1.45; }
 .control { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; min-height: var(--h); }
@@ -1307,7 +1310,6 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
   :is(.seg, .segmented, .tabs) { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   [data-lists] .card-head input[type="search"] { width: 100%; }
   .discogs-check select { flex: 1 1 14rem; min-width: 0; max-width: none; }
-  .field { grid-template-columns: minmax(0, 1fr); }
   :root { --pad-y: 0.9rem; --pad-x: 1rem; }  /* (every panel: cards, jobs, the key figures, the graph and the ring) */
   .growth-panels > .graph-bar { position: static; margin-bottom: 0.6rem; }
   .growth-panels .headline { padding-right: 0; }
