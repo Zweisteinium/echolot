@@ -255,7 +255,7 @@ def put_back(t: Any, snap: dict[str, Any], skip: Callable[[str], bool]) -> list[
             old, now = atom(raw), t.get(key)
             if skip(key) or now == old:
                 continue
-            if isinstance(old, list) and not _taken(list(now or []), old):
+            if isinstance(old, list) and now is not None and not _taken(list(now), old):  # (gone: back, empty too)
                 continue
             if not isinstance(old, list) and now is not None:
                 continue

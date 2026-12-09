@@ -398,8 +398,9 @@ def differs(path: Path, tags: Tags) -> list[str]:
 
 
 def _ours(kind: str) -> Callable[[str], bool]:
-    """The fields putting back leaves alone: Echolot's and those it always takes (STALE, FACT_STALE)."""
-    gone = {k.lower() for k in [*STALE[kind], *FACT_STALE[kind]]}
+    """The fields putting back leaves alone: Echolot's and those it always takes (STALE; FACT_STALE come back,
+    writing the song's facts takes them again)."""
+    gone = {k.lower() for k in STALE[kind]}
     return lambda key: key.lower() in gone or cleaning.ours(cleaning.name(kind, key))
 
 

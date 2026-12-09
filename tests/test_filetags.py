@@ -89,6 +89,7 @@ def messy(p: Path, ext: str, album: str = "Old Comp", mbid: str = "mbid-1", comm
         t["\xa9gen"], t["tmpo"], t["\xa9grp"], t["\xa9alb"] = ["Techno"], [124], ["04 Energy"], [album]
         t["cprt"] = ["PMEDIA"]
         t["cpil"], t["\xa9cmt"] = True, [comment]
+        t["----:com.apple.iTunes:MusicBrainz Album Type"] = []  # (an empty atom, as some taggers leave)
     else:
         values = {"language": "PMEDIA", "publisher": "PMEDIA", "copyright": "PMEDIA", "label": "Kompakt"}
         values |= {"website": "https://fordjonly.com"}
@@ -176,6 +177,28 @@ def test_a_comment_with_words_stays_and_the_release_date_is_one(env) -> None:
     add_song(con, "spotify:other", "Other", rel3)
     retag(con, rel3, mp3)  # (no original saved: nothing is cleaned)
     assert str(File(mp3).tags["TDRL"]) == "2019-03-01"
+
+
+def test_keep_brings_back_the_release_facts_of_a_song_without_its_own(env) -> None:
+    """The uploader's track total and year go with Reset; a song without release facts gets them back with Keep
+    (Echolot takes them only when it writes its own)."""
+    con, paths = env
+    p, rel = copy(paths, "flac"), f"{REL}.flac"
+    messy(p, "flac")
+    m = File(p)
+    m.tags["totaltracks"], m.tags["year"] = ["12"], ["2011"]
+    m.save()
+    add_song(con, "spotify:goldfisch", "Goldfisch", rel)
+    with con:
+        con.execute("UPDATE songs SET released = NULL")
+        options.update(con, options.Files, tags="reset")
+    originals.save(con, rel, p)
+    before = theirs(p)
+    assert not retag(con, rel, p).facts and "totaltracks" not in names(p) and "year" not in names(p)
+    with con:
+        options.update(con, options.Files, tags="keep")
+    retag(con, rel, p)
+    assert theirs(p) == before
 
 
 def test_album_facts_stay_while_the_albums_files_agree(env) -> None:

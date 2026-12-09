@@ -146,9 +146,9 @@ def _free_name(folder: Path, name: str, ext: str, length: float, label: str = ""
     return folder / f"{cand}.{ext}"
 
 
-def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source: str = "") -> None:
-    """Record a file just placed in the library (files; lossy_sourced with `source` if fake; its own tags, unless
-    it has them saved: renamed, put back)."""
+def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source: str = "", new: bool = True) -> None:
+    """Record a file just placed in the library (files; lossy_sourced with `source` if fake; its own tags, saved
+    anew for a `new` one, else kept: renamed, put back)."""
     st = p.stat()
     dur, kbps = audio.probe(p)
     rel = p.relative_to(paths.tracks).as_posix()
@@ -163,7 +163,7 @@ def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source
                 "INSERT OR REPLACE INTO lossy_sourced (stem, source, detected) VALUES (?, ?, ?)",
                 (entry.stem, source, datetime.date.today().isoformat()),
             )
-    originals.save(con, rel, p)
+    originals.save(con, rel, p, again=new)  # (a new one: never the tags of a file there before)
 
 
 NAME_BYTES = 200  # an unreleased file's name before its extension, at most (file systems allow 255 bytes)
@@ -218,7 +218,7 @@ def rename_unreleased(con: sqlite3.Connection, paths: Paths, rel: str, name: str
             con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (old_stem,))
             con.execute("UPDATE songs SET stem = ? WHERE stem = ?", (new_stem, old_stem))
             originals.move(con, rel, dest.relative_to(paths.tracks).as_posix())
-        _add_file(con, paths, dest, mark is not None, mark[0] if mark else "")
+        _add_file(con, paths, dest, mark is not None, mark[0] if mark else "", new=False)
         event(con, paths, "renamed", dest, reason=f"{reason} (was {rel})")
     return dest
 
@@ -231,7 +231,7 @@ def place_back(con: sqlite3.Connection, paths: Paths, src: Path, dest: Path) -> 
     _place(src, dest)
     with con:
         originals.move(con, event_path(paths, src), rel)
-    _add_file(con, paths, dest, bool(filed and filed["fake"]))
+    _add_file(con, paths, dest, bool(filed and filed["fake"]), new=False)
 
 
 def retire(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, reason: str) -> Path:
@@ -274,7 +274,7 @@ def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: 
                 con.execute("UPDATE songs SET stem = ? WHERE stem = ?", (stem, entry.stem))
                 con.execute("UPDATE lyrics SET path = ? WHERE path = ?", (rel.as_posix(), entry.path))
                 originals.move(con, entry.path, rel.as_posix())
-            _add_file(con, paths, dest, entry.fake, mark[0] if mark else "")
+            _add_file(con, paths, dest, entry.fake, mark[0] if mark else "", new=False)
         audio.write_tags(dest, artist=artist, title=title)
         event(con, paths, "renamed", dest, artist=artist, title=title, reason=f"{reason} (was {entry.path})")
     return dest
