@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 54
+VERSION = 55
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -691,6 +691,15 @@ MIGRATIONS = {
         "INSERT INTO settings (section, value, updated) VALUES ('files', '{\"tags\": \"keep\"}', "
         "strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')) ON CONFLICT (section) DO UPDATE SET "
         "value = json_set(value, '$.tags', 'keep')",
+    ],
+    55: [  # songs an ISRC linked to a file of another length (another edit, or a compilation's other track that
+        # Spotify gave its ISRC) are missing again: searched for themselves (recordings.link_isrc checks it now)
+        "UPDATE songs SET link = NULL, file = NULL WHERE NOT close_match AND json_array_length(link) = 3 AND EXISTS "
+        "(SELECT 1 FROM events e WHERE e.song = songs.key AND e.action = 'linked' AND e.reason LIKE '%(ISRC %' "
+        "AND json_extract(songs.link, '$[2]') = e.seconds AND e.id = (SELECT max(x.id) FROM events x WHERE "
+        "x.song = songs.key AND x.action = 'linked')) AND EXISTS (SELECT 1 FROM files f WHERE f.path = songs.file "
+        "AND songs.length > 0 AND f.duration > 0 AND abs(songs.length - f.duration) > max(10.0, 0.04 * "
+        "max(songs.length, f.duration)))"
     ],
 }
 

@@ -491,12 +491,15 @@ def file_into(
     genuine = ext in audio.LOSSLESS and not fake
     with LOCK:
         cat = catalog.Catalog.from_db(con)
-        same = [e for e in cat.entries if e.path == replaces] or cat.song(
-            want.artist, want.title, length, want.artists, song_link(con, key)
-        )
+        given = [e for e in cat.entries if e.path == replaces]
+        same = given or cat.song(want.artist, want.title, length, want.artists, song_link(con, key))
+        other = False  # (a link may name another version's file: a search's download of another length keeps off it)
+        if same and length and not (given or replace or match == "review"):
+            same = [e for e in same if same_length(e.duration, dur)] or same[:1]
+            other = not same_length(same[0].duration, dur)
         if same:
             best = same[0]
-            if not (genuine and not best.genuine) and not replace:
+            if other or (not (genuine and not best.genuine) and not replace):
                 src.unlink(missing_ok=True)
                 event(con, paths, "duplicate", paths.tracks / best.path, **info)
                 return "duplicate", paths.tracks / best.path

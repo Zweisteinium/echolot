@@ -890,3 +890,43 @@ def test_an_original_whose_flac_differs_stays(tmp_path: Path, monkeypatch: pytes
     before = audio.pcm_digest(wav)
     assert not audio.has_picture(wav) and audio.embed_cover(wav, b"\xff\xd8\xff\xe0jpeg") and audio.has_picture(wav)
     assert wav.read_bytes()[:4] == b"RIFF" and audio.pcm_digest(wav) == before
+
+
+def test_a_download_of_another_length_never_takes_over_a_linked_version(env) -> None:
+    """A song linked to another edit's file (one ISRC for both: Lamb's 9:00 and 6:46 K&D edits) keeps that file
+    when its own length arrives: the other edit is no copy to replace (by hand or in Review it is)."""
+    con, paths, _ = env
+    title = "Trans Fatty Acid - Kruder & Dorfmeister Remix Edit"
+    add_song(con, "spotify:long", "Lamb", title, 540)
+    want = add_song(con, "spotify:edit", "Lamb", title, 406)
+    long_ = paths.tracks / "Lamb" / f"Lamb - {title}.mp3"
+    long_.parent.mkdir()
+    long_.write_bytes(b"not really audio")
+    catalog.scan(con, paths.tracks)
+    with con:
+        con.execute("UPDATE files SET duration = 541, kbps = 320")
+        con.execute("UPDATE songs SET link = json_array('Lamb', ?, 541) WHERE key = 'spotify:edit'", (title,))
+    action, dest = filing.file_into(con, paths, download(paths, "a.wav", 406), want, "soulseek")
+    assert (action, dest) == ("duplicate", long_) and long_.exists()
+    assert [r[0] for r in con.execute("SELECT path FROM files")] == [f"Lamb/Lamb - {title}.mp3"]
+
+
+def test_a_perfect_match_never_takes_another_songs_file_of_its_name(env) -> None:
+    """Accepting a download as the song files it beside a file of another length that only shares its name (another
+    song's), and links the song to the download."""
+    con, paths, run = env
+    add_song(con, "spotify:a", "Artist", "Song", 200)
+    mp3 = paths.tracks / "Artist" / "Artist - Song.mp3"
+    mp3.parent.mkdir()
+    mp3.write_bytes(b"not really audio")
+    catalog.scan(con, paths.tracks)
+    with con:
+        con.execute("UPDATE files SET duration = 200, kbps = 128")
+    catalog.match_songs(con)
+    want = add_song(con, "spotify:b", "Artist", "Song", 320)  # a 5:20 version of that name
+    search_hit(con, paths, download(paths, "a.wav", 320), want, "Artist - Song (Live at Somewhere)", "soulseek")
+    (item,) = review.items(con, paths.music)["kept"]
+    assert ": new Artist/Artist - Song (5m20s).wav" in decide(con, run, item.event["id"], "accept")
+    catalog.match_songs(con)
+    assert mp3.exists() and song(con, "spotify:a")["file"] == "Artist/Artist - Song.mp3"
+    assert song(con, "spotify:b")["file"] == "Artist/Artist - Song (5m20s).wav"

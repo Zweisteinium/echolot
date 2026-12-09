@@ -69,21 +69,29 @@ def link(con: sqlite3.Connection, paths: Paths, key: str, want: Want, e: catalog
 
 
 def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
-    """Missing songs whose ISRC a song with a file has: linked to that file. Returns how many."""
+    """Missing songs whose ISRC a song with a file has: linked to that file, if it is as long and has the core of
+    the title (Spotify gives an edit and the album version one ISRC, a compilation even another track's). Returns
+    how many."""
     rows = con.execute(
         "SELECT s.*, o.file AS other FROM wanted s JOIN songs o ON o.key != s.key AND o.file IS NOT NULL "
         "AND NOT o.close_match AND upper(replace(o.isrc, '-', '')) = upper(replace(s.isrc, '-', '')) "
-        "WHERE s.file IS NULL AND s.link IS NULL AND coalesce(s.isrc, '') != '' GROUP BY s.key"
+        "WHERE s.file IS NULL AND s.link IS NULL AND coalesce(s.isrc, '') != '' ORDER BY s.key, o.file"
     ).fetchall()
     if not rows:
         return 0
     entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
-    n = 0
+    linked: set[str] = set()
     for r in rows:
-        if e := entries.get(r["other"]):
+        e = entries.get(r["other"])
+        if r["key"] not in linked and e and _fits(r, e):
             link(con, paths, r["key"], Want.of(r), e, f"ISRC {r['isrc']}")
-            n += 1
-    return n
+            linked.add(r["key"])
+    return len(linked)
+
+
+def _fits(song: sqlite3.Row, e: catalog.Entry) -> bool:
+    """The file can be the song's recording: as long, with the core of its title."""
+    return rules.same_length(song["length"], e.duration) and core(e.title) == core(song["title"])
 
 
 def isrc_key(isrc: str | None) -> str:
@@ -92,16 +100,22 @@ def isrc_key(isrc: str | None) -> str:
 
 
 def twins(rows: list[sqlite3.Row]) -> dict[str, str]:
-    """{twin's key: the key standing for it} of missing songs (key, isrc, tries) sharing an ISRC (Spotify lists
-    a release twice): the one searched most, then the first key, stands for them and alone is searched and
-    shown; once it has a file, link_isrc links the twins to it."""
-    first: dict[str, sqlite3.Row] = {}
+    """{twin's key: the key standing for it} of missing songs (key, isrc, length, tries) sharing an ISRC and
+    their length (Spotify lists a release twice): the one searched most, then the first key, stands for them and
+    alone is searched and shown; once it has a file, link_isrc links the twins to it."""
+    groups: dict[str, list[list[sqlite3.Row]]] = {}
     for r in rows:
         if isrc := isrc_key(r["isrc"]):
-            b = first.get(isrc)
-            if b is None or (r["tries"] or 0, b["key"]) > (b["tries"] or 0, r["key"]):
-                first[isrc] = r
-    return {r["key"]: s["key"] for r in rows if (s := first.get(isrc_key(r["isrc"]))) is not None and s is not r}
+            near = groups.setdefault(isrc, [])
+            if group := next((g for g in near if rules.same_length(g[0]["length"], r["length"])), None):
+                group.append(r)
+            else:
+                near.append([r])
+    out = {}
+    for group in (g for near in groups.values() for g in near):
+        stands = min(group, key=lambda r: (-(r["tries"] or 0), r["key"]))
+        out |= {r["key"]: stands["key"] for r in group if r is not stands}
+    return out
 
 
 def in_library(con: sqlite3.Connection, paths: Paths, want: Want, index: Index) -> catalog.Entry | None:

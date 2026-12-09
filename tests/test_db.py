@@ -274,7 +274,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V53} PRAGMA user_version = {db.VERSION - 1};")
+    con.execute(f"PRAGMA user_version = {db.VERSION - 1}")  # (55 changes data only)
 
 
 def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:
@@ -288,7 +288,7 @@ def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:
     assert options.get(con, options.Files).tags == "clean"
     options.put(con, options.Files(keep_hires=True))
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V53} PRAGMA user_version = 53;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -347,3 +347,29 @@ def test_a_failed_backup_leaves_nothing_that_passes_as_one(tmp_path, monkeypatch
         db.backup(full, path, 47)
     assert not list((tmp_path / "backups").iterdir())
     assert db.backup(con, path, 47) is not None
+
+
+def test_songs_an_isrc_linked_to_another_edit_are_missing_again(tmp_path: Path) -> None:
+    """Schema 55: an ISRC link to a file of another length goes (Lamb's 9:00 edit on the 6:46 one), one as long
+    stays, as does a song linked again since (a decision in Review)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    with con:
+        rel = "L/L - Edit.flac"
+        con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, 1, 1, 406, 900)", (rel,))
+        cols = "key, service, artist, title, length, file, link"
+        song = f"INSERT INTO songs ({cols}) VALUES (?, 'spotify', 'L', 'Edit', ?, ?, '[\"L\", \"Edit\", 406]')"
+        for key, length in (("long", 540), ("same", 410), ("again", 540)):
+            con.execute(song, (key, length, rel))
+        event = "INSERT INTO events (ts, action, path, seconds, song, reason) VALUES ('t', 'linked', ?, 406, ?, ?)"
+        for key in ("long", "same", "again"):
+            con.execute(event, (rel, key, f"same recording as {rel} (ISRC X)"))
+        con.execute("UPDATE songs SET link = '[\"L\", \"Edit\"]' WHERE key = 'again'")
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    rows = {r[0]: (r[1], r[2]) for r in con.execute("SELECT key, file, link IS NOT NULL FROM songs")}
+    assert rows == {"long": (None, 0), "same": ("L/L - Edit.flac", 1), "again": ("L/L - Edit.flac", 1)}
+    con.close()

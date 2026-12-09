@@ -545,6 +545,27 @@ def test_a_soundcloud_songs_flac_waits_for_review(run: Run) -> None:
     assert paths == ["Uploader/Uploader - Trance Tune.flac"]
 
 
+def test_an_isrc_links_only_a_file_as_long_with_the_songs_title(run: Run) -> None:
+    """Spotify gives an edit and the album version one ISRC, a compilation even another track's: those stay
+    missing (searched each), not linked to the file, and are no twins standing for each other."""
+    from echolot.library import recordings
+
+    con = run.connect()
+    with con:
+        con.execute("UPDATE songs SET isrc = 'QZAAA0000001' WHERE key = 'spotify:s1'")
+        con.execute("UPDATE files SET duration = 201 WHERE path = 'Artist A/Artist A - First Song.mp3'")
+        sql = "INSERT INTO songs (key, service, artist, title, length, isrc) VALUES (?, 'spotify', ?, ?, ?, ?)"
+        con.execute(sql, ("spotify:album", "Artist A", "First Song - Album Version", 428, "QZAAA0000001"))
+        con.execute(sql, ("spotify:other", "Artist Q", "Boombox", 199, "QZAAA0000001"))
+        listed = "INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', ?, ?)"
+        con.executemany(listed, [(10, "spotify:album"), (11, "spotify:other")])
+    assert recordings.link_isrc(con, run.paths) == 0
+    con.close()
+    rows = [{"key": k, "isrc": "QZAAA0000002", "length": n, "tries": 0} for k, n in (("a", 229), ("b", 428))]
+    assert recordings.twins(rows) == {}
+    assert recordings.twins([*rows, {"key": "c", "isrc": "qzaaa-0000002", "length": 231, "tries": 2}]) == {"a": "c"}
+
+
 def test_a_song_the_library_has_under_other_names_is_linked(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """Songs that are the library's recording (same ISRC, or same release audio) are linked, not searched."""
     con = run.connect()
