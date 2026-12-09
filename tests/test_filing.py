@@ -930,3 +930,22 @@ def test_a_perfect_match_never_takes_another_songs_file_of_its_name(env) -> None
     catalog.match_songs(con)
     assert mp3.exists() and song(con, "spotify:a")["file"] == "Artist/Artist - Song.mp3"
     assert song(con, "spotify:b")["file"] == "Artist/Artist - Song (5m20s).wav"
+
+
+def test_the_same_audio_ending_early_is_no_upgrade(env, monkeypatch) -> None:
+    """A FLAC with your copy's audio that fades out a minute early is no upgrade: it waits in Review."""
+    con, paths, run = env
+    add_song(con, CAPO.key, CAPO.artist, CAPO.title, 260)
+    lossy = paths.tracks / "CAPO" / "CAPO - Run Run Run (feat. Yung Kafa & Kücük Efendi) - Remix.mp3"
+    lossy.parent.mkdir()
+    lossy.write_bytes(b"not really audio")
+    catalog.scan(con, paths.tracks)
+    with con:
+        con.execute("UPDATE files SET duration = 260, kbps = 320, quality = 'lossy-high'")
+    catalog.match_songs(con)
+    assert file_capo(con, paths, probable=False)[0] in ("wrong-song", "mismatch")  # (the download is 200 s)
+    monkeypatch.setattr("echolot.library.identity.compare", lambda a, b: "same audio, 60 s shorter")
+    assert review.compare_open(con, paths.music) == 1
+    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    assert review.file_same_audio(run, con) == [] and lossy.exists()
+    assert len(review.items(con, paths.music)["kept"]) == 1
