@@ -185,7 +185,8 @@ def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings
 
 def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, monkeypatch) -> None:
     """While Spotify asks to wait, a song filed gets neither cover nor artist picture (nor a log line for each):
-    the covers job and the artist's next song ask later."""
+    the covers job and the artist's next song ask later, also for a file in place of one done (a fake FLAC's
+    upgrade at its path)."""
     from echolot.jobs import acquire
     from echolot.library.filing import Want
     from echolot.services import spotify
@@ -198,10 +199,13 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
     monkeypatch.setattr(covers, "Covers", lambda con, run: pytest.fail("asked for a cover"))
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: pytest.fail("asked for the artist"))
     monkeypatch.setattr(spotify, "resting_until", lambda con: time.time() + 3600)
+    for rel in ("Artist A/Artist A - First Song.mp3", "Artist N/Artist N - New Song.flac"):
+        covers.note_done(settings.data_dir, rel)
     con = db.connect(settings.db_path)
     acquire.pictures(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"), None)
     con.close()
     assert audio.picture(p) is None and not (p.parent / "artist.jpg").exists()
+    assert covers.journal(settings.data_dir).read_text().splitlines() == ["Artist A/Artist A - First Song.mp3"]
 
 
 def test_a_discover_songs_cover(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

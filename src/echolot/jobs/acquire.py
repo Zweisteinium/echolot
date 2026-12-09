@@ -338,16 +338,17 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
         return
 
     finder: covers.Covers | None = None
-    resting = spotify.resting_until(con) > time.time()
+    resting, rel, done = spotify.resting_until(con) > time.time(), dest.relative_to(run.paths.tracks).as_posix(), False
     try:
-        song = tagging.lead(con, dest.relative_to(run.paths.tracks).as_posix(), want.key)
+        song = tagging.lead(con, rel, want.key)
         finder = covers.Covers(con, run) if song and not (cover and cover.is_file()) and not resting else None
         jpg = cover.read_bytes() if cover and cover.is_file() else finder.of(song) if finder else None
         kept = jpg and covers.keeps(audio.picture(dest), jpg)  # the uploader's is the song's, larger
-        if jpg and (kept or audio.embed_cover(dest, jpg, replace=True)) and (data := getattr(run, "data", None)):
-            covers.note_done(data, dest.relative_to(run.paths.tracks).as_posix())
+        done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True)))
     except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
         log.info("cover of %s: %s", dest.name, e)
+    if data := getattr(run, "data", None):  # (the covers job does it, also in place of a file done at its path)
+        (covers.note_done if done else covers.forget_done)(data, rel)
     if cover and not want.key.startswith("spotify:"):
         return  # a SoundCloud download: its uploader's name is no Spotify artist to look up
     picture = dest.parent / "artist.jpg"

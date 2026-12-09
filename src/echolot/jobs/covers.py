@@ -66,6 +66,15 @@ def note_done(data: Path, rel: str) -> None:
         f.write(rel + "\n")
 
 
+def forget_done(data: Path, rel: str) -> None:
+    """A file filed without its song's cover (Spotify resting, none found) in place of one done at its path (an
+    upgrade of a fake FLAC): the next run does it."""
+    path = journal(data)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    if rel in lines:  # (a line a run adds meanwhile may go: that file is done again, no harm)
+        path.write_text("".join(f"{line}\n" for line in lines if line != rel), encoding="utf-8")
+
+
 def download(url: str) -> bytes:
     with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
         return r.read()
