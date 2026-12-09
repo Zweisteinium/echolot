@@ -94,13 +94,22 @@ def test_connecting_and_each_device_its_users_alone(app: FastAPI, login: Callabl
     assert as_device(app, timon_token).get("/api/recorder/me").status_code == 401
 
 
-def test_an_admin_records_a_list_only_someone_else_follows(app: FastAPI, login: Callable[..., TestClient]) -> None:
-    """In the everyone view an admin can record a list they do not follow."""
+def test_an_admin_records_a_list_only_someone_else_follows(
+    app: FastAPI, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the everyone view an admin can record a list they do not follow, and its recordings are filed (not
+    turned away as songs of none of their lists)."""
+    rec = upload.File(1, "rec.flac", Path("/x/rec.flac"), 200, 900, "lossless")
+    monkeypatch.setattr(upload, "add", lambda *a, **k: rec)
+    monkeypatch.setattr(upload, "fit", lambda con, f, song, tracks: upload.Fit(0, 0.97, 0.95))
+    monkeypatch.setattr(upload, "compare", lambda paths, f, song: upload.Copy(True, "genuine lossless"))
+    filed = [("Artist B – Second Song: replaced the copy: Artist B/Artist B - Second Song.flac", "spotify:s2")]
+    monkeypatch.setattr(upload, "import_files", lambda *a, **k: filed)
     owner = login(app)
-    connect(owner, app)
+    device = as_device(app, connect(owner, app))
     con = db.connect(app.state.settings.db_path)
-    with con:  # the owner no longer follows Liked Songs
-        con.execute("DELETE FROM sources WHERE key = 'spotify:likes:1'")
+    with con:  # the owner no longer follows Liked Songs (nor Playlist A, with its first song)
+        con.execute("DELETE FROM sources WHERE key IN ('spotify:likes:1', 'spotify:playlist:AAA111')")
     con.close()
     params = {"list": "spotify:likes:1"}
     assert owner.get("/recordings/new", params=params).status_code == 404  # their own view: not theirs
@@ -110,13 +119,22 @@ def test_an_admin_records_a_list_only_someone_else_follows(app: FastAPI, login: 
     assert "DESKTOP-DAVID" in dialog and "2 songs" in dialog
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless", **params}, follow_redirects=False)
     assert r.headers["location"] == "/lists/spotify:likes:1"  # started: back without a message
+    item = poll(device)["item"]
+    r = device.post(f"/api/recorder/items/{item['id']}/file", files={"file": ("rec.flac", b"fLaC", "audio/flac")})
+    assert r.json()["result"] == "filed", r.text
 
 
-def test_in_the_everyone_view_an_admin_records_everyones_lists(app: FastAPI, login: Callable[..., TestClient]) -> None:
+def test_in_the_everyone_view_an_admin_records_everyones_lists(
+    app: FastAPI, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Record all lists follows the view: an admin's Everyone view records the songs of lists only others follow
-    too, Mine only their own. A user who is no admin gets their own lists, whatever they send."""
+    too (and files them), Mine only their own. A user who is no admin gets their own lists, whatever they send."""
+    rec = upload.File(1, "rec.flac", Path("/x/rec.flac"), 240, 900, "lossless")
+    monkeypatch.setattr(upload, "add", lambda *a, **k: rec)
+    monkeypatch.setattr(upload, "fit", lambda con, f, song, tracks: upload.Fit(0, 0.97, 0.95))
+    monkeypatch.setattr(upload, "import_files", lambda *a, **k: [("UNKZWN – Poker Face: filed", "spotify:t1")])
     owner, timon = login(app), login(app, "timon", admin=False)
-    connect(owner, app)
+    device = as_device(app, connect(owner, app))
     key, url = "spotify:playlist:TTT333", "https://open.spotify.com/playlist/TTT333"
     con = db.connect(app.state.settings.db_path)
     tid = auth.get_user(con, "timon").id
@@ -145,8 +163,10 @@ def test_in_the_everyone_view_an_admin_records_everyones_lists(app: FastAPI, log
     assert keys == ["spotify:t1", "spotify:s1", "spotify:s2"]  # the worst first: missing, lossy, fake FLAC
     with con:  # the device asks for timon's song: it is in the session's choice still
         con.execute("DELETE FROM recording_items WHERE song_key != 'spotify:t1'")
-    assert recording.hand_out(con, 1)["key"] == "spotify:t1"
+    item = recording.hand_out(con, 1)
     con.close()
+    r = device.post(f"/api/recorder/items/{item['id']}/file", files={"file": ("rec.flac", b"fLaC", "audio/flac")})
+    assert (item["key"], r.json()["result"]) == ("spotify:t1", "filed")
     export = {"below": "lossless", "lists": "everyone"}
     assert "spotify:t1" in [t["key"] for t in owner.get("/api/recorder/export", params=export).json()["tracks"]]
     data = timon.get("/api/recorder/export", params=export).json()

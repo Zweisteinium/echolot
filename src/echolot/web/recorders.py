@@ -367,9 +367,10 @@ def _check_and_file(
     when Spotify plays another release, than the library's copy: upload.recorded_different; one of a missing
     song kept for Review when that release has its title and length: recording.alike), not_better, or filed
     (on a probable match, for Review, when Spotify plays another release and nothing tells)."""
-    song = next(iter(stats.upload_songs(con, item["user_id"], item["song_key"])), None)
+    lists = None if item["list_key"] or item["everyone"] else item["user_id"]  # (a list's: whoever follows it)
+    song = next(iter(stats.upload_songs(con, lists, item["song_key"])), None)
     if song is None:
-        return "rejected", "the song is no longer in your lists", "", ""
+        return "rejected", "the song is no longer in the lists you record", "", ""
     batch = upload.start(paths)
     try:
         keep_hires = options.get(con, options.Files).keep_hires

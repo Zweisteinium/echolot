@@ -732,9 +732,9 @@ def _gone(con: sqlite3.Connection, key: str) -> tuple[str, str]:
 
 
 def item_of(con: sqlite3.Connection, recorder_id: int, item_id: int) -> sqlite3.Row:
-    """An item of one of the device's sessions (with its session's user and state)."""
+    """An item of one of the device's sessions (with its session's user, state and choice)."""
     row = con.execute(
-        "SELECT i.*, r.user_id, r.state AS session_state, r.below FROM recording_items i "
+        "SELECT i.*, r.user_id, r.state AS session_state, r.below, r.list_key, r.everyone FROM recording_items i "
         "JOIN recordings r ON r.id = i.recording_id WHERE i.id = ? AND r.recorder_id = ?",
         (item_id, recorder_id),
     ).fetchone()
