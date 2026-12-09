@@ -2,6 +2,49 @@
 
 What changed in each release, newest first. CI publishes a version's section as its release notes.
 
+## 0.17.1 (2026-12-10)
+
+Lists as a zip, likes that keep to songs, a File tags setting, and a job page that shows what runs.
+
+### New
+
+- **Lists as a zip.** Download on a list's page makes a zip of its songs: Opus 256k by default, or MP3, AAC,
+  Vorbis, FLAC, ALAC, WAV or AIFF. Each file keeps its tags, lyrics and cover, and a playlist file keeps the
+  list's order. A link shares it without login for the days you set.
+- **Likes keep to songs.** YouTube Likes and SoundCloud Likes take the songs and ask about the rest, like memes
+  and DJ sets. The rest waits on the list's page to keep or leave out. Any YouTube or SoundCloud list can also
+  take songs only, or everything up to a length.
+- **File tags.** A setting in Files chooses what players show besides Echolot's names, cover and lyrics: Keep
+  all, Clean or Reset. Each file's original tags are kept, so every choice can be undone. A library from
+  before stays on Keep all.
+- **Record everyone's lists.** In the Everyone view, Record from Spotify offers an admin every user's lists.
+
+### Improved
+
+- A job's state fills the room beside its name. While it runs, the logo's rings echo under a calm sweep.
+  Otherwise a line fills toward the next run.
+- Pages fit phones, tablets and everything between. Tables follow their panel, and long names wrap instead of
+  widening them.
+- Settings read in a wider column. Short texts break where a sentence ends, never before a lone word.
+- Remixer credits stay only when the song names the remixer. DJ tools' notes in them are cleaned away.
+- Connecting another SoundCloud login moves your likes to it, with their hearts and choices.
+- Files without lyrics on LRCLIB are asked about again after a month, not on every retag.
+- Review states a doubt once.
+
+### Fixed
+
+- Spotify can give an edit and the album version one ISRC. A song could then play another song's file. Such
+  links now need the same length, and the songs they hid are searched again.
+- The same audio ending early no longer counts as an upgrade of your copy.
+- A YouTube instrumental, karaoke or part 2 is no longer filed as the original song.
+- Mitschnitt no longer refuses a recording of a list someone else follows as no longer in your lists.
+- An upload that is already a library song links to its file, whatever its names. Each file of a batch upload
+  keeps its own close match.
+- Instrumentals get no lyrics. A song not from Spotify gets its own artist's picture, never a collaborator's.
+- A file filed without its cover gets it from the Covers job. Filing no longer writes a file while the Lyrics,
+  Covers or File tags job does.
+- Unliking a song on Spotify right after a quick read is noticed.
+
 ## 0.17.0 (2026-12-03)
 
 YouTube Music and Deezer as sources, every likes list named alike, and a quicker Review.
