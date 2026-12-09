@@ -14,6 +14,8 @@
 </head>
 {% from "_icons.html" import icon %}
 <body{% block body_class %}{% endblock %} hx-ext="morph"{% if csrf_token %} hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% endif %}>
+  {# the logo's gradient, for its rings drawn in the page (_icons.html echo('logo')) #}
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false"><linearGradient id="echo-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--accent)"/><stop offset="1" style="stop-color: var(--accent-2)"/></linearGradient></svg>
   {% if user %}<div class="app">{% endif %}
   {% block header %}
   {% if user %}

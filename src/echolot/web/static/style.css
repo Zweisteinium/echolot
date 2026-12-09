@@ -188,6 +188,11 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .echo circle:nth-child(2) { animation-delay: 0.15s; }
 .echo circle:nth-child(3) { animation-delay: 0.45s; }
 @keyframes echo { 0%, 70%, 100% { opacity: 0.18; } 25% { opacity: 1; } }
+/* the logo itself (echo('logo')): its rings in its gradient and widths */
+.echo-logo circle:nth-child(1) { fill: url(#echo-gradient); }
+.echo-logo circle:nth-child(2) { stroke: url(#echo-gradient); stroke-width: 4.6; }
+.echo-logo circle:nth-child(3) { stroke: url(#echo-gradient); stroke-width: 3.8; }
+.echo-logo circle:nth-child(4) { stroke: url(#echo-gradient); stroke-width: 2.8; animation-delay: 0.75s; }
 
 /* the user: a button in the sidebar's foot, its menu a popover beside the sidebar */
 .user-button { flex: 1; min-width: 0; justify-content: flex-start; gap: 0.55rem; padding: 0 0.5rem; border-color: transparent;
@@ -256,14 +261,13 @@ h1, h2, h3 { text-wrap: balance; }
 
 /* badges: one size; the tone says how it is, the words what. One line, unless where it sits lets a long one wrap
    (white-space: normal): its height grows with it */
-.pill, .job-state { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.25rem; padding: 0.125rem 0.5rem;
+.pill { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.25rem; padding: 0.125rem 0.5rem;
   border-radius: var(--radius-xs); font-size: var(--fs-xs); font-weight: 500; line-height: 1.3; white-space: nowrap; vertical-align: 1px;
   color: var(--muted); background: var(--track); }
-.pill.ok-pill, .job-state.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
-.pill.bad-pill, .job-state.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
-.pill.warn-pill, .job-state.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
-.pill.accent-pill, .job-state.run { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
-.job-state.run { color: var(--text); }
+.pill.ok-pill { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.pill.bad-pill { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.pill.warn-pill { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.pill.accent-pill { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 a.pill { text-decoration: none; }
 a.pill:hover { filter: brightness(1.12); }
 .pill .icon { vertical-align: 0; }
@@ -294,16 +298,48 @@ a.pill:hover { filter: brightness(1.12); }
 .job-list[hidden] { display: none; }
 .job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; min-width: 0; padding: var(--pad);
   border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); }
-.job.run { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.job.run { border-color: transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box,
+  linear-gradient(120deg, color-mix(in srgb, var(--accent) 70%, var(--border)), color-mix(in srgb, var(--accent-2) 60%, var(--border))) border-box; }
 .job.bad { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
-.job-side { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; min-width: 0; }
+/* the head: name, state, buttons in a row; when the state has not the room its words need, the buttons wrap below */
+.job-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; min-width: 0; }
 .jobs-page > #jobs { display: grid; gap: var(--gap); }
-@media (max-width: 1100px) { .job-side { grid-template-columns: 12rem minmax(0, 1fr) auto; } }
-.job-top { display: flex; align-items: center; gap: 0.4rem; }
+.job-top { flex: none; display: flex; align-items: center; gap: 0.4rem; }
 .job-top h3 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
-.job-status { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.5rem; }
-.job-next { color: var(--muted); font-size: var(--fs-xs); }
-.job-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+.job-status { flex: 1 1 max-content; display: flex; align-items: center; min-width: 0; }
+/* a job's state: a band from its name to its buttons, the same size in every state. Its edge runs in the state's
+   tones. While it runs, the logo's echo and a sonar sweep through the band; otherwise a line fills toward the next
+   run (--waited, from the page: 0 % just after the last start) */
+.job-state { --tone: var(--muted); --c1: var(--muted); --c2: var(--muted);
+  position: relative; isolation: isolate; overflow: hidden; flex: 1 1 auto; display: flex; align-items: center; gap: 0.4rem;
+  min-width: 0; min-height: 1.25rem; padding: 0.125rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius-xs);
+  font-size: var(--fs-xs); font-weight: 500; line-height: 1.3; white-space: nowrap; color: var(--muted);
+  background: linear-gradient(color-mix(in srgb, var(--tone) 7%, var(--surface)), color-mix(in srgb, var(--tone) 7%, var(--surface))) padding-box,
+    linear-gradient(90deg, color-mix(in srgb, var(--c1) 70%, var(--border)), color-mix(in srgb, var(--c2) 70%, var(--border))) border-box; }
+.job-state.run { --tone: var(--accent); --c1: var(--accent); --c2: var(--accent-2); color: var(--text); }
+.job-state.warn { --tone: var(--warn); --c1: var(--warn); --c2: color-mix(in srgb, var(--warn) 55%, var(--accent-2)); color: var(--warn); }
+.job-state.bad { --tone: var(--bad); --c1: var(--bad); --c2: var(--bad); color: var(--bad); }
+.job-state .echo { width: 1.45em; height: 1.45em; }
+.job-state .echo circle { animation-duration: 2.6s; }
+.job-state.warn .echo { color: var(--warn); }
+.job-state.warn .echo circle { animation-duration: 5.7s; }
+.job-state.warn .echo circle:not(:first-child) { stroke: currentColor; }
+.job-state.warn .echo circle:nth-child(1) { fill: currentColor; }
+.job-state.live::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, transparent,
+  color-mix(in srgb, var(--c2) 32%, transparent), transparent) no-repeat; background-size: 38% 100%; animation: job-sweep 4s ease-in-out infinite; }
+.job-state.warn.live::before { animation-duration: 9s; }
+@keyframes job-sweep { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+.job-wait { position: relative; flex: 1 1 auto; align-self: stretch; min-width: 3rem; margin: 0.2rem 0 0.2rem 0.15rem;
+  background: linear-gradient(color-mix(in srgb, var(--tone) 28%, transparent), color-mix(in srgb, var(--tone) 28%, transparent)) 0 50% / 100% 1.5px no-repeat; }
+.job-wait::before { content: ""; position: absolute; left: 0; top: 50%; width: var(--waited); height: 2px; margin-top: -1px; border-radius: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--accent) 75%, transparent));
+  transition: width 0.6s; }
+.job-wait::after { content: ""; position: absolute; left: var(--waited); top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); transition: left 0.6s; }
+.job-state.bad .job-wait::before, .job-state.bad .job-wait::after { background: var(--bad); box-shadow: none; }
+.job-state.paused .job-wait::after { background: var(--muted); box-shadow: none; }
+.job-next { margin-left: auto; padding-left: 0.5rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.job-actions { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
 .job-actions form { margin: 0; }
 .job-actions button .icon { vertical-align: -2px; }
 .job-log-toggle { font-size: var(--fs-sm); }
@@ -1505,9 +1541,9 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   .step-foot { flex-wrap: wrap; }
   .step-rule { flex-basis: 100%; }
   .job-tiles > .step:only-child .step-rule { flex-basis: 0; }  /* still one line */
-  .job-side { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+  .job-side { gap: 0.4rem; }
   .job-actions { margin-left: 0; }
-  .job-status { grid-row: 2; grid-column: 1 / -1; }
+  .job-status { flex-basis: 100%; }
   details.group > summary > .muted { white-space: normal; }
   .card-head { gap: 0.6rem; }
 

@@ -54,8 +54,8 @@ def _songs(con: sqlite3.Connection, run) -> list[dict]:
 
 
 def _tasks(rows: list[dict], finished: dict) -> list[dict]:
-    """Per task: its steps (job rows), running steps, latest run, next start and the log to show (of the
-    running step, else of the last one)."""
+    """Per task: its steps (job rows), running steps, latest run, next start (and how much of the wait for it
+    is over: waited, 0 to 1) and the log to show (of the running step, else of the last one)."""
     by_job = {r["job"].name: r for r in rows}
     out = []
     for t in schedule.TASKS:
@@ -63,7 +63,8 @@ def _tasks(rows: list[dict], finished: dict) -> list[dict]:
         running = [s for s in steps if s["run"]]
         done = [s for s in steps if s["last"] and s["last"]["started"]]
         last = max(done, key=lambda s: s["last"]["started"]) if done else None
-        upcoming = [s["next"] for s in steps if s["next"] and not s["run"] and s["rule"] is not None]
+        upcoming = [s for s in steps if s["next"] and not s["run"] and s["rule"] is not None]
+        soonest = min(upcoming, key=lambda s: s["next"]) if upcoming else None
         shown = running[0]["run"] if running else finished.get(last["job"].name) if last else None
         waiting = next((s for s in steps if s["starting"] or s["waiting"]), None)
         out.append(
@@ -73,11 +74,21 @@ def _tasks(rows: list[dict], finished: dict) -> list[dict]:
                 "running": running,
                 "last": last,
                 "waiting": waiting,
-                "next": min(upcoming) if upcoming else None,
+                "next": soonest["next"] if soonest else None,
+                "waited": _waited(soonest),
                 "log": list(reversed(shown.log)) if shown else [],
             }
         )
     return out
+
+
+def _waited(step: dict | None) -> float:
+    """How much of a step's wait for its next run is over: 0 just after its last start, 1 when due."""
+    if not step or not step["last"] or not step["last"]["started"]:
+        return 0.0
+    began, due = datetime.fromisoformat(step["last"]["started"]), datetime.fromisoformat(step["next"])
+    span = (due - began).total_seconds()
+    return 1.0 if span <= 0 else min(max((datetime.now() - began).total_seconds() / span, 0.0), 1.0)
 
 
 def answer(request: Request, con: sqlite3.Connection, ok: str) -> Response:
