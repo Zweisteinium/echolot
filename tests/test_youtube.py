@@ -293,6 +293,24 @@ def test_an_official_video_cut_from_the_release(monkeypatch: pytest.MonkeyPatch)
     assert lists._on_spotify(Spotify(), sped, ["Spektrem"], lists._plain(sped["title"])) is None
 
 
+def test_an_instrumental_video_is_no_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A video of another recording keeps the words naming it ("(Instrumental)", "[Karaoke]", "(Pt. 2)", as the
+    library's rules know them), and Spotify's original is not that song (nor is it for a band named Piano)."""
+
+    class Spotify:
+        def search(self, q: str, limit: int = 5) -> list[dict]:
+            return [{"id": "x", "name": "Shine", "artists": [{"name": "Spektrem"}], "duration_ms": 260000}]
+
+    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    for title in ("Shine (Instrumental)", "Shine [Karaoke]", "Shine (Pt. 2)", "Shine (Acoustic)"):
+        assert lists._plain(title) == title
+        video = {"id": "v", "title": title, "artists": ["Spektrem"], "album": "", "length": 260, "kind": "atv"}
+        assert lists._on_spotify(Spotify(), video, ["Spektrem"], lists._plain(title)) is None
+    assert lists._plain("Shine [HQ Full] (Official Video)") == "Shine"
+    piano = {"id": "v", "title": "Shine", "artists": ["Spektrem Piano"], "album": "", "length": 260, "kind": "atv"}
+    assert (lists._on_spotify(Spotify(), piano, ["Spektrem"], "Shine") or {}).get("id") == "x"
+
+
 def test_a_video_found_on_spotify_later_keeps_its_copy(
     settings: Settings, youtube: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

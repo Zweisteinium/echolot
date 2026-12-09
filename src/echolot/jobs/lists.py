@@ -761,11 +761,21 @@ VERSION = re.compile(
 DECORATION = re.compile(r"\s*[\(\[\{]([^\)\]\}]*)[\)\]\}]|\s+official\s+(?:music\s+)?(?:video|audio)\b", re.I)
 
 
+def _versions(text: str) -> set[str]:
+    """The words of text that name another recording (rules.VERSION_WORDS, VERSION's): an instrumental, a live
+    take, Pt. 2."""
+    return {w for w in rules.title_key(text).split() if w in rules.VERSION_WORDS or VERSION.fullmatch(w)}
+
+
 def _plain(text: str) -> str:
     """A video title without decoration: brackets that name no version or featured artist ("[HQ Full]",
     "(THER-108)"), "Official Video" (tagging.clean_title's too), what follows a bar ("| Label")."""
-    kept = re.compile(rf"{VERSION.pattern}|\b(?:feat|ft)\b", re.I)
-    text = DECORATION.sub(lambda m: m.group(0) if m.group(1) and kept.search(m.group(1)) else "", text)
+    feat = re.compile(r"\b(?:feat|ft)\b", re.I)
+
+    def bracket(m: re.Match) -> str:
+        return m.group(0) if m.group(1) and (feat.search(m.group(1)) or _versions(m.group(1))) else ""
+
+    text = DECORATION.sub(bracket, text)
     text = re.sub(r"\s+[|•]\s.*$", "", text)  # "Title | Label"
     return re.sub(r"\s+", " ", tagging.clean_title(text, "")).strip(" -–—|")  # ("[Genre] - A - T": "A - T")
 
@@ -816,10 +826,10 @@ def _same_song(track: dict[str, Any], artists: list[str], title: str, words: str
     """A Spotify track is the YouTube song: an artist and the title in common (rules.title_key: without
     "Original Mix", a mix-cut marker), or its first artist and its title are both in the video's words
     (`words`, title_key'd: an upload's "Label 003 - A & B - Song (HQ)"); a version the video names (a remix,
-    an extended mix) the track's title names too."""
+    an extended mix, an instrumental of the title) the track's title names too."""
     theirs = [a.get("name") or "" for a in track["artists"]]
     name = rules.title_key(rules.release_title(track["name"]))
-    if any(v not in name.split() for v in VERSION.findall(words)):
+    if any(v not in name.split() for v in VERSION.findall(words)) or _versions(title) - set(name.split()):
         return False
     ours = {rules.artist_key(a) for a in artists} - {""}
     if name == rules.title_key(rules.release_title(title)) and {rules.artist_key(a) for a in theirs} & ours:

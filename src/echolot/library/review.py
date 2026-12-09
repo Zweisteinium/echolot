@@ -407,8 +407,9 @@ SAME_AUDIO = "same audio"  # identity.compare's words for a download that is you
 
 def file_same_audio(run: "Run", con: sqlite3.Connection) -> list[str]:
     """Kept downloads that are genuine lossless and, by their comparison (compare_open), the same audio as the
-    song's lossy copy and as long: your song in better quality, whatever their names. Filed as the upgrade they are, on a
-    probable match (Please confirm), the copy kept 30 days in inbox/replaced (as acquire does at download)."""
+    song's lossy copy and as long: your song in better quality, whatever their names. Filed as the upgrade they
+    are, on a probable match (Please confirm), the copy kept 30 days in inbox/replaced (as acquire does at
+    download)."""
     from echolot.jobs.acquire import finish
 
     done = []
