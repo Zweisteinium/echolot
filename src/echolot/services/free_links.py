@@ -17,6 +17,7 @@ GATES = {
     "droploud.com": "DropLoud",
     "gaterush.me": "Gaterush",
     "theartistunion.com": "Artist Union",
+    "downloadgater.com": "DownloadGater",
 }
 URL = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.I)
 DROPBOX = re.compile(r"https://(?:www\.)?dropbox\.com/(?:scl/f[io]|s|sh)/", re.I)  # a shared file or folder
@@ -35,6 +36,7 @@ class Link:
     site: str  # its proper name: Hypeddit, Dropbox, ...
     label: str  # what the uploader calls it on the buy button ("Free Download"), else ''
     fetch: bool  # a file Echolot downloads itself (else: by hand)
+    paste: bool = False  # a short link Echolot can't follow: someone pastes where it leads (services/short_links)
 
 
 def links(purchase_url: str | None, purchase_title: str | None, description: str | None) -> list[Link]:

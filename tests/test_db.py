@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V55 = "ALTER TABLE recordings DROP COLUMN everyone; "  # schema 55
+V56 = "DROP TABLE short_links; "  # schema 56
+V55 = V56 + "ALTER TABLE recordings DROP COLUMN everyone; "  # schema 55
 V53 = V55 + "DROP TABLE tag_originals; "  # schema 53 (55 changed data only)
 V52 = V53 + "DROP TABLE exports; "  # schema 52
 V51 = (
@@ -275,7 +276,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V55} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V56} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:

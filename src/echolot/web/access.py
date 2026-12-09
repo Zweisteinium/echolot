@@ -99,6 +99,7 @@ PERMITTED: dict[tuple[str, str], str] = {  # (method, route path) -> permission 
     ("POST", "/review/{event_id}"): "review",
     ("POST", "/review/{event_id}/discard-all"): "review",
     ("POST", "/review/{event_id}/revert"): "review",
+    ("POST", "/buy/link"): "upload",  # where a short link leads, for a song of the user's (web/pages)
     ("GET", "/missing/upload"): "upload",
     ("POST", "/missing/upload/{batch}/file"): "upload",
     ("POST", "/missing/upload/{batch}/import"): "upload",

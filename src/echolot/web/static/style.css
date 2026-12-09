@@ -284,6 +284,8 @@ a.pill:hover { filter: brightness(1.12); }
 .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; }
 .offer + .offer { margin-top: 0.4rem; }
 .offer-note { font-size: var(--fs-sm); white-space: nowrap; }
+.paste-link { display: flex; gap: 0.4rem; margin-top: 0.4rem; max-width: 26rem; }  /* (Buy: where a short link leads) */
+.paste-link input { flex: 1 1 auto; min-width: 0; }
 
 /* the Add music menu: a popover under its button (placed by base.html) */
 .pop-menu[popover] { position: fixed; inset: auto; margin: 0; width: max-content; max-width: calc(100vw - 1rem); padding: 0.3rem; color: var(--text);

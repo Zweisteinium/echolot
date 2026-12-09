@@ -2,6 +2,8 @@
 SoundCloud page links to (buy link, description), with its price, stored in `bandcamp` for the Buy page. A
 free download (no email asked) is fetched and filed like any download. The pages' other free downloads go
 into `free_links`: a Dropbox file is fetched the same way, a gate is listed (Hypeddit's got by `gates`).
+Short links (lnk.to, bit.ly) count as where they lead (services/short_links); one Echolot can't follow is
+listed for someone to paste where it leads (`short_links`), unless the page has a link Echolot can use.
 After New SoundCloud songs only the songs never looked at (Bandcamp only for a link); by hand (Refresh on
 the Buy page) every one again, a stored offer's own page too. Bandcamp's bot check (bandcamp.Challenged)
 ends the run.
@@ -17,7 +19,7 @@ from typing import TYPE_CHECKING
 from echolot import db
 from echolot.jobs import acquire
 from echolot.library import audio, filing, identity, origin, rules
-from echolot.services import bandcamp, free_links, hypeddit
+from echolot.services import bandcamp, free_links, hypeddit, short_links
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options
 
@@ -32,6 +34,7 @@ SONGS = (
     "ORDER BY s.key"
 )
 RETRY = ("", "download failed")  # results after which a free download is tried again
+NEEDS_LINK = "needs link"  # free_links.result of a short link Echolot can't follow: someone pastes where it leads
 REFUSED = "bandcamp_refused"  # meta: when Bandcamp last asked for its bot check or refused (ISO time)
 COOLDOWN = datetime.timedelta(hours=24)  # after REFUSED, runs not by hand leave Bandcamp alone this long
 
@@ -45,6 +48,7 @@ def run(run: "Run") -> str:
             return f"Bandcamp refused at {refused[11:16]}: left alone for a day (Refresh asks again)"
         rows = run.todo([r for r in con.execute(SONGS) if every or r["looked"] is None or r["looked_free"] is None])
         token = sc_api.any_token(con, run.vault)
+        pasted = dict(con.execute("SELECT url, target FROM short_links").fetchall())
     finally:
         con.close()
     if not rows:
@@ -53,13 +57,12 @@ def run(run: "Run") -> str:
         return "no SoundCloud login"
     links: dict[str, list[str]] = {}  # a track SoundCloud no longer has: none
     others: dict[str, list[free_links.Link]] = {}
+    shorts: dict[str, short_links.Short] = {}  # (a link on several pages is asked once)
     ids = [r["key"].removeprefix("soundcloud:") for r in rows]
     try:
         for i in range(0, len(ids), 50):
             for t in sc_api.tracks(token, ids[i : i + 50]):
-                buy, text = t.get("purchase_url"), t.get("description")
-                links[f"soundcloud:{t['id']}"] = bandcamp.links(buy, text)
-                others[f"soundcloud:{t['id']}"] = free_links.links(buy, t.get("purchase_title"), text)
+                links[f"soundcloud:{t['id']}"], others[f"soundcloud:{t['id']}"] = _links(t, pasted, shorts)
     except sc_api.SoundCloudError as e:
         return str(e)
     offers = free = filed = gates = 0
@@ -127,6 +130,27 @@ def run(run: "Run") -> str:
     return done + run.gave_way()
 
 
+def _links(
+    t: dict, pasted: dict[str, str], shorts: dict[str, short_links.Short]
+) -> tuple[list[str], list[free_links.Link]]:
+    """A SoundCloud track's Bandcamp pages and free downloads, its short links counted as where they lead (a pasted
+    target, else asked once a run: `shorts`). One Echolot can't follow comes last, to paste where it leads."""
+    buy, label, text = t.get("purchase_url"), t.get("purchase_title"), t.get("description")
+    found = []
+    for url in short_links.find(buy, text):
+        if url not in shorts:
+            known = short_links.Short(url, short_links.host(url), (pasted[url],), False) if url in pasted else None
+            shorts[url] = known or short_links.resolve(url)
+        found.append(shorts[url])
+    paste = [
+        free_links.Link(s.url, s.host, label if s.url in short_links.find(buy) else "", False, paste=True)
+        for s in found
+        if s.by_hand
+    ]
+    buy, text = short_links.expand(buy, found), short_links.expand(text, found)
+    return bandcamp.links(buy, text), free_links.links(buy, label, text) + paste
+
+
 def _offer(urls: list[str], title: str, seconds: float) -> tuple[bandcamp.Offer | None, bool]:
     """(The first linked page with the song's track, whether a page did not come: a timeout or an error, not
     a page that is gone.)"""
@@ -150,7 +174,9 @@ def _free_link(
     """Store the song's free download outside Bandcamp (or that it has none); a file is fetched and filed
     (again only after a failed download, or when the link changed): what it came to."""
     result = row["free_result"] or "" if link and link.url == row["free_url"] else ""
-    if link and link.fetch and result in RETRY:
+    if link and link.paste:
+        result = NEEDS_LINK
+    elif link and link.fetch and result in RETRY:
         result = _fetch(run, con, link, want)
         run.note(f"{want.artist} – {want.title}: free on {link.site}, {result}")
     now = datetime.datetime.now().isoformat(timespec="seconds")

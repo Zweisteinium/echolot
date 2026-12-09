@@ -4,10 +4,11 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
+from echolot.services import bandcamp, short_links
 from echolot.settings import options
 from echolot.web import cache, charts, discogs, exports, held, stats
 from echolot.web.common import DB, back, came_from, page
@@ -248,6 +249,28 @@ def buy_refresh(request: Request) -> RedirectResponse:
     if not request.app.state.worker.trigger("bandcamp"):
         return back("/buy", error="Refresh could not start.")
     return back("/buy", ok="Refresh starts in a moment. Reload the page in a few minutes.")
+
+
+UNUSABLE_LINK = "Echolot can't use that link. Paste the page it opens, like a Hypeddit, Bandcamp or Dropbox page."
+
+
+@router.post("/buy/link")
+def buy_link(request: Request, con: DB, song: Annotated[str, Form()], url: Annotated[str, Form()]) -> RedirectResponse:
+    """Where a short link Echolot can't follow leads, pasted: the song's links are read again with it."""
+    row = next((s for s in stats.buy(con, stats.scope(request.state.user)) if s["key"] == song), None)
+    if row is None or row["link_result"] != "needs link":
+        raise HTTPException(404, "No such link to paste for.")
+    target = next(iter(short_links.targets(url.strip())), None)
+    if target is None:
+        return back("/buy", error=UNUSABLE_LINK)
+    pasted = (row["link"], target, datetime.now().isoformat(timespec="seconds"))
+    with con:
+        con.execute("INSERT OR REPLACE INTO short_links (url, target, added) VALUES (?, ?, ?)", pasted)
+        con.execute("DELETE FROM free_links WHERE song_key = ?", (song,))  # (read again: jobs/bandcamp)
+        if bandcamp.links(target):
+            con.execute("DELETE FROM bandcamp WHERE song_key = ?", (song,))
+    request.app.state.worker.follow("bandcamp")
+    return back("/buy", ok="Saved. Echolot reads it in a moment: reload the page shortly.")
 
 
 @router.post("/buy/gates")

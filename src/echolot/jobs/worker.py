@@ -280,6 +280,10 @@ class Worker:
         self._wake.set()
         return True
 
+    def follow(self, name: str) -> None:
+        """Start a job as if another one asked for it: for what waits, not while paused (a link pasted on Buy)."""
+        self._follow(name)
+
     def state(self) -> tuple[dict[str, Run], set[str]]:
         """The runs in progress and the jobs asked for, at one moment."""
         with self._lock:

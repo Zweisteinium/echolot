@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 56
+VERSION = 57
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -61,6 +61,11 @@ CREATE TABLE free_links (           -- a song's free download outside Bandcamp, 
     fetch INTEGER NOT NULL DEFAULT 0, -- a file Echolot downloads (else a gate, by hand)
     result TEXT NOT NULL DEFAULT '',  -- what the download came to (filed, not the song, ...)
     checked TEXT NOT NULL
+);
+CREATE TABLE short_links (          -- where a short link Echolot can't follow leads, as someone pasted it (Buy page)
+    url TEXT PRIMARY KEY,           -- the short link, as https (services/short_links.find)
+    target TEXT NOT NULL,           -- the page it opens: Bandcamp, a gate, Dropbox
+    added TEXT NOT NULL
 );
 CREATE TABLE discogs (              -- a release of library songs and what Discogs lists of it (jobs/discogs)
     album TEXT PRIMARY KEY,         -- jobs/discogs.album_key: its first artist and title, as words
@@ -703,6 +708,9 @@ MIGRATIONS = {
         "max(songs.length, f.duration)))"
     ],
     56: ["ALTER TABLE recordings ADD COLUMN everyone INTEGER NOT NULL DEFAULT 0"],  # an admin records everyone's lists
+    57: [  # where a short link Echolot can't follow leads, pasted on the Buy page (services/short_links)
+        "CREATE TABLE IF NOT EXISTS short_links (url TEXT PRIMARY KEY, target TEXT NOT NULL, added TEXT NOT NULL)"
+    ],
 }
 
 

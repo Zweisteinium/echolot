@@ -6,7 +6,9 @@ import json
 import shutil
 import sqlite3
 import threading
+import urllib.error
 from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -430,6 +432,94 @@ def test_refresh_keeps_an_offer_found_without_a_link(run, settings, monkeypatch:
         offers(settings)["soundcloud:1002"]["url"],
         offers(settings)["soundcloud:1002"]["price"],
     ) == (found, 2.0)
+
+
+def test_short_links_lead_where_their_page_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    from echolot.services import short_links
+
+    linkfire = '<script>window.linkfire.destination = {"url":"https:\\/\\/hypeddit.com\\/dorey\\/strobe"};</script>'
+    stores = '<a href="https://open.spotify.com/track/1"></a><a href="https://label.bandcamp.com/album/tune?from=lf">'
+    pages = {
+        "https://lnk.to/strobe": ("https://lnk.to/strobe", linkfire),
+        "https://artist.lnk.to/tune": ("https://artist.lnk.to/tune", stores),
+        "https://bit.ly/store": ("https://music.apple.com/album/1", "<html>a store, no download</html>"),
+    }
+
+    def get(url: str) -> tuple[str, str]:
+        status = {"https://bit.ly/gone": 404, "https://bit.ly/bot": 403}.get(url)
+        if status:
+            raise urllib.error.HTTPError(url, status, "", Message(), None)
+        if url == "https://bit.ly/down":
+            raise TimeoutError
+        return pages[url]  # (a locker is never asked)
+
+    monkeypatch.setattr(short_links, "_get", get)
+    text = "FREE DL: http://bit.ly/store. https://soundcloud.com/x https://linkvertise.com/1/tt https://lnk.to/strobe"
+    assert short_links.find("https://lnk.to/strobe", text) == [
+        "https://lnk.to/strobe",
+        "https://bit.ly/store",
+        "https://linkvertise.com/1/tt",
+    ]
+    assert short_links.resolve("https://lnk.to/strobe").targets == ("https://hypeddit.com/dorey/strobe",)
+    assert short_links.resolve("https://artist.lnk.to/tune").targets == ("https://label.bandcamp.com/album/tune",)
+    found = [short_links.resolve(f"https://bit.ly/{name}") for name in ("store", "gone", "bot", "down")]
+    assert [(s.targets, s.by_hand) for s in found] == [((), False), ((), False), ((), True), ((), True)]
+    locker = short_links.resolve("https://linkvertise.com/1/tt")
+    assert (locker.host, locker.targets, locker.by_hand) == ("linkvertise.com", (), True)
+    with pytest.raises(short_links._Arrived) as arrived:  # a redirect into a page Echolot uses is not asked
+        short_links._Follow().redirect_request(None, None, 301, "", Message(), "http://artist.bandcamp.com/track/a")
+    assert arrived.value.url == "https://artist.bandcamp.com/track/a"
+
+
+def test_a_short_link_counts_as_where_it_leads(run, settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    from echolot.services import short_links
+
+    tracks = [
+        {"id": 1001, "purchase_url": "https://lnk.to/trancetune", "purchase_title": "DL"},
+        {"id": 1002, "description": "Free DL: http://bit.ly/tt2 (or https://bit.ly/tt2)"},
+    ]
+    monkeypatch.setattr(sc_api, "tracks", lambda token, ids: [t for t in tracks if str(t["id"]) in ids])
+    two = "https://artist.bandcamp.com/track/two"
+    leads = {"https://lnk.to/trancetune": "https://hypeddit.com/up/trancetune", "https://bit.ly/tt2": two}
+    asked: list[str] = []
+
+    def resolve(url: str) -> short_links.Short:
+        asked.append(url)
+        return short_links.Short(url, short_links.host(url), (leads[url],), False)
+
+    monkeypatch.setattr(short_links, "resolve", resolve)
+    offered: list[str] = []
+    monkeypatch.setattr(bandcamp, "offer", lambda url, title="", seconds=0: offered.append(url))
+    job.run(run("after"))
+    row = free(settings)["soundcloud:1001"]
+    assert (row["url"], row["site"], row["label"]) == ("https://hypeddit.com/up/trancetune", "Hypeddit", "DL")
+    assert offered == [two] and asked == list(leads)  # (each short link asked once)
+
+
+def test_a_short_link_echolot_cant_follow_waits_for_where_it_leads(run, settings, login, monkeypatch) -> None:
+    from echolot.services import short_links
+
+    tracks = [{"id": 1001, "description": "FREE DL https://linkvertise.com/1/tt"}]
+    monkeypatch.setattr(sc_api, "tracks", lambda token, ids: [t for t in tracks if str(t["id"]) in ids])
+    monkeypatch.setattr(short_links, "_get", lambda url: pytest.fail("a locker is not asked"))
+    monkeypatch.setattr(bandcamp, "offer", lambda *a, **k: pytest.fail("no Bandcamp link: Bandcamp is not asked"))
+    job.run(run("after"))
+    row = free(settings)["soundcloud:1001"]
+    assert (row["url"], row["site"], row["result"]) == ("https://linkvertise.com/1/tt", "linkvertise.com", "needs link")
+    client = login(create_app(settings))
+    buy = client.get("/buy").text
+    assert "Link · linkvertise.com" in buy and 'action="/buy/link"' in buy and "Trance Tune" in buy
+    paste = {"song": "soundcloud:1001", "url": "https://open.spotify.com/track/1"}
+    assert "error=" in client.post("/buy/link", data=paste, follow_redirects=False).headers["location"]
+    paste["url"] = " https://hypeddit.com/up/trancetune "
+    assert "ok=" in client.post("/buy/link", data=paste, follow_redirects=False).headers["location"]
+    assert "soundcloud:1001" not in free(settings)  # read again by the run it starts
+    job.run(run("after"))
+    row = free(settings)["soundcloud:1001"]
+    assert (row["url"], row["site"], row["result"]) == ("https://hypeddit.com/up/trancetune", "Hypeddit", "")
+    job.run(run("manual"))  # Refresh keeps it
+    assert free(settings)["soundcloud:1001"]["url"] == "https://hypeddit.com/up/trancetune"
+    assert client.post("/buy/link", data=paste, follow_redirects=False).status_code == 404  # nothing to paste now
 
 
 def _hypeddit_gate(settings: Settings, result: str = "", url: str = "https://hypeddit.com/up/tune") -> None:
