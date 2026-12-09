@@ -144,15 +144,11 @@ def choose(con: sqlite3.Connection, key: str, songs: Iterable[str], choice: str 
 
 
 def same_song(con: sqlite3.Connection, key: str, song: str, target: str, uid: int | None) -> bool:
-    """The upload is the library song `target` under other names: linked to its file (as a review decision
-    links), kept, never searched. False if `target` has no file."""
-    t = con.execute("SELECT artist, title FROM songs WHERE key = ? AND file IS NOT NULL", (target,)).fetchone()
-    if t is None:
+    """The upload is the library song `target` under other names: linked to its file (by the file's name and
+    length, as a review decision links), kept, never searched. False if `target` has no file."""
+    t = con.execute("SELECT file FROM songs WHERE key = ? AND file IS NOT NULL", (target,)).fetchone()
+    if t is None or not catalog.link_file(con, song, t["file"]):
         return False
-    with con:
-        con.execute("DELETE FROM attempts WHERE song_key = ?", (song,))
-        link = json.dumps([t["artist"], t["title"]])
-        con.execute("UPDATE songs SET link = ?, close_match = 0 WHERE key = ?", (link, song))
     catalog.match_songs(con)
     choose(con, key, [song], "keep", uid)
     return True

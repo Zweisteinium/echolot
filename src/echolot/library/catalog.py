@@ -250,6 +250,19 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
     return f"{len(seen)} files, {len(changed)} new or changed, {len(gone)} gone"
 
 
+def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
+    """The song is that library file: linked by its name and length (Catalog.song), as an exact match, never
+    searched. False if the file is not in the library."""
+    e = next((x for x in Catalog.from_db(con).entries if x.path == rel), None)
+    if e is None:
+        return False
+    with con:
+        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
+        link = json.dumps([e.path.partition("/")[0], e.title, round(e.duration)])
+        con.execute("UPDATE songs SET link = ?, close_match = 0 WHERE key = ?", (link, key))
+    return True
+
+
 def match_songs(con: sqlite3.Connection) -> str:
     """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
     what changed is written (the upkeep matches every few minutes, mostly to the same)."""

@@ -662,16 +662,6 @@ def _link(con: sqlite3.Connection, key: str, artist: str, title: str, close: boo
         con.execute("UPDATE songs SET link = ?, close_match = ? WHERE key = ?", (link, int(close), key))
 
 
-def _link_file(con: sqlite3.Connection, key: str, rel: str) -> None:
-    """The song is that library file: linked by its name and length (catalog.Catalog.song), as an exact match."""
-    e = next((x for x in catalog.Catalog.from_db(con).entries if x.path == rel), None)
-    if e is not None:
-        with con:
-            con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-            link = json.dumps([e.path.partition("/")[0], e.title, round(e.duration)])
-            con.execute("UPDATE songs SET link = ?, close_match = 0 WHERE key = ?", (link, key))
-
-
 def search_again(con: sqlite3.Connection, key: str) -> None:
     """Drop the song's link (a close match) and search for the song itself again."""
     _unlink(con, key)
@@ -800,7 +790,7 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
 
         finish(run, con, dest, want)  # tagged as this song
     if key and dest and action in ("new", "upgrade", "duplicate"):  # this file whatever its length (another edit)
-        _link_file(con, key, dest.relative_to(paths.tracks).as_posix())
+        catalog.link_file(con, key, dest.relative_to(paths.tracks).as_posix())
     return f"{action} {dest.relative_to(paths.tracks) if dest else ''}".strip()
 
 

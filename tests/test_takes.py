@@ -187,7 +187,8 @@ def test_choices_on_the_list_page(settings: Settings, liked: dict, login: Callab
 def test_an_upload_is_the_same_song_as_one_the_library_has(
     settings: Settings, liked: dict, login: Callable[..., TestClient]
 ) -> None:
-    """Chug Life: the video "Thomas the Dank Engine - Lyrics - Chug Life - SFM" is a song the library has."""
+    """Chug Life: the video "Thomas the Dank Engine - Lyrics - Chug Life - SFM" is a song the library has (whose
+    file has other names: Review linked it), linked to that file by its name and length."""
     liked["videos"] = [video("t1", "First Song - Lyrics - Chug Life - SFM", 215)]  # (Artist A - First Song, 201 s)
     read(settings)
     client = login(create_app(settings))
@@ -195,11 +196,17 @@ def test_an_upload_is_the_same_song_as_one_the_library_has(
     assert "Maybe you have it:" in page and "Artist A – First Song" in page
     found = client.get("/held/match", params={"key": LIKES, "song": "youtube:t1", "q": "first"}).text
     assert "Artist A – First Song" in found
+    con = db.connect(settings.db_path)
+    with con:
+        sql = "UPDATE songs SET artist = 'Artiste A', title = 'Premier Chant', link = ? WHERE key = 'spotify:s1'"
+        con.execute(sql, ('["Artist A", "First Song", 201]',))
+        con.execute("UPDATE files SET duration = 201 WHERE path = 'Artist A/Artist A - First Song.mp3'")
+    con.close()
     client.post("/held/same", data={"key": LIKES, "song": "youtube:t1", "to": "spotify:s1"})
     con = db.connect(settings.db_path)
     assert placed(con) == (["t1"], {})
     row = con.execute("SELECT file, link FROM songs WHERE key = 'youtube:t1'").fetchone()
-    assert tuple(row) == ("Artist A/Artist A - First Song.mp3", '["Artist A", "First Song"]')  # nothing to download
+    assert tuple(row) == ("Artist A/Artist A - First Song.mp3", '["Artist A", "First Song", 201]')  # (no download)
     con.close()
 
 
