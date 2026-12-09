@@ -244,6 +244,8 @@ def download_of(con: sqlite3.Connection, rel: str, path: Path, songs: list[sqlit
             return existing["download"]  # (the song's own page, also what cleaning gives an empty comment)
         return existing["page"]
     if e and e["source"] in SOURCES:
+        if e["source"] != "soulseek" and LINK.fullmatch(existing["download"]):
+            return existing["download"]  # (the page noted from yt-dlp's fields, which cleaning took since)
         return SOURCES[e["source"]]
     if existing["download"]:
         return existing["download"]
