@@ -78,12 +78,13 @@ def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:
     unreadable) a while ago. One song per file (a Spotify one first: its names and album are the release's),
     never one that took the file as a close match (another version: its names would find the wrong lyrics).
     `path`: only that file."""
-    again = (datetime.date.today() - AGAIN).isoformat()
+    again = _again()
     kinds = " OR ".join(f"lower(f.path) LIKE '%.{k}'" for k in KINDS)
     one = " AND f.path = ?" if path else ""
     rows = con.execute(
         "SELECT f.path, f.size, f.mtime, f.duration, s.key, s.service, s.artist, s.artists, s.title, s.album, "
-        "s.artist_alias, r.album AS own_album, l.state, l.size AS seen_size, l.mtime AS seen_mtime "
+        "s.artist_alias, r.album AS own_album, l.state, l.size AS seen_size, l.mtime AS seen_mtime, "
+        "l.song_key AS seen_key, l.checked "
         "FROM files f JOIN songs s ON s.file = f.path LEFT JOIN song_releases r ON r.song_key = s.key "
         "LEFT JOIN lyrics l ON l.path = f.path "
         f"WHERE ({kinds}) AND s.service != ? AND f.duration > 0 AND NOT s.close_match AND (l.path IS NULL "
@@ -113,6 +114,10 @@ def _one(tracks: Path, con: sqlite3.Connection, row: sqlite3.Row, arrived: bool 
         state = row["state"] if row["state"] in WRITTEN else "own"
         _note(con, row, state, None, now)
         return "kept" if state in WRITTEN else "own"
+    if row["state"] in ("instrumental", "none") and row["seen_key"] == row["key"] and row["checked"] >= _again():
+        with con:  # a retag of the same song, still without lyrics: LRCLIB answered lately (asked again in AGAIN)
+            con.execute("UPDATE lyrics SET size = ?, mtime = ? WHERE path = ?", (*now, row["path"]))
+        return "kept"
     try:
         found = lyrics.find(row, row["duration"], row["own_album"])
     except lrclib.LrclibError:
@@ -175,6 +180,11 @@ def look_up(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> str:
         return "waits in Review"
     with lrclib.quick(QUICK):
         return _one(paths.tracks, con, row, arrived=True)
+
+
+def _again() -> str:
+    """The day before which a file without lyrics on LRCLIB is asked about again."""
+    return (datetime.date.today() - AGAIN).isoformat()
 
 
 def _size_mtime(path: Path) -> tuple[int, int] | None:

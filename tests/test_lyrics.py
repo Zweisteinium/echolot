@@ -239,8 +239,13 @@ def test_a_files_own_lyrics_stay_and_none_is_asked_again_later(
         con.execute("UPDATE lyrics SET checked = '2020-01-01'")
     con.close()
     assert run_job(library)[0] == "1 none on LRCLIB"
-    audio.write_lyrics(p, "the uploader's lyrics")
+    audio.write_tags(p, title="First Song")  # a retag (File tags): LRCLIB is not asked again before the month is up
     os.utime(p, (time.time() - 3600, time.time() - 3600))
+    rescan(library)
+    monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("a retagged file is not asked about"))
+    assert run_job(library)[0] == "1 kept" and run_job(library)[0] == "nothing to do"
+    audio.write_lyrics(p, "the uploader's lyrics")
+    os.utime(p, (time.time() - 1800, time.time() - 1800))
     rescan(library)
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("a file with lyrics is not asked about"))
     assert run_job(library)[0] == "1 had their own" and audio.read_lyrics(p) == "the uploader's lyrics"
