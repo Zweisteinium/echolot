@@ -74,6 +74,55 @@ def test_written_tags_read_back_and_the_comment_stays(env, ext: str) -> None:
         assert "3A - 160" in now["text"]  # the comment is not touched
 
 
+def credit(p: Path, ext: str, value: str) -> None:
+    """A remixer credit as the format's tools write it (a DJ tool's MIXARTIST, iTunes' REMIXER, TPE4)."""
+    m = File(p)
+    if m.tags is None:
+        m.add_tags()
+    if ext in ("mp3", "wav"):
+        from mutagen.id3 import TPE4
+
+        m.tags.add(TPE4(encoding=3, text=[value]))
+    elif ext == "m4a":
+        from mutagen.mp4 import MP4FreeForm
+
+        m.tags["----:com.apple.iTunes:REMIXER"] = [MP4FreeForm(value.encode())]
+    else:
+        m.tags["MIXARTIST"] = [value]
+    m.save()
+
+
+@pytest.mark.parametrize("ext", FORMATS)
+def test_a_remixer_credit_stays_only_when_the_song_names_it(env, ext: str) -> None:
+    _, paths = env
+    p = copy(paths, ext, "1luu/1luu - Francium")
+    credit(p, ext, "Peak")  # a DJ tool's note, which Navidrome showed as the remixer
+    francium = Tags(["1luu"], "1luu", "Francium - Original Mix", None, SPOTIFY, "Soulseek")
+    assert list(tagging.read(p)["credits"].values()) == [["Peak"]]
+    assert "credits" in tagging.differs(p, francium)
+    tagging.write(p, francium)
+    assert tagging.read(p)["credits"] == {} and tagging.differs(p, francium) == []
+    p = copy(paths, ext, "Tim Berg/Tim Berg - Bromance")
+    credit(p, ext, "Avicii & Tim Berg")
+    bromance = Tags(["Tim Berg", "Avicii"], "Tim Berg", "Bromance - Avicii Remix", None, SPOTIFY, "Soulseek")
+    assert "credits" not in tagging.differs(p, bromance)  # named by the song: it stays
+    tagging.write(p, bromance)
+    assert list(tagging.read(p)["credits"].values()) == [["Avicii & Tim Berg"]]
+    m = File(p)
+    key = next(iter(tagging.read(p)["credits"]))
+    if ext in ("mp3", "wav"):
+        m.tags[key].text = ["Avicii", "06A"]
+    elif ext == "m4a":
+        from mutagen.mp4 import MP4FreeForm
+
+        m.tags[key] = [MP4FreeForm(b"Avicii"), MP4FreeForm(b"06A")]
+    else:
+        m.tags[key] = ["Avicii", "06A"]
+    m.save()
+    tagging.write(p, bromance)
+    assert list(tagging.read(p)["credits"].values()) == [["Avicii"]]  # a DJ tool's key beside it goes
+
+
 def test_the_tags_come_from_the_song(env) -> None:
     con, paths = env
     rel, artists = "Hardwell/Hardwell - Anybody Out There.flac", '["Hardwell", "Azteck", "Alex Hepburn"]'

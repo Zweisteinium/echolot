@@ -2,7 +2,7 @@
 the album artist (the main one), the title, the album (the release its cover is of: release_of, the list's or
 the original; else the file keeps its own), SOURCE (the songs' pages) and DOWNLOAD ("Soulseek" or the page it
 came from). A close match gets the name given in
-review. The comment and the cover stay.
+review. The comment and the cover stay, a remixer credit only when the song names it (CREDITS).
 
 Written when a song is filed (acquire.finish) and for the whole library (normalize: backs the old tags up,
 leaves a file alone whose tags name another song, changes nothing on a second run)."""
@@ -50,6 +50,14 @@ STALE = {
     "id3": ["TSOP", "TSO2", "TSOT", "TSOA", "TXXX:album artists", "TXXX:albumartists", "TXXX:albumartistsort"],
     "mp4": ["soar", "soaa", "sonm", "soal", "----:com.apple.iTunes:ALBUMARTISTS"],
 }
+# fields players show as the remixer (Navidrome: tpe4, remixer, mixartist): DJ tools put their notes there ("Peak",
+# "06A"); on write they keep only the names the song has (in its title or artists)
+CREDITS = {
+    "vorbis": ["remixer", "mixartist"],
+    "id3": ["TPE4", "TXXX:REMIXER", "TXXX:MIXARTIST"],
+    "mp4": [f"----:com.apple.iTunes:{k}" for k in ("REMIXER", "MIXARTIST")],
+}
+_NAMES = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|vs\.?)\s+", re.I)
 FORMATS = ("flac", "ogg", "opus", "mp3", "wav", "m4a")  # what the writer handles (others keep their tags)
 # the uploader's spellings of the release facts (another release's): they go when the song has facts
 FACT_STALE = {
@@ -229,9 +237,9 @@ def _raw(path: Path) -> Any:
 
 def read(path: Path) -> dict[str, Any]:
     """What a file's tags hold, in Tags terms, plus 'page': the page yt-dlp downloaded it from, 'stale': the
-    STALE fields it has, and 'text': every text value."""
+    STALE fields it has, 'credits': its CREDITS fields, and 'text': every text value."""
     out: dict[str, Any] = {"artists": [], "albumartist": "", "title": "", "album": "", "sources": [], "download": ""}
-    out |= {"track": "", "facts": {}, "page": "", "stale": {}, "text": ""}
+    out |= {"track": "", "facts": {}, "page": "", "stale": {}, "credits": {}, "text": ""}
     try:
         m = _raw(path)
     except Exception:
@@ -247,7 +255,8 @@ def read(path: Path) -> dict[str, Any]:
     out["facts"] = _read_facts(t)
     out["text"] = " ".join(str(v) for v in _values(t))
     out["page"] = _page(t)
-    out["stale"] = _stale(t)
+    out["stale"] = _fields(t, STALE)
+    out["credits"] = _fields(t, CREDITS)
     return out
 
 
@@ -315,10 +324,10 @@ def _page(t: Any) -> str:
     return ""
 
 
-def _stale(t: Any) -> dict[str, list[str]]:
-    """The STALE fields of the tags, with their values (names compared ignoring case)."""
+def _fields(t: Any, fields: dict[str, list[str]]) -> dict[str, list[str]]:
+    """The tags' fields of `fields` (STALE, CREDITS), with their values (names compared ignoring case)."""
     kind = _kind(t)
-    names = {k.lower() for k in STALE[kind]}
+    names = {k.lower() for k in fields[kind]}
     out = {}
     for key in [k for k in t.keys() if k.lower() in names]:  # noqa: SIM118 (Vorbis comments iterate as pairs)
         values = t[key].text if kind == "id3" else t[key]
@@ -335,6 +344,18 @@ def _values(t: Any) -> list[Any]:
     return [v for _, vs in t.items() for v in vs]
 
 
+def unnamed(credits: dict[str, list[str]], tags: Tags) -> dict[str, list[str]]:
+    """The credit fields (read's 'credits') with a value the song doesn't name in its title or artists, each with
+    the values it does name (what writing keeps)."""
+    known = rules.words(" ".join([tags.title, *tags.artists]))
+
+    def named(value: str) -> bool:
+        parts = [p for p in _NAMES.split(value) if p.strip()]
+        return bool(parts) and (rules.words(value) in known or all(rules.words(p) in known for p in parts))
+
+    return {key: kept for key, values in credits.items() if (kept := [v for v in values if named(v)]) != values}
+
+
 def differs(path: Path, tags: Tags) -> list[str]:
     """The fields that writing these tags would change (empty: nothing to do)."""
     now = read(path)
@@ -342,20 +363,32 @@ def differs(path: Path, tags: Tags) -> list[str]:
     wanted = {"artists": tags.artists, "albumartist": tags.albumartist, "title": tags.title, "album": album}
     wanted |= {"sources": tags.sources, "download": tags.download or now["download"]}
     fields = [name for name, value in wanted.items() if now[name] != value] + (["stale"] if now["stale"] else [])
+    fields += ["credits"] if unnamed(now["credits"], tags) else []
     return fields + [k for k, v in tags.facts.items() if now["facts"].get(k) != v]
 
 
 def write(path: Path, tags: Tags) -> None:
-    """Write the tags; the comment, the cover and other fields stay (but STALE, and FACT_STALE when the song
-    has facts)."""
+    """Write the tags; the comment, the cover and other fields stay (but STALE, credits the song doesn't name, and
+    FACT_STALE when the song has facts)."""
     m = _raw(path)
     if m is None:
         raise ValueError(f"not an audio file mutagen knows: {path.name}")
     if m.tags is None:
         m.add_tags()
     t, kind = m.tags, _kind(m.tags)
-    for key in _stale(t):
+    for key in _fields(t, STALE):
         del t[key]
+    for key, kept in unnamed(_fields(t, CREDITS), tags).items():
+        if not kept:
+            del t[key]
+        elif kind == "id3":
+            t[key].text = kept
+        elif kind == "mp4":
+            from mutagen.mp4 import MP4FreeForm
+
+            t[key] = [MP4FreeForm(v.encode("utf-8")) for v in kept]
+        else:
+            t[key] = kept
     if tags.facts:
         _write_facts(t, kind, tags.facts)
     values = {"ARTIST": [tags.artist], "ARTISTS": tags.artists, "ALBUMARTIST": [tags.albumartist]}
