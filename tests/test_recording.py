@@ -349,7 +349,7 @@ def test_a_relink_nothing_tells_waits_in_review(
     assert filed == ("spotify:s3", "mitschnitt", "probable", name, recording.DOUBT)
     assert waiting.close_name == name  # what Close match files it as
     page = owner.get("/review").text
-    assert name in page and "Echolot has nothing to compare it with, so only you can tell." in page
+    assert name in page and page.count("Echolot has nothing to compare it with, so only you can tell.") == 1
     review.decide(con, paths.music, e["id"], "wrong")
     with con:
         con.execute("UPDATE review_decisions SET decided = '2000-01-01T00:00:00'")
