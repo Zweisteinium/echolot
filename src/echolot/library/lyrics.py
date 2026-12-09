@@ -26,6 +26,7 @@ _CREDIT = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|featuring|with|vs\.?|a
 _FEAT = re.compile(r"\s*[,;/]\s*|\s+(?:x|feat\.?|ft\.?|featuring|with|vs\.?)\s+", re.I)  # "&" kept: one name
 _TOPIC = re.compile(r"\s+-\s+topic$", re.I)  # YouTube's channel of an artist: "Reinier Zonneveld - Topic"
 _HEADER = re.compile(r"^(?:writers?\s*(?:\(s\))?|written by|composers?|lyrics by|songwriters?|miscellaneous)\b", re.I)
+INSTRUMENTAL = {"instrumental", "inst"}  # a title's words for a version without words
 _PLACEHOLDER = re.compile(r"^[\s\[\(]*(?:instrumental|instrumentale?|no lyrics|♪+)[\s\]\)]*$", re.I)
 
 
@@ -104,10 +105,14 @@ def _plain(title: str) -> str:
 
 
 def _lyrics(song: Mapping[str, Any], entry: Mapping[str, Any]) -> Lyrics | None:
+    """An entry's lyrics; none for a song its title calls an instrumental (an entry "Instrumental" too may have
+    the vocal version's words), nor synced lines of only their times."""
     source = f"lrclib:{entry['id']}"
     synced = _tidy(entry.get("syncedLyrics") or "")
+    synced = synced if _STAMP.sub("", synced).strip() else ""
     plain = _headless(song, _tidy(entry.get("plainLyrics") or ""))
-    if entry.get("instrumental") or (_PLACEHOLDER.match(plain) and not synced):
+    silent = entry.get("instrumental") or (_PLACEHOLDER.match(plain) and not synced)
+    if silent or INSTRUMENTAL & set(rules.words(song["title"]).split()):
         return Lyrics("instrumental", "", source)
     if synced and _STAMP.search(synced):
         return Lyrics("synced", synced, source)

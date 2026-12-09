@@ -109,6 +109,19 @@ def test_lyrics_are_asked_by_the_songs_names_then_searched(monkeypatch: pytest.M
     assert lyrics.find(SONG, 6455.0) is None and asked == []  # a DJ set (LRCLIB takes up to an hour): not asked
 
 
+def test_an_instrumental_gets_no_words_nor_lines_of_only_times() -> None:
+    """An entry titled "Instrumental" too may have the vocal version's words (LRCLIB's "Sehnsucht -
+    Instrumental Live" has them): a song its title calls an instrumental gets none; synced lines of only their
+    times are no lyrics (the plain ones count then)."""
+    vocal = entry(title="Creep - Instrumental", plainLyrics="When you were here before", syncedLyrics=SYNCED)
+    for title in ("Creep - Instrumental", "Creep (Instrumental Live)", "Creep (Inst.)"):
+        assert lyrics._lyrics(SONG | {"title": title}, vocal) == lyrics.Lyrics("instrumental", "", "lrclib:1")
+    assert lyrics._lyrics(SONG, entry(syncedLyrics="[00:00.00]\n[00:12.50] ")) is None
+    times_only = entry(plainLyrics="When you were here before", syncedLyrics="[00:00.00] ")
+    assert lyrics._lyrics(SONG, times_only) == lyrics.Lyrics("plain", "When you were here before", "lrclib:1")
+    assert lyrics._lyrics(SONG, entry(syncedLyrics=SYNCED)) == lyrics.Lyrics("synced", SYNCED, "lrclib:1")
+
+
 @pytest.mark.parametrize("ext", ["flac", "mp3", "m4a", "opus"])
 def test_lyrics_are_embedded_where_players_read_them(tmp_path: Path, ext: str) -> None:
     p = tmp_path / f"song.{ext}"
