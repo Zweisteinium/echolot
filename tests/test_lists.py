@@ -172,6 +172,28 @@ def test_fetch_spotify(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert FakeSpotify.calls == ["liked since", "playlist BBB222"]  # only the new like read, not all
 
 
+def test_a_song_left_out_of_the_likes_counts_for_their_quick_read(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A song left out of the likes (list_held) is part of their last reading: an unlike and a like since read all
+    of them again, and the unliked song leaves the list (its heart, its place in the playlist)."""
+    from echolot.library import takes
+
+    lists.fetch_spotify(run)
+    con = run.connect()
+    takes.choose(con, "spotify:likes:1", ["spotify:s3"], "out", 1)
+    takes.apply(con, "spotify:likes:1")
+    con.close()
+    FakeSpotify.calls = []
+    monkeypatch.setattr(FakeSpotify, "liked", [song("s10", "Artist N", "Newest Song"), *FakeSpotify.liked[1:]])
+    lists.fetch_spotify(run)
+    assert "items None" in FakeSpotify.calls  # (more than additions: all read)
+    con = run.connect()
+    taken = "SELECT song_key FROM list_songs WHERE list_key = 'spotify:likes:1' ORDER BY position"
+    held = "SELECT song_key FROM list_held WHERE list_key = 'spotify:likes:1'"
+    assert [r[0] for r in con.execute(taken)] == ["spotify:s10", "spotify:s9"]
+    assert [r[0] for r in con.execute(held)] == ["spotify:s3"]
+    con.close()
+
+
 def test_a_playlist_the_api_withholds_is_read_embedded(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """Spotify's own playlists (404 in the API) are read through their embed, at most every EMBED_EVERY;
     the API is not asked for them again."""

@@ -417,10 +417,10 @@ def _read_spotify_list(
     else:
         meta = sp.playlist(pid)
         title, cover, creator = meta["name"], meta["image"], meta.get("owner")
-    before = [
-        r[0] for r in con.execute("SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position", (s.key,))
-    ]
-    undated = con.execute("SELECT 1 FROM list_songs WHERE list_key = ? AND added IS NULL", (s.key,)).fetchone()
+    reading = "SELECT song_key, added, position FROM {} WHERE list_key = ?"
+    sql = f"{reading.format('list_songs')} UNION ALL {reading.format('list_held')} ORDER BY position"
+    rows = con.execute(sql, (s.key, s.key)).fetchall()  # the whole last reading: the songs it takes and the rest
+    before, undated = [r[0] for r in rows], any(r[1] is None for r in rows)
     if (
         pid is None
         and before
