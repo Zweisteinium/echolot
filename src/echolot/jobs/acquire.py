@@ -359,11 +359,14 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
         if want.key.startswith("spotify:"):
             sid = want.key.removeprefix("spotify:")
             track = finder.track(sid) if finder and finder.sp else sp.track(sid)
-        else:
+            artists = (track or {}).get("artists") or []  # the song's own track: its first artist is the folder's
+        else:  # a track found by the names: the folder's artist may be a collaboration's second
             track = sp.find_track(want.artist, want.title)
-        if not track:
+            own = rules.artist_key(want.artist)
+            artists = [a for a in (track or {}).get("artists") or [] if rules.artist_key(a.get("name") or "") == own]
+        if not track or not artists:
             return
-        artist_id = ((track.get("artists") or [{}])[0] or {}).get("id")
+        artist_id = (artists[0] or {}).get("id")
         if artist_id and (url := sp.artist_image(artist_id)):
             picture.write_bytes(covers.download(url))
     except (spotify.SpotifyError, OSError) as e:

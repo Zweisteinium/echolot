@@ -139,6 +139,42 @@ def test_a_track_the_songs_search_found_is_not_asked_again(settings: Settings, m
     con.close()
 
 
+def test_a_youtube_songs_artist_picture_is_its_folders_artists(settings: Settings, monkeypatch) -> None:
+    """A song not from Spotify gets the picture of the found track's artist that is its own: Ddark's upload of
+    "Shootin Stars" (Aero Chord's, with Ddark) gets Ddark's, not Aero Chord's; a track without its artist none."""
+    from echolot.jobs import acquire
+    from echolot.library.filing import Want
+    from echolot.services import spotify
+
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    p = settings.library_dir / "Ddark" / "Ddark - Shootin Stars.flac"
+    p.parent.mkdir(exist_ok=True)
+    shutil.copy(AUDIO / "silence.flac", p)
+    found = {"id": "t1", "artists": [{"id": "aero", "name": "Aero Chord"}, {"id": "dd", "name": "DDARK"}]}
+
+    class Sp:
+        def __init__(self, con: object = None, vault: object = None) -> None:
+            pass
+
+        def find_track(self, artist: str, title: str) -> dict:
+            return found
+
+        def artist_image(self, aid: str) -> str:
+            return f"https://i.scdn.co/{aid}"
+
+    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: None)
+    monkeypatch.setattr(spotify, "Spotify", Sp)
+    monkeypatch.setattr(covers, "download", lambda url: url.encode())
+    con = db.connect(settings.db_path)
+    acquire.pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
+    assert (p.parent / "artist.jpg").read_bytes() == b"https://i.scdn.co/dd"
+    (p.parent / "artist.jpg").unlink()
+    found["artists"] = found["artists"][:1]
+    acquire.pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
+    con.close()
+    assert not (p.parent / "artist.jpg").exists()
+
+
 def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings, monkeypatch) -> None:
     """A song filed asks for its artist's picture only when the folder has none, with the artist of the track
     the cover's search found (that track not asked again)."""
