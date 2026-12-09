@@ -180,7 +180,8 @@ def test_a_renewal_soundcloud_does_not_answer_is_tried_again_later(con, monkeypa
 def test_connecting_with_the_refresh_token_renews_at_once(
     settings: Settings, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pasted refresh token is tried at once and the new pair stored; a token alone drops the stored one."""
+    """A pasted refresh token is tried at once and the new pair stored; a token alone drops the stored one. The
+    likes are the login's ('me', not 'someone')."""
     app = create_app(settings)
     client, server = login(app), LoginServer("refresh-0")
     monkeypatch.setattr(soundcloud.urllib.request, "urlopen", server)
@@ -192,6 +193,8 @@ def test_connecting_with_the_refresh_token_renews_at_once(
     assert "renews+the+login" in r.headers["location"] and server.asked[0]["refresh_token"] == "refresh-0"
     con, vault = db.connect(settings.db_path), app.state.vault
     try:
+        likes = "SELECT key, url FROM sources WHERE user_id = 1 AND service = 'soundcloud' AND likes = 1"
+        assert tuple(con.execute(likes).fetchone()) == ("soundcloud:me/likes", "https://soundcloud.com/me/likes")
         assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1"
         assert "renews its login every day" in client.get("/playlists").text
         r = client.post(

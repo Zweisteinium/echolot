@@ -311,7 +311,12 @@ def soundcloud_token(
             vault.set(con, soundcloud.refresh_name(uid), refresh)
         else:  # a refresh token of an earlier login no longer fits
             vault.delete(con, soundcloud.refresh_name(uid))
-        con.execute("UPDATE users SET soundcloud_user = ? WHERE id = ?", (me["user"], uid))
+    sql = "SELECT enabled FROM sources WHERE user_id = ? AND service = 'soundcloud' AND likes = 1"
+    likes = con.execute(sql, (uid,)).fetchone()
+    try:  # the likes are the login's: their list follows (as the user name on the Sources page does)
+        sources.set_likes(con, uid, "soundcloud", bool(likes and likes["enabled"]), me["user"])
+    except sources.ConfigError as e:
+        return back(SOUNDCLOUD_ACCOUNT, error=str(e))
     renews = " Echolot renews the login every day." if refresh else ""
     return back("/playlists#soundcloud", ok=f"SoundCloud connected as {me['name']}.{renews}")
 
