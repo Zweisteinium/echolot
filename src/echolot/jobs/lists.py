@@ -674,8 +674,9 @@ def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: di
         with con:
             con.execute("UPDATE songs SET file = ?, link = coalesce(?, link) WHERE key = ?", (rel, link, old["key"]))
         try:
-            if tags := tagging.for_file(con, rel, dest, old["key"]):
-                tagging.write(dest, tags)  # all of Spotify's names and facts
+            with filing.LOCK:
+                if tags := tagging.for_file(con, rel, dest, old["key"]):
+                    tagging.write(dest, tags)  # all of Spotify's names and facts
         except Exception as e:  # (a file mutagen can't read: renamed all the same)
             log.warning("tags of %s not written: %s", dest, e)
 

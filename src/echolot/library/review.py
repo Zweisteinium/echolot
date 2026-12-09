@@ -847,8 +847,9 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
             result = f"renamed {dest.relative_to(paths.tracks)}"
     if key:
         _link(con, key, artist, title, close=True, seconds=entry.duration)
-    if dest and (tags := tagging.for_file(con, dest.relative_to(paths.tracks).as_posix(), dest, key)):
-        tagging.write(dest, tags)  # the name given, the songs' pages, where it was downloaded
+    with filing.LOCK:
+        if dest and (tags := tagging.for_file(con, dest.relative_to(paths.tracks).as_posix(), dest, key)):
+            tagging.write(dest, tags)  # the name given, the songs' pages, where it was downloaded
     return result
 
 

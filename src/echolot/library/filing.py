@@ -228,26 +228,29 @@ def place_back(con: sqlite3.Connection, paths: Paths, src: Path, dest: Path) -> 
     rel = dest.relative_to(paths.tracks).as_posix()
     sql = "SELECT fake FROM events WHERE path = ? AND action IN ('new', 'upgrade') ORDER BY id DESC"
     filed = con.execute(sql, (rel,)).fetchone()
-    _place(src, dest)
-    with con:
-        originals.move(con, event_path(paths, src), rel)
-    _add_file(con, paths, dest, bool(filed and filed["fake"]), new=False)
+    with LOCK:
+        _place(src, dest)
+        with con:
+            originals.move(con, event_path(paths, src), rel)
+        _add_file(con, paths, dest, bool(filed and filed["fake"]), new=False)
 
 
 def retire(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, reason: str) -> Path:
-    """Take a library file out into inbox/replaced/<date>/ (kept KEEP_DAYS days)."""
+    """Take a library file out into inbox/replaced/<date>/ (kept KEEP_DAYS days); never while the lyrics or
+    covers job writes it (their copy would put it back)."""
     src = paths.tracks / entry.path
     dest = paths.inbox("replaced") / datetime.date.today().isoformat() / entry.path
     n = 1
     while dest.exists():
         dest = dest.with_name(f"{src.stem} ({n}){src.suffix}")
         n += 1
-    _place(src, dest)
-    with con:
-        con.execute("DELETE FROM files WHERE path = ?", (entry.path,))
-        con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
-        con.execute("DELETE FROM lyrics WHERE path = ?", (entry.path,))  # (a new file there has its own)
-        originals.move(con, entry.path, event_path(paths, dest))  # (put back, it has them again)
+    with LOCK:
+        _place(src, dest)
+        with con:
+            con.execute("DELETE FROM files WHERE path = ?", (entry.path,))
+            con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
+            con.execute("DELETE FROM lyrics WHERE path = ?", (entry.path,))  # (a new file there has its own)
+            originals.move(con, entry.path, event_path(paths, dest))  # (put back, it has them again)
     event(con, paths, "retired", dest, reason=f"{reason} (was {entry.path})", fake=int(entry.fake))
     return dest
 

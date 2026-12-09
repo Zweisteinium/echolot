@@ -315,12 +315,13 @@ def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: P
 
     rel = dest.relative_to(run.paths.tracks).as_posix()
     pictures(run, con, dest, want, cover)
-    try:
-        if tags := tagging.for_file(con, rel, dest, want.key):
-            tagging.write(dest, tags)
-    except Exception as e:
-        log.warning("tags of %s not written: %s", dest.name, e)
-    audio.write_tags(dest, album_if_empty=want.title)
+    with filing.LOCK:  # (File tags, lyrics and covers write the library's files too)
+        try:
+            if tags := tagging.for_file(con, rel, dest, want.key):
+                tagging.write(dest, tags)
+        except Exception as e:
+            log.warning("tags of %s not written: %s", dest.name, e)
+        audio.write_tags(dest, album_if_empty=want.title)
     try:
         lyrics.arrived(con, run.paths, rel)
     except sqlite3.Error as e:
@@ -344,7 +345,8 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
         finder = covers.Covers(con, run) if song and not (cover and cover.is_file()) and not resting else None
         jpg = cover.read_bytes() if cover and cover.is_file() else finder.of(song) if finder else None
         kept = jpg and covers.keeps(audio.picture(dest), jpg)  # the uploader's is the song's, larger
-        done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True)))
+        with filing.LOCK:
+            done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True)))
     except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
         log.info("cover of %s: %s", dest.name, e)
     if data := getattr(run, "data", None):  # (the covers job does it, also in place of a file done at its path)
