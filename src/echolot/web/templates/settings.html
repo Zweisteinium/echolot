@@ -61,6 +61,19 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="covers_as_listed" value="1" {% if files.covers_as_listed %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>As on your lists</label></div>
     </div>
     <div class="field">
+      <div class="label" id="tags-label">File tags<span class="hint">What players show beside Echolot's names, cover and lyrics. Each file's own tags are saved as they came, so every choice can be undone.</span></div>
+      <div class="control tags-modes">
+        <span class="seg" role="radiogroup" aria-labelledby="tags-label" data-was="{{ files.tags }}">
+          <label><input type="radio" name="tags" value="keep" {% if files.tags == 'keep' %}checked{% endif %}> Keep all</label>
+          <label><input type="radio" name="tags" value="clean" {% if files.tags == 'clean' %}checked{% endif %}> Clean</label>
+          <label><input type="radio" name="tags" value="reset" {% if files.tags == 'reset' %}checked{% endif %}> Reset</label>
+        </span>
+        <p class="tags-about" data-mode="keep">Keeps the uploader's tags as they came. Echolot writes only its own.</p>
+        <p class="tags-about" data-mode="clean">Cleans what players show wrongly: links to other sites, rip sites' stamps, DJ tools' ratings, remixers the song doesn't name and album IDs of another release. Credits, genre, label and DJ data stay. An empty comment gets the song's link.</p>
+        <p class="tags-about" data-mode="reset"><strong class="bad-text">Takes a lot.</strong> Resets to release info: only Echolot's names and release facts, DJ data and ReplayGain stay. Credits, genre, label and the rest go from every file Echolot tags. They come back with Keep all.</p>
+      </div>
+    </div>
+    <div class="field">
       <label for="gate-email">Email for free downloads<span class="hint">Some free downloads ask for one. It goes to Hypeddit and the artist. Empty: those are skipped.</span></label>
       <div class="control"><input type="email" id="gate-email" name="gate_email" value="{{ files.gate_email }}" placeholder="you@example.com" autocomplete="off"></div>
     </div>
@@ -87,6 +100,20 @@
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>
 </form>
+<script>
+  // Reset asks first (Echolot's dialog: data-confirm), unless it is the saved choice already
+  (() => {
+    const seg = document.querySelector(".tags-modes .seg"), form = seg?.closest("form");
+    if (!form) return;
+    const ask = () => {
+      const reset = seg.querySelector("input:checked")?.value === "reset" && seg.dataset.was !== "reset";
+      for (const [k, v] of Object.entries({confirm: "Reset the tags of every file?", confirmText: "Credits, genre, label and the uploader's other tags go from every file Echolot tags. Only its release info, DJ data and ReplayGain stay. Everything is saved and comes back when you choose Keep all.", confirmGo: "Reset tags"}))
+        reset ? (form.dataset[k] = v) : delete form.dataset[k];
+    };
+    seg.addEventListener("change", ask);
+    ask();
+  })();
+</script>
 
 <form method="post" action="/settings/access">{{ csrf_input }}
 <section class="card" id="access">

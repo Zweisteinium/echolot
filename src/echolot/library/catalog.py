@@ -246,6 +246,7 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
             changed,
         )
         con.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in gone])
+        con.executemany("DELETE FROM tag_originals WHERE path = ?", [(p,) for p in gone])  # (library/originals)
     return f"{len(seen)} files, {len(changed)} new or changed, {len(gone)} gone"
 
 

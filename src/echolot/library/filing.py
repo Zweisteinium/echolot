@@ -10,6 +10,7 @@ takes them out, under one lock, keeping the files table current (catalog.scan pi
   - replaced/ and review/ are emptied after KEEP_DAYS (purge)
   - an unreleased song's file goes into tracks/Unreleased/ under the names it was given (place_unreleased)
   - every change is an event (events table)
+  - a file's own tags are saved as it comes (library/originals), and follow it when it is renamed or retired
 """
 
 import datetime
@@ -23,7 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from echolot.library import audio, catalog, rules, tagging
+from echolot.library import audio, catalog, originals, rules, tagging
 from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
 
@@ -146,7 +147,8 @@ def _free_name(folder: Path, name: str, ext: str, length: float, label: str = ""
 
 
 def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source: str = "") -> None:
-    """Record a file just placed in the library (files; lossy_sourced with `source` if fake)."""
+    """Record a file just placed in the library (files; lossy_sourced with `source` if fake; its own tags, unless
+    it has them saved: renamed, put back)."""
     st = p.stat()
     dur, kbps = audio.probe(p)
     rel = p.relative_to(paths.tracks).as_posix()
@@ -161,6 +163,7 @@ def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source
                 "INSERT OR REPLACE INTO lossy_sourced (stem, source, detected) VALUES (?, ?, ?)",
                 (entry.stem, source, datetime.date.today().isoformat()),
             )
+    originals.save(con, rel, p)
 
 
 NAME_BYTES = 200  # an unreleased file's name before its extension, at most (file systems allow 255 bytes)
@@ -214,6 +217,7 @@ def rename_unreleased(con: sqlite3.Connection, paths: Paths, rel: str, name: str
             con.execute("DELETE FROM files WHERE path = ?", (rel,))
             con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (old_stem,))
             con.execute("UPDATE songs SET stem = ? WHERE stem = ?", (new_stem, old_stem))
+            originals.move(con, rel, dest.relative_to(paths.tracks).as_posix())
         _add_file(con, paths, dest, mark is not None, mark[0] if mark else "")
         event(con, paths, "renamed", dest, reason=f"{reason} (was {rel})")
     return dest
@@ -225,6 +229,8 @@ def place_back(con: sqlite3.Connection, paths: Paths, src: Path, dest: Path) -> 
     sql = "SELECT fake FROM events WHERE path = ? AND action IN ('new', 'upgrade') ORDER BY id DESC"
     filed = con.execute(sql, (rel,)).fetchone()
     _place(src, dest)
+    with con:
+        originals.move(con, event_path(paths, src), rel)
     _add_file(con, paths, dest, bool(filed and filed["fake"]))
 
 
@@ -241,6 +247,7 @@ def retire(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, reason: 
         con.execute("DELETE FROM files WHERE path = ?", (entry.path,))
         con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
         con.execute("DELETE FROM lyrics WHERE path = ?", (entry.path,))  # (a new file there has its own)
+        originals.move(con, entry.path, event_path(paths, dest))  # (put back, it has them again)
     event(con, paths, "retired", dest, reason=f"{reason} (was {entry.path})", fake=int(entry.fake))
     return dest
 
@@ -266,6 +273,7 @@ def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: 
                 # a SoundCloud song finds its own download by the stem
                 con.execute("UPDATE songs SET stem = ? WHERE stem = ?", (stem, entry.stem))
                 con.execute("UPDATE lyrics SET path = ? WHERE path = ?", (rel.as_posix(), entry.path))
+                originals.move(con, entry.path, rel.as_posix())
             _add_file(con, paths, dest, entry.fake, mark[0] if mark else "")
         audio.write_tags(dest, artist=artist, title=title)
         event(con, paths, "renamed", dest, artist=artist, title=title, reason=f"{reason} (was {entry.path})")

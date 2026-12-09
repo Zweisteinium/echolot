@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 53
+VERSION = 54
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -139,6 +139,19 @@ CREATE TABLE lyrics (               -- the library files' lyrics (jobs/lyrics)
     mtime INTEGER NOT NULL,
     checked TEXT NOT NULL           -- date
 );
+CREATE TABLE tag_originals (        -- a library file's own tags, saved once (library/originals): what the File tags
+                                    -- setting cleans comes back from here
+    path TEXT PRIMARY KEY,          -- files.path; a retired file's: its place in the inbox (/music/inbox/...)
+    taken TEXT NOT NULL,            -- when saved
+    duration REAL,                  -- the file's length then (another one at that path since: saved again)
+    tags BLOB NOT NULL,             -- zlib JSON (originals.snapshot): every field but the pictures
+    release TEXT NOT NULL DEFAULT '',  -- the MusicBrainz release it says it is from, and its album name there
+    album TEXT NOT NULL DEFAULT '', -- the album Echolot tags it with (originals.album_key), for the album facts
+    mode TEXT NOT NULL DEFAULT '',  -- as it is cleaned: clean, reset; '': not (cleaning)
+    facts INTEGER                   -- cleaning kept its album facts (originals.agrees)
+);
+CREATE INDEX tag_originals_album ON tag_originals(album);
+CREATE INDEX tag_originals_release ON tag_originals(release);
 CREATE TABLE list_songs (
     list_key TEXT NOT NULL REFERENCES lists(key) ON DELETE CASCADE,
     position INTEGER NOT NULL,
@@ -668,6 +681,16 @@ MIGRATIONS = {
         "NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, parts INTEGER NOT NULL "
         "DEFAULT 0, message TEXT NOT NULL DEFAULT '', link_hash TEXT, link_until TEXT, plan TEXT)",
         "CREATE INDEX IF NOT EXISTS exports_link ON exports(link_hash)",
+    ],
+    54: [  # each file's own tags (library/originals); a library from before keeps its tags as they are (File tags)
+        "CREATE TABLE IF NOT EXISTS tag_originals (path TEXT PRIMARY KEY, taken TEXT NOT NULL, duration REAL, tags "
+        "BLOB NOT NULL, release TEXT NOT NULL DEFAULT '', album TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL "
+        "DEFAULT '', facts INTEGER)",
+        "CREATE INDEX IF NOT EXISTS tag_originals_album ON tag_originals(album)",
+        "CREATE INDEX IF NOT EXISTS tag_originals_release ON tag_originals(release)",
+        "INSERT INTO settings (section, value, updated) VALUES ('files', '{\"tags\": \"keep\"}', "
+        "strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')) ON CONFLICT (section) DO UPDATE SET "
+        "value = json_set(value, '$.tags', 'keep')",
     ],
 }
 

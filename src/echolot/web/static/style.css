@@ -810,6 +810,9 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .control > code, .control > span > code { overflow-wrap: anywhere; }
 .control > .muted.small { white-space: nowrap; }
 .control > .pill { white-space: normal; }  /* (a long note) */
+.tags-about { display: none; flex-basis: 100%; max-width: 38rem; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.tags-modes:has([value="keep"]:checked) [data-mode="keep"], .tags-modes:has([value="clean"]:checked) [data-mode="clean"],
+.tags-modes:has([value="reset"]:checked) [data-mode="reset"] { display: block; }
 .field-group { margin: 1.4rem 0 -0.35rem; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
 .section-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
 /* the offer of the service account (_service_offer.html) */

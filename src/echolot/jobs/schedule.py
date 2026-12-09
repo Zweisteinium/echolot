@@ -92,6 +92,11 @@ JOBS = [
             "Gives the files the cover of the release the Covers switch chose.",
             "Only the files whose cover or album name the switch changes, about one request per song. Old pictures "
             "and tags are kept in cover-backups.", started_by="the Covers switch in Files"),
+    JobInfo("filetags", "File tags", "pictures", None, 60,
+            "Keeps each file's own tags and cleans what players show, as set in Files.",
+            "Saves each file's tags once, as they came, then gives the files the File tags setting: cleaned, reset "
+            "to release info, or back as they came. Only files of songs Echolot tags. A few files a second.",
+            started_by="the File tags setting in Files, and new files"),
     JobInfo("availability", "Availability check", "catalog", ["05:30"], 360,
             "Checks whether your lists' songs still play.",
             "Asks Spotify and SoundCloud about every song, 50 at a time: does it play, as another release, or not at "
@@ -145,6 +150,7 @@ STEPS = {  # each job's short name inside its task
     "covers": "Add missing",
     "covers_all": "Replace all",
     "covers_release": "After the switch",
+    "filetags": "",
     "availability": "",
     "lossy": "Lossy check",
     "lyrics": "",
@@ -168,7 +174,7 @@ class Task:
 
 # the jobs page's headings after the tasks that get music: (label, lead)
 UPKEEP = "These keep Echolot in step with your music folder and the services. Nothing to do unless one fails."
-GROUPS = {"files": ("Files", "Lyrics and covers for your files."), "upkeep": ("Upkeep", UPKEEP)}
+GROUPS = {"files": ("Files", "Lyrics, covers and tags for your files."), "upkeep": ("Upkeep", UPKEEP)}
 TASKS = [
     Task(
         "new",
@@ -239,6 +245,15 @@ TASKS = [
         confirm={
             "Replace all": "Check the cover of every file again? This takes hours. Covers that are right already stay."
         },
+    ),
+    Task(
+        "filetags",
+        "File tags",
+        "Keeps each file's own tags and cleans what players show.",
+        ("filetags",),
+        (("Run now", ("filetags",), "Save new files' tags and apply the setting now"),),
+        group="files",
+        about="Each file's tags are saved once, as they came. Then the files get the File tags setting from Server settings: kept as they came, cleaned of what players show wrongly, or reset to release info. Switching back to Keep puts everything back.",
     ),
 ]
 TASK_OF = {job: t for t in TASKS for job in t.jobs}

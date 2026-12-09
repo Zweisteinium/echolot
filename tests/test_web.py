@@ -595,6 +595,21 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
     assert "at least 60" in bad.text and 'aria-invalid="true"' in bad.text
 
 
+def test_file_tags_setting(client: TestClient, settings: Settings) -> None:
+    """A new library cleans what players show; a switch starts the File tags job, Reset asks first."""
+    page = client.get("/settings").text
+    assert 'name="tags" value="clean" checked' in page and 'data-was="clean"' in page  # (a new library's default)
+    form = {j.name: schedule.when_text(j.default) for j in schedule.JOBS} | {"covers_as_listed": "1", "tags": "reset"}
+    saved = client.post("/settings", data=form)
+    assert "Settings saved. The files are reset to release info next, under Jobs." in saved.text
+    assert "filetags" in client.app.state.worker.state()[1]
+    con = db.connect(settings.db_path)
+    assert options.get(con, options.Files).tags == "reset"
+    con.close()
+    assert "release info next" not in client.post("/settings", data=form).text  # (no switch: nothing to do)
+    assert client.post("/settings", data=form | {"tags": "wipe"}).status_code == 422
+
+
 def test_review(client: TestClient, settings: Settings) -> None:
     from echolot.library import filing
 

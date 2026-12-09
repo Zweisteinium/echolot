@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V52 = "DROP TABLE exports; "  # schema 52
+V53 = "DROP TABLE tag_originals; "  # schema 53
+V52 = V53 + "DROP TABLE exports; "  # schema 52
 V51 = (
     V52 + "DROP TABLE list_held; DROP TABLE list_rules; DROP TABLE list_choices; DROP TABLE song_uploads; "
 )  # schema 51
@@ -273,7 +274,27 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V52} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V53} PRAGMA user_version = {db.VERSION - 1};")
+
+
+def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:
+    """Schema 54: a new library cleans what players show; one from before keeps its tags as they are (its other
+    file settings stay), until someone switches."""
+    from echolot.settings import options
+
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    assert options.get(con, options.Files).tags == "clean"
+    options.put(con, options.Files(keep_hires=True))
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    files = options.get(con, options.Files)
+    assert files.tags == "keep" and files.keep_hires and "mode" in columns(con, "tag_originals")
+    con.close()
 
 
 def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:

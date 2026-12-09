@@ -33,6 +33,7 @@ def _settings_page(
     if typed:
         files |= {"gate_email": typed.get("gate_email", ""), "keep_hires": typed.get("keep_hires") == "1"}
         files["covers_as_listed"] = typed.get("covers_as_listed") == "1"
+        files["tags"] = typed.get("tags", files["tags"])
         downloads |= {k: typed[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in typed}
         downloads["links"] = typed.get("export_links") == "1"
     return page(
@@ -82,8 +83,10 @@ async def settings_save(request: Request, con: DB) -> Response:
             **{k: form[k] for k in ("parallel", "upgrade_batch", "stall_minutes") if k in form},
         })  # fmt: skip
         checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed")}
-        files = options.validate(options.Files, checked | {"gate_email": str(form.get("gate_email", ""))})
-        switched = files.covers_as_listed != options.get(con, options.Files).covers_as_listed
+        was = options.get(con, options.Files)
+        sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form.get("tags", was.tags))}
+        files = options.validate(options.Files, checked | sent)
+        switched = files.covers_as_listed != was.covers_as_listed
         downloads = options.get(con, options.Exports)
         if "export_cpu" in form:  # (the Downloads card)
             sent = {k: form[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in form}
@@ -97,8 +100,19 @@ async def settings_save(request: Request, con: DB) -> Response:
         return await run_in_threadpool(_settings_page, request, con, typed, str(err), bad)
     if switched:  # the files whose cover comes from another release now (jobs/covers.resync)
         request.app.state.worker.trigger("covers_release")
+    if files.tags != was.tags:  # (jobs/filetags)
+        request.app.state.worker.trigger("filetags")
+        return back("/settings", ok=f"Settings saved. {TAGS_NEXT[files.tags]}, under Jobs.")
+    if switched:
         return back("/settings", ok="Settings saved. The covers that change come next, under Jobs.")
     return back("/settings", ok="Settings saved.")
+
+
+TAGS_NEXT = {  # what the File tags job does next, after a switch
+    "keep": "The files get their own tags back next",
+    "clean": "The files are cleaned next",
+    "reset": "The files are reset to release info next",
+}
 
 
 def _service_state(request: Request, con: sqlite3.Connection) -> str:

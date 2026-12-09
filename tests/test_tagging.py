@@ -94,17 +94,21 @@ def credit(p: Path, ext: str, value: str) -> None:
 
 @pytest.mark.parametrize("ext", FORMATS)
 def test_a_remixer_credit_stays_only_when_the_song_names_it(env, ext: str) -> None:
+    """Cleaning (File tags: clean) keeps the remixer credits the song names; Keep leaves them all."""
     _, paths = env
     p = copy(paths, ext, "1luu/1luu - Francium")
     credit(p, ext, "Peak")  # a DJ tool's note, which Navidrome showed as the remixer
     francium = Tags(["1luu"], "1luu", "Francium - Original Mix", None, SPOTIFY, "Soulseek")
-    assert list(tagging.read(p)["credits"].values()) == [["Peak"]]
+    tagging.write(p, francium)
+    assert list(tagging.read(p)["credits"].values()) == [["Peak"]]  # kept as it came
+    francium.mode = "clean"
     assert "credits" in tagging.differs(p, francium)
     tagging.write(p, francium)
     assert tagging.read(p)["credits"] == {} and tagging.differs(p, francium) == []
     p = copy(paths, ext, "Tim Berg/Tim Berg - Bromance")
     credit(p, ext, "Avicii & Tim Berg")
-    bromance = Tags(["Tim Berg", "Avicii"], "Tim Berg", "Bromance - Avicii Remix", None, SPOTIFY, "Soulseek")
+    remix = ["Tim Berg", "Avicii"], "Tim Berg", "Bromance - Avicii Remix"
+    bromance = Tags(*remix, None, SPOTIFY, "Soulseek", mode="clean")
     assert "credits" not in tagging.differs(p, bromance)  # named by the song: it stays
     tagging.write(p, bromance)
     assert list(tagging.read(p)["credits"].values()) == [["Avicii & Tim Berg"]]

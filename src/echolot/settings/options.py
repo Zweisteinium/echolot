@@ -56,6 +56,9 @@ class Files(Section):
         True, description="covers and album tags of the release on your lists, the artist's own (else the original)"
     )
     gate_email: str = Field("", description="an address for free downloads that ask for one (Hypeddit email gates)")
+    tags: Literal["keep", "clean", "reset"] = Field(
+        "clean", description="file tags: keep (as they came), clean (what players show), reset (to release info)"
+    )
 
     @field_validator("gate_email")
     @classmethod

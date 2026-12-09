@@ -2,7 +2,8 @@
 the album artist (the main one), the title, the album (the release its cover is of: release_of, the list's or
 the original; else the file keeps its own), SOURCE (the songs' pages) and DOWNLOAD ("Soulseek" or the page it
 came from). A close match gets the name given in
-review. The comment and the cover stay, a remixer credit only when the song names it (CREDITS).
+review. The comment, the cover and the other fields stay, but what the File tags setting cleans (library/cleaning,
+in a file whose own tags are saved: library/originals).
 
 Written when a song is filed (acquire.finish) and for the whole library (normalize: backs the old tags up,
 leaves a file alone whose tags name another song, changes nothing on a second run)."""
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from echolot.library import rules
+from echolot.library import cleaning, originals, rules
 from echolot.settings import options
 
 SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundCloud", "manual": "by hand"}
@@ -51,13 +52,12 @@ STALE = {
     "mp4": ["soar", "soaa", "sonm", "soal", "----:com.apple.iTunes:ALBUMARTISTS"],
 }
 # fields players show as the remixer (Navidrome: tpe4, remixer, mixartist): DJ tools put their notes there ("Peak",
-# "06A"); on write they keep only the names the song has (in its title or artists)
+# "06A"); cleaning keeps only the names the song has (in its title or artists)
 CREDITS = {
     "vorbis": ["remixer", "mixartist"],
     "id3": ["TPE4", "TXXX:REMIXER", "TXXX:MIXARTIST"],
     "mp4": [f"----:com.apple.iTunes:{k}" for k in ("REMIXER", "MIXARTIST")],
 }
-_NAMES = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|vs\.?)\s+", re.I)
 FORMATS = ("flac", "ogg", "opus", "mp3", "wav", "m4a")  # what the writer handles (others keep their tags)
 # the uploader's spellings of the release facts (another release's): they go when the song has facts
 FACT_STALE = {
@@ -76,6 +76,10 @@ class Tags:
     sources: list[str] = field(default_factory=list)
     download: str = ""  # "" when unknown: the file keeps what it has
     facts: dict[str, str] = field(default_factory=dict)  # isrc, date, track ("n/total"), disc; empty: the file's stay
+    mode: str = "keep"  # what the File tags setting cleans (library/cleaning): keep, clean, reset
+    album_facts: bool = False  # the file's album facts are its album's (originals.agrees): cleaning keeps them
+    page: str = ""  # the song's page, for an empty comment (cleaning)
+    original: dict | None = None  # the file's own tags, put back first (it was cleaned before: originals.put_back)
 
     @property
     def artist(self) -> str:
@@ -158,10 +162,10 @@ def release_of(con: sqlite3.Connection, song: sqlite3.Row, listed: bool | None =
     return own
 
 
-def for_file(con: sqlite3.Connection, rel: str, path: Path, key: str = "") -> Tags | None:
+def for_file(con: sqlite3.Connection, rel: str, path: Path, key: str = "", note: bool = True) -> Tags | None:
     """A library file's tags (rel: relative to tracks/), from the songs it is and the song `key` it was just
     filed for; None for a file no song has, and for an unreleased song's (its tags stay as written at upload:
-    library/unreleased)."""
+    library/unreleased). What writing them cleans is noted beside its own tags (`note`: not for a dry run)."""
     songs = _songs(con, rel, key)
     if not songs:
         return None
@@ -180,7 +184,32 @@ def for_file(con: sqlite3.Connection, rel: str, path: Path, key: str = "") -> Ta
     else:
         artists, title, album = [lead["artist"]], clean_title(lead["title"], lead["artist"]), None
     sources = [p for p in dict.fromkeys(page(s) for s in songs) if p]
-    return Tags(artists, artists[0], title, album, sources, download_of(con, rel, path, songs), facts(lead, own))
+    tags = Tags(artists, artists[0], title, album, sources, download_of(con, rel, path, songs), facts(lead, own))
+    _plan(con, rel, path, tags, "" if lead["close_match"] else page(lead), note)  # (a close match: another version's)
+    return tags
+
+
+def _plan(con: sqlite3.Connection, rel: str, path: Path, tags: Tags, link: str, note: bool) -> None:
+    """What writing the tags cleans (the File tags setting), in a file whose own tags are saved, noted beside them
+    (originals.note: the album it is in, how it is cleaned; a file cleaned before has its own tags put back first,
+    so a change of the setting or of its album's facts applies, Keep brings them back)."""
+    row = originals.state(con, rel)
+    if row is None:
+        return
+    name = tags.album if tags.album is not None else read(path)["album"] or tags.title
+    album = originals.album_key(tags.albumartist, name)
+    if note:
+        originals.note(con, rel, album)  # (first: its album's facts count it)
+    setting = options.get(con, options.Files).tags
+    mode = "" if setting == "keep" else setting
+    if row["mode"]:
+        tags.original = originals.load(con, rel)
+    if not mode and not tags.original:
+        return
+    tags.mode, tags.page = setting, link
+    tags.album_facts = bool(mode) and originals.agrees(con, album)
+    if note:
+        originals.note(con, rel, album, mode, tags.album_facts)
 
 
 def facts(song: sqlite3.Row, own: sqlite3.Row | None = None) -> dict[str, str]:
@@ -204,13 +233,15 @@ def facts(song: sqlite3.Row, own: sqlite3.Row | None = None) -> dict[str, str]:
 
 def download_of(con: sqlite3.Connection, rel: str, path: Path, songs: list[sqlite3.Row]) -> str:
     """Where a file was downloaded from, by the best evidence: the link Echolot recorded, the page yt-dlp
-    left in its tags, the source Echolot recorded, a SoundCloud song's own download; a FLAC or a file with
-    an uploader's album tags came from Soulseek. '' when nothing tells."""
+    left in its tags (one of the song's own: what Echolot noted before), the source Echolot recorded, a SoundCloud
+    song's own download; a FLAC or a file with an uploader's album tags came from Soulseek. '' when nothing tells."""
     e = con.execute(LAST_FILED, (rel,)).fetchone()
     if e and e["url"]:
         return e["url"]
     existing = read(path)
     if existing["page"] and (not e or e["source"] != "soulseek"):
+        if existing["download"] and existing["page"] in existing["sources"]:
+            return existing["download"]  # (the song's own page, also what cleaning gives an empty comment)
         return existing["page"]
     if e and e["source"] in SOURCES:
         return SOURCES[e["source"]]
@@ -344,18 +375,6 @@ def _values(t: Any) -> list[Any]:
     return [v for _, vs in t.items() for v in vs]
 
 
-def unnamed(credits: dict[str, list[str]], tags: Tags) -> dict[str, list[str]]:
-    """The credit fields (read's 'credits') with a value the song doesn't name in its title or artists, each with
-    the values it does name (what writing keeps)."""
-    known = rules.words(" ".join([tags.title, *tags.artists]))
-
-    def named(value: str) -> bool:
-        parts = [p for p in _NAMES.split(value) if p.strip()]
-        return bool(parts) and (rules.words(value) in known or all(rules.words(p) in known for p in parts))
-
-    return {key: kept for key, values in credits.items() if (kept := [v for v in values if named(v)]) != values}
-
-
 def differs(path: Path, tags: Tags) -> list[str]:
     """The fields that writing these tags would change (empty: nothing to do)."""
     now = read(path)
@@ -363,32 +382,63 @@ def differs(path: Path, tags: Tags) -> list[str]:
     wanted = {"artists": tags.artists, "albumartist": tags.albumartist, "title": tags.title, "album": album}
     wanted |= {"sources": tags.sources, "download": tags.download or now["download"]}
     fields = [name for name, value in wanted.items() if now[name] != value] + (["stale"] if now["stale"] else [])
-    fields += ["credits"] if unnamed(now["credits"], tags) else []
-    return fields + [k for k, v in tags.facts.items() if now["facts"].get(k) != v]
+    fields += [k for k, v in tags.facts.items() if now["facts"].get(k) != v]
+    try:
+        m = _raw(path)
+    except Exception:  # (as read: a file mutagen can't read)
+        return fields
+    if m is None or m.tags is None:
+        return fields
+    kind = _kind(m.tags)
+    before = cleaning.state(m.tags, kind)
+    why = _apply(m.tags, kind, tags)
+    if cleaning.state(m.tags, kind) == before:
+        return fields
+    return fields + (sorted(why - set(fields)) or ([] if fields else ["tags"]))
+
+
+def _ours(kind: str) -> Callable[[str], bool]:
+    """The fields putting back leaves alone: Echolot's and those it always takes (STALE, FACT_STALE)."""
+    gone = {k.lower() for k in [*STALE[kind], *FACT_STALE[kind]]}
+    return lambda key: key.lower() in gone or cleaning.ours(cleaning.name(kind, key))
 
 
 def write(path: Path, tags: Tags) -> None:
-    """Write the tags; the comment, the cover and other fields stay (but STALE, credits the song doesn't name, and
-    FACT_STALE when the song has facts)."""
+    """Write the tags; the comment, the cover and other fields stay (but STALE, FACT_STALE when the song has facts,
+    and what the File tags setting cleans: tags.mode)."""
     m = _raw(path)
     if m is None:
         raise ValueError(f"not an audio file mutagen knows: {path.name}")
     if m.tags is None:
         m.add_tags()
+    _apply(m.tags, _kind(m.tags), tags)
+    m.save()
+
+
+def restore(path: Path, snap: dict[str, Any]) -> list[str]:
+    """Put back what cleaning took from a file Echolot doesn't tag any more (originals.put_back): the keys."""
+    if not snap.get("kind"):  # (none saved: a file without tags, or one mutagen can't read)
+        return []
+    m = _raw(path)
+    if m is None or m.tags is None:
+        return []
     t, kind = m.tags, _kind(m.tags)
+    pages = [str(v) for v in _getter(t)("SOURCE")]
+    cleaning.unfill(t, kind, pages, lambda key: originals.values(snap, key))
+    back = originals.put_back(t, snap, _ours(kind))
+    if back:
+        m.save()
+    return back
+
+
+def _apply(t: Any, kind: str, tags: Tags) -> set[str]:
+    """The tags into `t` (in memory): what cleaning took, by reason (cleaning.clean)."""
     for key in _fields(t, STALE):
         del t[key]
-    for key, kept in unnamed(_fields(t, CREDITS), tags).items():
-        if not kept:
-            del t[key]
-        elif kind == "id3":
-            t[key].text = kept
-        elif kind == "mp4":
-            from mutagen.mp4 import MP4FreeForm
-
-            t[key] = [MP4FreeForm(v.encode("utf-8")) for v in kept]
-        else:
-            t[key] = kept
+    if tags.original:
+        cleaning.unfill(t, kind, tags.sources, lambda key: originals.values(tags.original or {}, key))
+        originals.put_back(t, tags.original, _ours(kind))
+    why = cleaning.clean(t, kind, tags)
     if tags.facts:
         _write_facts(t, kind, tags.facts)
     values = {"ARTIST": [tags.artist], "ARTISTS": tags.artists, "ALBUMARTIST": [tags.albumartist]}
@@ -423,7 +473,7 @@ def write(path: Path, tags: Tags) -> None:
                 t[key] = vals
             elif key in t:
                 del t[key]
-    m.save()
+    return why
 
 
 UNRELEASED = "Unreleased"  # an unreleased song's comment starts so (write_unreleased)
@@ -572,14 +622,15 @@ def all_tags(path: Path, longest: int = 200) -> list[tuple[str, str, str]]:
 
 
 def _write_facts(t: Any, kind: str, facts: dict[str, str]) -> None:
-    """The release facts (Tags.facts form) into tags of `kind`; FACT_STALE goes."""
+    """The release facts (Tags.facts form) into tags of `kind`; FACT_STALE goes. The date is the release date too
+    (Navidrome reads an M4A's as that, a FLAC's or MP3's as the recording's: one album would split by it)."""
     for key in [k for k in t.keys() if k.lower() in {s.lower() for s in FACT_STALE[kind]}]:  # noqa: SIM118
         del t[key]
     n, _, total = facts.get("track", "").partition("/")
     if kind == "id3":
-        from mutagen.id3 import TDRC, TPOS, TRCK, TSRC
+        from mutagen.id3 import TDRC, TDRL, TPOS, TRCK, TSRC
 
-        for frame, key in ((TSRC, "isrc"), (TDRC, "date"), (TRCK, "track"), (TPOS, "disc")):
+        for frame, key in ((TSRC, "isrc"), (TDRC, "date"), (TDRL, "date"), (TRCK, "track"), (TPOS, "disc")):
             if facts.get(key):
                 t.setall(frame.__name__, [frame(encoding=3, text=[facts[key]])])
     elif kind == "mp4":
@@ -597,6 +648,7 @@ def _write_facts(t: Any, kind: str, facts: dict[str, str]) -> None:
         values = {
             "isrc": facts.get("isrc"),
             "date": facts.get("date"),
+            "releasedate": facts.get("date"),
             "tracknumber": n,
             "discnumber": facts.get("disc"),
         }
@@ -649,7 +701,7 @@ def normalize(con: sqlite3.Connection, tracks: Path, *, dry_run: bool, backup: P
             if not supported(p):
                 report["not supported"] += 1
                 continue
-            tags = for_file(con, rel, p)
+            tags = for_file(con, rel, p, note=not dry_run)
             if tags is None:
                 report["no song"] += 1
                 continue
@@ -667,7 +719,8 @@ def normalize(con: sqlite3.Connection, tracks: Path, *, dry_run: bool, backup: P
                 report["fields"][name] = report["fields"].get(name, 0) + 1
             if len(report["examples"]) < 25:
                 before = {k: now[k] for k in ("artists", "albumartist", "title", "album", "download")}
-                report["examples"].append({"file": rel, "changes": changes, "before": before, "after": tags.__dict__})
+                after = {k: v for k, v in tags.__dict__.items() if k != "original"}
+                report["examples"].append({"file": rel, "changes": changes, "before": before, "after": after})
             if out:
                 out.write(backup_line(rel, p) + "\n")
                 out.flush()
