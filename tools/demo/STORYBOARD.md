@@ -18,12 +18,19 @@ Each scene makes one point; the pointer moves calmly and stops long enough to re
 
 1. **Library** (`/library`): the library grows by itself. The pointer reads the song graph along (the values
    follow it), drags across a stretch to zoom in, then switches to Quality and reads the shares and counts over
-   time, and opens Spotify under Quality by list. Needs two weeks of history that rises in bursts, and a FLAC share
-   that rises.
+   time, and opens Spotify under Quality by list. Needs an established library with six weeks of history: the
+   songs on the lists rise in steps (a new list, an evening of likes), the files follow each step within hours and
+   stay close (the lists about 99 % complete), and the FLAC share sits near 90 % and slowly rises (lossy first
+   finds upgraded later, a dip after a SoundCloud burst).
 2. **A list** (`/lists/spotify:playlist:demo1`, NCS Releases): every song of a list has its file and quality.
    Scrolled slowly; the first rows show every quality, a few lossy, two fake FLACs.
-3. **Upload** (`/missing`): you can fill a gap yourself. Three files dropped on the dialog, checked one by one
-   (what each is, its quality), imported. The three are missing songs of rick's Fun list (make.py writes them).
+3. **Upload** (`/missing`): you can fill a gap yourself, and Echolot checks what you give it. Four files dropped
+   on the dialog, each read as its check is done, one of each outcome: a missing song that "Looks right", the
+   original Macarena taken for the list's Bayside Boys Remix ("1:11 longer", "Sounds different"), an MP3 "Better
+   than your 128 kbps" and an AAC "Not better than your FLAC". Import 2: the two worth it. `pools.UPLOADS` lists
+   them; data.py makes the files, the copies they meet and the previews they are held against (in `refs`, so the
+   check asks no service for a fingerprint). The checks take seconds: those waits play four times as fast
+   (`Recorder.lapse`), the rest in real time.
 4. **Review** (`/review`): a doubtful download waits for a decision. Perfect match on the one in "Please
    confirm" (Fade), and what that did.
 5. **Jobs** (`/jobs`): it all runs by itself. A FLAC upgrade counts on in its tile (serve.py's made-up run: the
@@ -35,7 +42,7 @@ sidebar are hidden), anything slow to read.
 ## The data
 
 Made up (`data.py`, `pools.py`): users rick (admin, the one recorded), sam and jo; a dozen lists on Spotify,
-SoundCloud and YouTube; about 5,000 songs, 4,600 files; two weeks of activity, review decisions, searches.
+SoundCloud and YouTube; about 5,000 songs, 4,600 files; six weeks of activity, review decisions, searches.
 
 The songs that show are music that is fine to show in a project like this one: NCS releases (NoCopyrightSounds,
 free to use), a Fun list of songs people play for a laugh (Never Gonna Give You Up on top), some techno and trance,
@@ -47,8 +54,8 @@ invented artists.
   order). `audit.py` checks that against a real database (read only) and prints only counts.
 - As little as possible is faked, so the video shows Echolot's real behaviour (and its bugs): the instance is
   this checkout (`serve.py`), the history is replayed hour by hour and counted by Echolot's own
-  `history.collect`, the upload and the review really import and decide. Faked: the rows themselves, and the
-  running job in scene 5.
+  `history.collect`, the upload and the review really check, import and decide. Faked: the rows themselves, the
+  audio (made-up recordings, a seeded synth: each song its own fingerprint), and the running job in scene 5.
 - The job messages (`JOBS` in data.py) use the jobs' own wording; the Jobs page reads counts from them.
 - What the scenes rely on is checked at the end of data.py (the contract); `tests/test_demo.py` builds the data
   on every CI run and loads each scene's page.
@@ -63,4 +70,5 @@ invented artists.
 - **Something new worth showing**: write its scene here first (the point, the page, the data it needs), then
   code it, keeping the video near 40 seconds.
 - **Look at every result** before publishing: the sheet, then the WebP once through. Numbers must agree between
-  scenes (the upload's three songs leave Missing), nothing may flash an error or an empty page.
+  scenes (the upload's missing song leaves Missing: 16 before, 15 after), nothing may flash an error or an empty
+  page.

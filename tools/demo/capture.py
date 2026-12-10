@@ -74,10 +74,11 @@ addEventListener('DOMContentLoaded', () => {
 
 class Recorder:
     """`with Recorder(...)`: the frames shown meanwhile, as <folder>/NNNNN.png (lossless: JPEG halves the colour detail) and times.json
-    ({"frames": [timestamp, ...], "end": stop time}, seconds)."""
+    ({"frames": [timestamp, ...], "end": stop time, "lapses": [[start, end, factor], ...]}, seconds)."""
 
     def __init__(self, page: "Page", cdp, folder: Path, size: tuple[int, int]) -> None:
         self.page, self.cdp, self.folder, self.size, self.frames = page, cdp, folder, size, []
+        self.lapses: list[tuple[float, float, float]] = []
         folder.mkdir(parents=True, exist_ok=True)
         for f in folder.glob("[0-9]*.*"):
             f.unlink()
@@ -86,6 +87,15 @@ class Recorder:
         (self.folder / f"{len(self.frames):05d}.png").write_bytes(base64.b64decode(ev["data"]))
         self.frames.append(ev["metadata"]["timestamp"])
         self.cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
+
+    @contextlib.contextmanager
+    def lapse(self, factor: float) -> Iterator[None]:
+        """`with rec.lapse(4):` what is shown meanwhile plays that many times as fast (a wait with nothing to read)."""
+        start = time.time()
+        try:
+            yield
+        finally:
+            self.lapses.append((start, time.time(), factor))
 
     def __enter__(self) -> "Recorder":
         self.cdp.on("Page.screencastFrame", self.frame)
@@ -100,7 +110,8 @@ class Recorder:
         end = time.time()
         self.cdp.send("Page.stopScreencast")
         self.cdp.remove_listener("Page.screencastFrame", self.frame)
-        (self.folder / "times.json").write_text(json.dumps({"frames": self.frames, "end": end}))
+        times = {"frames": self.frames, "end": end, "lapses": self.lapses}
+        (self.folder / "times.json").write_text(json.dumps(times))
         span = end - self.frames[0]
         print(f"{self.folder.name}: {len(self.frames)} frames, {span:.1f} s")
 

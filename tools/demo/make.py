@@ -1,6 +1,6 @@
-"""The README video in one go: the demo data (data.py), the demo instance (serve.py), each scene checked and
-recorded (scenes.py), the video composed and encoded (video.py), and a sheet of stills to look over. STORYBOARD.md
-says what it must show and how to fix a scene after Echolot changed.
+"""The README video in one go: the demo data and the files the upload drops (data.py), the demo instance
+(serve.py), each scene checked and recorded (scenes.py), the video composed and encoded (video.py), and a sheet of
+stills to look over. STORYBOARD.md says what it must show and how to fix a scene after Echolot changed.
 
     uv run --with playwright==1.65.2 --with pillow==11.3.0 python tools/demo/make.py [options]
 
@@ -32,51 +32,10 @@ ROOT = HERE.parent.parent
 PORT = 8497
 MARK = ".echolot-demo"  # in a work folder this made: one it may empty
 FPS = 30
-UPLOAD = [
-    ("Rednex", "Cotton Eye Joe", 237),
-    ("Las Ketchup", "Asereje", 232),
-    ("Los Del Rio", "Macarena - Bayside Boys Remix", 173),
-]  # (data.py)
 
 
 def run(*cmd: str) -> None:
     subprocess.run([sys.executable, *cmd], check=True, cwd=ROOT)
-
-
-def upload_files(work: Path) -> None:
-    """The three files the upload scene drops: tagged FLACs of full-band noise (they pass the quality check)."""
-    folder = work / "upload"
-    folder.mkdir(parents=True, exist_ok=True)
-    for artist, title, seconds in UPLOAD:
-        out = folder / f"{artist} - {title}.flac"
-        if out.exists():
-            continue
-        mix = "[0][1][2]amix=inputs=3:weights=1 0.6 0.25,volume=2,aformat=channel_layouts=stereo:sample_rates=44100"
-        video.ffmpeg(
-            "-f",
-            "lavfi",
-            "-i",
-            f"anoisesrc=c=pink:a=0.12:d={seconds},highpass=f=40",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=f=110:d={seconds}",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=f=440:d={seconds}",
-            "-filter_complex",
-            mix,
-            "-c:a",
-            "flac",
-            "-sample_fmt",
-            "s16",
-            "-metadata",
-            f"artist={artist}",
-            "-metadata",
-            f"title={title}",
-            str(out),
-        )
 
 
 def serve(work: Path) -> subprocess.Popen:
@@ -148,12 +107,11 @@ def main() -> None:
         raise SystemExit(f"{work} has files this did not make: name an empty or new folder")
     work.mkdir(parents=True, exist_ok=True)
     (work / MARK).touch()  # (everything below is rebuilt at will)
-    for old in ("data", "music"):
+    for old in ("data", "music", "upload"):
         shutil.rmtree(work / old, ignore_errors=True)
     run(str(HERE / "data.py"), str(work))
     if args.audit:
         run(str(HERE / "audit.py"), str(work / "data" / "echolot.db"), str(args.audit))
-    upload_files(work)
     proc = serve(work)
     try:
         record(work, set(filter(None, args.only.split(","))))

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from capture import Recorder, smooth_scroll
+from pools import EXT, UPLOADS
 
 VIEW, SCALE = (1920, 1080), 1  # a 1080p screen at its own size: the video shows the page as the browser does
 FRAME = (int(VIEW[0] * SCALE), int(VIEW[1] * SCALE))
@@ -35,33 +36,33 @@ def library(page, cdp, ptr, base: str, work: Path) -> None:
         page.wait_for_timeout(1300)  # the graph draws in
         plot = page.locator("[data-panel=songs] .canvas").bounding_box()
         y = plot["y"] + plot["height"] * 0.8  # below the curve: the tooltip above it stays clear
-        ptr.glide(plot["x"] + plot["width"] * 0.08, y, 800)
+        ptr.glide(plot["x"] + plot["width"] * 0.08, y, 700)
         ptr.glide(plot["x"] + plot["width"] * 0.6, y, 1600, bend=0, linear=True)  # the values follow
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(200)
         ptr.glide(plot["x"] + plot["width"] * 0.55, y, 400)  # a stretch to zoom into: drag across it
         page.mouse.down()
-        ptr.glide(plot["x"] + plot["width"] * 0.9, y, 900, bend=0)
+        ptr.glide(plot["x"] + plot["width"] * 0.9, y, 800, bend=0)
         page.mouse.up()
-        page.wait_for_timeout(1400)  # the zoomed graph
-        ptr.to("label:has(input[value=quality])", 800)
+        page.wait_for_timeout(1200)  # the zoomed graph
+        ptr.to("label:has(input[value=quality])", 700)
         ptr.click()
-        page.wait_for_timeout(900)
+        page.wait_for_timeout(700)
         plot = page.locator("[data-panel=quality] .canvas").bounding_box()
         y = plot["y"] + plot["height"] * 0.85
-        ptr.glide(plot["x"] + plot["width"] * 0.3, y, 800)
+        ptr.glide(plot["x"] + plot["width"] * 0.3, y, 700)
         ptr.glide(plot["x"] + plot["width"] * 0.85, y, 1500, bend=0, linear=True)  # each quality's share and count
-        page.wait_for_timeout(700)
-        top = page.locator("[data-lists]").bounding_box()["y"] - 24
-        ptr.glide(1140, 840, 600)
-        smooth_scroll(page, top, 1.3)
-        page.wait_for_timeout(300)
-        ptr.to(LISTS, 900, fx=0.15)
-        ptr.click()
         page.wait_for_timeout(500)
+        top = page.locator("[data-lists]").bounding_box()["y"] - 24
+        ptr.glide(1140, 840, 500)
+        smooth_scroll(page, top, 1.1)
+        page.wait_for_timeout(200)
+        ptr.to(LISTS, 800, fx=0.15)
+        ptr.click()
+        page.wait_for_timeout(400)
         box = page.locator("[data-lists]").bounding_box()
         if (below := box["y"] + box["height"] + 24 - VIEW[1]) > 0:
-            smooth_scroll(page, below, 1.0)  # the whole group in view
-        page.wait_for_timeout(1700)  # each list's quality
+            smooth_scroll(page, below, 0.9)  # the whole group in view
+        page.wait_for_timeout(1500)  # each list's quality
 
 
 def songs_list(page, cdp, ptr, base: str, work: Path) -> None:
@@ -70,45 +71,59 @@ def songs_list(page, cdp, ptr, base: str, work: Path) -> None:
     page.wait_for_timeout(600)
     with Recorder(page, cdp, work / "frames" / "list", FRAME):
         ptr.place(1575, 720)
-        page.wait_for_timeout(900)
-        smooth_scroll(page, 1050, 4.0)
-        page.wait_for_timeout(1200)
+        page.wait_for_timeout(700)
+        smooth_scroll(page, 1050, 3.6)
+        page.wait_for_timeout(1000)
+
+
+def read(page, ptr, selector: str, ms: int) -> None:
+    """Point just past the last element the selector finds and stay ms to read it, following it when the page
+    moves it (the upload dialog grows and centres again as the later rows' checks come in)."""
+    spot = None
+    for _ in range(ms // 100):
+        box = page.locator(selector).last.bounding_box()
+        x, y = box["x"] + box["width"] + 16, box["y"] + box["height"] * 0.7
+        if spot is None or abs(y - spot[1]) + abs(x - spot[0]) > 3:
+            ptr.glide(x, y, 550 if spot is None else 250)
+            spot = x, y
+        page.wait_for_timeout(100)
 
 
 def upload(page, cdp, ptr, base: str, work: Path) -> None:
-    """Three files dropped in, checked one by one, imported."""
+    """Four files dropped in and checked, one of each outcome (pools.UPLOADS), read row by row; the two worth it
+    imported."""
     page.goto(base + "/missing")
     page.wait_for_timeout(600)
-    with Recorder(page, cdp, work / "frames" / "upload", FRAME):
+    with Recorder(page, cdp, work / "frames" / "upload", FRAME) as rec:
         ptr.place(1500, 600)
-        page.wait_for_timeout(600)
-        ptr.to("button:has-text('Upload files')", 1000)
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(400)
+        ptr.to("button:has-text('Upload files')", 800)
+        page.wait_for_timeout(150)
         ptr.click()
         page.wait_for_selector("#upload [data-files]", state="attached")
-        page.wait_for_timeout(800)  # the dialog
+        page.wait_for_timeout(600)  # the dialog
         drop = page.locator("#upload .drop").first
         d = drop.bounding_box()
-        ptr.glide(d["x"] + d["width"] + 225, d["y"] + d["height"] + 180, 750)  # (where the files come from)
-        ptr.carry("3 files")
-        page.wait_for_timeout(300)
-        ptr.glide(d["x"] + d["width"] * 0.55, d["y"] + d["height"] * 0.55, 1100)
+        ptr.glide(d["x"] + d["width"] + 225, d["y"] + d["height"] + 180, 600)  # (where the files come from)
+        ptr.carry(f"{len(UPLOADS)} files")
+        page.wait_for_timeout(200)
+        ptr.glide(d["x"] + d["width"] * 0.55, d["y"] + d["height"] * 0.55, 900)
         drop.evaluate("e => e.classList.add('drag')")
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(350)
         ptr.carry("")
         drop.evaluate("e => e.classList.remove('drag')")
-        page.set_input_files("#upload [data-files]", sorted(str(f) for f in (work / "upload").glob("*.flac")))
-        page.wait_for_function(
-            "document.querySelectorAll('#upload tr.upload-row.pending').length === 0 && "
-            "document.querySelectorAll('#upload tr.upload-row').length === 3",
-            timeout=120000,
-        )
-        page.wait_for_timeout(2700)  # time to read what each file is
-        ptr.to("#upload [data-import]", 1000)
-        page.wait_for_timeout(300)
+        page.set_input_files("#upload [data-files]", [str(work / "upload" / f"{u[0]}.{EXT[u[1]]}") for u in UPLOADS])
+        for n in range(1, len(UPLOADS) + 1):  # each row's outcome, as soon as its check is done
+            row = f"#upload [data-rows] > tr:nth-child({n})"
+            with rec.lapse(4):  # (the checks take seconds: the wait plays fast)
+                page.wait_for_selector(f"{row}:not(.pending)", timeout=120000)
+            read(page, ptr, f"{row} .upload-facts .pill", 1000)
+        page.wait_for_function("!document.querySelector('#upload [data-import]').disabled", timeout=120000)
+        ptr.to("#upload [data-import]", 800)
+        page.wait_for_timeout(200)
         ptr.click()
         page.wait_for_selector("#upload [data-imported]", timeout=120000)
-        page.wait_for_timeout(2500)  # what was imported
+        page.wait_for_timeout(1900)  # what was imported
 
 
 def review(page, cdp, ptr, base: str, work: Path) -> None:
@@ -134,10 +149,10 @@ def jobs(page, cdp, ptr, base: str, work: Path) -> None:
         ptr.place(1470, 900)
         page.wait_for_timeout(700)
         ptr.to(".job.run .step.live", 1100, fx=0.3, fy=0.35)
-        page.wait_for_timeout(3200)  # the counts go on (the page reloads its jobs every few seconds)
+        page.wait_for_timeout(2600)  # the counts go on (the page reloads its jobs every few seconds)
         ptr.to(".job.run .info-toggle", 900)
         ptr.click()
-        page.wait_for_timeout(2600)  # what the job does
+        page.wait_for_timeout(2300)  # what the job does
 
 
 SCENES = [

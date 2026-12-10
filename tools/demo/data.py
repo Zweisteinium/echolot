@@ -1,14 +1,15 @@
 """The demo's data: a made-up Echolot library (users rick, sam and jo, a dozen lists, some five thousand songs,
-two weeks of history) for the README video. Built from scratch with a fixed seed; times are relative to now, so
+six weeks of history) for the README video. Built from scratch with a fixed seed; times are relative to now, so
 it is built right before recording (make.py does that).
 
     uv run python tools/demo/data.py <work dir> [--fast]
 
-writes <work dir>/data/echolot.db and <work dir>/music (only the files a scene plays exist; the rest are rows).
---fast: no audio files and a snapshot every 6 hours (the test). Rows are written by column name, and a column
-the schema no longer has is left out with a note (write), so a schema change seldom needs a change here. The
-history is not made up: the state is replayed in the order songs and files came in, and Echolot's own snapshot
-code (history.collect) counts each hour. What the scenes rely on is checked at the end (contract)."""
+writes <work dir>/data/echolot.db, <work dir>/music (only the files a scene plays or checks exist; the rest are
+rows) and <work dir>/upload (the files the upload scene drops). --fast: no audio files and a snapshot every 6
+hours (the test). Rows are written by column name, and a column the schema no longer has is left out with a note
+(write), so a schema change seldom needs a change here. The history is not made up: the state is replayed in the
+order songs and files came in, and Echolot's own snapshot code (history.collect) counts each hour. What the
+scenes rely on is checked at the end (contract)."""
 
 import datetime as dt
 import json
@@ -17,11 +18,15 @@ import random
 import sqlite3
 import subprocess
 import sys
+import zlib
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from pools import (
     CLASSICAL,
+    EXT,
     EXTRA_HITS,
     FEATS,
     HITS,
@@ -36,13 +41,14 @@ from pools import (
     TRANCE,
     TRANCE_ARTISTS,
     TRANCE_SUFFIX,
+    UPLOADS,
     WORDS_A,
     WORDS_B,
 )
 
 from echolot import db
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
-from echolot.library import history
+from echolot.library import history, identity
 from echolot.library.rules import clean_name
 
 R = random.Random(20261006)
@@ -73,7 +79,8 @@ def write(table: str, row: dict, verb: str = "INSERT") -> int:
 
 NOW = dt.datetime.now().replace(microsecond=0)
 TODAY = NOW.date().isoformat()
-START = NOW - dt.timedelta(days=13, hours=5)  # first sync
+DAYS = 42  # of history: an established library, its first snapshot six weeks ago
+START = NOW - dt.timedelta(days=DAYS, hours=5)
 
 
 def ago(minutes: float) -> str:
@@ -84,38 +91,32 @@ def unix_ago(minutes: float) -> int:
     return int((NOW - dt.timedelta(minutes=minutes)).timestamp())
 
 
-DAYS = 13  # since the first sync
+def day(d: float) -> dt.datetime:  # d days after the midnight before the first snapshot (.75: at 18:00)
+    return START.replace(hour=0, minute=0, second=0) + dt.timedelta(days=d)
 
 
-def sig(x: float) -> float:
-    return 1 / (1 + math.exp(-x))
+def before() -> dt.datetime:  # some time before the history: the library it starts with
+    return START - dt.timedelta(days=R.uniform(1, 400))
 
 
-def grown(t: float) -> float:  # the library's share at day t (0: the first sync), rising in bursts
-    return (
-        0.10
-        + 0.33 * (1 - math.exp(-t / 0.35))
-        + 0.17 * sig((t - 2.6) / 0.05)
-        + 0.12 * sig((t - 5.4) / 0.05)
-        + 0.07 * sig((t - 8.1) / 0.04)
-        + 0.04 * sig((t - 10.7) / 0.04)
-        + 0.011 * t
-    )
-
-
-def listed(t: float) -> float:  # the lists' share at day t
-    return 0.86 + 0.08 * (1 - math.exp(-t / 0.2)) + 0.03 * sig((t - 5.3) / 0.05) + 0.003 * t
-
-
-def came_in(curve) -> dt.datetime:
-    """When something came in, drawn by the curve: before the first sync (what was there) or during the days since."""
-    u = R.random() * curve(DAYS)
-    if u < curve(0):
-        return START - dt.timedelta(days=R.uniform(1, 400))
-    lo, hi = 0.0, float(DAYS)
-    while hi - lo > 1e-4:
-        lo, hi = (lo, (lo + hi) / 2) if curve((lo + hi) / 2) >= u else ((lo + hi) / 2, hi)
-    return min(START + dt.timedelta(days=hi), NOW - dt.timedelta(minutes=55))
+# How rick's lists grew: most songs were on them before the history (an established library); since then a list
+# made or followed came whole, others grew in bursts (a batch added at once) and by a trickle of likes. Each
+# song's file followed within hours, some at the night's sweep, a few days later (fetched).
+NEW_LISTS = {  # list -> (day it came, minutes its songs came over)
+    "spotify:playlist:demo4": (8.9, 25),  # Trance Classics
+    "spotify:playlist:demo5": (19.75, 55),  # Gym
+    "spotify:playlist:demo6": (24.6, 30),  # Chill
+    "soundcloud:djsets/sets/trance": (16.4, 0),  # Trance Sets, followed
+    "youtube:PLdemo1": (38.62, 0),  # Open Classics, followed
+}
+BURSTS = [  # (day, list, songs, over minutes)
+    (3.8, "spotify:playlist:demo3", 45, 40),
+    (13.85, "spotify:likes:1", 130, 150),  # an evening of likes
+    (27.83, "spotify:playlist:demo1", 70, 25),
+    (33.8, "soundcloud:rick/likes", 240, 10),  # synced again after the SoundCloud login had expired
+]
+TRICKLE = {"spotify:likes:1": 2.5, "soundcloud:rick/likes": 1.5, "spotify:playlist:demo1": 0.25}  # songs a day
+QUIET = 10 * 60  # minutes: the last ones are the story's (the first screen of Activity), no made-up arrivals
 
 
 # ------------------------------------------------------------------ users, lists, sources
@@ -173,8 +174,10 @@ FOLLOWS = {
 }
 URLS = {k: u for k, _, _, u, _ in LISTS}
 for uid, keys in FOLLOWS.items():
-    added = users[uid - 1][2]
     for pos, key in enumerate(keys):
+        added = users[uid - 1][2]  # a list that came since: rick's when it came, the others' a day or two later
+        if key in NEW_LISTS:
+            added = day(NEW_LISTS[key][0] + (0 if uid == 1 else 1.4)).isoformat(timespec="seconds")
         likes = int(key.startswith("spotify:likes") or key.endswith("/likes"))
         con.execute(
             "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
@@ -189,10 +192,10 @@ by_name: dict[tuple, str] = {}  # (service, artist, title) -> key
 counter = {"spotify": 0, "soundcloud": 0, "youtube": 0}
 list_songs: dict[str, list[str]] = {k: [] for k, *_ in LISTS}
 
-QUAL_W = {  # tier weights per service
-    "spotify": [("lossless", 90.5), ("fake", 1.5), ("lossy-high", 3.5), ("lossy-mid", 1.8), ("lossy-low", 2.7)],
-    "soundcloud": [("lossless", 60), ("fake", 1.2), ("lossy-high", 16), ("lossy-mid", 9), ("lossy-low", 13.8)],
-    "youtube": [("lossless", 62), ("fake", 1), ("lossy-high", 7), ("lossy-mid", 26), ("lossy-low", 4)],
+QUAL_W = {  # tier weights per service (the library ends near 89 % FLAC, as a real one)
+    "spotify": [("lossless", 92.5), ("fake", 1.2), ("lossy-high", 4.1), ("lossy-mid", 1.4), ("lossy-low", 0.8)],
+    "soundcloud": [("lossless", 80), ("fake", 1.2), ("lossy-high", 11), ("lossy-mid", 4.5), ("lossy-low", 3.3)],
+    "youtube": [("lossless", 72), ("fake", 1), ("lossy-high", 8), ("lossy-mid", 15), ("lossy-low", 4)],
 }
 
 
@@ -229,8 +232,7 @@ def make_file(
         return path
     dur = max(seconds + R.uniform(-0.6, 0.6), 1)
     size = int(kbps * 1000 / 8 * dur) + R.randint(20_000, 900_000)
-    mtime = int(came_in(grown).timestamp())
-    files[path] = {"path": path, "size": size, "mtime": mtime, "duration": round(dur, 3), "kbps": kbps, "quality": tier}
+    files[path] = {"path": path, "size": size, "mtime": 0, "duration": round(dur, 3), "kbps": kbps, "quality": tier}
     return path
 
 
@@ -371,7 +373,7 @@ for a, t, n in hits_rows:
         continue  # a close match, below
     if a == "Captain Jack" and t.startswith("Captain Jack"):
         continue
-        tier, ext, kbps = special_tiers.get((a, t), ("auto", None, None))
+    tier, ext, kbps = special_tiers.get((a, t), ("auto", None, None))
     key = add_song("spotify", a, t, n, FEAT.get(f"{a} - {t}", []), tier=tier, ext=ext, kbps=kbps)
     put("spotify:playlist:demo2", key)
 
@@ -560,12 +562,33 @@ for s in songs.values():
         ":link, :close_match, :url, :archived)",
         {"stem": None, **s},
     )
-ADDED: dict[tuple[str, str], str] = {}
+
+
+def came(lk: str, n: int) -> list[dt.datetime]:
+    """When a list's n songs came onto it, newest first: a new list's all at once, the others' by their bursts
+    and trickle (by day, not in the story's last hours), the rest before the history."""
+    if lk in NEW_LISTS:
+        d, spread = NEW_LISTS[lk]
+        return sorted((day(d) + dt.timedelta(minutes=R.uniform(0, spread)) for _ in range(n)), reverse=True)
+    times = []
+    for d, key, count, spread in BURSTS:
+        times += [day(d) + dt.timedelta(minutes=R.uniform(0, spread)) for _ in range(count if key == lk else 0)]
+    for _ in range(round(TRICKLE.get(lk, 0) * DAYS)):
+        when = day(R.uniform(0, DAYS + 1)).replace(hour=R.randint(9, 23), minute=R.randint(0, 59))
+        if START < when < NOW - dt.timedelta(minutes=QUIET):
+            times.append(when)
+    times = sorted(times, reverse=True)[:n]
+    return times + sorted((before() for _ in range(n - len(times))), reverse=True)
+
+
+SEEN: dict[tuple[str, str], dt.datetime] = {}  # when each list song came onto its list (the history replays it)
 for lk, keys in list_songs.items():
-    times = sorted(came_in(listed).isoformat(timespec="seconds") for _ in keys)
-    likes = lk.startswith("spotify:likes") or lk.endswith("/likes")
-    for k, when in zip(keys, times[::-1] if likes else times, strict=True):
-        ADDED[(lk, k)] = when
+    newest = keys if lk.startswith("spotify:likes") or lk.endswith("/likes") else keys[::-1]
+    SEEN |= {(lk, k): when for k, when in zip(newest, came(lk, len(keys)), strict=True)}
+SEEN[("spotify:likes:1", FADE)] = NOW - dt.timedelta(minutes=50)  # liked, found 4 min ago, waits in Review
+for k in (AMELIE_HYP, MISSING["Adam Beyer - Your Mind"]):  # added a few hours ago (Changes)
+    SEEN[("spotify:playlist:demo3", k)] = NOW - dt.timedelta(minutes=R.randint(150, 400))
+ADDED = {pair: when.isoformat(timespec="seconds") for pair, when in SEEN.items()}
 for lk, keys in list_songs.items():
     for pos, k in enumerate(keys):
         added = ADDED[(lk, k)]
@@ -771,13 +794,13 @@ def replaced_path(path, day=TODAY):
     return f"/music/inbox/replaced/{day}/{path}"
 
 
-WAS: dict[str, tuple[str, int, int]] = {}  # an upgraded file: (when, kbps and bytes before)
+WAS: dict[str, tuple[str, int, int, str]] = {}  # an upgraded file: (when, kbps, bytes and extension before)
 
 
 def upgrade(minutes, key, old_ext, old_kbps, old_bytes, source="soulseek", hand=False, **kw):
     s = songs[key]
     new = lib(key)
-    WAS[new] = (ago(minutes), old_kbps, old_bytes)
+    WAS[new] = (ago(minutes), old_kbps, old_bytes, old_ext)
     old = new.rsplit(".", 1)[0] + "." + old_ext
     why = "replaced by hand" if hand else "replaced by genuine lossless"
     ev(
@@ -845,62 +868,6 @@ def new(minutes, key, source="soulseek", matched="exact", **kw):
         **{**extra, **kw},
     )
 
-
-# ---- older history: a steady stream of downloads over the last days (beyond the first screen)
-lib_keys = [
-    k for k in liked + list_songs["spotify:playlist:demo1"] + list_songs["spotify:playlist:demo3"] if songs[k]["file"]
-]
-lib_keys = list(dict.fromkeys(lib_keys))
-R.shuffle(lib_keys)
-old_minutes = sorted((R.uniform(9.6 * 60, 60 * 24 * 12) for _ in range(260)), reverse=True)
-for i, m in enumerate(old_minutes):
-    k = lib_keys[i]
-    f = files[lib(k)]
-    r = R.random()
-    if r < 0.62:
-        new(m, k, source=R.choices(["soulseek", "youtube", "soundcloud-search"], [88, 9, 3])[0])
-    elif r < 0.78 and f["quality"] == "lossless":
-        old_kbps = R.choice([128, 192, 256, 320])
-        upgrade(m, k, R.choice(["mp3", "opus", "m4a"]), old_kbps, int(old_kbps * 125 * f["duration"]))
-    elif r < 0.9:
-        s = songs[k]
-        ev(
-            m,
-            "duplicate",
-            lib(k),
-            bytes=f["size"],
-            kbps=f["kbps"],
-            seconds=round(f["duration"]),
-            source="soulseek",
-            artist=s["artist"],
-            title=s["title"],
-            song=k,
-            matched="exact",
-            found=s["title"],
-            file_name=f"{s['artist']} - {s['title']}.flac",
-            fake=int(R.random() < 0.3),
-            tries=0,
-        )
-    else:
-        s = songs[k]
-        ev(
-            m,
-            "wrong-song",
-            kept_path(s["artist"], s["title"], "soulseek", "flac", (NOW - dt.timedelta(minutes=m)).date().isoformat()),
-            bytes=R.randint(20_000_000, 45_000_000),
-            kbps=R.randint(800, 1100),
-            seconds=round(s["length"]) + R.randint(-2, 2),
-            source="soulseek",
-            artist=s["artist"],
-            title=s["title"],
-            song=k,
-            reason=f"title '{s['title']}': no reading of tag '{s['title']} (Live)' or file name '{s['artist']} - "
-            f"{s['title']} (Live).flac' has the same core title and version",
-            found=f"{s['title']} (Live)",
-            file_name=f"{s['artist']} - {s['title']} (Live).flac",
-            fake=0,
-            tries=0,
-        )
 
 # the review history behind what shows now
 blame = song_of("Dr. Alban", "Sing Hallelujah!")
@@ -1387,6 +1354,108 @@ fade_ev = ev(
     peer_bytes=29_388_211,
 )
 
+# ---- the files' arrivals, which the history replays: a file came in after the first of its songs came onto a
+# list, before the history (the library it starts with, but for a few late finds) or in it (fetched); the story's
+# files when its events say. Each arrival in the history is a download ("new"); some came lossy first and were
+# upgraded since, and older files were upgraded now and then (WAS: the FLAC share rises slowly).
+holders: dict[str, list[str]] = {}
+for k, s_ in songs.items():
+    if s_["file"]:
+        holders.setdefault(s_["file"], []).append(k)
+wanted_at: dict[str, dt.datetime] = {}
+for (_, k), when in SEEN.items():
+    wanted_at[k] = min(when, wanted_at.get(k, when))
+needs = {p: min(wanted_at[k] if k in wanted_at else before() for k in ks) for p, ks in sorted(holders.items())}
+story = {e["path"] for e in events if e["action"] in ("new", "upgrade") and e["path"] in files} | {love_new}
+ARRIVED = {e["path"]: dt.datetime.fromisoformat(e["ts"]) for e in events if e["action"] == "new" and e["path"] in files}
+ARRIVED[love_new] = dt.datetime.fromisoformat(love_ev["ts"])  # (renamed since)
+LATEST = NOW - dt.timedelta(minutes=QUIET)  # no made-up arrival after this
+
+
+def fetched(wanted: list[tuple[dt.datetime, str]]) -> dict[str, dt.datetime]:
+    """When the files wanted (time, path) came in: most by the search after the sync (one after another, a
+    minute or two each), some by the next night's sweep, a few by a fallback days later."""
+    out, free = {}, START
+    for need, p in sorted(wanted):
+        r = R.random()
+        if r < 0.82:
+            free = max(free, need + dt.timedelta(minutes=R.uniform(2, 9))) + dt.timedelta(seconds=R.uniform(40, 150))
+            when = free
+        elif r < 0.95:  # the sweep from 03:00
+            when = (need + dt.timedelta(hours=2)).replace(hour=3, minute=0) + dt.timedelta(minutes=R.uniform(0, 150))
+            when += dt.timedelta(days=1 if when < need + dt.timedelta(hours=2) else 0)
+        else:
+            when = need + dt.timedelta(days=R.uniform(1.2, 3.5))
+        out[p] = max(need + dt.timedelta(minutes=5), min(when, LATEST - dt.timedelta(minutes=R.uniform(10, 90))))
+    return out
+
+
+ARRIVED |= fetched([(need, p) for p, need in needs.items() if need >= START and p not in ARRIVED])
+older = [p for p, need in needs.items() if need < START and p not in story]
+for p in R.sample(older, 36):  # late finds: missing when the history starts, found by a night's sweep
+    ARRIVED[p] = max(day(R.uniform(1, DAYS - 1)).replace(hour=3, minute=R.randint(0, 59)), START)
+for p, need in needs.items():
+    ARRIVED.setdefault(p, min(need + dt.timedelta(hours=R.uniform(0.2, 30)), START - dt.timedelta(hours=1)))
+
+
+def minutes_ago(when: dt.datetime) -> float:
+    return (NOW - when).total_seconds() / 60
+
+
+def key_of(p: str) -> str:  # the song a file is downloaded as (a Spotify song's, if one has it)
+    return next((k for k in holders[p] if k.startswith("spotify:")), holders[p][0])
+
+
+came_in = sorted((when, p) for p, when in ARRIVED.items() if when >= START and p not in story)
+FIRST = {  # what came lossy first (no FLAC found then): a SoundCloud song's own download, else the search's
+    "spotify": (0.18, [("mp3", 320), ("mp3", 320), ("m4a", 256), ("mp3", 192), ("opus", 160)]),
+    "soundcloud": (0.45, [("m4a", 256), ("opus", 160), ("mp3", 128)]),
+}
+for p in [p for _, p in came_in if files[p]["quality"] == "lossless"]:
+    share, formats = FIRST.get(key_of(p).split(":")[0], FIRST["spotify"])
+    when = ARRIVED[p] + dt.timedelta(days=R.uniform(0.6, 6))
+    if R.random() < share and when < LATEST:
+        old_ext, old_kbps = R.choice(formats)
+        upgrade(minutes_ago(when), key_of(p), old_ext, old_kbps, int(old_kbps * 125 * files[p]["duration"]))
+spotify = [p for p in older if files[p]["quality"] == "lossless" and key_of(p).startswith("spotify:")]
+for p in R.sample(spotify, 140):  # the upgrade jobs' finds for older lossy copies
+    when, old_kbps = day(R.uniform(0, DAYS + 1)), R.choice([128, 192, 256, 320])
+    if START < when < LATEST:
+        old_bytes = int(old_kbps * 125 * files[p]["duration"])
+        upgrade(minutes_ago(when), key_of(p), R.choice(["mp3", "opus", "m4a"]), old_kbps, old_bytes)
+for when, p in came_in:
+    k, f = key_of(p), files[p]
+    first = p in WAS and WAS[p][0] > when.isoformat()  # its first copy was lossy
+    if k.startswith("spotify:"):
+        source = "youtube" if f["quality"] in ("lossy-mid", "lossy-low") and R.random() < 0.3 else "soulseek"
+    else:
+        source = "soulseek" if f["quality"] in ("lossless", "fake") and not first else k.split(":")[0]
+    new(minutes_ago(when), k, source=source, tries=0 if when - wanted_at.get(k, when) < dt.timedelta(hours=6) else 2)
+    if first:
+        _, old_kbps, old_bytes, old_ext = WAS[p]
+        e = events[-1]
+        e.update(path=f"{p.rsplit('.', 1)[0]}.{old_ext}", ext=old_ext, kbps=old_kbps, bytes=old_bytes, fake=0)
+        if e.get("file_name"):
+            e["file_name"] = f"{e['file_name'].rsplit('.', 1)[0]}.{old_ext}"
+for _ in range(70):  # downloads that changed nothing: no better than the copy, or not the song
+    p = R.choice(came_in)[1]
+    when = ARRIVED[p] + dt.timedelta(days=R.uniform(0.1, 9))  # (searched again)
+    if when > LATEST:
+        continue
+    k, f = key_of(p), files[p]
+    s = songs[k]
+    wrong = R.random() < 0.4
+    found, name = (f"{s['title']} (Live)", f"{s['artist']} - {s['title']} (Live).flac") if wrong else (s["title"], "")
+    path = kept_path(s["artist"], s["title"], "soulseek", "flac", when.date().isoformat()) if wrong else p
+    info = {"source": "soulseek", "artist": s["artist"], "title": s["title"], "song": k, "found": found, "tries": 0}
+    info |= {"file_name": name or f"{s['artist']} - {s['title']}.flac", "fake": int(not wrong and R.random() < 0.3)}
+    if wrong:
+        why = f"no reading of tag '{found}' or file name '{name}' has the same core title and version"
+        info["reason"] = f"title '{s['title']}': {why}"
+    size, kbps = (R.randint(20_000_000, 45_000_000), R.randint(800, 1100)) if wrong else (f["size"], f["kbps"])
+    seconds = round(s["length"]) + R.randint(-2, 2) if wrong else round(f["duration"])
+    ev(minutes_ago(when), "wrong-song" if wrong else "duplicate", path, bytes=size, kbps=kbps, seconds=seconds, **info)
+
 events.sort(key=lambda e: e["ts"])  # (stable: a retired file before its upgrade)
 COLS = [
     "ts",
@@ -1415,7 +1484,9 @@ COLS = [
 for e in events:
     e["id"] = write("events", {c: e.get(c) for c in COLS})
 
-# files after the edits above; each came in when its download did (the history replays that)
+# files after the edits above, written when they came in, or by their last download (an upgrade)
+for p, f in files.items():
+    f["mtime"] = int(ARRIVED[p].timestamp())
 for e in events:
     if e["action"] in ("new", "upgrade") and e["path"] in files:
         files[e["path"]]["mtime"] = int(dt.datetime.fromisoformat(e["ts"]).timestamp())
@@ -1520,16 +1591,9 @@ for name, state, since in [
         "INSERT INTO changes (ts, song_key, list_key, change) VALUES (?, ?, NULL, ?)",
         (ago(60 * 24 * since), M[name], state),
     )
-for k in R.sample(liked[:400], 8):
-    con.execute(
-        "INSERT INTO changes (ts, song_key, list_key, change) VALUES (?, ?, 'spotify:likes:1', 'added')",
-        (ago(R.randint(60, 60 * 24 * 5)), k),
-    )
-for k in (AMELIE_HYP, MISSING["Adam Beyer - Your Mind"]):
-    con.execute(
-        "INSERT INTO changes (ts, song_key, list_key, change) VALUES (?, ?, 'spotify:playlist:demo3', 'added')",
-        (ago(R.randint(150, 400)), k),
-    )
+for (lk, k), added in sorted(ADDED.items(), key=lambda a: a[1]):  # what the syncs saw added to the lists that grew
+    if added > START.isoformat() and lk not in NEW_LISTS:
+        con.execute("INSERT INTO changes (ts, song_key, list_key, change) VALUES (?, ?, ?, 'added')", (added, k, lk))
 con.execute(
     "INSERT INTO changes (ts, song_key, list_key, change, detail) VALUES (?, ?, 'spotify:playlist:demo2', "
     "'removed', 'taken down at its source')",
@@ -1538,50 +1602,35 @@ con.execute(
 con.commit()
 
 # ------------------------------------------------------------------ the history: replayed and counted by Echolot
-# Hour by hour from the first sync: the files that had come in by then (an upgraded one at its old quality
-# before its upgrade), the songs they hold, the list songs added by then; history.collect counts each hour,
-# so every graph and metric shows what Echolot would have stored.
+# Hour by hour from the first snapshot: the files that had come in by then (an upgraded one at its old quality
+# before its upgrade), the songs they hold, the list songs added by then; history.collect counts each hour (older
+# than history keeps hourly: the day's last), so every graph and metric shows what Echolot would have stored.
 con.execute("PRAGMA foreign_keys = ON")
 con.commit()
 mem = sqlite3.connect(":memory:")
 con.backup(mem)
-was = WAS
-holders: dict[str, list[str]] = {}
-for k, s_ in songs.items():
-    if s_["file"]:
-        holders.setdefault(s_["file"], []).append(k)
-arrivals = sorted((f["mtime"], p) for p, f in files.items())
-adds = sorted((when, lk, k) for (lk, k), when in ADDED.items())
+arrivals = sorted((ARRIVED[p], p) for p in files)
+adds = sorted((when, lk, k) for (lk, k), when in SEEN.items())
 positions = {(lk, k): pos for lk, keys in list_songs.items() for pos, k in enumerate(keys)}
 mem.execute("DELETE FROM snapshots")
 mem.execute("DELETE FROM files")
 mem.execute("DELETE FROM list_songs")
 mem.execute("UPDATE songs SET file = NULL")
-step = dt.timedelta(hours=6 if FAST else 1)
+step, hourly = dt.timedelta(hours=6 if FAST else 1), NOW - dt.timedelta(days=history.KEEP_HOURLY_DAYS)
 when, fi, ai, upgraded, rows = (START - dt.timedelta(hours=1)).replace(minute=7, second=12), 0, 0, set(), []
 while when < NOW - dt.timedelta(minutes=50):
-    stamp, iso = when.timestamp(), when.isoformat(timespec="seconds")
-    while fi < len(arrivals) and arrivals[fi][0] <= stamp:
+    iso = when.isoformat(timespec="seconds")
+    while fi < len(arrivals) and arrivals[fi][0] <= when:
         p = arrivals[fi][1]
-        f = files[p]
-        old = was.get(p)
-        later = old and old[0] > iso
-        mem.execute(
-            "INSERT INTO files (path, size, mtime, duration, kbps, quality) VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                p,
-                old[2] if later else f["size"],
-                f["mtime"],
-                f["duration"],
-                old[1] if later else f["kbps"],
-                ("lossy-high" if old[1] >= 256 else "lossy-mid" if old[1] >= 160 else "lossy-low")
-                if later
-                else f["quality"],
-            ),
-        )
+        f, old = files[p], WAS.get(p)
+        if old and old[0] > iso:  # (at its quality before the upgrade)
+            tier = "lossy-high" if old[1] >= 256 else "lossy-mid" if old[1] >= 160 else "lossy-low"
+            f = {**f, "size": old[2], "kbps": old[1], "quality": tier}
+        row = (p, f["size"], f["mtime"], f["duration"], f["kbps"], f["quality"])
+        mem.execute("INSERT INTO files (path, size, mtime, duration, kbps, quality) VALUES (?, ?, ?, ?, ?, ?)", row)
         mem.executemany("UPDATE songs SET file = ? WHERE key = ?", [(p, k) for k in holders.get(p, [])])
         fi += 1
-    for p, (ts, _, _) in was.items():
+    for p, (ts, *_) in WAS.items():
         if p not in upgraded and ts <= iso:
             upgraded.add(p)
             f = files[p]
@@ -1589,13 +1638,14 @@ while when < NOW - dt.timedelta(minutes=50):
                 "UPDATE files SET size = ?, kbps = ?, quality = ? WHERE path = ?",
                 (f["size"], f["kbps"], f["quality"], p),
             )
-    while ai < len(adds) and adds[ai][0] <= iso:
+    while ai < len(adds) and adds[ai][0] <= when:
         _, lk, k = adds[ai]
         mem.execute(
             "INSERT INTO list_songs (list_key, position, song_key) VALUES (?, ?, ?)", (lk, positions[(lk, k)], k)
         )
         ai += 1
-    rows += [(history.utc(when), m, k, v) for m, k, v in history.collect(mem)]
+    if when >= hourly or history.utc(when)[:10] != history.utc(when + step)[:10]:
+        rows += [(history.utc(when), m, k, v) for m, k, v in history.collect(mem)]
     when += step
 mem.close()
 con.executemany("INSERT OR IGNORE INTO snapshots (ts, metric, key, value) VALUES (?, ?, ?, ?)", rows)
@@ -1662,27 +1712,118 @@ for out, artist, title, seconds, codec in (
     )
     raw.unlink()
 
+# ------------------------------------------------------------------ the upload scene's files (pools.UPLOADS)
+# Made-up recordings, so Echolot's own check tells them apart: the uploads, the copies they meet in the library,
+# and the previews of the songs' releases (by their ISRC, made up: refs keeps a preview's fingerprint, so the check
+# needs no Deezer; it asks it for the waveform's clip, which it does not find). The release of each song is its
+# seeded recording; the upload is that recording, or another one.
+RATE = 44100
+CODECS = {
+    "flac": ["-c:a", "flac", "-sample_fmt", "s16"],
+    "mp3 128": ["-c:a", "libmp3lame", "-b:a", "128k"],
+    "mp3 320": ["-c:a", "libmp3lame", "-b:a", "320k"],
+    "aac 256": ["-c:a", "aac", "-b:a", "242k"],  # (ffmpeg's AAC encoder runs over: this measures 256 kbps)
+}
+
+
+def recording(seed: int, seconds: float) -> np.ndarray:
+    """A made-up recording (stereo, float): drums, bass, chords and a lead over a seeded progression, peaking
+    near 0 dB, a little hiss up to 22 kHz as a genuine master has. The same seed gives the same recording;
+    another one's fingerprint agrees about 0.6 (another song)."""
+    rng = np.random.default_rng(seed)
+    n, beat = int(seconds * RATE), 60 / rng.uniform(118, 128)
+    out = np.zeros((n, 2), dtype=np.float32)
+    t = np.arange(int(RATE * 1.2)) / RATE
+    kick = np.sin(2 * np.pi * (45 * t + 2 * (1 - np.exp(-t * 30)))) * np.exp(-t * 9)
+    hat = np.diff(rng.standard_normal(int(RATE * 0.05)) * np.exp(-np.arange(int(RATE * 0.05)) / 530), prepend=0)
+    snare = rng.standard_normal(int(RATE * 0.2)) * np.exp(-np.arange(int(RATE * 0.2)) / 2200)
+    root, scale, tones = rng.integers(40, 52), np.array([0, 2, 3, 5, 7, 8, 10]), {}
+
+    def tone(midi: int, seconds: float, harmonics: int, decay: float) -> np.ndarray:
+        if (midi, seconds, harmonics, decay) not in tones:
+            k, f = np.arange(int(seconds * RATE)) / RATE, 440 * 2 ** ((midi - 69) / 12)
+            wave = sum(np.sin(2 * np.pi * f * h * k) / h for h in range(1, harmonics + 1) if f * h < 16000)
+            tones[midi, seconds, harmonics, decay] = wave * np.minimum(k / 0.01, 1) * np.exp(-k * decay)
+        return tones[midi, seconds, harmonics, decay]
+
+    def put(sig: np.ndarray, at: float, gain: float, pan: float = 0.0) -> None:
+        i = int(at * RATE)
+        sig = sig[: max(n - i, 0)] * gain
+        out[i : i + len(sig)] += np.outer(sig, [1 - pan, 1 + pan])
+
+    phrases, pos, bar = [rng.choice(7, 4) for _ in range(4)], 0.0, 0
+    while pos < seconds:
+        chord = (phrases[(bar // 8) % 4] if rng.random() > 0.15 else rng.choice(7, 4))[bar % 4]
+        for k in range(4):
+            put(kick, pos + k * beat, 0.9)
+            put(hat, pos + (k + 0.5) * beat, 0.35, 0.3)
+            put(snare, pos + k * beat, 0.3 * (k % 2), -0.2)
+        put(tone(int(root + scale[chord] - 12), 4 * beat, 3, 1.5), pos, 0.35)
+        for d in (0, 2, 4):
+            note = root + 12 + scale[(chord + d) % 7] + 12 * ((chord + d) // 7)
+            put(tone(int(note), 4 * beat, 6, 0.8), pos, 0.12, rng.uniform(-0.5, 0.5))
+        for k in range(8):
+            note = int(root + 24 + scale[rng.integers(0, 7)])
+            put(tone(note, beat / 2, 4, 6), pos + k * beat / 2, 0.16 * (rng.random() < 0.7), rng.uniform(-0.3, 0.3))
+        pos, bar = pos + 4 * beat, bar + 1
+    out = np.tanh(1.4 * (out + 0.002 * rng.standard_normal(out.shape)))
+    return (out / np.abs(out).max() * 10 ** (-0.4 / 20)).astype(np.float32)
+
+
+def encode(sig: np.ndarray, codec: str, out: Path | str = "-", tags: tuple[str, str] = ("", "")) -> bytes:
+    """The recording in a format, into a file (with its tags) or as bytes ("-")."""
+    where = ["-metadata", f"artist={tags[0]}", "-metadata", f"title={tags[1]}", str(out)] if out != "-" else []
+    raw = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
+    muxer = ["-f", codec.split()[0], "-"] if out == "-" else []
+    cmd = [*raw, *CODECS[codec], *where, *muxer]
+    return subprocess.run(cmd, input=sig.tobytes(), capture_output=True, check=True).stdout
+
+
+UPLOADED = DEMO / "upload"
+for p in UPLOADED.glob("*"):
+    p.unlink()
+for n, (name, fmt, seconds, copy, other) in enumerate(UPLOADS):
+    artist, _, title = (other or name).partition(" - ")
+    key = song_of(artist, title)
+    isrc = f"XXDMO26{n + 1:05d}"  # (no such recording: Deezer finds none)
+    con.execute("UPDATE songs SET isrc = ? WHERE key = ?", (isrc, key))
+    if FAST:
+        continue
+    seed = zlib.crc32(name.encode())  # (the same recordings in any order)
+    release = recording(seed, songs[key]["length"] if other else seconds)  # (its copy and its upload too)
+    preview = release[int(len(release) * 0.35) :][: 30 * RATE]  # Deezer's 30 s, an MP3
+    ref = identity.fingerprint(encode(preview, "mp3 128"))
+    entry = (isrc, round(songs[key]["length"]), ref.tobytes(), unix_ago(0))  # (isrc, deezer_id, duration, ...)
+    con.execute("INSERT INTO refs VALUES (?, NULL, ?, ?, ?)", entry)
+    if copy:  # the library's copy: the release, as the files row says
+        have = files[lib(key)]
+        codec = "flac" if have["quality"] == "lossless" else f"mp3 {have['kbps']}"
+        (MUSIC / "tracks" / have["path"]).parent.mkdir(parents=True, exist_ok=True)
+        encode(release, codec, MUSIC / "tracks" / have["path"], (artist, title))
+    UPLOADED.mkdir(exist_ok=True)
+    sig = recording(seed + 1, seconds) if other else release
+    encode(sig, fmt, UPLOADED / f"{name}.{EXT[fmt]}", tuple(name.split(" - ", 1)))
+con.commit()
+
 # ------------------------------------------------------------------ contract: what the scenes rely on
-UPLOAD = [
-    ("Rednex", "Cotton Eye Joe", 237),
-    ("Las Ketchup", "Asereje", 232),
-    ("Los Del Rio", "Macarena - Bayside Boys Remix", 173),
-]  # make.py
 q = lambda sql, *a: con.execute(sql, a).fetchone()  # noqa: E731
 rick = [r[0] for r in con.execute("SELECT key FROM sources WHERE user_id = 1")]
 problems = []
 if q("SELECT count(*) FROM list_songs WHERE list_key = 'spotify:playlist:demo1'")[0] < 300:
     problems.append("the list scene's NCS Releases has fewer than 300 songs")
-for a, t, _ in UPLOAD:
-    row = q(
-        "SELECT s.file, (SELECT count(*) FROM list_songs ls WHERE ls.song_key = s.key AND ls.list_key IN "
-        f"({', '.join('?' * len(rick))})) FROM songs s WHERE s.artist = ? AND s.title = ?",
-        *rick,
-        a,
-        t,
-    )
-    if not row or row[0] or not row[1]:
-        problems.append(f"upload: {a} - {t} must be missing on one of rick's lists")
+marks = ", ".join("?" * len(rick))
+on_lists = f"(SELECT count(*) FROM list_songs ls WHERE ls.song_key = s.key AND ls.list_key IN ({marks}))"
+for name, fmt, _, copy, other in UPLOADS:  # each upload meets the song its outcome needs
+    artist, _, title = (other or name).partition(" - ")
+    sql = f"SELECT s.file, f.quality, f.kbps, s.isrc, {on_lists} FROM songs s LEFT JOIN files f ON f.path = s.file"
+    row = q(f"{sql} WHERE s.artist = ? AND s.title = ?", *rick, artist, title)
+    has = "" if not row or not row[0] else "FLAC" if row[1] == "lossless" else f"{row[2]} kbps"
+    if not row or not row[4] or has != copy:
+        problems.append(f"upload: {artist} - {title} must be on one of rick's lists, {copy or 'missing'}")
+        continue
+    made = (UPLOADED / f"{name}.{EXT[fmt]}").exists() and q("SELECT 1 FROM refs WHERE isrc = ?", row[3])
+    if not (FAST or made):
+        problems.append(f"upload: {name}.{EXT[fmt]} or its release's preview was not made")
 pending = q(
     "SELECT count(*) FROM events e WHERE e.id = ? AND NOT EXISTS (SELECT 1 FROM review_decisions d "
     "WHERE d.event_id = e.id)",
@@ -1693,6 +1834,17 @@ if not pending or not (FAST or fade_file.exists()):
 days = q("SELECT julianday(max(ts)) - julianday(min(ts)), count(DISTINCT ts) FROM snapshots")
 if days[0] < DAYS - 1:
     problems.append(f"the history covers {days[0]:.1f} days, not {DAYS}")
+by_ts = "FROM snapshots WHERE metric = ? AND key LIKE ? GROUP BY ts ORDER BY ts"
+files_then = [r[0] for r in con.execute(f"SELECT sum(value) {by_ts}", ("library_files", "%"))]
+wanted_then = [r[0] for r in con.execute(f"SELECT sum(value) {by_ts}", ("user_songs_wanted", "1"))]
+flac = "sum(value * (key = '1:lossless')) / sum(value)"
+flac_then = [r[0] for r in con.execute(f"SELECT {flac} {by_ts}", ("user_songs_by_quality", "1:%"))]
+if files_then[0] < 0.75 * files_then[-1]:
+    problems.append("library: the history must start with an established library, not fill one from nothing")
+if wanted_then[0] > 0.92 * wanted_then[-1]:
+    problems.append("library: rick's lists must grow in the history (the steps the songs graph shows)")
+if not 0.83 < flac_then[0] < flac_then[-1] < 0.93:
+    problems.append(f"library: rick's FLAC share must be plausible and rise: {flac_then[0]:.1%} to {flac_then[-1]:.1%}")
 
 print(
     "songs",

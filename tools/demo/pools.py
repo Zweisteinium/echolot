@@ -468,3 +468,16 @@ WORDS_B = [
 ]
 TRANCE_SUFFIX = ["", " - Original Mix", " - Extended Mix", " - Radio Edit", " (Uplifting Mix)", ""]
 TECHNO_SUFFIX = ["", " - Original Mix", "", " - Extended Mix", ""]
+
+# The files the upload scene drops, in its order: one of each outcome of Echolot's own check, the two missing songs
+# first (quick to check: the songs held against a copy take a few seconds). data.py makes them, the copies they
+# meet and the previews of the releases they are held against. (Artist - Title: its tags and file name; format;
+# seconds; the copy the library has, as the dialog names it, "" for a missing song; the song it is taken for when
+# it is another recording, "" when it is the release's recording of the song it names)
+UPLOADS = [
+    ("Rednex - Cotton Eye Joe", "flac", 237, "", ""),  # Looks right
+    ("Los Del Rio - Macarena", "flac", 244, "", "Los Del Rio - Macarena - Bayside Boys Remix"),  # Sounds different
+    ("Cartoon - Why We Lose (feat. Coleman Trapp)", "mp3 320", 212, "128 kbps", ""),  # Better than your 128 kbps
+    ("Rick Astley - Never Gonna Give You Up", "aac 256", 157, "FLAC", ""),  # Not better than your FLAC
+]
+EXT = {"flac": "flac", "mp3 320": "mp3", "aac 256": "m4a"}

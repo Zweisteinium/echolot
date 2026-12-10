@@ -30,16 +30,17 @@ class Clip:
 
 def scene(frames: Path, work: Path, size: tuple[int, int], fps: int, cut_start: float = 0.0) -> Clip:
     """A recorded scene at a steady fps in real time (each frame as long as it was shown, the last one until
-    the recording stopped), scaled to size; lossless."""
+    the recording stopped; a lapse's frames that many times as fast), scaled to size; lossless."""
     rec = json.loads((frames / "times.json").read_text())
-    t = [*rec["frames"], rec["end"]]
+    t, lapses = [*rec["frames"], rec["end"]], rec.get("lapses", [])
     t0 = t[0] + cut_start
+    shown = lambda x: x - sum(max(0.0, min(x, b) - a) * (1 - 1 / f) for a, b, f in lapses)  # noqa: E731
     rows, span = ["ffconcat version 1.0"], 0.0
     for i in range(len(t) - 1):
         a, b = max(t[i], t0), t[i + 1]
         if b > t0:
-            rows += [f"file '{frames / f'{i:05d}.png'}'", f"duration {b - a:.4f}"]
-            span += b - a
+            rows += [f"file '{frames / f'{i:05d}.png'}'", f"duration {shown(b) - shown(a):.4f}"]
+            span += shown(b) - shown(a)
     rows += [f"file '{frames / f'{len(t) - 2:05d}.png'}'"]
     work.mkdir(parents=True, exist_ok=True)
     lst, out = work / f"{frames.name}.ffconcat", work / f"{frames.name}.mkv"
