@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1064 360" width="1064" role="img" aria-label="How Echolot works: it reads your lists on Spotify, SoundCloud and YouTube, gets the songs from Soulseek (through Sockseek or slskd) or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to Feishin, Symfonium or any Subsonic app">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1064 360" width="1064" role="img" aria-label="How Echolot works: it reads your lists on Spotify, SoundCloud, YouTube and Deezer, gets the songs from Soulseek (through Sockseek or slskd) or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to Feishin, Symfonium or any Subsonic app">
   <title>How Echolot works</title>
   <style>
     .box { fill: #ffffff; stroke: #d1d9e0; stroke-width: 1.5; }
@@ -22,10 +22,11 @@
   <!-- the main row: five boxes of one size, 56 apart -->
   <rect class="box" x="10" y="20" width="164" height="168" rx="14"/>
   <text class="tag" x="28" y="48">Your lists</text>
-  <text class="h" x="28" y="80">Spotify</text>
-  <text class="h" x="28" y="106">SoundCloud</text>
-  <text class="h" x="28" y="132">YouTube</text>
-  <text class="t" x="28" y="166">playlists, likes, sets</text>
+  <text class="h" x="28" y="78">Spotify</text>
+  <text class="h" x="28" y="100">SoundCloud</text>
+  <text class="h" x="28" y="122">YouTube</text>
+  <text class="h" x="28" y="144">Deezer</text>
+  <text class="t" x="28" y="172">playlists, likes, sets</text>
 
   <rect class="hero" x="230" y="20" width="164" height="168" rx="14"/>
   <g transform="translate(260 48)" class="logo" fill="none">
