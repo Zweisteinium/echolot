@@ -219,8 +219,12 @@ def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict
     return {"s": s, "lyric_states": stats.LYRICS_STATES, "d": download}
 
 
+STOP_POLLING = 286  # htmx swaps the answer, then polls no more
+
+
 @router.get("/buy", response_class=HTMLResponse)
 def buy_page(request: Request, con: DB) -> HTMLResponse:
+    """The page; while a run gets the free downloads or refreshes, htmx polls it for its live part (_buy.html)."""
     songs = stats.buy(con, stats.scope(request.state.user))
     last = con.execute("SELECT * FROM jobs WHERE name = 'bandcamp'").fetchone()
     runs, asked = request.app.state.worker.state()
@@ -228,10 +232,14 @@ def buy_page(request: Request, con: DB) -> HTMLResponse:
     gates = stats.gates_to_get(con)
     gates_last = con.execute("SELECT * FROM jobs WHERE name = 'hypeddit'").fetchone()
     gates_running = "hypeddit" in runs or "hypeddit" in asked
+    gate_run = runs.get("hypeddit") or request.app.state.worker.finished().get("hypeddit")
+    gate_list = stats.gate_songs(con, gate_run) if gate_run and gate_run.queue and request.state.user.admin else []
     has_email = bool(options.get(con, options.Files).gate_email)
+    polled = bool(request.headers.get("hx-request"))
     return page(
         request,
-        "buy.html",
+        "_buy.html" if polled else "buy.html",
+        STOP_POLLING if polled and not (running or gates_running) else 200,
         nav="buy",
         songs=songs,
         last=last,
@@ -239,6 +247,9 @@ def buy_page(request: Request, con: DB) -> HTMLResponse:
         gates=gates,
         gates_last=gates_last,
         gates_running=gates_running,
+        gate_run=gate_run,
+        gate_list=gate_list,
+        refresh_run=runs.get("bandcamp") if request.state.user.admin else None,
         has_email=has_email,
     )
 
@@ -248,7 +259,7 @@ def buy_refresh(request: Request) -> RedirectResponse:
     """Admins only: it asks Bandcamp for every page."""
     if not request.app.state.worker.trigger("bandcamp"):
         return back("/buy", error="Refresh could not start.")
-    return back("/buy", ok="Refresh starts in a moment. Reload the page in a few minutes.")
+    return back("/buy", ok="Refresh starts in a moment. This page shows how far it is.")
 
 
 UNUSABLE_LINK = "Echolot can't use that link. Paste the page it opens, like a Hypeddit, Bandcamp or Dropbox page."
@@ -278,7 +289,7 @@ def buy_gates(request: Request) -> RedirectResponse:
     """Admins only: get the Hypeddit free downloads (jobs/bandcamp.gates)."""
     if not request.app.state.worker.trigger("hypeddit"):
         return back("/buy", error="Getting the free downloads could not start.")
-    return back("/buy", ok="Getting the free downloads starts in a moment. Reload the page in a few minutes.")
+    return back("/buy", ok="Getting the free downloads. Each song shows here as it is done.")
 
 
 ROWS = 300  # a list's songs on its page at first and per scroll (an unreleased list, ordered by dragging: all)

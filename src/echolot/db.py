@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 57
+VERSION = 58
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -710,6 +710,9 @@ MIGRATIONS = {
     56: ["ALTER TABLE recordings ADD COLUMN everyone INTEGER NOT NULL DEFAULT 0"],  # an admin records everyone's lists
     57: [  # where a short link Echolot can't follow leads, pasted on the Buy page (services/short_links)
         "CREATE TABLE IF NOT EXISTS short_links (url TEXT PRIMARY KEY, target TEXT NOT NULL, added TEXT NOT NULL)"
+    ],
+    58: [  # a free download that was a zip is tried again: its song comes out of it now (services/free_links.unpack)
+        "UPDATE free_links SET result = 'download failed' WHERE result = 'bad file: codec ''none'' in a .zip file'"
     ],
 }
 

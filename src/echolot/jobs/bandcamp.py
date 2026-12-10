@@ -33,7 +33,7 @@ SONGS = (
     "WHERE s.service = 'soundcloud' AND NOT s.close_match AND (s.file IS NULL OR f.quality != 'lossless') "
     "ORDER BY s.key"
 )
-RETRY = ("", "download failed")  # results after which a free download is tried again
+RETRY = ("", "download failed")  # results after which a free download is tried again (code() of the result)
 NEEDS_LINK = "needs link"  # free_links.result of a short link Echolot can't follow: someone pastes where it leads
 REFUSED = "bandcamp_refused"  # meta: when Bandcamp last asked for its bot check or refused (ISO time)
 COOLDOWN = datetime.timedelta(hours=24)  # after REFUSED, runs not by hand leave Bandcamp alone this long
@@ -98,7 +98,7 @@ def run(run: "Run") -> str:
             con = run.connect()
             try:
                 result = row["offer_result"] or "" if o and o.url == row["offer_url"] else ""
-                if o and o.free and result in RETRY:
+                if o and o.free and code(result) in RETRY:
                     result = _download(run, con, o, want)
                     filed += result in ("new", "upgrade")
                     run.note(f"{want.artist} – {want.title}: free on Bandcamp, {result}")
@@ -176,7 +176,7 @@ def _free_link(
     result = row["free_result"] or "" if link and link.url == row["free_url"] else ""
     if link and link.paste:
         result = NEEDS_LINK
-    elif link and link.fetch and result in RETRY:
+    elif link and link.fetch and code(result) in RETRY:
         result = _fetch(run, con, link, want)
         run.note(f"{want.artist} – {want.title}: free on {link.site}, {result}")
     now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -195,12 +195,25 @@ def _fetch(run: "Run", con: sqlite3.Connection, link: free_links.Link, want: fil
     copy replaces it if it is better; anything else waits in Review."""
     try:
         got = free_links.fetch(link, run.paths.inbox("free-links") / want.key.replace(":", "-"))
+        got = free_links.unpack(got, want.title, want.length)
         prepared = audio.prepare(got, options.get(con, options.Files).keep_hires)
-    except free_links.LinkError:
-        return "download failed"
+    except free_links.LinkError as e:
+        return f"download failed: {e}"
+    except free_links.NoTrack as e:
+        return _no_track(e)
     except audio.Rejected as e:
         return f"bad file: {e}"
     return _file(run, con, want, prepared, got.stem, (), link.url, link.site.lower())
+
+
+def code(result: str) -> str:
+    """A stored result without what it says: "download failed: timed out" is "download failed"."""
+    return result.split(":", 1)[0]
+
+
+def _no_track(e: free_links.NoTrack) -> str:
+    """The result of a download without the song: what it holds, to get by hand when Echolot can't open it."""
+    return f"{'by hand' if e.by_hand else 'no song'}: {e}"
 
 
 def _store(con: sqlite3.Connection, key: str, o: bandcamp.Offer | None, result: str) -> None:
@@ -279,11 +292,12 @@ def _copy(con: sqlite3.Connection, want: filing.Want) -> str | None:
 
 
 GATE_SITE = "Hypeddit"  # the only gate site that does not check the steps it asks for
-GATE_RETRY = ("", "download failed", "needs email")  # free_links.result values a gate run tries (again)
+GATE_RETRY = ("", "download failed", "needs email")  # results a gate run tries (again), as code() gives them
 GATE_PACE = 2  # seconds between gates
 GATES = (  # the songs whose gate to get; params: GATE_SITE, *GATE_RETRY
     "SELECT s.*, fl.url AS gate_url FROM wanted s JOIN free_links fl ON fl.song_key = s.key "
-    "LEFT JOIN files f ON f.path = s.file WHERE fl.site = ? AND fl.url > '' AND fl.result IN (?, ?, ?) "
+    "LEFT JOIN files f ON f.path = s.file WHERE fl.site = ? AND fl.url > '' "
+    "AND substr(fl.result, 1, instr(fl.result || ':', ':') - 1) IN (?, ?, ?) "  # (its code())
     "AND NOT s.close_match AND (s.file IS NULL OR f.quality != 'lossless') "
     "AND NOT EXISTS (SELECT 1 FROM origins o WHERE o.song_key = s.key) ORDER BY s.key"
 )
@@ -309,6 +323,7 @@ def gates(run: "Run") -> str:
         con.close()
     if not rows:
         return "nothing to get"
+    run.queue = [r["key"] for r in rows]
     got = review = waiting = nothing = 0
     try:
         for n, row in enumerate(rows, 1):
@@ -321,15 +336,17 @@ def gates(run: "Run") -> str:
             con = run.connect()
             try:
                 result = _gate(run, con, row, email, want)
+                run.handled.add(row["key"])
             finally:
                 con.close()
+                run.fetching.pop(row["key"], None)  # (after handled: Buy shows it done, never waiting again)
             got += result in ("new", "upgrade")
             review += result == "confirm"
             waiting += result == "needs email"
             nothing += result not in ("new", "upgrade", "confirm", "needs email")
-            run.handled.add(row["key"])
     finally:
         shutil.rmtree(run.paths.inbox("hypeddit"), ignore_errors=True)
+        shutil.rmtree(run.paths.inbox("bandcamp"), ignore_errors=True)
     if got:
         run.after.add("library")
     done = f"{len(run.handled)} gates: {got} filed"
@@ -340,20 +357,31 @@ def gates(run: "Run") -> str:
 
 
 def _gate(run: "Run", con: sqlite3.Connection, row: dict, email: str, want: filing.Want) -> str:
-    """Fetch and file one gate; its result (also stored in free_links)."""
-    url = row["gate_url"]
+    """Fetch and file one gate; its result (also stored in free_links). The run's `fetching` says the stage."""
+    url, stage = row["gate_url"], {"stage": "Opening the page"}
+    run.fetching[row["key"]] = stage
     try:
         gate = hypeddit.read(url)
         if gate.email and not email:
             result, note = "needs email", "wants an email (set one in Settings → Files)"
         else:
             file = hypeddit.unlock(gate, email)
+            stage["stage"] = f"Downloading {file.size / 1e6:.0f} MB" if file.size >= 1e6 else "Downloading"
             got = hypeddit.fetch(file, run.paths.inbox("hypeddit") / want.key.replace(":", "-"))
+            stage["stage"] = "Checking the audio"
+            got = free_links.unpack(got, want.title, want.length)
             prepared = audio.prepare(got, options.get(con, options.Files).keep_hires)
             result = _file(run, con, want, prepared, got.stem, (), url, GATE_SITE.lower(), origin_kind="free")
             note = _GATE_NOTE.get(result, result)
+    except hypeddit.Elsewhere as e:
+        stage["stage"] = "Reading the page it leads to"
+        result, note = f"elsewhere: {e}", f"leads to {e}{_elsewhere(run, con, str(e), want)}"
+    except hypeddit.NoFile as e:
+        result, note = "no file", str(e)
     except hypeddit.GateError as e:
-        result, note = "download failed", str(e)
+        result, note = f"download failed: {e}", str(e)
+    except free_links.NoTrack as e:
+        result, note = _no_track(e), str(e)
     except audio.Rejected as e:
         result, note = f"bad file: {e}", str(e)
     run.note(f"{want.artist} – {want.title}: {GATE_SITE}, {note}")
@@ -361,3 +389,22 @@ def _gate(run: "Run", con: sqlite3.Connection, row: dict, email: str, want: fili
     with con:
         con.execute("UPDATE free_links SET result = ?, checked = ? WHERE song_key = ?", (result, now, row["key"]))
     return result
+
+
+def _elsewhere(run: "Run", con: sqlite3.Connection, url: str, want: filing.Want) -> str:
+    """A gate that leads to a Bandcamp page: its offer is stored as if the song's page linked it, a free download
+    fetched. What came of it, for the log."""
+    if not bandcamp.links(url):
+        return ""
+    known = con.execute("SELECT url FROM bandcamp WHERE song_key = ?", (want.key,)).fetchone()
+    if known and known[0]:
+        return ""  # (the song's own link to Bandcamp stays)
+    try:
+        o, _ = _offer([url], want.title, want.length)
+        result = _download(run, con, o, want) if o and o.free else ""
+    except bandcamp.Challenged as e:
+        return f", {e}"
+    if not o:
+        return ", not the song's page"
+    _store(con, want.key, o, result)
+    return f", free on Bandcamp: {result}" if o.free else ", sold on Bandcamp"

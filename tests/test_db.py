@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V56 = "DROP TABLE short_links; "  # schema 56
+V57 = ""  # schema 57 (58 changed data only)
+V56 = V57 + "DROP TABLE short_links; "  # schema 56
 V55 = V56 + "ALTER TABLE recordings DROP COLUMN everyone; "  # schema 55
 V53 = V55 + "DROP TABLE tag_originals; "  # schema 53 (55 changed data only)
 V52 = V53 + "DROP TABLE exports; "  # schema 52
@@ -276,7 +277,24 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V56} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V57} PRAGMA user_version = {db.VERSION - 1};")
+
+
+def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
+    """Schema 58: a zip came as a bad file before; now its song comes out of it (services/free_links.unpack)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    for key, result in (("a", "bad file: codec 'none' in a .zip file"), ("b", "bad file: unreadable FLAC")):
+        con.execute("INSERT INTO free_links (song_key, url, result, checked) VALUES (?, 'u', ?, '')", (key, result))
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    got = dict(con.execute("SELECT song_key, result FROM free_links").fetchall())
+    assert got == {"a": "download failed", "b": "bad file: unreadable FLAC"}
+    con.close()
 
 
 def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:

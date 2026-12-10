@@ -285,6 +285,19 @@ a.pill:hover { filter: brightness(1.12); }
 .offer + .offer { margin-top: 0.4rem; }
 .offer-note { font-size: var(--fs-sm); white-space: nowrap; }
 .paste-link { display: flex; gap: 0.4rem; margin-top: 0.4rem; max-width: 26rem; }  /* (Buy: where a short link leads) */
+/* Buy: the songs of the run getting the free downloads, what each came to at its right end */
+.buy-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }  /* (its cards, as in main) */
+.gate-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.75rem; padding: 0.7rem 0.25rem; }
+.gate-head > h2 { margin: 0; }
+.gate-run .task-bar { margin: 0.2rem 0.25rem 0.4rem; }
+.gate-songs { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.gate-song { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 1.5rem; padding: 0.45rem 0.25rem;
+  border-top: 1px solid var(--rule); }
+.gate-name { flex: 1 1 16rem; min-width: 0; }
+.gate-what { flex: 0 1 auto; max-width: 32rem; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem;
+  text-align: right; }
+.gate-what .offer-note { display: inline-flex; align-items: center; gap: 0.35rem; }
+.gate-song.waiting .gate-name { color: var(--muted); }
 .paste-link input { flex: 1 1 auto; min-width: 0; }
 
 /* the Add music menu: a popover under its button (placed by base.html) */

@@ -90,9 +90,20 @@ def test_an_email_gate_verifies_then_downloads(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_a_store_gate_gives_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    wire(monkeypatch, gate_page("dw,sc"), {"/gate/download/ul": {"download_status": "False", "URL": ""}})
-    with pytest.raises(hypeddit.GateError, match="no file"):
+    answer = {"download_status": False, "URL": "", "social_currency": 0}  # (a real one)
+    wire(monkeypatch, gate_page("dw,sp"), {"/gate/download/ul": answer})
+    with pytest.raises(hypeddit.NoFile, match="no file"):
         hypeddit.unlock(hypeddit.read(URL))
+
+
+def test_a_link_gate_leads_to_its_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real answer: the download is the artist's Bandcamp page, not a file."""
+    page = "http://odymel.bandcamp.com/track/odymel-thank-you-rework"
+    answer = {"download_status": True, "URL": "", "custom_redirection_url": page}
+    wire(monkeypatch, gate_page("dw,sc"), {"/gate/download/ul": answer})
+    with pytest.raises(hypeddit.Elsewhere) as e:
+        hypeddit.unlock(hypeddit.read(URL))
+    assert str(e.value) == page.replace("http://", "https://")
 
 
 def test_fetch_writes_the_file_and_checks_its_size(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

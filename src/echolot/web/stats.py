@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timedelta
 from sqlite3 import Connection, Row
 from typing import Any
+from urllib.parse import urlsplit
 
 from echolot import db
 from echolot.jobs import acquire, bandcamp
@@ -477,6 +478,54 @@ def buy(con: Connection, uid: int | None = None) -> list[Row]:
         "s.artist COLLATE NOCASE",
         (*their_args, *args),
     ).fetchall()
+
+
+OUTCOMES = {  # a free download's result code (jobs/bandcamp.code) -> its note on Buy, tone, what it means
+    "new": ("Filed", "ok-text", ""),
+    "upgrade": ("Replaced your copy", "ok-text", ""),
+    "confirm": ("Waits in Review", "", "It may be another version. Have a look in Review."),
+    "duplicate": ("No better than your copy", "muted", ""),
+    "wrong-song": ("Not the song", "muted", "Its audio is another song or another version."),
+    "mismatch": ("Another length", "muted", "It is much longer or shorter than the song."),
+    "download failed": ("Download failed", "warn-text", "Echolot tries again next time."),
+    "needs email": ("Needs an email", "warn-text", "Set one in Settings, Files."),
+    "no file": ("No file on Hypeddit", "warn-text", "Hypeddit gave no file. Open the page and do its steps by hand."),
+    "no song": ("", "muted", ""),  # (what it holds says it: "20 Serum presets, no audio")
+    "by hand": ("", "warn-text", "Get it by hand and upload the song."),
+    "elsewhere": ("", "", "The download page sends you there instead of giving a file."),
+    "bad file": ("Bad file", "bad-text", ""),
+}
+
+
+def outcome(result: str) -> dict[str, str]:
+    """What a free download came to (jobs/bandcamp) in a few words, its tone and what it means (a failure's
+    reason first); a gate that leads elsewhere links there."""
+    code, _, said = result.partition(": ")
+    text, tone, means = OUTCOMES.get(code, (sentence(result), "muted", ""))
+    if code in ("no song", "by hand"):
+        text = sentence(said)
+    elif code == "elsewhere":
+        host = (urlsplit(said).hostname or "").removeprefix("www.")
+        text = "Leads to " + ("Bandcamp" if host.endswith("bandcamp.com") else host)
+    elif said:
+        means = " ".join([f"{sentence(said).rstrip('.')}.", means]).strip()
+    href = said if code == "elsewhere" else "/review" if code == "confirm" else ""
+    return {"text": text, "tone": tone, "means": means, "href": href}
+
+
+def gate_songs(con: Connection, run: Any) -> list[dict[str, Any]]:
+    """The songs of a run getting the Hypeddit downloads (jobs/bandcamp.gates), in its order: done (what it came
+    to), now (its stage) or waiting."""
+    keys, fetching, handled = list(run.queue), dict(run.fetching), set(run.handled)  # (the run's thread adds)
+    marks = ",".join("?" * len(keys))
+    q = "SELECT s.key, s.artist, s.title, fl.result FROM songs s JOIN free_links fl ON fl.song_key = s.key"
+    rows = {r["key"]: r for r in con.execute(f"{q} WHERE s.key IN ({marks})", keys)}
+    out = []
+    for key in (k for k in keys if k in rows):
+        state = "done" if key in handled else "now" if key in fetching else "waiting"
+        stage = fetching.get(key, {}).get("stage", "")
+        out.append({**dict(rows[key]), "state": state, "stage": stage})
+    return out
 
 
 def gates_to_get(con: Connection) -> int:

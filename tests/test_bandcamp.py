@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import threading
 import urllib.error
+import zipfile
 from collections.abc import Callable
 from email.message import Message
 from pathlib import Path
@@ -22,10 +23,10 @@ from echolot.jobs import bandcamp as job
 from echolot.jobs.schedule import BY_NAME, TASK_OF
 from echolot.jobs.worker import Run
 from echolot.library import audio
-from echolot.services import bandcamp
+from echolot.services import bandcamp, free_links
 from echolot.services import soundcloud as sc_api
 from echolot.settings import vault
-from echolot.web import create_app
+from echolot.web import create_app, stats
 from echolot.web.format import price
 
 FIXTURES = Path(__file__).parent / "fixtures" / "audio"
@@ -350,6 +351,60 @@ def free(settings: Settings) -> dict[str, sqlite3.Row]:
         con.close()
 
 
+SERUM = b"CcnK\0\0\0\0FPCh\0\0\0\1XfsX" + bytes(40)  # an .fxp preset's header: Serum's ID at bytes 16 to 20
+
+
+class MacName(zipfile.ZipInfo):
+    """A name in UTF-8 without the flag that says so, as a Mac's Archive Utility zips it."""
+
+    def _encodeFilenameFlags(self) -> tuple[bytes, int]:
+        return self.filename.encode(), self.flag_bits
+
+
+def _zip(path: Path, files: dict[str, bytes], mac: bool = False) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(MacName(name) if mac else zipfile.ZipInfo(name), data)
+    return path
+
+
+def test_a_download_without_audio_says_what_it_holds(tmp_path: Path) -> None:
+    presets = {f"Pack/Presets/DK_FREE_{n:02}.fxp": SERUM for n in range(20)}
+    extras = {"Pack/Read Me.txt": b"Serum 1.334", "__MACOSX/Pack/._Read Me.txt": b""}
+    pack = _zip(tmp_path / "Pack.zip", presets | extras)
+    with pytest.raises(free_links.NoTrack, match=r"^20 Serum presets, no audio$") as e:
+        free_links.unpack(pack, "Digital Koala Free Serum Presets", 200)
+    assert not e.value.by_hand and not pack.exists()
+    kit = _zip(tmp_path / "Kit.zip", {"a.mid": b"x", "b.mid": b"x", "c.flp": b"x", "cover.jpg": b"x"})
+    with pytest.raises(free_links.NoTrack, match=r"^2 MIDI files and a project file, no audio$"):
+        free_links.unpack(kit, "Tune", 200)
+    with pytest.raises(free_links.NoTrack, match=r"^An empty zip$"):
+        free_links.unpack(_zip(tmp_path / "Empty.zip", {}), "Tune", 200)
+    (tmp_path / "Tune.rar").write_bytes(b"Rar!")
+    with pytest.raises(free_links.NoTrack, match="Echolot opens only zips") as e:
+        free_links.unpack(tmp_path / "Tune.rar", "Tune", 200)
+    assert e.value.by_hand  # (it may hold the song)
+    samples = {f"Kicks/Kick {n:02}.wav": b"x" for n in range(13)}
+    with pytest.raises(free_links.NoTrack, match=r"^13 audio files, none named like the song$"):
+        free_links.unpack(_zip(tmp_path / "Samples.zip", samples), "Trance Tune", 200)
+
+
+@pytest.mark.parametrize(("seconds", "got"), [(171.5, "(ILYAA Remix).wav"), (226.0, "(ILYAA Extended Remix).wav")])
+def test_a_zip_gives_the_song_as_long_as_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds, got) -> None:
+    """A remix and its extended mix, each as WAV and MP3 (a real gate's zip): the length decides, lossless first."""
+    versions = {"Remix": 171.4, "Extended Remix": 226.3}
+    names = {f"Mix/Coolio - Gangsta´s Paradise (ILYAA {v}).{x}": v.encode() for v in versions for x in ("mp3", "wav")}
+    monkeypatch.setattr(audio, "probe", lambda p: (versions[p.read_text()], 1411))
+    pack = _zip(tmp_path / "Mix.zip", names | {"Mix/Cover.png": b"x", "__MACOSX/Mix/._a.wav": b"x"})
+    song = free_links.unpack(pack, "Gangsta´s Paradise (ILYAA Remix) [TECHNO]", seconds)
+    assert song.name == f"Coolio - Gangsta_s Paradise {got}" and [p.name for p in tmp_path.iterdir()] == [song.name]
+
+
+def test_a_zips_names_from_a_mac_are_read_as_utf8(tmp_path: Path) -> None:
+    pack = _zip(tmp_path / "Tune.zip", {"Röyksopp - Tune.wav": b"x", "Röyksopp - Tune.txt": b"x"}, mac=True)
+    assert free_links.unpack(pack, "Tune", 0).name == "Röyksopp - Tune.wav"  # (not "R├╢yksopp")
+
+
 def test_a_linked_dropbox_file_is_filed(run, settings, monkeypatch: pytest.MonkeyPatch) -> None:
     from echolot.services import free_links
 
@@ -545,7 +600,7 @@ def test_a_hypeddit_gate_is_got_and_recorded_as_a_free_download(
 ) -> None:
     _hypeddit_gate(settings)
     monkeypatch.setattr(job.hypeddit, "read", lambda url: SimpleNamespace(email=False, url=url))
-    monkeypatch.setattr(job.hypeddit, "unlock", lambda gate, email="": SimpleNamespace(name="Artist - Tune"))
+    monkeypatch.setattr(job.hypeddit, "unlock", lambda gate, email="": SimpleNamespace(name="Artist - Tune", size=0))
 
     def fetch(file: object, folder: Path, max_bytes: int = 0) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
@@ -584,21 +639,120 @@ def test_the_buy_page_offers_to_get_the_gates(settings, login) -> None:
     assert "Get 1 free download" in buy and 'action="/buy/gates"' in buy
 
 
+REVIEW_NOTE = 'title="It may be another version. Have a look in Review.">Waits in Review</a>'
+GATE_NOTE = 'title="Hypeddit gave no file. Open the page and do its steps by hand.">No file on Hypeddit</span>'
+ELSEWHERE = "https://odymel.bandcamp.com/track/tune"
+
+
 @pytest.mark.parametrize(
     ("result", "shown"),
     [
-        ("download failed", '<span class="offer-note warn-text">Download failed</span>'),
-        ("needs email", '<span class="offer-note warn-text">Needs an email</span>'),
+        (
+            "download failed: Hypeddit gave no answer",
+            '"Hypeddit gave no answer. Echolot tries again next time.">Download',
+        ),
+        ("download failed", 'warn-text" title="Echolot tries again next time.">Download failed</span>'),
+        ("needs email", '<span class="offer-note warn-text" title="Set one in Settings, Files.">Needs an email</span>'),
         ("duplicate", '<span class="offer-note muted">No better than your copy</span>'),
-        ("confirm", '<a class="offer-note" href="/review">Waits in Review</a>'),
-        ("bad file: codec 'none' in a .zip file", 'title="Codec &#39;none&#39; in a .zip file">Bad file</span>'),
+        ("confirm", f'<a class="offer-note" href="/review" {REVIEW_NOTE}'),
+        ("bad file: codec 'none' in a .zip file", 'title="Codec &#39;none&#39; in a .zip file.">Bad file</span>'),
+        ("no song: 20 Serum presets, no audio", '<span class="offer-note muted">20 Serum presets, no audio</span>'),
+        ("by hand: A .rar archive. Echolot opens only zips.", '">A .rar archive. Echolot opens only zips.</span>'),
+        ("no file", f'<span class="offer-note warn-text" {GATE_NOTE}'),
+        (f"elsewhere: {ELSEWHERE}", f'<a class="offer-note" href="{ELSEWHERE}" title="The download page sends you'),
     ],
 )
 def test_the_buy_page_says_what_a_free_download_came_to(settings, login, result: str, shown: str) -> None:
-    """Beside its badge, in a word or two: the tone says whether it comes by itself, a broken file's error on hover."""
+    """Beside its badge, in a few words: the tone says whether it comes by itself, the hover text what it means."""
     _hypeddit_gate(settings, result)
     buy = login(create_app(settings)).get("/buy").text
     assert '<div class="offer"><a class="pill accent-pill"' in buy and shown in buy
+
+
+def _gate_raises(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def unlock(gate: object, email: str = "") -> None:
+        raise error
+
+    monkeypatch.setattr(job.hypeddit, "read", lambda url: SimpleNamespace(email=False, url=url))
+    monkeypatch.setattr(job.hypeddit, "unlock", unlock)
+
+
+@pytest.mark.parametrize(
+    ("error", "result"),
+    [
+        (job.hypeddit.NoFile("no file"), "no file"),
+        (job.hypeddit.GateError("Hypeddit gave no answer"), "download failed: Hypeddit gave no answer"),
+    ],
+)
+def test_a_gate_without_a_file_says_why(
+    settings, monkeypatch: pytest.MonkeyPatch, error: Exception, result: str
+) -> None:
+    _hypeddit_gate(settings)
+    _gate_raises(monkeypatch, error)
+    job.gates(_gates_run(settings))
+    assert free(settings)["soundcloud:1001"]["result"] == result
+    con = db.connect(settings.db_path)
+    try:
+        assert stats.gates_to_get(con) == result.startswith("download failed")  # (only a failure is tried again)
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("price", [3.0, None])
+def test_a_gate_that_leads_to_bandcamp_gets_its_offer(settings, monkeypatch: pytest.MonkeyPatch, price) -> None:
+    """Hypeddit answers with the page instead of a file: a Bandcamp page counts as the song's link to it."""
+    _hypeddit_gate(settings)
+    _gate_raises(monkeypatch, job.hypeddit.Elsewhere(ELSEWHERE))
+    offer = bandcamp.Offer(ELSEWHERE, "Odymel", "Trance Tune", 400, price or 0, "EUR", free=price is None)
+    monkeypatch.setattr(
+        job, "_offer", lambda urls, title, seconds: (offer, False) if urls == [ELSEWHERE] else (None, False)
+    )
+    monkeypatch.setattr(job, "_download", lambda run, con, o, want: "duplicate")
+    job.gates(_gates_run(settings))
+    assert free(settings)["soundcloud:1001"]["result"] == f"elsewhere: {ELSEWHERE}"
+    con = db.connect(settings.db_path)
+    try:
+        row = con.execute("SELECT url, price, free, result FROM bandcamp WHERE song_key = 'soundcloud:1001'").fetchone()
+    finally:
+        con.close()
+    assert tuple(row) == ((ELSEWHERE, 3.0, 0, "") if price else (ELSEWHERE, 0, 1, "duplicate"))
+
+
+def test_a_gates_zip_of_presets_says_what_it_holds(settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hypeddit_gate(settings)
+    monkeypatch.setattr(job.hypeddit, "read", lambda url: SimpleNamespace(email=False, url=url))
+    monkeypatch.setattr(job.hypeddit, "unlock", lambda gate, email="": SimpleNamespace(name="Pack", size=28_000_000))
+
+    def fetch(file: object, folder: Path, max_bytes: int = 0) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        return _zip(folder / "Pack.zip", {f"Pack/DK_FREE_{n:02}.fxp": SERUM for n in range(20)})
+
+    monkeypatch.setattr(job.hypeddit, "fetch", fetch)
+    job.gates(_gates_run(settings))
+    assert free(settings)["soundcloud:1001"]["result"] == "no song: 20 Serum presets, no audio"
+
+
+def test_the_buy_page_shows_each_gate_of_the_run_live(settings, login) -> None:
+    """Running, it polls and says each song's stage; done, it keeps the outcomes and stops polling (286)."""
+    _hypeddit_gate(settings, "no song: 20 Serum presets, no audio")
+    app = create_app(settings)
+    client = login(app)
+    r = _gates_run(settings)
+    r.queue, r.fetching = ["soundcloud:1001"], {"soundcloud:1001": {"stage": "Downloading 28 MB"}}
+    app.state.worker.runs["hypeddit"] = r
+    buy = client.get("/buy").text
+    assert 'id="buy-live" class="buy-live" hx-get="/buy"' in buy and "Getting free downloads" in buy
+    assert "Downloading 28 MB" in buy
+    polled = client.get("/buy", headers={"HX-Request": "true"})
+    assert polled.status_code == 200 and "<!doctype" not in polled.text and 'id="buy-actions"' in polled.text
+
+    del app.state.worker.runs["hypeddit"]
+    app.state.worker.last["hypeddit"] = r
+    r.handled.add("soundcloud:1001")
+    polled = client.get("/buy", headers={"HX-Request": "true"})
+    assert polled.status_code == 286 and 'id="buy-live" class="buy-live">' in polled.text  # (no more polling)
+    presets = '<span class="gate-what"><span class="offer-note muted">20 Serum presets, no audio</span></span>'
+    assert presets in polled.text  # (what it holds says it all: no second line)
 
 
 @pytest.mark.parametrize(
@@ -615,7 +769,7 @@ def test_a_gates_audio_decides_not_its_names(
 ) -> None:
     _hypeddit_gate(settings)
     monkeypatch.setattr(job.hypeddit, "read", lambda url: SimpleNamespace(email=False, url=url))
-    monkeypatch.setattr(job.hypeddit, "unlock", lambda gate, email="": SimpleNamespace(name=name))
+    monkeypatch.setattr(job.hypeddit, "unlock", lambda gate, email="": SimpleNamespace(name=name, size=0))
 
     def fetch(file: object, folder: Path, max_bytes: int = 0) -> Path:
         folder.mkdir(parents=True, exist_ok=True)

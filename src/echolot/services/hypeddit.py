@@ -33,6 +33,14 @@ class GateError(RuntimeError):
     """A gate that gives no file (message for the log)."""
 
 
+class NoFile(GateError):
+    """Hypeddit answers that the gate has no file: a store gate dressed as a download, or an empty upload."""
+
+
+class Elsewhere(GateError):
+    """The gate leads to a page instead of a file, often the song's Bandcamp page (the message is its address)."""
+
+
 @dataclass
 class Gate:
     url: str
@@ -69,7 +77,7 @@ def read(url: str) -> Gate:
     try:
         page = op.open(url, timeout=30).read().decode("utf-8", "replace")
     except (*_NET, ValueError) as e:
-        raise GateError(f"page: {e}") from e
+        raise GateError(f"the page did not open ({e})") from e
 
     def value(name: str) -> str:
         m = re.search(rf"<input[^>]*(?:id|name)=\"{re.escape(name)}\"[^>]*value=['\"]([^'\"]*)", page)
@@ -78,7 +86,7 @@ def read(url: str) -> Gate:
     csrf = re.search(r'<meta name="csrf-token" content="([^"]+)"', page)
     file_id = value("current_download_file_listner")
     if not (csrf and file_id):
-        raise GateError("not a download gate")
+        raise GateError("the page is not a download page")
     ext = re.search(r'"externID":"([^"]*)"', page)
     title = re.search(r"<title>\s*(.*?)\s*(?:\|\s*(?:Free Download on\s*)?Hypeddit)?\s*</title>", page, re.S | re.I)
     form = {k: value(k) for k in ("fan_gate_id", "wrndk", "nwSteps", "is_skippable", "duration", "gvf")}
@@ -99,23 +107,22 @@ def _post(gate: Gate, path: str, data: dict[str, str]) -> dict:
             "Accept": "application/json, text/javascript, */*; q=0.01",
         },
     )
-    name = path.rsplit("/", 1)[-1]
     try:
         body = gate.opener.open(req, timeout=30).read()
     except _NET as e:
-        raise GateError(f"{name}: {e}") from e
+        raise GateError(f"Hypeddit did not answer ({e})") from e
     try:
         res = json.loads(body)
     except ValueError:
         res = None
     if not isinstance(res, dict):
-        raise GateError(f"{name}: no answer")
+        raise GateError("Hypeddit gave no answer")
     return res
 
 
 def unlock(gate: Gate, email: str = "") -> File:
-    """The file the gate gives; a gate with an email step needs `email`. GateError if it gives none (a store
-    gate dressed as a download, or an empty upload)."""
+    """The file the gate gives; a gate with an email step needs `email`. GateError if it gives none: NoFile, or
+    Elsewhere for a gate that leads to a page."""
     if gate.email:
         if not email:
             raise GateError("wants an email")
@@ -132,7 +139,7 @@ def unlock(gate: Gate, email: str = "") -> File:
             },
         )
         if str(res.get("attempts", "")).lower() == "over" or "captcha" in str(res).lower():
-            raise GateError("email step wants a captcha")
+            raise GateError("the email step wants a captcha")
     duration = int(d) if (d := gate.form["duration"]).isdigit() and int(d) else 180_000
     res = _post(
         gate,
@@ -160,8 +167,11 @@ def unlock(gate: Gate, email: str = "") -> File:
             "gvf": gate.form["gvf"] or "0",
         },
     )
+    page = str(res.get("custom_redirection_url") or "").replace("http://", "https://", 1)
+    if str(res.get("download_status")) == "True" and not res.get("URL") and page.startswith("https://"):
+        raise Elsewhere(page)
     if str(res.get("download_status")) != "True" or not res.get("URL"):
-        raise GateError("no file (a store gate, or an empty upload)")
+        raise NoFile("no file (a store gate, or an empty upload)")
     size = int(n) if (n := str(res.get("size"))).isdigit() else 0  # (0: not checked)
     name, ext = str(res.get("name") or gate.title), str(res.get("ext") or "").lower()
     return File(str(res["URL"]), name, ext, size, str(res.get("type") or ""))
@@ -170,9 +180,9 @@ def unlock(gate: Gate, email: str = "") -> File:
 def fetch(file: File, folder: Path, max_bytes: int = MAX_BYTES) -> Path:
     """Download `file` into `folder` under its own name; its path. GateError if it does not come whole."""
     if file.size > max_bytes:
-        raise GateError(f"too big: {file.size / 1e6:.0f} MB")
+        raise GateError(f"the file is too big ({file.size / 1e6:.0f} MB)")
     if not file.url.lower().startswith("https://"):
-        raise GateError("file: not an https link")
+        raise GateError("the file's link is not https")
     folder.mkdir(parents=True, exist_ok=True)
     stem = f"{file.name}.{file.ext}" if file.ext and not file.name.lower().endswith("." + file.ext) else file.name
     dest = folder / (re.sub(r"[^\w\-. ()&',!]+", "_", stem)[-150:].lstrip(". ") or "download")
@@ -184,13 +194,13 @@ def fetch(file: File, folder: Path, max_bytes: int = MAX_BYTES) -> Path:
             while chunk := r.read(_FILE_CHUNK):
                 got += len(chunk)
                 if got > max_bytes:
-                    raise GateError(f"too big: over {max_bytes / 1e6:.0f} MB")
+                    raise GateError(f"the file is too big (over {max_bytes / 1e6:.0f} MB)")
                 out.write(chunk)
     except _NET as e:
         part.unlink(missing_ok=True)
-        raise GateError(f"file: {e}") from e
+        raise GateError(f"the file did not come ({e})") from e
     if file.size and got != file.size:
         part.unlink(missing_ok=True)
-        raise GateError(f"file: {got} of {file.size} bytes")
+        raise GateError(f"the file came cut off ({got} of {file.size} bytes)")
     part.replace(dest)
     return dest

@@ -1,62 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import bandcamp, free_link, how, quality %}
-{% from "_icons.html" import use %}
 {% block title %}Buy · Echolot{% endblock %}
 {% block content %}
-{% set upload = user.can('upload') %}
-{# what a free download came to (jobs/bandcamp), beside its badge: the tone says whether it comes by itself.
-   Warn: tried again, or it needs the email. Bad: a broken file, get it by hand #}
-{% macro came(result) -%}
-{%- set NOTES = {'new': ('Filed', 'ok-text'), 'upgrade': ('Replaced your copy', 'ok-text'), 'confirm': ('Waits in Review', ''),
-  'duplicate': ('No better than your copy', 'muted'), 'wrong-song': ('Not the song', 'muted'), 'mismatch': ('Another length', 'muted'),
-  'download failed': ('Download failed', 'warn-text'), 'needs email': ('Needs an email', 'warn-text')} -%}
-{%- set broken = result.startswith('bad file') -%}
-{%- set text, tone = NOTES.get(result, ('Bad file', 'bad-text') if broken else (result|sentence, 'muted')) -%}
-{%- if result == 'confirm' and user.can('review') %}<a class="offer-note" href="/review">{{ text }}</a>
-{%- else %}<span class="offer-note {{ tone }}"{% if broken %} title="{{ result.split(':', 1)[1]|trim|sentence }}"{% endif %}>{{ text }}</span>{% endif %}
-{%- endmacro %}
-<div class="page-head">
-  <div class="page-title"><h1>Buy <span class="count">{{ songs|length|num }}</span></h1>
-    {% call how('buy', 'Lossy or missing SoundCloud songs whose page links to Bandcamp or a free download.') %}Free Bandcamp and Dropbox downloads are fetched by themselves. One listed here waits in Review or did not come.{% if user.admin %} The button above gets the Hypeddit downloads directly, without clicking through each download page by hand.{% endif %} A Hypeddit file is the artist's own, so it is kept even when lossy. A different version waits in Review. Downloads that ask for an email use the one in Settings, Files. Other sites enforce their steps: get those by hand.{% if upload %} A short link with a wait or a captcha gets a field: open it and paste the page it leads to.{% endif %} Upload what you buy or get by hand: it replaces your copy when it is better. Prices are Bandcamp's minimum in the seller's currency, looked up for new songs{% if user.admin %} and with Refresh{% endif %}.{% if last and last.finished %} Last look {{ last.finished|ago }}: <span class="{{ 'bad-text' if not last.ok or (last.message or '').startswith('stopped') }}">{{ last.message or 'done' }}</span>.{% endif %}{% if gates_last and gates_last.finished %} Last download {{ gates_last.finished|ago }}: <span class="{{ 'bad-text' if not gates_last.ok }}">{{ gates_last.message or 'done' }}</span>.{% endif %}{% if gates and not has_email %} <b>Set an email in Settings, Files</b> to get the downloads that ask for one.{% endif %}{% endcall %}</div>
-  <div class="actions">
-    {% if user.admin %}
-    {% if gates %}
-    <form method="post" action="/buy/gates" data-confirm="Get {{ gates }} free download{{ 's' if gates != 1 }} from Hypeddit?" data-confirm-text="Echolot downloads each file directly, one every 2 seconds. Downloads that ask for an email get the address in Settings, which goes to the artist. A different version, like an extended mix, waits in Review.">{{ csrf_input }}
-      <button{{ ' disabled' if gates_running }} class="primary" title="Download them directly, without clicking through each download page by hand">{{ 'Getting…' if gates_running else 'Get %d free download%s'|format(gates, 's' if gates != 1 else '') }}</button>
-    </form>
-    {% endif %}
-    <form method="post" action="/buy/refresh" data-confirm="Refresh every song's links?" data-confirm-text="Echolot reads the SoundCloud page of every song again and asks Bandcamp for every linked page, one every 2 seconds. That takes a few minutes. Free downloads are fetched. If Bandcamp answers with a bot check, Echolot stops.">{{ csrf_input }}
-      <button{{ ' disabled' if running }} title="Read every song's links and Bandcamp page again. Prices rarely change.">{{ 'Refreshing…' if running else 'Refresh' }}</button>
-    </form>
-    {% endif %}
-  </div>
-</div>
-<section class="card">
-  {% if songs %}
-  <table class="rows buy row-blocks">
-    <thead><tr><th>Artist</th><th>Title</th><th>Your copy</th><th>Where</th><th class="hide-narrow">Lists</th>{% if upload %}<th></th>{% endif %}</tr></thead>
-    <tbody>
-    {% for s in songs %}
-      <tr>
-        <td class="muted">{{ s.artist }}</td>
-        <td class="lead-cell">{{ s.title|breakable }}</td>
-        <td>{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}</td>
-        <td class="offers">
-          {% if s.offer %}<div class="offer">{{ bandcamp({'url': s.offer, 'artist': s.offer_artist, 'title': s.offer_title, 'price': s.price, 'currency': s.currency, 'free': s.free}) }}{% if s.free and s.result %}{{ came(s.result) }}{% endif %}</div>{% endif %}
-          {% if s.link %}<div class="offer">{{ free_link({'url': s.link, 'site': s.link_site, 'label': s.link_label, 'fetch': s.link_fetch, 'result': s.link_result}) }}{% if (s.link_fetch or s.link_site == 'Hypeddit') and s.link_result %}{{ came(s.link_result) }}{% endif %}</div>{% endif %}
-          {% if s.link_result == 'needs link' and upload %}{# where a short link leads, pasted (web/pages buy_link) #}
-          <form class="paste-link" method="post" action="/buy/link">{{ csrf_input }}<input type="hidden" name="song" value="{{ s.key }}">
-            <input type="url" name="url" required placeholder="Paste where it leads" aria-label="Where the {{ s.link_site }} link leads, for {{ s.artist }} – {{ s.title }}"><button type="submit">Save</button></form>{% endif %}
-        </td>
-        <td class="hide-narrow muted small">{{ s.in_lists or '' }}</td>
-        {% if upload %}<td class="row-action"><button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="Upload the FLAC you bought" aria-label="Upload a file for {{ s.artist }} – {{ s.title }}">{{ use('upload') }}</button></td>{% endif %}
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted">Nothing to buy. None of your lossy SoundCloud songs links to Bandcamp or a free download.{% if not last %} Refresh to look.{% endif %}</p>
-  {% endif %}
-</section>
-{% if upload %}{% include "_upload_dialog.html" %}{% endif %}
+{% include "_buy.html" %}
+{% if user.can('upload') %}{% include "_upload_dialog.html" %}{% endif %}
 {% endblock %}

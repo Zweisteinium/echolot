@@ -55,6 +55,7 @@ class Run:
         self.skip: frozenset[str] = frozenset()  # songs (or files) the runs it goes on from did
         self.handled: set[str] = set()  # songs this run did: handed on when it gives way
         self.fetching: dict[str, dict[str, Any]] = {}  # song key -> acquire.track's state
+        self.queue: list[str] = []  # the songs a run of a few means to do, in order (Buy shows the gates')
         self.while_paused = False  # started by hand while paused: the pause leaves it alone
         self.only: set[int] | None = None  # by hand for these users' songs (None: everyone's)
         self.claim_resource: Callable[[Run], None] = lambda run: None  # Worker._claim
