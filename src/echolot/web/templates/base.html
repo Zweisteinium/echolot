@@ -292,6 +292,72 @@
       Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) =>
         !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
     });
+    // a running job's swell (_jobs.html .job-swell): a low wave along its band, and a swell rolling through it
+    // like a sonar sweep, from the logo, whose rings light up as it leaves. Stopping: slower and lower. Each frame
+    // comes from one clock, so the jobs poll's morph never restarts it; reduced motion draws one still frame
+    {
+      const SWELL = 2.1, still = matchMedia("(prefers-reduced-motion: reduce)");
+      const rgb = (v) => { const n = (v.match(/[\d.]+/g) || []).map(Number).slice(0, 3); return v.startsWith("color(") ? n.map((x) => x * 255) : n; };
+      const draw = (cv, now) => {
+        const box = cv.closest(".job-state"), w = cv.clientWidth, h = cv.clientHeight;
+        const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
+        if (!w || !h || (still.matches && cv.width === W && cv.height === H && cv.drawn === box.className)) return;
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        cv.drawn = box.className;
+        const css = getComputedStyle(cv), c1 = rgb(css.color), c2 = rgb(css.borderTopColor);
+        const tone = (f, a) => `rgba(${[0, 1, 2].map((i) => Math.round(c1[i] + (c2[i] - c1[i]) * f)).join(", ")}, ${a.toFixed(3)})`;
+        const stopping = box.classList.contains("warn"), s = still.matches ? 1.05 : now / (stopping ? 3.2 : 1.45), p = (s / SWELL) % 1;
+        const mid = h / 2, amp = h * (stopping ? 0.22 : 0.36), wave = Math.min(44, Math.max(16, h * 1.2));
+        const reach = Math.min(70, Math.max(22, 0.12 * w)), at = -0.25 * w + 1.5 * w * (1 - Math.cos(Math.PI * p)) / 2;
+        const swell = (x) => Math.exp(-0.5 * ((x - at) / reach) ** 2);
+        const ctx = cv.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();  // the light passing with the swell
+        ctx.translate(at, mid);
+        ctx.scale((1.7 * reach) / mid, 1);
+        const light = ctx.createRadialGradient(0, 0, 0, 0, 0, mid), f = Math.min(1, Math.max(0, at / w));
+        light.addColorStop(0, tone(f, 0.08));
+        light.addColorStop(1, tone(f, 0));
+        ctx.fillStyle = light;
+        ctx.fillRect(-mid, -mid, 2 * mid, 2 * mid);
+        ctx.restore();
+        const line = ctx.createLinearGradient(0, 0, w, 0);  // the wave, brighter in the swell
+        for (let x = 0; x < w + 4; x += 4) line.addColorStop(Math.min(x, w) / w, tone(Math.min(x, w) / w, 0.3 + 0.7 * swell(Math.min(x, w))));
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 1.6;
+        ctx.lineJoin = ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let x = 0; x <= w + 1.5; x += 1.5) ctx.lineTo(Math.min(x, w), mid - amp * (0.14 + 0.86 * swell(Math.min(x, w))) * Math.sin(2 * Math.PI * (Math.min(x, w) / wave - 1.4 * s)));
+        ctx.stroke();
+        const end = Math.min(60, 0.14 * w), fade = ctx.createLinearGradient(0, 0, w, 0);  // both ends fade out
+        fade.addColorStop(0, "rgba(0, 0, 0, 0)");
+        fade.addColorStop(12 / w, "#000");
+        fade.addColorStop(1 - end / w, "#000");
+        fade.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.fillStyle = fade;
+        ctx.fillRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "source-over";
+        // the rings light up outwards just before the swell enters the band
+        const leaves = (SWELL * Math.acos(1 - 2 * Math.max(0, (0.25 * w - 1.6 * reach) / (1.5 * w)))) / Math.PI - 0.3;
+        box.querySelectorAll(".echo circle").forEach((ring, i) => {
+          let d = p * SWELL - leaves - 0.09 * (i - 1);
+          d -= SWELL * Math.round(d / SWELL);
+          if (i) ring.style.opacity = still.matches ? "" : (0.18 + 0.82 * Math.exp(-0.5 * (d / 0.06) ** 2)).toFixed(3);
+        });
+      };
+      let running = false;
+      const frame = (now) => {
+        const swells = document.querySelectorAll(".job-swell canvas");
+        running = swells.length > 0;
+        swells.forEach((cv) => draw(cv, now / 1000));
+        if (running) requestAnimationFrame(frame);
+      };
+      const start = () => { if (!running && document.querySelector(".job-swell")) { running = true; requestAnimationFrame(frame); } };
+      document.addEventListener("DOMContentLoaded", start);
+      document.addEventListener("htmx:afterSwap", start);
+    }
     // the song panel: a song's details land in the dialog and open it, at the part asked for (data-at: the row's
     // mark or search line); × or a click beside it closes it. Offered again in it: the page's marks of it go
     document.addEventListener("htmx:afterSwap", (e) => {

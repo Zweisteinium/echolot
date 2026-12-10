@@ -52,12 +52,12 @@
       <h3>{{ task.label }}</h3>
       <button type="button" class="info-toggle" data-info="job-about-{{ task.name }}" aria-controls="job-about-{{ task.name }}" aria-expanded="false" aria-label="What {{ task.label }} does" title="What it does">{{ icon('info', 16) }}</button>
     </div>
-    {# its state, a band from the name to the buttons: the logo's echo while it runs, else a line that fills toward
-       the next run (style.css .job-state) #}
+    {# its state, a band from the name to the buttons: the logo and a swell while it runs (base.html draws it),
+       else the next run at its end (style.css .job-state) #}
     <div class="job-status">
-      <span class="job-state {{ style }}{{ ' live' if t.running }}{{ ' paused' if paused and not t.running }}">{% if t.running %}{{ echo('logo') }}{% endif %}<span>{{ state }}</span>
-      {%- if not t.running and t.next %}{% set due = t.next|until %}
-        <span class="job-wait" style="--waited: {{ 0 if paused else (100 * t.waited)|round(1) }}%" aria-hidden="true"></span>
+      <span class="job-state {{ style }}{{ ' live' if t.running }}">{% if t.running %}{{ echo('logo') }}{% endif %}<span>{{ state }}</span>
+      {%- if t.running %}<span class="job-swell" aria-hidden="true"><canvas></canvas></span>
+      {%- elif t.next %}{% set due = t.next|until %}
         <span class="job-next">{{ 'next when resumed' if paused else due if due == 'due now' else 'next ' ~ due }}</span>
       {%- endif %}</span>
     </div>
