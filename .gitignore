@@ -21,3 +21,4 @@ wheels/
 CLAUDE.md
 
 /deploy/data/
+/deploy/compose.override.yaml
