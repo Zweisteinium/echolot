@@ -12,6 +12,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -300,13 +301,15 @@ SLACK = 1000  # Hz: a band less lower is the same (above 19 kHz a few hundred Hz
 
 def worth(tier: str, kbps: int, source: str = "") -> float:
     """A copy's quality as kbps: genuine lossless beyond any, a fake FLAC its source's (lossprint's: "AAC ~258
-    kbps"; unknown: 128)."""
+    kbps"; unknown: 128), a lossy file its own, unless its sound is cut off far under it (a quarter: made from
+    a lesser file, as a 320 kbps MP3 from a 128 kbps one; the spectrum check's buckets stay within that)."""
     if tier == "lossless":
         return float("inf")
+    guessed = re.fullmatch(r"\w+ ~(\d+) kbps", source)
+    sourced = SOURCE_KBPS.get(source) or (int(guessed.group(1)) if guessed else 0)
     if tier == "fake":
-        guessed = re.fullmatch(r"\w+ ~(\d+) kbps", source)
-        return SOURCE_KBPS.get(source) or (int(guessed.group(1)) if guessed else 128)
-    return kbps or 0
+        return sourced or 128
+    return sourced if sourced and kbps > sourced * MORE else kbps or 0
 
 
 def _band(spectrum: dict | None) -> int:
@@ -314,6 +317,15 @@ def _band(spectrum: dict | None) -> int:
     s = spectrum or {}
     steep = s.get("verdict") == "lossy" or (s.get("drop_db") or 0) >= 20
     return int(s.get("cutoff_hz") or 0) if steep else 0
+
+
+def _spectrum(path: Path) -> dict:
+    """A lossy upload's spectrum (audio.spectrum: its encoder's edge, or a lower one it was made from); {} when
+    unreadable."""
+    try:
+        return audio.spectrum(path)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
 
 
 @dataclass
@@ -330,8 +342,10 @@ def compare(paths: Paths, f: File, song: sqlite3.Row) -> Copy | None:
     """Whether the file is a better copy than the song's (None: the song has none of its own; a close match is
     another version). Genuine lossless beats lossy or fake; else its worth (a fake FLAC: its source's) must be
     a quarter more than the copy's and its sound reach as high (the copy measured the same way): a 256 kbps
-    source made into a FLAC beats a 123 kbps Opus, a 128 kbps one does not. One QUIETER than the copy is no
-    better whatever its quality (recorded at a lower volume)."""
+    source made into a FLAC beats a 123 kbps Opus, a 128 kbps one does not. A lossy upload is measured as the
+    copy is: cut off far under its bitrate (made from a lesser file) it counts as its source, and must reach
+    higher than the copy. One QUIETER than the copy is no better whatever its quality (recorded at a lower
+    volume)."""
     if needs(song):  # nothing to compare with
         return None
     have = copy_label(song)
@@ -346,15 +360,19 @@ def compare(paths: Paths, f: File, song: sqlite3.Row) -> Copy | None:
         return Copy(ok, "genuine lossless" + ("" if ok else f", like your {have}"))
     if song["quality"] == "lossless":
         return Copy(False, "your copy is genuine lossless")
-    mine = worth(f.tier, f.kbps, f.source)
+    seen = _spectrum(f.path) if f.tier.startswith("lossy") and f.path else {}  # (measured only here: it counts)
+    source, f_band = f.source or seen.get("source", ""), f.band or _band(seen)
+    mine = worth(f.tier, f.kbps, source)
     theirs = worth(song["quality"], song["kbps"] or 0, song["fake_source"] or "")
-    what = f"{f.source} source" if f.tier == "fake" and f.source else f"{f.kbps} kbps"
+    what = f"{source} source" if f.tier == "fake" and source else f"{f.kbps} kbps"
+    cut = f.tier.startswith("lossy") and mine < f.kbps  # (its bits are more than its sound)
+    what += f", cut off like {source}" if cut else ""
     if mine < max(theirs * MORE, theirs + 1):
         return Copy(False, f"{what}, your copy {have}")
-    band = f.band or 22050
-    theirs_band = (_band(audio.spectrum(lib)) or 22050) if lib.is_file() else 22050
+    band = f_band or 22050
+    theirs_band = (_band(_spectrum(lib)) or 22050) if lib.is_file() else 22050
     khz = f"sound up to {band / 1000:.1f} kHz (yours {theirs_band / 1000:.1f})"
-    if band < theirs_band - SLACK:
+    if band < theirs_band - SLACK or (cut and band <= theirs_band + SLACK):
         return Copy(False, f"{what}, but {khz}")
     return Copy(True, f"{what} against your {have}, {khz}")
 

@@ -301,6 +301,41 @@ def test_a_fake_flac_counts_by_its_source(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert upload.compare(paths, upload.File(1, "x.mp3", tier="lossy-high", kbps=320), fake_copy).better
 
 
+@pytest.mark.parametrize(
+    ("name", "kbps", "better"),
+    [
+        ("honest.mp3", 320, True),  # LAME 320 from the master: up to 20.3 kHz
+        ("honest-192.mp3", 192, True),  # up to 19 kHz
+        ("from-128.mp3", 320, False),  # LAME 320 from a LAME 128: cut off at 17 kHz like your copy
+        ("from-aac.mp3", 320, False),  # from an AAC 128: 17.5 kHz, not above yours
+        ("from-96.mp3", 320, False),  # from 96 kbps: 15.5 kHz, below yours
+    ],
+)
+def test_a_lossy_upload_counts_by_its_sound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, kbps: int, better: bool
+) -> None:
+    """A lossy upload is measured as your copy is: made from a lesser file, its bitrate does not count (real
+    measurements of these encodes, against a LAME 128 copy)."""
+    paths = Paths(tmp_path)
+    (paths.tracks / "A").mkdir(parents=True)
+    (paths.tracks / "A/A - Song.mp3").write_bytes(b"x")
+    lossy = {"verdict": "lossy", "drop_db": 89.0}
+    seen = {
+        "A - Song.mp3": lossy | {"cutoff_hz": 17000, "source": "~160-192 kbps"},
+        "honest.mp3": {"verdict": "ok", "cutoff_hz": 20300, "drop_db": 89.7},
+        "honest-192.mp3": {"verdict": "ok", "cutoff_hz": 19000, "drop_db": 90.2},
+        "from-128.mp3": lossy | {"cutoff_hz": 17000, "source": "~160-192 kbps"},
+        "from-aac.mp3": lossy | {"cutoff_hz": 17500, "source": "~160-192 kbps"},
+        "from-96.mp3": lossy | {"cutoff_hz": 15500, "source": "~128 kbps"},
+    }
+    monkeypatch.setattr(audio, "spectrum", lambda p: seen[p.name])
+    song = {"file": "A/A - Song.mp3", "quality": "lossy-low", "kbps": 128, "fake_source": None, "close_match": 0}
+    f = upload.File(1, name, path=tmp_path / name, tier="lossy-high", kbps=kbps)
+    copy = upload.compare(paths, f, song)
+    assert copy is not None and copy.better == better
+    assert ("cut off like" in copy.why) == name.startswith("from-")
+
+
 def test_a_better_copy_replaces_yours(settings: Settings, login: Callable[..., TestClient]) -> None:
     """A better upload replaces the library copy (an MP3) and takes over its name."""
     client = login(create_app(settings))
