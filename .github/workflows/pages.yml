@@ -1,0 +1,43 @@
+name: Pages
+
+# The website on GitHub Pages: the landing page and the demo (tools/site/build.py), from main, so it shows the
+# released version. Pages has to be on with "GitHub Actions" as its source (Settings, Pages).
+on:
+  push:
+    branches: [main]
+    paths: [site/**, tools/site/**, tools/demo/**, src/**, docs/how-it-works-*.svg, README.md, uv.lock]
+  workflow_dispatch:
+
+concurrency: # one deploy at a time, the newest wins
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3 # pinned exactly, setup-uv has no major version tag
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run python tools/site/build.py _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,38 @@
+/* Echolot's demo: the bar that says so, floating at the bottom of every page (tools/site/build.py), and the tour's
+   card in its place while the tour runs (demo.js) */
+main { padding-bottom: 7rem; }  /* (the last rows clear the bar) */
+.demo-bar, .demo-tour {
+  position: fixed; z-index: 60; left: 50%; bottom: 1rem; transform: translateX(-50%);
+  max-width: calc(100vw - 2rem); background: var(--raised); color: var(--text);
+  box-shadow: var(--lift), 0 0 0 1px var(--border); font-size: var(--fs-sm);
+}
+.demo-bar {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.5rem 0.45rem 1rem; border-radius: 999px;
+  white-space: nowrap;
+}
+.demo-bar span { overflow: hidden; text-overflow: ellipsis; margin-right: 0.3rem; }
+.demo-bar b, .demo-tour-step { background: var(--brand); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.demo-bar a, .demo-bar button, .demo-tour-nav > * {
+  padding: 0.35rem 0.85rem; border-radius: 999px; border: 1px solid var(--border); background: transparent;
+  color: var(--text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.demo-bar a, .demo-tour-next { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.demo-bar :is(a, button):hover, .demo-tour-nav > :hover { filter: brightness(1.08); }
+.demo-tour {
+  width: 30rem; padding: 1rem 1.15rem 1.05rem; border-radius: var(--radius);
+  animation: demo-rise 0.35s ease-out both;
+}
+.demo-tour-step { margin: 0 0 0.2rem; font-size: var(--fs-xs); font-weight: 700; }
+.demo-tour h2 { margin: 0 0 0.35rem; font-size: var(--fs-lg); }
+.demo-tour-text { margin: 0 0 0.9rem; color: var(--muted); line-height: 1.5; }
+.demo-tour-close {
+  position: absolute; top: 0.45rem; right: 0.55rem; border: 0; background: none; color: var(--muted);
+  font-size: 1.25rem; line-height: 1; padding: 0.25rem 0.4rem; cursor: pointer;
+}
+.demo-tour-nav { display: flex; justify-content: space-between; gap: 0.6rem; }
+@keyframes demo-rise { from { opacity: 0; transform: translate(-50%, 0.6rem); } }
+@media (prefers-reduced-motion: reduce) { .demo-tour { animation: none; } }
+@media (max-width: 720px) {
+  .demo-bar, .demo-tour { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }  /* above the tab bar */
+  .demo-bar span { display: none; }
+}

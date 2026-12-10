@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Echolot: the songs you love, kept for good</title>
+  <meta name="description" content="Echolot follows your playlists and likes on Spotify, SoundCloud, YouTube Music and Deezer and keeps them as a music archive on your own server. Every file is checked.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Echolot: the songs you love, kept for good">
+  <meta property="og:description" content="A self-hosted music archive of your playlists and likes. Every file checked: the right recording, in the best quality it can find.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="demo/static/echolot.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <nav class="wrap nav" aria-label="Site">
+    <a class="brand" href="./"><img src="demo/static/echolot.svg" alt="" width="28" height="28"><span>Echolot</span></a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#checks">The checks</a>
+      <a href="#compare">Compare</a>
+      <a href="#start">Get started</a>
+    </div>
+    <a class="button small" href="https://github.com/Zweisteinium/echolot">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div class="sea" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="wrap">
+    <div class="hero-text">
+      <p class="eyebrow">Self-hosted · Open source</p>
+      <h1>The songs you love,<br><em>kept for good.</em></h1>
+      <p class="lead">Echolot follows your playlists and likes on Spotify, SoundCloud, YouTube Music and Deezer. It keeps them as a music archive on your own server. Every file is checked: the right recording, in the best quality it can find.</p>
+      <div class="actions">
+        <a class="button primary" href="{{demo:/library}}?tour=1">Take the tour</a>
+        <a class="button" href="#start">Get started</a>
+      </div>
+      <p class="fine">Free and open source · Docker on any home server · The tour runs on sample data</p>
+    </div>
+    <a class="hero-shot" href="{{demo:/library}}?tour=1" aria-label="Open the demo">
+      <picture>
+        <source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/library-light.webp" width="2560" height="1600" alt="Echolot's Library page: 99 % of the lists' songs in the library, the library's growth over six weeks, and a ring of its quality, 89.5 % FLAC">
+      </picture>
+    </a>
+  </div>
+</section>
+
+<section class="promises wrap" aria-label="In short">
+  <div><h2>New songs in minutes</h2><p>Spotify lists are read every 3 minutes, SoundCloud every 5. New songs are searched for straight after.</p></div>
+  <div><h2>The right recording</h2><p>Name, version, length and sound have to match.</p></div>
+  <div><h2>Better over time</h2><p>Lossy songs are searched again until a genuine FLAC turns up.</p></div>
+  <div><h2>Kept for good</h2><p>A song taken down at its source stays in your library.</p></div>
+</section>
+
+<section class="band" id="who">
+  <div class="wrap">
+    <p class="eyebrow">Start where your music is</p>
+    <h2 class="title">Made for how you listen.</h2>
+    <div class="people">
+      <a class="person" href="{{demo:/lists/spotify:likes:1}}?tour=2">
+        <p class="quote">“My likes are on Spotify.”</p>
+        <p>Liked Songs and every playlist come over within minutes. Each song as FLAC where Echolot finds one, checked against the release.</p>
+        <span class="more">See a list</span>
+      </a>
+      <a class="person" href="{{demo:/buy}}?tour=6">
+        <p class="quote">“I dig on SoundCloud.”</p>
+        <p>Likes and playlists, the artists' own free downloads, which Echolot fetches itself, and Bandcamp prices for the rest.</p>
+        <span class="more">See Buy</span>
+      </a>
+      <a class="person" href="{{demo:/activity}}?tour=3">
+        <p class="quote">“I want the real FLAC.”</p>
+        <p>A FLAC made from an MP3 counts as lossy. The search goes on until a genuine one turns up, then it replaces your copy.</p>
+        <span class="more">See the history</span>
+      </a>
+      <a class="person" href="{{demo:/users}}">
+        <p class="quote">“We're a household.”</p>
+        <p>Everyone logs in with their own account and gets their own lists as playlists. One library serves you all.</p>
+        <span class="more">See the accounts</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap fixes" aria-labelledby="fixes">
+  <p class="eyebrow">Why Echolot</p>
+  <h2 class="title" id="fixes">A wrong song is worse than a missing one.</h2>
+  <p class="intro">Most tools take the first file that looks right. Echolot would rather leave a song missing than keep a wrong recording or a broken file.</p>
+  <dl class="fix-list">
+    <div><dt>A downloader takes the first match. Sometimes that is a cover, a remix or a live take.</dt>
+      <dd>Artist, title, version and length have to match. Then the sound is held against the release's preview.</dd></div>
+    <div><dt>A FLAC can be an MP3 in disguise.</dt>
+      <dd>A spectrum check and lossprint find files made from lossy ones. They count as lossy, and the search goes on.</dd></div>
+    <div><dt>When a tool is unsure, it guesses.</dt>
+      <dd>Echolot asks. A doubtful download waits in Review with the reason, for you to give it a listen.</dd></div>
+    <div><dt>A lossy file stays lossy.</dt>
+      <dd>The FLAC upgrade searches again twice a day. A genuine FLAC of the same recording replaces the lossy copy.</dd></div>
+    <div><dt>Songs disappear from Spotify and SoundCloud.</dt>
+      <dd>Your copy stays. Availability shows what is gone and since when.</dd></div>
+    <div><dt>Playlists live in one app.</dt>
+      <dd>Each list becomes a playlist in Navidrome for its user. Any Subsonic app plays them.</dd></div>
+  </dl>
+</section>
+
+<section class="band deep" id="features">
+  <div class="wrap">
+    <p class="eyebrow">Take a look around</p>
+    <h2 class="title">Everything in one place.</h2>
+    <div class="tour" data-tabs>
+      <div class="tabs" role="tablist" aria-label="Pages">
+        <button type="button" role="tab" aria-controls="t-library" id="tab-library">Library</button>
+        <button type="button" role="tab" aria-controls="t-list" id="tab-list">Lists</button>
+        <button type="button" role="tab" aria-controls="t-history" id="tab-history">History</button>
+        <button type="button" role="tab" aria-controls="t-review" id="tab-review">Review</button>
+        <button type="button" role="tab" aria-controls="t-buy" id="tab-buy">Buy</button>
+        <button type="button" role="tab" aria-controls="t-jobs" id="tab-jobs">Jobs</button>
+      </div>
+      <div class="tab" role="tabpanel" id="t-library" aria-labelledby="tab-library">
+        <div class="tab-text"><h3>Your library at a glance</h3>
+          <p>How complete your lists are, how the library grew and how good its files are. Quality by list shows where FLACs are still to come.</p>
+          <a class="more" href="{{demo:/library}}?tour=1">Open in the demo</a></div>
+        <picture><source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/library-light.webp" width="2560" height="1600" loading="lazy" alt="The Library page with the growth graph and the quality ring"></picture>
+      </div>
+      <div class="tab" role="tabpanel" id="t-list" aria-labelledby="tab-list">
+        <div class="tab-text"><h3>Every song with its file</h3>
+          <p>Each list song by song, with its file and its quality. Show only what is missing or lossy. A song's details tell where its file came from.</p>
+          <a class="more" href="{{demo:/lists/spotify:likes:1}}?tour=2">Open in the demo</a></div>
+        <picture><source srcset="img/list-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/list-light.webp" width="2560" height="1600" loading="lazy" alt="A list's page: its songs with their files and quality"></picture>
+      </div>
+      <div class="tab" role="tabpanel" id="t-history" aria-labelledby="tab-history">
+        <div class="tab-text"><h3>Nothing filed unchecked</h3>
+          <p>Every file that came in, and every one turned down with the reason: another version, another length, another artist, a fake FLAC.</p>
+          <a class="more" href="{{demo:/activity}}?tour=3">Open in the demo</a></div>
+        <picture><source srcset="img/history-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/history-light.webp" width="2560" height="1600" loading="lazy" alt="The History page: files added, upgraded and rejected, each with its reason"></picture>
+      </div>
+      <div class="tab" role="tabpanel" id="t-review" aria-labelledby="tab-review">
+        <div class="tab-text"><h3>You have the last word</h3>
+          <p>A download Echolot isn't sure about waits for you, with the reason and a player. Answer with a click or a key.</p>
+          <a class="more" href="{{demo:/review}}?tour=4">Open in the demo</a></div>
+        <picture><source srcset="img/review-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/review-light.webp" width="2560" height="1600" loading="lazy" alt="The Review page: two downloads waiting for a decision"></picture>
+      </div>
+      <div class="tab" role="tabpanel" id="t-buy" aria-labelledby="tab-buy">
+        <div class="tab-text"><h3>Good for artists too</h3>
+          <p>Lossy SoundCloud songs with their Bandcamp price, and the artists' own free downloads. Echolot gets those by itself, from Bandcamp in FLAC.</p>
+          <a class="more" href="{{demo:/buy}}?tour=6">Open in the demo</a></div>
+        <picture><source srcset="img/buy-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/buy-light.webp" width="2560" height="1600" loading="lazy" alt="The Buy page: songs with their Bandcamp price and free downloads"></picture>
+      </div>
+      <div class="tab" role="tabpanel" id="t-jobs" aria-labelledby="tab-jobs">
+        <div class="tab-text"><h3>It runs by itself</h3>
+          <p>Every job on its schedule, with what it did last time. Pause them all with one click.</p>
+          <a class="more" href="{{demo:/jobs}}?tour=8">Open in the demo</a></div>
+        <picture><source srcset="img/jobs-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/jobs-light.webp" width="2560" height="1600" loading="lazy" alt="The Jobs page: new songs, missing songs and the FLAC upgrade with their schedules"></picture>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="checks">
+  <p class="eyebrow">The checks</p>
+  <h2 class="title">How a file earns its place.</h2>
+  <ol class="steps">
+    <li><h3>Before the download</h3><p>A result is skipped when it names another version, has another song's length or doesn't name the artist.</p></li>
+    <li><h3>The name</h3><p>Same artist and title once the noise is gone, like “(Official Video)” or “- 2011 Remaster”. Remix, edit, live and VIP keep songs apart.</p></li>
+    <li><h3>The length</h3><p>Within 10 s, or 4 % for songs over about four minutes.</p></li>
+    <li><h3>The sound</h3><p>Its fingerprint is held against the release's preview, on your own server. 0.8 alike or more is the recording. Up to 0.7 is another one.</p></li>
+    <li><h3>The quality</h3><p>Damaged files are rejected. A FLAC made from a lossy file is found by its spectrum and by lossprint, and counts as lossy.</p></li>
+    <li><h3>You</h3><p>A probable match is filed and listed for you to confirm. Near misses wait in Review.</p></li>
+  </ol>
+  <figure class="diagram">
+    <picture>
+      <source srcset="img/how-it-works-dark.svg" media="(prefers-color-scheme: dark)">
+      <img src="img/how-it-works-light.svg" width="1064" height="360" loading="lazy" alt="Echolot reads your lists on Spotify, SoundCloud and YouTube, gets the songs from Soulseek or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to any Subsonic app">
+    </picture>
+  </figure>
+</section>
+
+<section class="band" aria-labelledby="more">
+  <div class="wrap">
+    <p class="eyebrow">And the rest</p>
+    <h2 class="title" id="more">The everyday things, done properly.</h2>
+    <ul class="grid">
+      <li><h3>Upload</h3><p>Bought a song elsewhere? Upload it and see how it checks out before you import it.</p></li>
+      <li><h3>Search</h3><p>Find any song on Deezer, Apple Music or SoundCloud and wish for it. It lands in your library.</p></li>
+      <li><h3>Record</h3><p>Songs found nowhere can be recorded from Spotify with <a href="https://github.com/Zweisteinium/mitschnitt">Mitschnitt</a>.</p></li>
+      <li><h3>Lyrics</h3><p>From LRCLIB, synced where available, only when they surely belong to the song.</p></li>
+      <li><h3>Tags</h3><p>Players show Echolot's names, cover and lyrics. A file's original tags stay saved.</p></li>
+      <li><h3>Downloads</h3><p>A list as a zip with its playlist and covers, in the format you pick. Shared by a link.</p></li>
+      <li><h3>Unreleased music</h3><p>A friend's songs or an edit deleted everywhere else, kept untouched in lists of their own.</p></li>
+      <li><h3>Statistics</h3><p>Growth and quality by file, song and list, also as Prometheus metrics.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="wrap" id="compare">
+  <p class="eyebrow">Compare</p>
+  <h2 class="title">How Echolot compares.</h2>
+  <p class="intro">Each of these does things Echolot doesn't. Codetta tags and organizes albums, Lidarr follows artists' new albums, spotDL downloads a playlist with one command. Echolot keeps your lists, song by song, and checks every file.</p>
+  <div class="table-wrap">
+    <table class="compare">
+      <thead><tr><th scope="col"></th><th scope="col">Echolot</th><th scope="col">spotDL</th><th scope="col">Lidarr + Soularr</th><th scope="col">Spytify</th><th scope="col">Codetta</th><th scope="col">Audarr</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Follows your lists by itself</th><td class="yes">Spotify, SoundCloud, YouTube Music, Deezer</td><td class="some">Spotify, when you run <code>spotdl sync</code></td><td class="yes">Spotify, Last.fm, as albums</td><td class="no">Records what plays</td><td class="no">One import of a Spotify export</td><td class="some">YouTube Music likes, to browse</td></tr>
+        <tr><th scope="row">Checks the recording by its sound</th><td class="yes">Against the release's preview</td><td class="no"></td><td class="some">AcoustID when tags match poorly</td><td class="no"></td><td class="some">AcoustID to identify</td><td class="no"></td></tr>
+        <tr><th scope="row">Finds fake FLACs</th><td class="yes">Spectrum check and lossprint</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
+        <tr><th scope="row">Upgrades lossy songs to FLAC later</th><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="no">By hand</td><td class="yes"></td></tr>
+        <tr><th scope="row">Keeps songs gone from the source</th><td class="yes"></td><td class="some">Sync deletes them unless told not to</td><td class="yes"></td><td class="none">No list sync</td><td class="none">No list sync</td><td class="none">No list sync</td></tr>
+        <tr><th scope="row">Review for doubtful matches</th><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="yes"></td></tr>
+        <tr><th scope="row">Several users with their own playlists</th><td class="yes">In Navidrome</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="yes">Listener accounts</td><td class="no"></td></tr>
+        <tr><th scope="row">The artists' free downloads and prices</th><td class="yes">Bandcamp, Hypeddit, Dropbox</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="some">Bandcamp links</td><td class="no"></td></tr>
+        <tr><th scope="row">Keeps</th><td>Songs</td><td>Songs</td><td>Albums</td><td>Songs as played</td><td>Albums</td><td>Albums</td></tr>
+        <tr><th scope="row">License</th><td>AGPL-3.0</td><td>MIT</td><td>GPL-3.0</td><td>MIT</td><td>AGPL-3.0</td><td>GPL-3.0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="fine">As of December 2026, from each project's documentation and code. <span class="key"><span class="yes">Yes</span> <span class="some">In part</span> <span class="no">No</span></span> Something out of date? <a href="https://github.com/Zweisteinium/echolot/issues">Open an issue</a>.</p>
+</section>
+
+<section class="band deep" id="start">
+  <div class="wrap start">
+    <div>
+      <p class="eyebrow">Get started</p>
+      <h2 class="title">Up and running.</h2>
+      <p>You need Docker with Compose and room for your music. A song in FLAC takes about 30 MB, so 10,000 songs take about 300 GB. For Spotify lists, one person needs Premium to create Echolot's Spotify app.</p>
+      <p>Create the first account in Navidrome at port 4533, then log in to Echolot at port 8490 with it.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/Zweisteinium/echolot#get-started">Read the guide</a>
+        <a class="button" href="{{demo:/library}}?tour=1">Take the tour first</a>
+      </div>
+    </div>
+    <pre class="code" aria-label="Install"><code><span class="c"># the music folder and its owner go into .env</span>
+git clone --depth 1 https://github.com/Zweisteinium/echolot.git
+cd echolot/deploy
+cp .env.example .env
+nano .env
+mkdir -p data/echolot data/sockseek data/navidrome
+docker compose up -d</code></pre>
+  </div>
+</section>
+
+<section class="wrap faq" aria-labelledby="faq">
+  <p class="eyebrow">Questions</p>
+  <h2 class="title" id="faq">Good to know.</h2>
+  <div class="faq-grid">
+    <details><summary>Is it legal?</summary><p>Echolot sorts, checks and de-duplicates audio files and keeps them in step with your lists. It doesn't break copy protection. What you get through the sources you connect is your responsibility. Use it for music you are entitled to, and stick to the terms of those services and the law where you live.</p></details>
+    <details><summary>Does it change my lists?</summary><p>No. It only reads your lists on Spotify, SoundCloud, YouTube and Deezer.</p></details>
+    <details><summary>Does it recommend music?</summary><p>No. Keep your streaming service for finding new songs. Echolot keeps the ones you found.</p></details>
+    <details><summary>Albums?</summary><p>Echolot keeps songs, not albums. A song you have under another name is linked, not downloaded again.</p></details>
+    <details><summary>Is it ready?</summary><p>It is in beta. Echolot runs every day on a library of over 15,000 songs. Expect the odd rough edge until 1.0.</p></details>
+    <details><summary>How is it made?</summary><p>Echolot is built with help from AI: Claude writes much of the code. Its author designs it, reviews the changes and tests the checks against real recordings.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <p><a class="brand" href="./"><img src="demo/static/echolot.svg" alt="" width="22" height="22"><span>Echolot</span></a></p>
+    <p>Open source under the AGPL. Built on <a href="https://github.com/fiso64/sockseek">Sockseek</a>, <a href="https://github.com/maxdjohnson/lossprint">lossprint</a> and <a href="https://www.navidrome.org">Navidrome</a>.</p>
+    <p><a href="https://github.com/Zweisteinium/echolot">GitHub</a> · <a href="https://hub.docker.com/r/lordlayer/echolot">Docker Hub</a> · <a href="{{demo:/library}}">Demo</a></p>
+  </div>
+</footer>
+<script>
+  // the tabs: one panel at a time (without this script all of them show, one under the other)
+  for (const tabs of document.querySelectorAll("[data-tabs]")) {
+    const buttons = [...tabs.querySelectorAll("[role=tab]")];
+    const pick = (b, focus) => {
+      for (const o of buttons) {
+        const on = o === b;
+        o.setAttribute("aria-selected", on);
+        o.tabIndex = on ? 0 : -1;
+        document.getElementById(o.getAttribute("aria-controls")).hidden = !on;
+      }
+      if (focus) b.focus();
+    };
+    tabs.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) pick(b); });
+    tabs.addEventListener("keydown", (e) => {
+      const i = buttons.indexOf(document.activeElement), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (i >= 0 && step) { e.preventDefault(); pick(buttons[(i + step + buttons.length) % buttons.length], true); }
+    });
+    pick(buttons[0]);
+  }
+</script>
+</body>
+</html>

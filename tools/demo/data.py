@@ -18,6 +18,7 @@ import random
 import sqlite3
 import subprocess
 import sys
+import urllib.parse
 import zlib
 from pathlib import Path
 
@@ -161,11 +162,31 @@ LISTS = [  # key, service, title, url, creator
     ("spotify:likes:2", "spotify", "Liked Songs", "https://open.spotify.com/collection/tracks", "sam"),
     ("youtube:PLdemo2", "youtube", "Workout Mix", "https://www.youtube.com/playlist?list=PLdemo2", "jo"),
 ]
+COVERS = [("#1f6bcf", "#0b2a5b"), ("#1a8f9c", "#06343f"), ("#7a5af0", "#2a1763"), ("#e0517a", "#5a1030")]
+COVERS += [("#f08a3c", "#6b2408"), ("#2fa36b", "#0b3d26")]
+
+
+def cover(title: str) -> str:
+    """A list's cover, drawn (a data URI: the demo loads nothing from elsewhere): a gradient by its title, an echo's
+    rings and the title."""
+    top, bottom = COVERS[zlib.crc32(title.encode()) % len(COVERS)]
+    ring = "<circle cx='250' cy='50' r='{}' fill='none' stroke='#fff' stroke-opacity='.18' stroke-width='3'/>"
+    shade = f"<stop stop-color='{top}'/><stop offset='1' stop-color='{bottom}'/>"
+    size = min(34, int(250 / (0.6 * max(len(title), 1))))  # (a long title smaller: it fits the 256 px)
+    font = f"font-family='system-ui, sans-serif' font-size='{size}' font-weight='700'"
+    parts = [f"<defs><linearGradient id='g' x2='1' y2='1'>{shade}</linearGradient></defs>"]
+    parts += ["<rect width='300' height='300' fill='url(#g)'/>", *(ring.format(r) for r in (28, 58, 88))]
+    parts += [f"<text x='22' y='270' fill='#fff' {font}>{title.replace('&', '&amp;')}</text>"]
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'>{''.join(parts)}</svg>"
+    return "data:image/svg+xml," + urllib.parse.quote(svg)
+
+
 for pos, (key, service, title, url, creator) in enumerate(LISTS):
+    spotify = "demo" if service == "spotify" else None
     con.execute(
-        "INSERT INTO lists (key, service, title, url, position, playlist, fetched, snapshot, fetched_at, creator) "
-        "VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?, ?)",
-        (key, service, title, url, pos, "demo" if service == "spotify" else None, ago(R.randint(5, 50)), creator),
+        "INSERT INTO lists (key, service, title, url, position, playlist, fetched, snapshot, fetched_at, creator, "
+        "cover_url) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)",
+        (key, service, title, url, pos, spotify, ago(R.randint(5, 50)), creator, cover(title)),
     )
 FOLLOWS = {
     1: [k for k, *_ in LISTS[:10]],
@@ -1572,16 +1593,22 @@ JOBS = [  # their last runs, in the words the jobs use (the Jobs page reads coun
 for name, start, end, msg in JOBS:
     write("jobs", {"name": name, "started": ago(start), "finished": ago(end), "ok": 1, "message": msg})
 
-for name, state, since in [
-    ("Scatman John - Scatman (Ski-Ba-Bop-Ba-Dop-Bop)", "blocked", 9),
-    ("Eduard Khil - Trololo", "taken_down", 6),
-    ("Paul Kalkbrenner - Sky and Sand", "blocked", 8),
-    ("Baha Men - Who Let the Dogs Out", "blocked", 11),
-]:
+GONE = [
+    (M["Scatman John - Scatman (Ski-Ba-Bop-Ba-Dop-Bop)"], "blocked", 9),
+    (M["Eduard Khil - Trololo"], "taken_down", 6),
+    (M["Paul Kalkbrenner - Sky and Sand"], "blocked", 8),
+    (M["Baha Men - Who Let the Dogs Out"], "blocked", 11),
+]
+trance = [by_name[("spotify", a.lower(), t.lower())] for a, t, _, _ in TRANCE]
+KEPT = [k for k in trance if songs[k]["file"]][3:5]  # taken down, and their files stay
+GONE += [(k, "taken_down", days) for k, days in zip(KEPT, (3, 15), strict=True)]
+for k in KEPT:
+    con.execute("UPDATE songs SET unavailable = ? WHERE key = ?", (GREYED_OUT, k))
+for key, state, since in GONE:
     write(
         "availability",
         {
-            "song_key": M[name],
+            "song_key": key,
             "state": state,
             "since": (NOW - dt.timedelta(days=since)).date().isoformat(),
             "checked": ago(60 * 5.8),
@@ -1589,7 +1616,7 @@ for name, state, since in [
     )
     con.execute(
         "INSERT INTO changes (ts, song_key, list_key, change) VALUES (?, ?, NULL, ?)",
-        (ago(60 * 24 * since), M[name], state),
+        (ago(60 * 24 * since), key, state),
     )
 for (lk, k), added in sorted(ADDED.items(), key=lambda a: a[1]):  # what the syncs saw added to the lists that grew
     if added > START.isoformat() and lk not in NEW_LISTS:
@@ -1599,6 +1626,38 @@ con.execute(
     "'removed', 'taken down at its source')",
     (ago(60 * 30), song_of("Vengaboys", "We like to Party! (The Vengabus)")),
 )
+con.commit()
+
+
+# ------------------------------------------------------------------ Buy: Bandcamp prices and free downloads
+# Lossy SoundCloud songs by made-up artists (no real track gets a made-up price): three for sale, a free Bandcamp
+# download that did not come in, Hypeddit gates for the button that gets them all, a Dropbox zip of presets.
+def page_of(artist, title):
+    """(the artist's Bandcamp name, the track's): letters and digits, the title's words joined by hyphens."""
+    words = ["".join(c for c in w if c.isalnum()) for w in title.lower().split()]
+    return "".join(c for c in artist.lower() if c.isalnum()), "-".join(w for w in words if w)
+
+
+for artist, title, price, currency, free, result in [
+    ("Xeno Field", "Rising Rain", 1.0, "EUR", 0, ""),
+    ("Hollow Index", "Theory", 0.0, "EUR", 0, ""),
+    ("Pale Harbor", "Falling - Remastered", 1.5, "USD", 0, ""),
+    ("Sector Grey", "Tides", None, "", 1, "download failed: Bandcamp did not answer (timed out)"),
+]:
+    key, (band, track) = song_of(artist, title, "soundcloud"), page_of(artist, title)
+    offer = {"song_key": key, "url": f"https://{band}.bandcamp.com/track/{track}", "artist": artist, "title": title}
+    offer |= {"seconds": songs[key]["length"], "price": price, "currency": currency, "free": free, "result": result}
+    write("bandcamp", offer | {"checked": ago(R.uniform(60, 60 * 40))})
+for artist, title, site, fetch, result in [
+    ("Nadir Works", "Lost Motion - Extended Mix", "Hypeddit", 0, ""),
+    ("Grain Machine", "Cosmic Memories - Original Mix", "Hypeddit", 0, ""),
+    ("Talon Arcade", "Dark Season", "Dropbox", 1, "no song: 20 Serum presets, no audio"),
+    ("Mirr Dalen", "Signal", "Hypeddit", 0, "elsewhere: https://mirrdalen.bandcamp.com/track/signal"),
+]:
+    key, (band, track) = song_of(artist, title, "soundcloud"), page_of(artist, title)
+    url = f"https://hypeddit.com/{band}/{track}" if site == "Hypeddit" else f"https://www.dropbox.com/s/{track}.zip"
+    link = {"song_key": key, "url": url, "site": site, "label": "Free Download", "fetch": fetch, "result": result}
+    write("free_links", link | {"checked": ago(R.uniform(60, 60 * 40))})
 con.commit()
 
 # ------------------------------------------------------------------ the history: replayed and counted by Echolot
@@ -1669,6 +1728,8 @@ fade_file = MUSIC / "tracks" / "Alan Walker" / "Alan Walker - Fade.flac"
 fade_file.parent.mkdir(parents=True, exist_ok=True)
 janji_file = MUSIC / janji_ev["path"].removeprefix("/music/")
 janji_file.parent.mkdir(parents=True, exist_ok=True)
+for out in (fade_file, janji_file) if FAST else ():  # (Review lists a download whose file is there; none plays)
+    out.write_bytes(b"")
 import wave  # noqa: E402
 
 for out, artist, title, seconds, codec in (
