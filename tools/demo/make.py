@@ -107,7 +107,7 @@ def main() -> None:
         raise SystemExit(f"{work} has files this did not make: name an empty or new folder")
     work.mkdir(parents=True, exist_ok=True)
     (work / MARK).touch()  # (everything below is rebuilt at will)
-    for old in ("data", "music", "upload"):
+    for old in ("data", "music", "upload", "previews"):
         shutil.rmtree(work / old, ignore_errors=True)
     run(str(HERE / "data.py"), str(work))
     if args.audit:

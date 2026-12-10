@@ -1,6 +1,7 @@
 """The demo instance: Echolot from this checkout on the demo data (data.py), no jobs running, on 127.0.0.1:<port>.
 Writes rick's session to <work dir>/cookie.txt. One addition for the Jobs scene: GET /demo/run starts a made-up
-FLAC upgrade that counts on by itself (the worker is off, so nothing else would ever run).
+FLAC upgrade that counts on by itself (the worker is off, so nothing else would ever run). The upload check's
+previews come from data.py's files, not from Deezer (their ISRCs are made up).
 
     uv run python tools/demo/serve.py <work dir> [port]   (make.py starts and stops it)"""
 
@@ -21,12 +22,22 @@ import uvicorn  # noqa: E402
 from echolot.config import Settings  # noqa: E402
 from echolot.jobs import schedule  # noqa: E402
 from echolot.jobs.worker import Run  # noqa: E402
+from echolot.library import identity  # noqa: E402
 from echolot.settings import auth  # noqa: E402
 from echolot.settings.vault import Vault  # noqa: E402
 from echolot.web import create_app  # noqa: E402
 
 settings = Settings.from_env()
 app = create_app(settings)
+
+
+def preview(isrc: str) -> bytes | None:
+    """The release's preview data.py made (identity.preview asks Deezer, which knows none of these ISRCs)."""
+    clip = WORK / "previews" / f"{isrc}.mp3"
+    return clip.read_bytes() if clip.is_file() else None
+
+
+identity.preview = preview
 
 
 def upgrade(run: Run, start: int = 152, total: int = 200) -> None:

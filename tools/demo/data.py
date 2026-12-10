@@ -1714,8 +1714,8 @@ for out, artist, title, seconds, codec in (
 
 # ------------------------------------------------------------------ the upload scene's files (pools.UPLOADS)
 # Made-up recordings, so Echolot's own check tells them apart: the uploads, the copies they meet in the library,
-# and the previews of the songs' releases (by their ISRC, made up: refs keeps a preview's fingerprint, so the check
-# needs no Deezer; it asks it for the waveform's clip, which it does not find). The release of each song is its
+# and the previews of the songs' releases (by their ISRC, made up: refs keeps a preview's fingerprint, and
+# previews/<isrc>.mp3 its clip, which serve.py hands the waveform check: no Deezer). The release of each song is its
 # seeded recording; the upload is that recording, or another one.
 RATE = 44100
 CODECS = {
@@ -1779,9 +1779,10 @@ def encode(sig: np.ndarray, codec: str, out: Path | str = "-", tags: tuple[str, 
     return subprocess.run(cmd, input=sig.tobytes(), capture_output=True, check=True).stdout
 
 
-UPLOADED = DEMO / "upload"
-for p in UPLOADED.glob("*"):
+UPLOADED, PREVIEWS = DEMO / "upload", DEMO / "previews"
+for p in [*UPLOADED.glob("*"), *PREVIEWS.glob("*")]:
     p.unlink()
+PREVIEWS.mkdir(parents=True, exist_ok=True)
 for n, (name, fmt, seconds, copy, other) in enumerate(UPLOADS):
     artist, _, title = (other or name).partition(" - ")
     key = song_of(artist, title)
@@ -1792,7 +1793,9 @@ for n, (name, fmt, seconds, copy, other) in enumerate(UPLOADS):
     seed = zlib.crc32(name.encode())  # (the same recordings in any order)
     release = recording(seed, songs[key]["length"] if other else seconds)  # (its copy and its upload too)
     preview = release[int(len(release) * 0.35) :][: 30 * RATE]  # Deezer's 30 s, an MP3
-    ref = identity.fingerprint(encode(preview, "mp3 128"))
+    clip = encode(preview, "mp3 128")
+    (PREVIEWS / f"{isrc}.mp3").write_bytes(clip)
+    ref = identity.fingerprint(clip)
     entry = (isrc, round(songs[key]["length"]), ref.tobytes(), unix_ago(0))  # (isrc, deezer_id, duration, ...)
     con.execute("INSERT INTO refs VALUES (?, NULL, ?, ?, ?)", entry)
     if copy:  # the library's copy: the release, as the files row says

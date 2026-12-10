@@ -74,6 +74,23 @@ def test_reference_is_cached(con, monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(calls) == 3  # a miss is cached too (asked again in a week)
 
 
+def test_the_waveform_check_reuses_the_preview_just_fetched(con, monkeypatch: pytest.MonkeyPatch) -> None:
+    """refs keeps a preview's fingerprint, not its audio: the waveform check takes the clip the fingerprint came
+    from, rather than asking Deezer again; later (CLIP_KEEP) it is fetched afresh."""
+    calls = []
+
+    def get(url: str, raw: bool = False) -> object:
+        calls.append(url)
+        return b"mp3" if raw else {"id": 1, "duration": 200, "preview": "https://p"}
+
+    monkeypatch.setattr(identity, "_get", get)
+    monkeypatch.setattr(identity, "fingerprint", lambda source: np.arange(5, dtype="<u4"))
+    assert identity.reference(con, "A") is not None and len(calls) == 2  # the track, its preview
+    assert identity.preview("A") == b"mp3" and len(calls) == 2  # (the same clip)
+    monkeypatch.setattr(identity, "CLIP_KEEP", 0)
+    assert identity.preview("A") == b"mp3" and len(calls) == 4  # its address expires: asked afresh
+
+
 def test_a_reference_of_another_length_is_another_release(con, monkeypatch: pytest.MonkeyPatch) -> None:
     """An ISRC Deezer has for a release of another length (LilC4 - V4MP's, 1:56, is LG Izz - V4MP Remix
     there, 2:19) is no reference for the song: not known, rather than another recording."""

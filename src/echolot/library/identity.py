@@ -9,6 +9,7 @@ import json
 import logging
 import sqlite3
 import subprocess
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -24,6 +25,9 @@ log = logging.getLogger(__name__)
 SAME, OTHER = 0.8, 0.7  # share of equal fingerprint bits: from SAME on the recording, up to OTHER another one
 RETRY = 7 * 86400  # an ISRC Deezer did not know (or had no preview for) is asked again after a week
 REF_LENGTH = 3  # s: a Deezer release longer or shorter than the song is another one under its ISRC (ignored)
+CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check right after their fingerprint (preview)
+_clips: dict[str, tuple[float, bytes]] = {}  # isrc -> (fetched at, the preview's MP3)
+_clips_lock = threading.Lock()  # (files are checked two at a time)
 _TO_FINGERPRINT = ["-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-"]  # ffmpeg output options
 _BITS = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 
@@ -73,6 +77,7 @@ def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarr
     except (OSError, ValueError) as e:  # not cached: asked again next time
         log.info("deezer %s: %s", isrc, e)
         return None
+    _keep(isrc, preview)
     fp = fingerprint(preview) if preview else None
     fp = fp if fp is not None and len(fp) else None
     entry = (isrc, track.get("id"), track.get("duration"), fp.tobytes() if fp is not None else None, int(time.time()))
@@ -250,13 +255,28 @@ def same_master(a: Path, b: Path) -> float:
 
 
 def preview(isrc: str) -> bytes | None:
-    """The release's 30 s preview (MP3) from Deezer, fetched afresh (its address expires); None if none."""
+    """The release's 30 s preview (MP3) from Deezer: refs keeps only its fingerprint, and its address expires, so
+    it is fetched afresh unless it came in the last CLIP_KEEP s (reference, or another file of the song); None if
+    none."""
+    if (hit := _clips.get(isrc)) and time.monotonic() - hit[0] < CLIP_KEEP:
+        return hit[1]
     try:
         track = _get(f"https://api.deezer.com/track/isrc:{isrc}")
-        return _get(track["preview"], raw=True) if track.get("preview") else None
+        clip = _get(track["preview"], raw=True) if track.get("preview") else None
     except (OSError, ValueError, KeyError) as e:
         log.info("deezer preview %s: %s", isrc, e)
         return None
+    _keep(isrc, clip)
+    return clip
+
+
+def _keep(isrc: str, clip: bytes | None) -> None:
+    if not clip:
+        return
+    with _clips_lock:
+        _clips[isrc] = (time.monotonic(), clip)
+        for old in sorted(_clips, key=lambda k: _clips[k][0])[:-CLIPS]:  # (the oldest beyond CLIPS)
+            del _clips[old]
 
 
 def clip(url: str) -> bytes | None:

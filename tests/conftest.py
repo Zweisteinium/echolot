@@ -121,6 +121,7 @@ def offline_audio_check(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError("offline")
 
     monkeypatch.setattr("echolot.library.identity._get", offline)
+    monkeypatch.setattr("echolot.library.identity._clips", {})  # (no preview kept from another test)
 
 
 @pytest.fixture(autouse=True)
