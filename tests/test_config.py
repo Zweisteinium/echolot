@@ -106,7 +106,7 @@ def test_a_file_of_format_1(con: sqlite3.Connection) -> None:
         ("version: 3", "format version 3"),
         ("sources:\n  owner:\n    spotfy: {}", "sources: Unknown setting"),
         ("sources:\n  nobody: {}", "no user nobody"),
-        ("schedule:\n  fallback: 1", "at least"),
+        ("schedule:\n  fallback: 0.5", "minutes"),
         ("settings:\n  auth: {session_days: 0}", "session_days"),
         ("settings:\n  nope: {}", "unknown section"),
         ("settings:\n  sources: {}", "unknown section"),
@@ -141,7 +141,7 @@ def test_config_pages(settings: Settings, login: Callable[..., TestClient]) -> N
     assert api["schedule"]["fallback"] == "off"
     r = client.put("/api/config", json={"schedule": {"fallback": 90}}, params={"dry_run": True})
     assert r.json()["changed"] and not r.json()["applied"]
-    assert client.put("/api/config", json={"schedule": {"fallback": 1}}).status_code == 422
+    assert client.put("/api/config", json={"schedule": {"fallback": 0.5}}).status_code == 422
 
 
 def test_cli_config_and_secrets(settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys, tmp_path) -> None:

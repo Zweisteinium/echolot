@@ -1,6 +1,6 @@
 {# the Soulseek card; its state is polled while the daemon is not ready (the rest stays: a form being filled in) #}
 {% from "_icons.html" import icon %}
-{% from "_macros.html" import how %}
+{% from "_macros.html" import how, secret %}
 <section class="card account" id="soulseek-client">
   <div class="section-head">
     <h2 class="group-name">{{ icon('soulseek', 20) }} Soulseek</h2>
@@ -26,8 +26,8 @@
         <div class="control"><input id="sl-user" type="text" name="user" value="{{ s.soulseek.user }}" autocomplete="off" required></div>
       </div>
       <div class="field">
-        <label for="sl-password">Password{% if s.soulseek.password %}<span class="hint">Saved. Empty keeps it.</span>{% endif %}</label>
-        <div class="control"><input id="sl-password" type="password" name="password" autocomplete="new-password" {% if not s.soulseek.password %}required{% endif %}></div>
+        <label for="sl-password">Password</label>
+        <div class="control">{{ secret('password', s.soulseek.password, 'Soulseek password', id='sl-password', required=true) }}</div>
       </div>
     </div>
     <div class="section-actions"><button class="{{ 'primary' if not s.soulseek.ready }}">Save and log in</button></div>
@@ -55,8 +55,8 @@
           <div class="control"><input id="slskd-user" type="text" name="slskd_user" value="{{ s.soulseek.slskd_user }}" autocomplete="off"></div>
         </div>
         <div class="field">
-          <label for="slskd-secret">Password or API key{% if s.soulseek.slskd_secret %}<span class="hint">Saved. Empty keeps it.</span>{% endif %}</label>
-          <div class="control"><input id="slskd-secret" type="password" name="slskd_secret" autocomplete="new-password"></div>
+          <label for="slskd-secret">Password or API key</label>
+          <div class="control">{{ secret('slskd_secret', s.soulseek.slskd_secret, 'slskd password or API key', id='slskd-secret') }}</div>
         </div>
         <div class="field">
           <label for="slskd-downloads">Downloads folder<span class="hint">slskd's, as Echolot sees it. On the music volume, so files move without a copy.</span></label>

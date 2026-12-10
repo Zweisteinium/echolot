@@ -114,3 +114,20 @@
   <button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a playlist in the music server" title="Also a playlist in the music server">{{ use('playlist', 15) }}</button>{% endif %}
 </form>
 {%- endmacro %}
+
+{# a password, key or token Echolot keeps encrypted: once saved never shown, only ten dots (not its length) and
+   Change, which swaps in an empty field; Keep saved or Escape goes back (base.html [data-secret]). An empty or
+   untouched one keeps the saved one when the form is sent. token: no password manager fills it #}
+{% macro secret(name, saved, label, id='', required=false, placeholder='', token=false, cls='') -%}
+<span class="secret{{ ' ' ~ cls if cls }}" data-secret{% if saved %} data-saved{% endif %}>
+  {%- if saved %}<span class="secret-dots" aria-hidden="true">••••••••••</span>{% endif %}
+  <input{% if id %} id="{{ id }}"{% endif %} type="password" name="{{ name }}" aria-label="{{ label }}" placeholder="{{ placeholder }}"
+    {%- if token %} autocomplete="off" data-bwignore data-1p-ignore data-lpignore="true"{% else %} autocomplete="new-password"{% endif %}
+    {%- if saved %} disabled{% elif required %} required{% endif %}>
+  <button type="button" class="secret-eye" data-secret-eye aria-pressed="false" aria-label="Show what you typed" title="Show what you typed">{{ icon('visibility', 16) }}{{ icon('visibility-off', 16) }}</button>
+  {%- if saved %}
+  <button type="button" class="secret-change" data-secret-change aria-label="Change the saved {{ label|lower }}">{{ icon('edit', 14) }} Change</button>
+  <button type="button" class="secret-keep" data-secret-keep>Keep saved</button>
+  {%- endif -%}
+</span>
+{%- endmacro %}

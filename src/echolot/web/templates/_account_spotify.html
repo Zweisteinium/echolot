@@ -1,4 +1,5 @@
 {# Spotify's account dialog on the Playlists page: the app (admins), login, disconnect; s.spotify: accounts.status #}
+{% from "_macros.html" import secret %}
   {% if s.spotify.error %}<p class="flash error">{{ s.spotify.error }}
     {%- if '403' in s.spotify.error %} Spotify refuses this account. The app's owner must add its email under User Management and still have Premium. Then connect again below.
     {%- else %} Connect again below. Spotify also stops apps whose owner lost Premium.{% endif %}</p>{% endif %}
@@ -47,7 +48,7 @@
     <li>In the app's <b>Settings</b>, copy the <b>Client ID</b> and the <b>Client secret</b>.
       <form method="post" action="/accounts/spotify/app" class="stack narrow-form">{{ csrf_input }}
         <label>Client ID <input type="text" name="client_id" value="{{ s.spotify.client_id }}" autocomplete="off" required></label>
-        <label>Client secret {% if s.spotify.app %}<span class="muted small">saved, leave empty to keep it</span>{% endif %}<input type="password" name="client_secret" autocomplete="off" {% if not s.spotify.app %}required{% endif %}></label>
+        <label>Client secret {{ secret('client_secret', s.spotify.app, 'Spotify client secret', required=true, token=true) }}</label>
         <label>Country <span class="muted small">two letters, for the availability check</span><input type="text" name="market" value="{{ market }}" maxlength="2" class="short" autocomplete="off"></label>
         <p><button class="primary">Save app</button></p>
       </form></li>

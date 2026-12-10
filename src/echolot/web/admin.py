@@ -25,8 +25,9 @@ def _settings_page(
 ) -> HTMLResponse:
     """The settings; after a refused save (`typed`: the form as sent, `error`, `bad`: the field at fault) with
     what was typed, the error by its card and the field focused, so nothing has to be typed again."""
-    rules, typed = schedule.rules(con), typed or {}
+    rules, typed, last = schedule.rules(con), typed or {}, schedule.took(con)
     when = {n: typed.get(n, schedule.when_text(rules[n])) for n in schedule.BY_NAME}
+    best = {n: schedule.BY_NAME[n].default for n in schedule.TASK_OF}
     soulseek, files = options.get(con, options.Soulseek).model_dump(), options.get(con, options.Files).model_dump()
     soulseek |= {k: typed[k] for k in soulseek if k in typed}
     downloads = options.get(con, options.Exports).model_dump()
@@ -44,6 +45,8 @@ def _settings_page(
         form_error=error,
         bad=bad,
         tasks=[(t, [(schedule.BY_NAME[n], when[n]) for n in t.jobs]) for t in schedule.TASKS],
+        best={n: (schedule.when_text(rule), schedule.describe(rule)) for n, rule in best.items()},
+        notes={n: _pace(schedule.BY_NAME[n], when[n], last) for n in schedule.TASK_OF},
         groups=schedule.GROUPS,
         settings=request.app.state.settings,
         soulseek=soulseek,
@@ -54,6 +57,7 @@ def _settings_page(
         navidrome=options.get(con, options.Navidrome),
         discogs=options.get(con, options.Discogs),
         discogs_token=request.app.state.vault.has(con, discogs.TOKEN),
+        service_saved=request.app.state.vault.has(con, navidrome.SERVICE_PASSWORD),
         navidrome_env=os.environ.get("ECHOLOT_NAVIDROME_URL", ""),
         navidrome_ok=_service_state(request, con),
         vault_source=request.app.state.vault.source,
@@ -62,9 +66,29 @@ def _settings_page(
     )
 
 
+def _pace(job: schedule.JobInfo, text: str, last: dict[str, float]) -> tuple[str, str]:
+    """(tone, words) under a job's schedule field: 'bad' what can't be saved, else a warning or nothing."""
+    try:
+        rule = schedule.parse_when(text, job)
+        schedule.check(job, rule, last.get(job.name))
+    except ConfigError as err:
+        return "bad", str(err)
+    return "warn", schedule.advice(job, rule, last.get(job.name))
+
+
 @router.get("/settings", response_class=HTMLResponse, include_in_schema=False)
 def settings_page(request: Request, con: DB) -> HTMLResponse:
     return _settings_page(request, con)
+
+
+@router.post("/settings/pace/{name}", response_class=HTMLResponse, include_in_schema=False)
+async def settings_pace(request: Request, con: DB, name: str) -> HTMLResponse:
+    """The words under a job's schedule field, as it is typed (settings.html)."""
+    if name not in schedule.TASK_OF:
+        raise HTTPException(404, "No such job.")
+    text = str((await request.form()).get(name, ""))
+    tone, words = _pace(schedule.BY_NAME[name], text, schedule.took(con))
+    return page(request, "_pace.html", name=name, tone=tone, words=words)
 
 
 @router.post("/settings", include_in_schema=False)
@@ -72,11 +96,13 @@ async def settings_save(request: Request, con: DB) -> Response:
     form = await request.form()  # one field per job
     typed, bad = {k: str(v) for k, v in form.items() if k != "csrf_token"}, ""
     try:
-        values = {}
+        values, rules, last = {}, schedule.rules(con), schedule.took(con)
         for j in schedule.JOBS:
             if j.name in form and j.name in schedule.TASK_OF:
                 bad = j.name
                 values[j.name] = schedule.parse_when(typed[j.name], j)
+                if values[j.name] != rules[j.name]:  # (a third of its last run: schedule.least)
+                    schedule.changed(j, values[j.name], last.get(j.name))
         bad = ""
         soulseek = options.validate(options.Soulseek, {
             **options.get(con, options.Soulseek).model_dump(),

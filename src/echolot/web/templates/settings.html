@@ -1,4 +1,4 @@
-{% from "_macros.html" import how %}
+{% from "_macros.html" import how, secret %}
 {% from "_icons.html" import icon %}
 {% extends "base.html" %}
 {% block title %}Server settings · Echolot{% endblock %}
@@ -9,14 +9,17 @@
 <form method="post" action="/settings">{{ csrf_input }}
 <section class="card" id="jobs">
   <div class="section-head"><h2>When the jobs run</h2></div>
-    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. Soulseek jobs share one connection, so a due job waits its turn. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
+    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. A job never runs twice at once: one due while it runs starts when it ends. So runs come at least a third of the last run apart. Soulseek jobs share one connection, so a due job waits its turn. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
   {% if form_error %}<p class="flash error" role="alert">Not saved: {{ form_error }}</p>{% endif %}
   {% macro when_field(job, when) -%}
     <div class="field">
       <label for="when-{{ job.name }}">{{ job.label }}<span class="hint">{{ job.help }}</span></label>
       <div class="control">{% if job.started_by and when == 'off' %}<span class="muted">After {{ job.started_by }}</span><input type="hidden" name="{{ job.name }}" value="off">
-        {%- else %}<input type="text" id="when-{{ job.name }}" name="{{ job.name }}" value="{{ when }}"{% if bad == job.name %} aria-invalid="true" autofocus{% endif %}>
-        <span class="muted small">At least {{ (job.minimum * 60)|span }} apart</span>{% endif %}</div>
+        {%- else %}{% set fill, words = best[job.name] %}
+        <input type="text" id="when-{{ job.name }}" name="{{ job.name }}" value="{{ when }}"{% if bad == job.name %} aria-invalid="true" autofocus{% endif %}
+          hx-post="/settings/pace/{{ job.name }}" hx-trigger="input changed delay:400ms" hx-target="#pace-{{ job.name }}" hx-swap="outerHTML" hx-sync="this:replace">
+        <button type="button" class="link-button recommend" data-fill="when-{{ job.name }}" data-value="{{ fill }}" title="Put it in the field">Recommended: {{ words }}</button>
+        {% with name=job.name, tone=notes[job.name][0], words=notes[job.name][1] %}{% include "_pace.html" %}{% endwith %}{% endif %}</div>
     </div>
   {%- endmacro %}
   {% for task, steps in tasks if task.group == 'music' %}
@@ -124,10 +127,10 @@
       <div class="control"><input id="navidrome_url" type="url" name="navidrome_url" value="{{ navidrome.url }}" placeholder="{{ navidrome_env or 'http://192.168.1.10:4533' }}" {% if not navidrome_env %}required{% endif %}></div>
     </div>
     <div class="field">
-      <label for="service_user">Service account<span class="hint">A Navidrome admin, to read the users and set who owns each playlist. An empty password keeps the saved one.</span></label>
+      <label for="service_user">Service account<span class="hint">A Navidrome admin, to read the users and set who owns each playlist.</span></label>
       <div class="control">
         <input id="service_user" type="text" name="service_user" value="{{ navidrome.service_user }}" class="half" autocomplete="off" aria-label="Service account name">
-        <input type="password" name="service_password" class="half" placeholder="Password" autocomplete="new-password" aria-label="Service account password">
+        {{ secret('service_password', service_saved, 'Service account password', placeholder='Password', cls='half') }}
         <span class="pill {{ 'bad-pill' if navidrome_ok else 'ok-pill' }}">{{ navidrome_ok|sentence or 'Works' }}</span>
       </div>
     </div>
@@ -156,7 +159,7 @@
     <div class="field">
       <label for="discogs_token">Token<span class="hint">A personal access token from discogs.com › Settings › Developers. Stored encrypted.</span></label>
       <div class="control">
-        <input id="discogs_token" type="password" name="token" placeholder="{{ 'Saved, empty keeps it' if discogs_token else 'Token' }}" autocomplete="off" data-bwignore data-1p-ignore data-lpignore="true" aria-label="Discogs token">
+        {{ secret('token', discogs_token, 'Discogs token', id='discogs_token', placeholder='Token', token=true) }}
         {% if discogs_token %}<span class="pill ok-pill">{{ discogs.user or 'Saved' }}</span>{% endif %}
       </div>
     </div>

@@ -1,3 +1,4 @@
+import re
 import typing
 from collections.abc import Callable
 
@@ -311,7 +312,7 @@ def test_metrics_public_setting(app, login: Callable[..., TestClient]) -> None:
 
 def test_navidrome_settings(app, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> None:
     """An unreachable address is refused, an empty one too without the env fallback; the service password
-    goes to the vault and is never shown."""
+    goes to the vault and is never shown, only as saved; sent without it, the saved one stays."""
     from echolot.services import navidrome
 
     client = login(app)
@@ -326,6 +327,10 @@ def test_navidrome_settings(app, login: Callable[..., TestClient], monkeypatch: 
     data = {"session_days": 30, "navidrome_url": "http://nd:4533", "service_user": "admin", "service_password": "s3"}
     r = client.post("/settings/access", data=data)
     assert "The service account works" in r.text and 'value="s3"' not in r.text and ">s3<" not in r.text
+    saved = r'data-saved><span class="secret-dots"[^>]*>•{10}</span>\s*<input[^>]*name="service_password"[^>]*disabled>'
+    assert re.search(saved, r.text) and "Change the saved service account password" in r.text  # dots, never its length
+    r = client.post("/settings/access", data={k: v for k, v in data.items() if k != "service_password"})
+    assert "The service account works" in r.text  # a field not changed sends nothing: the saved one stays
     con = db.connect(app.state.settings.db_path)
     assert app.state.vault.get(con, navidrome.SERVICE_PASSWORD) == "s3"
     assert options.get(con, options.Navidrome).url == "http://nd:4533"

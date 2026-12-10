@@ -591,8 +591,26 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
     assert bad.status_code == 422 and "Not saved:" in bad.text  # the page as typed, the field at fault focused
     assert 'name="sync" value="every hour" aria-invalid="true" autofocus' in bad.text
     assert 'value="2"' in bad.text and 'value="4"' in bad.text  # the rest as typed too
+    con = db.connect(settings.db_path)
+    with con:  # a run of 3 h: the next one no sooner than a third of it after
+        con.execute("INSERT OR REPLACE INTO jobs VALUES ('fallback', '2026-12-09T20:00', '2026-12-09T23:00', 1, '')")
+    con.close()
     bad = client.post("/settings", data=form | {"fallback": "2"})
-    assert "at least 60" in bad.text and 'aria-invalid="true"' in bad.text
+    assert "its last run took 3 h, so runs at least 1 h apart" in bad.text
+    assert 'name="fallback" value="2" aria-invalid="true"' in bad.text
+
+
+def test_schedule_words(client: TestClient) -> None:
+    """Each schedule field offers its recommended value, and says as it is typed what can't be saved or what a
+    value risks (/settings/pace)."""
+    page = client.get("/settings").text
+    assert 'data-fill="when-sweep" data-value="20:00; sat,sun 15:00"' in page and "Recommended: every 3 min" in page
+    r = client.post("/settings/pace/youtube", data={"youtube": "2"})
+    assert '<span class="pace warn" id="pace-youtube" role="status">Each run reads every list' in r.text
+    assert 'class="pace bad"' in client.post("/settings/pace/youtube", data={"youtube": "25:00"}).text
+    fine = client.post("/settings/pace/youtube", data={"youtube": "30"}).text
+    assert '<span class="pace warn" id="pace-youtube" role="status"></span>' in fine
+    assert client.post("/settings/pace/export").status_code == 404  # (no schedule of its own)
 
 
 def test_file_tags_setting(client: TestClient, settings: Settings) -> None:

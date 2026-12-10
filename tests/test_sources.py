@@ -161,12 +161,31 @@ def test_check_rejects(text: str, message: str) -> None:
 
 
 def test_schedule(con: sqlite3.Connection) -> None:
+    """Any job may run every minute. One whose last run took 3 h comes no closer than an hour (fixed times: their
+    closest two), and only once its rule changes."""
     assert schedule.rules(con)["library"] == 5
-    with pytest.raises(sources.ConfigError, match="at least"):
-        schedule.save(con, {"soundcloud": 1})  # at least every 2 min
+    schedule.save(con, {"soundcloud": 1})
+    with con:
+        con.execute("INSERT INTO jobs VALUES ('sweep', '2026-12-09T20:00:00', '2026-12-09T23:00:00', 1, '')")
+    with pytest.raises(sources.ConfigError, match="Missing songs: its last run took 3 h, so runs at least 1 h apart"):
+        schedule.save(con, {"sweep": 30})
+    with pytest.raises(sources.ConfigError, match="at least 1 h apart"):
+        schedule.save(con, {"sweep": ["20:00", "20:30"]})
     schedule.save(con, {"sync": 45, "sweep": ["sat,sun 15:00", "20:00"]})
     rules = schedule.rules(con)
     assert (rules["sync"], rules["sweep"], rules["fallback"]) == (45, ["sat,sun 15:00", "20:00"], 120)
+
+
+def test_advice() -> None:
+    """Back to back after a long run, a risk below a service's limit, a long wait above one; else nothing.
+    Fixed times by their closest and their farthest two."""
+    job, advice = schedule.BY_NAME, schedule.advice
+    assert schedule.gaps(["20:00", "sat,sun 15:00"]) == (300, 1440)
+    assert advice(job["sweep"], 60, 120) == "Its last run took 2 h, so it would run back to back."
+    assert (advice(job["soundcloud"], 2, None), advice(job["soundcloud"], 3, None)) == (schedule.LIKES, "")
+    assert advice(job["sync"], 120, None) == "A song added on Spotify comes in up to 2 h later."
+    assert advice(job["sweep"], ["sat 20:00"], None).startswith("Songs are due daily. A run every 7 d searches")
+    assert advice(job["availability"], ["05:30", "17:30"], None) == advice(job["sync"], None, 9) == ""
 
 
 @pytest.mark.parametrize(
@@ -178,17 +197,17 @@ def test_parse_when(text: str, expected: object) -> None:
     assert schedule.parse_when(text, job) == expected
 
 
-@pytest.mark.parametrize("text", ["5", "25:00", "someday 10:00", "noon"])
+@pytest.mark.parametrize("text", ["00", "25:00", "someday 10:00", "noon"])
 def test_parse_when_rejects(text: str) -> None:
     with pytest.raises(sources.ConfigError):
-        schedule.parse_when(text, schedule.BY_NAME["fallback"])  # at least every 60 min
+        schedule.parse_when(text, schedule.BY_NAME["fallback"])  # ("00": at least every minute, or off)
 
 
 def test_parse_rules() -> None:
     assert schedule.parse_rules({"sync": 20, "fallback": "off", "sweep": {"at": ["20:00"]}}) == {
         "sync": 20, "fallback": None, "sweep": ["20:00"]
     }  # fmt: skip
-    for bad in ({"nope": 5}, {"fallback": 2}, {"sync": "often"}, {"upgrade": {"at": ["25:00"]}}, [1]):
+    for bad in ({"nope": 5}, {"fallback": 0.5}, {"sync": "often"}, {"upgrade": {"at": ["25:00"]}}, [1]):
         with pytest.raises(sources.ConfigError):
             schedule.parse_rules(bad)
 

@@ -215,6 +215,38 @@
       else if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.(".tip:not(a)")) { ev.preventDefault(); showTip(ev.target); }
     });
     addEventListener("scroll", hideTip, { passive: true });
+    // a value offered beside a field (data-fill: the field's id, data-value): a click puts it in, as if typed
+    document.addEventListener("click", (e) => {
+      const offer = e.target.closest("[data-fill]"), field = offer && document.getElementById(offer.dataset.fill);
+      if (!field) return;
+      field.value = offer.dataset.value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.focus();
+    });
+    // saved secrets (_macros.html secret): Change swaps the dots for an empty field, Keep saved or Escape swaps
+    // back (the field then sends nothing: the saved one stays); the eye shows what was typed
+    const secret = (box, changing) => {
+      const input = box.querySelector("input"), eye = box.querySelector("[data-secret-eye]");
+      box.toggleAttribute("data-changing", changing);
+      Object.assign(input, { disabled: !changing, value: "", type: "password" });
+      eye.setAttribute("aria-pressed", "false");
+      (changing ? input : box.querySelector("[data-secret-change]")).focus();
+    };
+    document.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-secret] button"), box = button?.closest("[data-secret]");
+      if (!button) return;
+      if (button.matches("[data-secret-change], [data-secret-keep]")) return secret(box, button.matches("[data-secret-change]"));
+      const input = box.querySelector("input"), show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.setAttribute("aria-pressed", String(show));
+      button.title = show ? "Hide what you typed" : "Show what you typed";
+      button.setAttribute("aria-label", button.title);
+      input.focus();
+    });
+    document.addEventListener("keydown", (e) => {
+      const box = e.target.closest?.("[data-secret][data-changing]");
+      if (e.key === "Escape" && box) { e.preventDefault(); secret(box, false); }
+    });
     // the sidebar: folded to a rail by its button (remembered); on phones More opens it as a sheet
     const railState = () => {
       const button = document.querySelector("[data-rail]"), folded = document.documentElement.classList.contains("rail");

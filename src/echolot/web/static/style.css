@@ -839,6 +839,26 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .control > code, .control > span > code { overflow-wrap: anywhere; }
 .control > .muted.small { white-space: nowrap; }
 .control > .pill { white-space: normal; }  /* (a long note) */
+.control > .recommend { font-size: var(--fs-sm); text-align: left; }
+/* under a job's schedule field (_pace.html): a warning, or what can't be saved */
+.pace { flex-basis: 100%; max-width: 38rem; color: var(--warn); font-size: var(--fs-sm); line-height: 1.45; }
+.pace.bad { color: var(--bad); }
+.pace:empty { display: none; }
+/* a saved secret (_macros.html secret): a frame like an input. Saved: ten dots and Change; else (or changing) the
+   field and its eye, and Keep saved */
+.secret { display: inline-flex; align-items: center; width: min(100%, 24rem); height: var(--h); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface); transition: border-color 0.15s, box-shadow 0.15s; }
+.secret.half { width: min(100%, 15rem); }
+.secret:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.secret > input:is([type="password"], [type="text"]) { flex: 1 1 auto; width: auto; min-width: 0; height: 100%; border: 0;
+  background: none; box-shadow: none; }
+.secret-dots { flex: 1 1 auto; min-width: 0; padding: 0 0.7rem; color: var(--muted); letter-spacing: 0.12em; user-select: none; }
+.secret > button { flex: none; height: auto; margin-right: 0.2rem; padding: 0.3rem 0.45rem; border: 0; background: none;
+  color: var(--muted); font-size: var(--fs-sm); }
+.secret > button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.secret-eye[aria-pressed="false"] .icon:last-child, .secret-eye[aria-pressed="true"] .icon:first-child { display: none; }
+.secret[data-saved]:not([data-changing]) > :is(input, .secret-eye, .secret-keep),
+.secret[data-changing] > :is(.secret-dots, .secret-change) { display: none; }
 .tags-about { display: none; flex-basis: 100%; max-width: 38rem; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .tags-modes:has([value="keep"]:checked) [data-mode="keep"], .tags-modes:has([value="clean"]:checked) [data-mode="clean"],
 .tags-modes:has([value="reset"]:checked) [data-mode="reset"] { display: block; }
