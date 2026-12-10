@@ -60,9 +60,9 @@
 {# a running job's echo, like the logo: a dot and two rings that light up outwards (style.css .echo); a vector, so
    it stays centred and even at any size and display scaling #}
 {% macro echo(cls='') -%}
-{% if cls == 'logo' %}{# the logo itself: three rings in its gradient (base.html #echo-gradient) #}
+{% if cls == 'logo' %}{# the logo itself: three rings in its gradient (base.html #echo-gradient) -#}
 <svg class="echo echo-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="32" cy="32" r="6.5"/><circle cx="32" cy="32" r="15"/><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="29.6"/></svg>
-{%- else %}
+{%- else -%}
 <svg class="echo{{ ' ' ~ cls if cls }}" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="2"/><circle cx="7" cy="7" r="3.25"/><circle cx="7" cy="7" r="6.25"/></svg>
 {%- endif %}
 {%- endmacro %}

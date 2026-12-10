@@ -120,6 +120,15 @@ def test_cancel_and_scope(settings: Settings, login: Callable[..., TestClient]) 
     assert "Upload files" not in viewer.get("/missing").text
 
 
+def test_the_dialog_script_parses(settings: Settings, login: Callable[..., TestClient]) -> None:
+    """The dialog's script builds a row's placeholder from one-line strings: an icon that brought a line break
+    broke the whole script, and with it opening the dialog."""
+    page = login(create_app(settings)).get("/library").text
+    script = page[page.index('<dialog id="upload"') :]
+    assert """'<td><div class="sonar-ph"><svg class="echo ping" """ in script
+    assert not re.search(r"'<[^'\n]*\n", script[: script.index("</script>")])  # (no string runs over a line)
+
+
 def test_guess_by_title_and_length() -> None:
     songs = [
         {"key": "a", "artist": "Hurts", "title": "2 More - Radio Edit", "length": 211, "file": None, "close_match": 0},
