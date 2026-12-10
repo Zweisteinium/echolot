@@ -25,6 +25,22 @@
       if (name) name.hidden = name.disabled = !(name.required = !!close?.checked);
       song.disabled = !(tr.hasAttribute("data-go") || force?.checked || close?.checked);
     };
+    // the sidebar's counts after an import, as the server has them now (Missing, Buy): a badge set, or gone at 0
+    const setCounts = (counts) => {
+      for (const [key, n] of Object.entries(counts)) {
+        const link = document.querySelector(`#sidebar a[href="/${key}"]`);
+        if (!link || n === null) continue;
+        let badge = link.querySelector(".nav-count");
+        const label = link.querySelector(".label")?.textContent || key;
+        link.title = n ? `${label}: ${n.toLocaleString("en")}` : label;
+        if (!n) { badge?.remove(); continue; }
+        if (!badge) { badge = document.createElement("span"); badge.className = "nav-count"; link.append(badge); }
+        const sr = document.createElement("span");
+        sr.className = "sr-only";
+        sr.textContent = ", ";
+        badge.replaceChildren(sr, n.toLocaleString("en"));
+      }
+    };
     const refresh = () => {  // the bar and the Import button
       const go = body.querySelector("[data-import]");
       if (!go) return;
@@ -117,6 +133,7 @@
       const done = body.querySelector("[data-imported]");
       if (!done) return;
       const keys = JSON.parse(done.dataset.imported);
+      setCounts(JSON.parse(done.dataset.counts || "{}"));
       const count = document.getElementById("missing-count");
       if (!count) { reload = keys.length > 0; return; }  // not the Missing page
       for (const key of keys) {

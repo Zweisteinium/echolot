@@ -244,7 +244,10 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     imported = [key for _, key in results if key]  # the page takes these off Missing
     if as_wished:
         request.app.state.worker.trigger("library")  # Echolot · Wished's playlist
-    return page(request, "_upload.html", step="done", results=[line for line, _ in results], imported=imported)
+    # the sidebar's counts as they are now (not cache.get: it holds the ones from before until this request ends)
+    counts = await run_in_threadpool(pages.library_tabs, con, stats.scope(request.state.user))
+    lines = [line for line, _ in results]
+    return page(request, "_upload.html", step="done", results=lines, imported=imported, counts=counts)
 
 
 def _close_names(

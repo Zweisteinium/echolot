@@ -1,5 +1,6 @@
 """Upload by hand (library/upload.py, web/upload.py): the dialog's checks, song guesses and the import."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ from echolot import db
 from echolot.config import Settings
 from echolot.library import audio, filing, identity, upload
 from echolot.library.filing import Paths
-from echolot.web import create_app
+from echolot.web import create_app, stats
 
 AUDIO = Path(__file__).parent / "fixtures" / "audio"
 
@@ -73,12 +74,14 @@ def test_upload_check_and_import(settings: Settings, login: Callable[..., TestCl
     done = client.post(f"/missing/upload/{batch}/import", data={"song_1": "spotify:s3"}).text
     assert "Artist C – Gone Song: filed as Artist C/Artist C - Gone Song.flac" in done
     assert 'data-imported="[&#34;spotify:s3&#34;]"' in done  # the page takes the song off
+    counts = json.loads(re.search(r'data-counts="([^"]*)"', done).group(1).replace("&#34;", '"'))
     assert (settings.library_dir / "Artist C" / "Artist C - Gone Song.flac").is_file()
     con = db.connect(settings.db_path)
     assert (
         con.execute("SELECT file FROM songs WHERE key = 'spotify:s3'").fetchone()[0]
         == "Artist C/Artist C - Gone Song.flac"
     )
+    assert counts["missing"] == len(stats.missing(con))  # the sidebar's count, without the song now
     assert con.execute("SELECT source, matched FROM events ORDER BY id DESC LIMIT 1").fetchone()[:] == (
         "manual",
         "by hand",
@@ -127,6 +130,16 @@ def test_the_dialog_script_parses(settings: Settings, login: Callable[..., TestC
     script = page[page.index('<dialog id="upload"') :]
     assert """'<td><div class="sonar-ph"><svg class="echo ping" """ in script
     assert not re.search(r"'<[^'\n]*\n", script[: script.index("</script>")])  # (no string runs over a line)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_dialog_script_is_valid_javascript(settings: Settings, login, tmp_path: Path) -> None:
+    page = login(create_app(settings)).get("/missing").text
+    dialog = page[page.index('<dialog id="upload"') :]
+    code = dialog[dialog.index("<script>") + len("<script>") : dialog.index("</script>")]
+    (tmp_path / "dialog.js").write_text(code)
+    checked = subprocess.run(["node", "--check", str(tmp_path / "dialog.js")], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
 
 
 def test_guess_by_title_and_length() -> None:

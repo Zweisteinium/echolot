@@ -30,7 +30,7 @@
   </form>
 {% else %}
   <h2>{{ 'Nothing imported' if none else 'Imported' }}</h2>
-  {% if results %}<ul class="upload-results" data-imported="{{ imported|tojson|forceescape }}">{% for line in results %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if results %}<ul class="upload-results" data-imported="{{ imported|tojson|forceescape }}" data-counts="{{ (counts or {})|tojson|forceescape }}">{% for line in results %}<li>{{ line }}</li>{% endfor %}</ul>
   <p class="muted small">Playlists and Navidrome follow within a few minutes.{% if list_key %} <a href="/lists/{{ list_key }}">Open the list</a>{% endif %}</p>{% endif %}
   <div class="dialog-actions"><button class="primary" type="button" data-close>Close</button></div>
 {% endif %}
