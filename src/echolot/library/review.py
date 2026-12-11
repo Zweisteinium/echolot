@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 KEPT = MUSIC + "inbox/review/"
 DECISIONS = {"filed": ("ok", "close", "wrong"), "kept": ("accept", "close", "discard")}
+DEEZER = {"store": "Deezer", "by": "ISRC"}  # (Item.preview: where the release's preview is, what found it)
+APPLE = {"store": "Apple Music", "by": "names"}
 LABELS = {"ok": "Perfect match", "accept": "Perfect match", "close": "Close match", "wrong": "No match"}
 LABELS["discard"] = LABELS["wrong"]
 FILED = ("new", "upgrade", "recheck")  # events of files in the library
@@ -136,14 +138,17 @@ class Item:
 
     @property
     def preview(self) -> dict | None:
-        """The release's preview the download was held against (identity.reference: the Deezer release under the
-        song's ISRC, when it is as long as the song): its Deezer page; None when there is none."""
+        """The release's preview the download was held against (identity.check): the Deezer release under the
+        song's ISRC (reference), else Apple Music's by its names (apple), when it is as long as the song. Its
+        page, the store, what found it, and Apple's preview address; None when there is none."""
         e = self.event
         off = abs(e["ref_duration"] - self.length) if self.length and e["ref_duration"] else 0
-        near = off <= identity.REF_LENGTH
-        if not e["ref_id"] or not e["ref_heard"] or not near:
-            return None
-        return {"url": f"https://www.deezer.com/track/{e['ref_id']}", "isrc": e["song_isrc"]}
+        if e["ref_id"] and e["ref_heard"] and off <= identity.REF_LENGTH:
+            return {"url": f"https://www.deezer.com/track/{e['ref_id']}", "isrc": e["song_isrc"]} | DEEZER
+        off = abs(e["apple_duration"] - self.length) if self.length and e["apple_duration"] else 0
+        if e["apple_url"] and e["apple_heard"] and off <= identity.REF_LENGTH:
+            return {"url": e["apple_url"], "isrc": e["song_isrc"], "clip": e["apple_preview"]} | APPLE
+        return None
 
     @property
     def verdict(self) -> tuple[str, str, str]:
@@ -291,8 +296,11 @@ def items(
         "SELECT e.*, s.length AS wanted_length, s.file AS song_file, s.artists AS song_artists, "
         f"{db.play_url()} AS song_url, s.album AS song_album, s.isrc AS song_isrc, "
         "rf.deezer_id AS ref_id, rf.duration AS ref_duration, rf.fingerprint IS NOT NULL AS ref_heard, "
+        "ar.url AS apple_url, ar.preview AS apple_preview, ar.duration AS apple_duration, "
+        "ar.fingerprint IS NOT NULL AS apple_heard, "
         "f.quality AS song_quality, f.kbps AS song_kbps FROM events e LEFT JOIN songs s ON s.key = e.song "
-        "LEFT JOIN files f ON f.path = s.file LEFT JOIN refs rf ON rf.isrc = s.isrc "
+        "LEFT JOIN files f ON f.path = s.file LEFT JOIN refs rf ON rf.isrc = upper(replace(s.isrc, '-', '')) "
+        "LEFT JOIN apple_refs ar ON ar.isrc = upper(replace(s.isrc, '-', '')) "
         f"WHERE ((e.action IN {FILED} AND e.matched = 'probable') "
         f"OR (e.action IN ('wrong-song', 'mismatch', 'confirm') AND e.path LIKE ?)){one} ORDER BY e.id DESC",
         args,

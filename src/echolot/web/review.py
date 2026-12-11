@@ -136,20 +136,22 @@ def review_preview(request: Request, con: DB, event_id: int) -> Response:
     """The release's 30 s preview a download was held against (review.Item.preview), to hear beside it."""
     _own(request, con, event_id)
     item = review.find(con, music_dir(request), event_id)
+    preview = item.preview if item is not None else None
     try:
-        clip = _clip(item.preview["isrc"]) if item is not None and item.preview else None
+        clip = _clip(preview["isrc"], preview.get("clip") or "") if preview else None
     except LookupError:
         clip = None
-    if not clip:
+    if not clip or not preview:
         raise HTTPException(404, "No preview.")
-    return Response(clip, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=600"})
+    kind = "audio/mp4" if preview.get("clip") else "audio/mpeg"  # (Apple's are AAC)
+    return Response(clip, media_type=kind, headers={"Cache-Control": "private, max-age=600"})
 
 
 @functools.lru_cache(maxsize=16)
-def _clip(isrc: str) -> bytes:
-    """A preview, fetched once per process (Deezer's address for it expires; the audio does not). None from
-    Deezer raises, so it is not kept: the next play asks again."""
-    if clip := identity.preview(isrc):
+def _clip(isrc: str, address: str = "") -> bytes:
+    """A preview, fetched once per process: Deezer's by the ISRC (its address expires; the audio does not), or
+    Apple's at its `address`. None raises, so it is not kept: the next play asks again."""
+    if clip := (identity.clip(address) if address else identity.preview(isrc)):
         return clip
     raise LookupError(isrc)
 

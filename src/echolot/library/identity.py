@@ -3,7 +3,9 @@ finds the release by ISRC (97 % of the library) with a 30 s preview (93 %). The 
 fingerprint, slid along the download's, tells the recording: on 37 library songs 0.90 to 0.96 of the bits
 agreed with the song's own file, at most 0.66 (median 0.55) with other songs. Another edit of the recording (a
 longer intro) agrees too, so the length still decides the edit. A download tagged with the song's ISRC needs no
-fingerprint. Without an ISRC, a Deezer entry or a preview, the name rules decide alone."""
+fingerprint. Where Deezer has no preview, or does not answer, Apple Music's is the second reference, found by
+the song's names and length: on 45 library songs both stores have, it said what Deezer's said. Without an ISRC
+or a preview, the name rules decide alone."""
 
 import json
 import logging
@@ -18,7 +20,10 @@ from typing import Any
 
 import numpy as np
 
-from echolot.library import audio
+from echolot.library import audio, rules
+from echolot.library.discover import Hit
+from echolot.services import catalogs
+from echolot.settings import options
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +33,9 @@ REF_LENGTH = 3  # s: a Deezer release longer or shorter than the song is another
 CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check right after their fingerprint (preview)
 _clips: dict[str, tuple[float, bytes]] = {}  # isrc -> (fetched at, the preview's MP3)
 _clips_lock = threading.Lock()  # (files are checked two at a time)
+APPLE_GAP = 3.5  # s between two Apple Music searches (it answers about 20 a minute)
+_apple_lock = threading.Lock()
+_apple_next = 0.0  # (monotonic) when the next search may start
 _TO_FINGERPRINT = ["-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-"]  # ffmpeg output options
 _BITS = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 
@@ -41,22 +49,37 @@ class Evidence:
 UNKNOWN = Evidence("")
 
 
-def check(con: sqlite3.Connection, isrc: str, path: Path, any_length: bool = False, length: float = 0) -> Evidence:
-    """What the audio of `path` says about the recording `isrc` (`length` s long: reference). any_length: a
-    DJ-mix cut, whose transitions blur the audio: only a match counts."""
-    if not isrc:
+def standard(isrc: str | None) -> str:
+    """An ISRC as Deezer knows it: services write it with or without dashes, in either case."""
+    return (isrc or "").replace("-", "").upper()
+
+
+def check(
+    con: sqlite3.Connection,
+    isrc: str,
+    path: Path,
+    any_length: bool = False,
+    length: float = 0,
+    names: tuple[str, str] = ("", ""),
+) -> Evidence:
+    """What the audio of `path` says about the recording `isrc` (`length` s long: reference; `names`, its
+    artist and title: apple, where Deezer has none). any_length: a DJ-mix cut, whose transitions blur the
+    audio: only a match counts."""
+    if not (isrc := standard(isrc)):
         return UNKNOWN
-    if (tag := audio.read_isrc(path)) and tag.replace("-", "").upper() == isrc.upper():
+    if (tag := audio.read_isrc(path)) and standard(tag) == isrc:
         return Evidence("same", "ISRC tag of the release")
-    ref = reference(con, isrc, 0 if any_length else length)
+    ref, of = reference(con, isrc, 0 if any_length else length), "the release"
+    if ref is None and length and not any_length and all(names):
+        ref, of = apple(con, isrc, *names, length), "the release on Apple Music"
     cand = fingerprint(path) if ref is not None else None
     if ref is None or cand is None or not len(cand):
         return UNKNOWN
     share = similarity(ref, cand)
     if share >= SAME:
-        return Evidence("same", f"audio of the release ({share:.2f})")
+        return Evidence("same", f"audio of {of} ({share:.2f})")
     if share <= OTHER and not any_length:
-        return Evidence("other", f"audio differs from the release ({share:.2f})")
+        return Evidence("other", f"audio differs from {of} ({share:.2f})")
     return Evidence("", f"audio unclear ({share:.2f})")
 
 
@@ -64,6 +87,7 @@ def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarr
     """The fingerprint of the release's preview (cached in refs); None if Deezer has none, or when the song is
     `length` s long and Deezer's release under the ISRC is not (REF_LENGTH): another one (an ISRC reused for a
     remix or a cover: LilC4 - V4MP's is LG Izz - V4MP Remix on Deezer, 2:19 to 1:56)."""
+    isrc = standard(isrc)
     row = con.execute("SELECT fingerprint, checked, duration FROM refs WHERE isrc = ?", (isrc,)).fetchone()
     if row and (row["fingerprint"] or time.time() - row["checked"] < RETRY):
         if length and row["duration"] and abs(row["duration"] - length) > REF_LENGTH:
@@ -86,6 +110,56 @@ def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarr
     if length and track.get("duration") and abs(track["duration"] - length) > REF_LENGTH:
         return None
     return fp
+
+
+def apple(con: sqlite3.Connection, isrc: str, artist: str, title: str, length: float) -> np.ndarray | None:
+    """The fingerprint of the song's preview on Apple Music (cached in apple_refs), the second reference: Apple
+    has no ISRC search, so the release is the first with the song's artist, title and length within 2 s
+    (rules.same_recording), in the store of the Spotify country, else the US one. None if there is none, or
+    it is not `length` s long (REF_LENGTH: another edit under the ISRC)."""
+    isrc = standard(isrc)
+    row = con.execute("SELECT fingerprint, checked, duration FROM apple_refs WHERE isrc = ?", (isrc,)).fetchone()
+    if row and (row["fingerprint"] or time.time() - row["checked"] < RETRY):
+        if row["fingerprint"] is None or abs((row["duration"] or 0) - length) > REF_LENGTH:
+            return None
+        return np.frombuffer(row["fingerprint"], dtype="<u4")
+    song = {"artist": artist, "title": title, "length": length, "isrc": ""}
+    query = f"{artist} {rules.release_title(title)}"
+    hit = None
+    try:
+        for country in dict.fromkeys((options.get(con, options.Spotify).market, "US")):
+            found = [h for h in _apple_search(query, country) if h.preview and rules.same_recording(song, _song(h))]
+            if found:
+                hit = found[0]
+                break
+    except catalogs.CatalogError as e:  # not cached: asked again next time
+        log.info("apple %s: %s", isrc, e)
+        return None
+    preview = clip(hit.preview) if hit else None
+    if hit and not preview:  # (not cached either)
+        return None
+    _keep(f"apple:{isrc}", preview)
+    fp = fingerprint(preview) if preview else None
+    fp = fp if fp is not None and len(fp) else None
+    url, address, seconds = (hit.url, hit.preview, round(hit.seconds)) if hit else (None, None, None)
+    entry = (isrc, url, address, seconds, fp.tobytes() if fp is not None else None, int(time.time()))
+    with con:  # the columns in their order: isrc, url, preview, duration, fingerprint, checked
+        con.execute("INSERT OR REPLACE INTO apple_refs VALUES (?, ?, ?, ?, ?, ?)", entry)
+    return fp
+
+
+def _song(hit: Hit) -> dict:
+    """A catalogue's hit as rules.same_recording takes a song."""
+    return {"artist": hit.artist, "title": hit.title, "length": hit.seconds, "isrc": ""}
+
+
+def _apple_search(query: str, country: str) -> list[Hit]:
+    """catalogs.apple, APPLE_GAP after the last search (files are checked two at a time)."""
+    global _apple_next
+    with _apple_lock:
+        time.sleep(max(0.0, _apple_next - time.monotonic()))
+        _apple_next = time.monotonic() + APPLE_GAP
+    return catalogs.apple(query, country, 10)
 
 
 def fingerprint(source: Path | bytes) -> np.ndarray | None:
@@ -258,6 +332,7 @@ def preview(isrc: str) -> bytes | None:
     """The release's 30 s preview (MP3) from Deezer: refs keeps only its fingerprint, and its address expires, so
     it is fetched afresh unless it came in the last CLIP_KEEP s (reference, or another file of the song); None if
     none."""
+    isrc = standard(isrc)
     if (hit := _clips.get(isrc)) and time.monotonic() - hit[0] < CLIP_KEEP:
         return hit[1]
     try:
@@ -268,6 +343,15 @@ def preview(isrc: str) -> bytes | None:
         return None
     _keep(isrc, clip)
     return clip
+
+
+def apple_preview(con: sqlite3.Connection, isrc: str) -> bytes | None:
+    """The song's preview (AAC) on Apple Music the second reference is of (apple); None if none."""
+    isrc = standard(isrc)
+    if (hit := _clips.get(f"apple:{isrc}")) and time.monotonic() - hit[0] < CLIP_KEEP:
+        return hit[1]
+    row = con.execute("SELECT preview FROM apple_refs WHERE isrc = ?", (isrc,)).fetchone()
+    return clip(row[0]) if row and row[0] else None
 
 
 def _keep(isrc: str, clip: bytes | None) -> None:

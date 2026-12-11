@@ -37,7 +37,7 @@
     <div class="download-verdict"><span class="pill {{ v_style }}-pill"{% if v_why and explain != v_why %} title="{{ v_why|scores }}"{% endif %}>{{ v_words }}</span>
       {%- if explain %} <span class="download-why">{{ explain|scores|sentence }}</span>{% endif %}</div>
     <div class="download-evidence small">
-      {%- if heard %}<span title="The audio against the release's 30 s preview, found by the song's ISRC">Preview: {% if i.preview %}<a href="{{ i.preview.url }}" target="_blank" rel="noopener" class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }} ↗</a>{% else %}<span class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }}</span>{% endif %}</span>
+      {%- if heard %}<span title="The audio against the release's 30 s preview, found by the song's {{ i.preview.by if i.preview else 'ISRC' }}">Preview: {% if i.preview %}<a href="{{ i.preview.url }}" target="_blank" rel="noopener" class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }} ↗</a>{% else %}<span class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }}</span>{% endif %}</span>
       {%- elif e.audio and not (explain and e.audio == v_why) %}<span>{{ e.audio }}</span>{% endif %}
       {%- if e.compared %}<span title="Each 5 s piece compared with the other file, aligned on its own">{{ 'Your copy' if i.kind == 'kept' else 'The copy it replaced' }}: <span class="{{ ['ok', 'warn', 'bad'][i.copy_says] }}-text">{{ e.compared }}</span></span>{% endif %}
       {%- if e.song %}<button type="button" class="link-button" hx-get="/song?key={{ e.song|urlencode }}&amp;event={{ e.id }}" hx-target="#song-panel-body" title="Everything about this download and the song">Details</button>{% endif %}</div>

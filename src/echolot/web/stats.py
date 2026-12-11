@@ -12,7 +12,7 @@ from echolot import db
 from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
-from echolot.library import audio, catalog, origin, recording, recordings, review, rules, unreleased
+from echolot.library import audio, catalog, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
 from echolot.web.format import mmss, sentence
@@ -203,17 +203,24 @@ _AGAINST = re.compile(r"another recording than (the release's|your copy) \(([^)]
 
 def _compared(con: Connection, isrc: str | None, detail: str | None) -> dict[str, str] | None:
     """What a recording that sounded different was held against (upload.different's words in its block): the
-    release's preview, with its Deezer page (found by the ISRC, identity.reference), or your copy; and the
-    scores. None when the block says nothing of it."""
+    release's preview, with its page (Deezer's, found by the ISRC: identity.reference; else Apple Music's, by
+    the names: identity.apple), or your copy; and the scores. None when the block says nothing of it."""
     if (m := _AGAINST.search(detail or "")) is None:
         return None
-    ref = con.execute("SELECT deezer_id FROM refs WHERE isrc = ?", (isrc,)).fetchone() if isrc else None
-    url = f"https://www.deezer.com/track/{ref[0]}" if m[1] == "the release's" and ref and ref[0] else ""
+    url, store, by, isrc = "", "", "", identity.standard(isrc)
+    heard = "SELECT {} FROM {} WHERE isrc = ? AND fingerprint IS NOT NULL"
+    if m[1] == "the release's" and isrc:
+        if ref := con.execute(heard.format("deezer_id", "refs"), (isrc,)).fetchone():
+            url, store, by = f"https://www.deezer.com/track/{ref[0]}", "Deezer", "ISRC"
+        elif ref := con.execute(heard.format("url", "apple_refs"), (isrc,)).fetchone():
+            url, store, by = ref[0], "Apple Music", "names"
     shares = re.sub(r"\b[01]\.\d\d\b", lambda n: f"{round(float(n[0]) * 100)} %", m[2])  # "fingerprint 57 %"
     return {
         "against": "the release's preview" if m[1] == "the release's" else "your copy",
         "scores": shares,
         "url": url,
+        "store": store,
+        "by": by,
     }
 
 

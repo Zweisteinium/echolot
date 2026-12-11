@@ -68,6 +68,7 @@ class Fit:
     copy_fingerprint: float | None = None
     copy_waveform: float | None = None
     preview_id: int | None = None  # the Deezer track of the preview it was held against (fit)
+    apple: str = ""  # else the Apple Music page of it (identity.apple)
 
 
 def folder(paths: Paths, batch: str) -> Path:
@@ -456,14 +457,18 @@ def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path
         return None
     diff = round(f.seconds - song["length"]) if f.seconds and song["length"] else None
     out = Fit(diff)
-    isrc = song["isrc"] or ""
-    ref = identity.reference(con, isrc, song["length"] or 0) if isrc else None
+    isrc, length = identity.standard(song["isrc"]), song["length"] or 0
+    ref = identity.reference(con, isrc, length) if isrc else None
     if ref is not None and (row := con.execute("SELECT deezer_id FROM refs WHERE isrc = ?", (isrc,)).fetchone()):
         out.preview_id = row[0]
+    if ref is None and isrc and length and not rules.mix_cut(song["title"]):  # Apple Music's, by the names
+        ref = identity.apple(con, isrc, song["artist"], song["title"], length)
+        if ref is not None and (row := con.execute("SELECT url FROM apple_refs WHERE isrc = ?", (isrc,)).fetchone()):
+            out.apple = row[0]
     cand = identity.fingerprint(f.path) if ref is not None else None
     if ref is not None and cand is not None and len(cand):
         out.fingerprint = round(identity.similarity(ref, cand), 2)
-        clip = identity.preview(isrc)
+        clip = identity.apple_preview(con, isrc) if out.apple else identity.preview(isrc)
         wave = identity.waveform(f.path, clip) if clip else None
         out.waveform = round(wave, 2) if wave is not None else None
     if not needs(song) and (lib := tracks / song["file"]).is_file():
@@ -480,12 +485,14 @@ Check = tuple[str, str, list[Score], str, str]  # (name, what it is, [fingerprin
 
 
 def checks(fit: Fit | None, song: sqlite3.Row | None) -> list[Check]:
-    """The audio check for the dialog, a row per reference (the release's preview, with its Deezer page; your
+    """The audio check for the dialog, a row per reference (the release's preview, with its page; your
     copy, if the song has one): (name, what it is, [fingerprint, waveform], why it has neither, its page)."""
     if fit is None or song is None:
         return []
     what = "The release's 30 s preview on Deezer, found by the song's ISRC"
     page = f"https://www.deezer.com/track/{fit.preview_id}" if fit.preview_id else ""
+    if fit.apple:
+        what, page = "The release's 30 s preview on Apple Music, found by the song's names and length", fit.apple
     scores = graded(fit.fingerprint, fit.waveform, "the release's preview")
     rows = [("Preview", what, scores, "file not comparable" if page else _no_preview(song), page)]
     if not needs(song):
@@ -509,7 +516,7 @@ def graded(fp: float | None, wave: float | None, against: str) -> list[Score]:
 
 
 def _no_preview(song: sqlite3.Row) -> str:
-    return "Deezer has none" if song["isrc"] else "the song has no ISRC"
+    return "neither Deezer nor Apple Music has one" if song["isrc"] else "the song has no ISRC"
 
 
 def release_checks(found: Release) -> list[Check]:

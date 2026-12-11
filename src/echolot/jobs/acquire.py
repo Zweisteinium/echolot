@@ -247,7 +247,7 @@ class Fetcher:
                 return Outcome("bad file", str(e))
             con = self.run.connect()
             try:
-                heard = identity.check(con, want.isrc, prepared.path, bool(rules.mix_cut(want.title)), want.length)
+                heard = want.heard(con, prepared.path)
                 confirm = self.purpose == "upgrade" and want.key.startswith("soundcloud:")
                 same = _same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
                 upgrading = self.purpose == "upgrade" and not confirm
@@ -895,7 +895,7 @@ def _fallback_song(
                 con, run.paths, "mismatch", kept, reason=recordings.EDIT_REASON.format(path=e.path, share=share), **info
             )
             return EDIT_REVIEW, ""
-        heard = identity.check(con, want.isrc, prepared.path, bool(rules.mix_cut(want.title)), want.length)
+        heard = want.heard(con, prepared.path)
         found = {"file_name": r["title"], "folders": (r["uploader"],), "fake": prepared.fake, "heard": heard}
         found["url"] = r["url"]  # the page, for the DOWNLOAD tag
         checks = {"strict": True, "probable": strict_probable, "tries": tries}

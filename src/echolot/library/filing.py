@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from echolot.library import audio, catalog, originals, rules, tagging
+from echolot.library import audio, catalog, identity, originals, rules, tagging
 from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
 
@@ -78,6 +78,11 @@ class Want:
         """Other names the artist check accepts: the English name and the co-artists ("Kissing Disease - Rausch"
         for para//e/ and Kissing Disease's "Rausch")."""
         return [a for a in [self.alias, *self.artists] if a and a != self.artist]
+
+    def heard(self, con: sqlite3.Connection, path: Path) -> Evidence:
+        """What the release's audio says of `path` as this song (identity.check; a DJ-mix cut: a match only)."""
+        cut = bool(mix_cut(self.title))
+        return identity.check(con, self.isrc, path, cut, self.length, (self.artist, self.title))
 
     @classmethod
     def of(cls, row: sqlite3.Row) -> "Want":

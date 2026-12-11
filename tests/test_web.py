@@ -733,6 +733,36 @@ def test_a_review_card_tells_its_evidence_and_details_tell_all(
     assert 'id="song-part-download"' not in other  # not that song's download
 
 
+def test_a_review_card_links_the_preview_on_apple_music(
+    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where Deezer has no preview, the download was held against Apple Music's (found by the song's names): the
+    card and the song panel link it, and it plays (AAC). An ISRC written with dashes finds it too."""
+    music = settings.library_dir.parent
+    kept = music / "inbox" / "review" / "2026-12-11" / "Artist C - Gone Song [soulseek].flac"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"audio")
+    page, address = "https://music.apple.com/de/song/7", "https://a/7.m4a"
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("UPDATE songs SET isrc = 'gb-tst-26-00003' WHERE key = 'spotify:s3'")
+        con.execute("INSERT INTO refs VALUES ('GBTST2600003', NULL, NULL, NULL, 0)")  # Deezer: none
+        con.execute("INSERT INTO apple_refs VALUES ('GBTST2600003', ?, ?, 181, x'00', 0)", (page, address))
+    info = {"song": "spotify:s3", "artist": "Artist C", "title": "Gone Song", "source": "soulseek"}
+    info |= {"found": "Gone Song (Bootleg)", "reason": "probable: adds 'Bootleg'", "audio": "audio unclear (0.75)"}
+    filing.event(con, Paths(music), "wrong-song", kept, **info)
+    event = con.execute("SELECT max(id) FROM events").fetchone()[0]
+    con.close()
+    card = client.get("/review").text.split('id="song-spotify-s3"')[1].split("</article>")[0]
+    assert f'Preview: <a href="{page}" target="_blank" rel="noopener" class="warn-text">' in card
+    assert f'found by the song\'s names · <a href="{page}" target="_blank" rel="noopener">Apple Music ↗</a>' in card
+    monkeypatch.setattr("echolot.library.identity.clip", lambda url: b"aac" if url == address else None)
+    played = client.get(f"/review/{event}/preview")
+    assert played.content == b"aac" and played.headers["content-type"] == "audio/mp4"
+    panel = client.get("/song", params={"key": "spotify:s3", "event": event}, headers={"HX-Request": "true"}).text
+    assert "on Apple Music ↗" in panel.split('id="song-part-download"')[1].split("</section>")[0]
+
+
 def test_review_plays_your_copy_and_confirms_all(client: TestClient, settings: Settings) -> None:
     """A FLAC that would replace your lossy copy plays beside it. Confirm all answers Perfect match for every
     probable match in Please confirm that has no answer yet, and leaves the others."""
@@ -1034,7 +1064,7 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
         item = "INSERT INTO recording_items (recording_id, position, song_key, state, result, detail, finished) "
         con.execute(item + "VALUES (1, 0, 'spotify:s2', 'done', 'rejected', ?, '2026-11-11T11:40:45')", (detail,))
         con.execute("UPDATE songs SET isrc = 'GBTST2600002' WHERE key = 'spotify:s2'")
-        con.execute("INSERT INTO refs VALUES ('GBTST2600002', 2132712637, 243, NULL, 0)")  # its preview on Deezer
+        con.execute("INSERT INTO refs VALUES ('GBTST2600002', 2132712637, 243, x'00', 0)")  # its preview on Deezer
     recording.block(con, "spotify:s2", "spotify:track:s2b", "other", detail)
     con.close()
     rows = client.get("/lists/spotify:likes:1").text  # (s2: a fake FLAC)

@@ -7,6 +7,8 @@ import pytest
 
 from echolot import db
 from echolot.library import identity
+from echolot.library.discover import Hit
+from echolot.services import catalogs
 
 
 def noisy(fp: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
@@ -101,3 +103,82 @@ def test_a_reference_of_another_length_is_another_release(con, monkeypatch: pyte
     assert identity.reference(con, "QM42K1863073", 137).tolist() == [0, 1, 2, 3, 4]  # within REF_LENGTH
     assert identity.reference(con, "QM42K1863073").tolist() == [0, 1, 2, 3, 4]  # no length: as it is
     assert identity.check(con, "QM42K1863073", Path("x.flac"), length=116) == identity.UNKNOWN
+
+
+def test_an_isrc_is_asked_in_its_standard_form(con, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spotify writes some ISRCs with dashes or in lower case; Deezer knows them in the standard form only."""
+    calls = []
+
+    def get(url: str, raw: bool = False) -> object:
+        calls.append(url)
+        return b"mp3" if raw else {"id": 1, "duration": 200, "preview": "https://p"}
+
+    monkeypatch.setattr(identity, "_get", get)
+    monkeypatch.setattr(identity, "fingerprint", lambda source: np.arange(5, dtype="<u4"))
+    assert identity.reference(con, "us-um7-17-03861") is not None
+    assert calls[0] == "https://api.deezer.com/track/isrc:USUM71703861"
+    assert identity.reference(con, "USUM71703861") is not None and len(calls) == 2  # (cached as one)
+    assert identity.preview("us-um7-17-03861") == b"mp3" and len(calls) == 2
+
+
+def _hit(title: str, seconds: float, n: int, artist: str = "Artist") -> Hit:
+    hit = Hit("apple", n, artist, title, seconds, "Album", url=f"https://music.apple.com/de/song/{n}")
+    hit.preview = f"https://a/{n}.m4a"
+    return hit
+
+
+DEEZER_HAS_NONE = {
+    "does not answer": None,  # (tests are offline)
+    "does not know the ISRC": {"error": {"code": 800}},
+    "has no preview": {"id": 1, "duration": 200},
+}
+
+
+@pytest.mark.parametrize("deezer", DEEZER_HAS_NONE.values(), ids=DEEZER_HAS_NONE.keys())
+def test_apple_music_is_the_second_reference(con, monkeypatch: pytest.MonkeyPatch, deezer: dict | None) -> None:
+    """Where Deezer has no preview, Apple Music's is the reference: the first release with the song's artist and
+    title, as long within 2 s, in the store of the Spotify country, else the US one; kept in apple_refs."""
+    rng = np.random.default_rng(4)
+    song, other = rng.integers(0, 2**32, (2, 1600), dtype=np.uint32)
+    if deezer is not None:
+        monkeypatch.setattr(identity, "_get", lambda url, raw=False: deezer)
+    searches = []
+    stores = {"DE": [], "US": [_hit("Song", 250, 1), _hit("Song", 200, 2, "Other"), _hit("Song", 201.4, 3)]}
+    monkeypatch.setattr(identity, "_apple_search", lambda q, country: searches.append((q, country)) or stores[country])
+    monkeypatch.setattr(identity, "clip", lambda url: url.encode())
+    prints = {b"https://a/3.m4a": noisy(song[100:321], 0.93, rng), "x.flac": song, "y.flac": other}
+    monkeypatch.setattr(identity, "fingerprint", lambda source: prints[getattr(source, "name", source)])
+    monkeypatch.setattr(identity.audio, "read_isrc", lambda p: "")
+    names = ("Artist", "Song")
+    heard = identity.check(con, "GBTST2600001", Path("x.flac"), length=200, names=names)
+    assert heard.verdict == "same" and heard.detail.startswith("audio of the release on Apple Music (0.9")
+    assert searches == [("Artist Song", "DE"), ("Artist Song", "US")]  # the Spotify country's store first
+    heard = identity.check(con, "GBTST2600001", Path("y.flac"), length=200, names=names)
+    assert heard.verdict == "other" and heard.detail.startswith("audio differs from the release on Apple Music")
+    assert len(searches) == 2  # kept
+    row = con.execute("SELECT url, preview, duration FROM apple_refs WHERE isrc = 'GBTST2600001'").fetchone()
+    assert tuple(row) == ("https://music.apple.com/de/song/3", "https://a/3.m4a", 201)
+    assert identity.apple_preview(con, "gb-tst-26-00001") == b"https://a/3.m4a"
+    assert identity.check(con, "GBTST2600001", Path("x.flac"), length=210, names=names) == identity.UNKNOWN  # an edit
+    assert identity.check(con, "GBTST2600001", Path("x.flac"), True, 200, names) == identity.UNKNOWN  # a DJ-mix cut
+    assert identity.check(con, "GBTST2600001", Path("x.flac"), length=200) == identity.UNKNOWN  # no names
+
+
+def test_no_release_on_apple_music_is_asked_again_in_a_week(con, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A song Apple Music has no release of is kept as such for RETRY; a store that did not answer is asked
+    again next time."""
+    searches = []
+
+    def search(query: str, country: str) -> list[Hit]:
+        searches.append(country)
+        if len(searches) == 1:
+            raise catalogs.CatalogError("HTTP 403")
+        return [_hit("Song", 260, 1)]  # another edit
+
+    monkeypatch.setattr(identity, "_apple_search", search)
+    assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and searches == ["DE"]
+    assert not con.execute("SELECT 1 FROM apple_refs").fetchone()  # not kept: asked again
+    assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and searches == ["DE", "DE", "US"]
+    assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and len(searches) == 3  # kept
+    con.execute("UPDATE apple_refs SET checked = checked - ?", (identity.RETRY,))
+    assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and len(searches) == 5

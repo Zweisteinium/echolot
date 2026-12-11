@@ -252,6 +252,11 @@ def test_the_audio_check_by_reference() -> None:
     assert upload.checks(upload.Fit(0), song | {"isrc": "X"})[1][3] == "not readable"
     held = upload.checks(upload.Fit(0, preview_id=2132712637), song | {"isrc": "X"})[0]  # a preview, no scores
     assert held[3:] == ("file not comparable", "https://www.deezer.com/track/2132712637")
+    held = upload.checks(upload.Fit(0, apple="https://music.apple.com/de/song/7"), song | {"isrc": "X"})[0]
+    assert "on Apple Music, found by the song's names" in held[1] and held[4] == "https://music.apple.com/de/song/7"
+    assert upload.checks(upload.Fit(0), song | {"isrc": "X", "file": None})[0][3] == (
+        "neither Deezer nor Apple Music has one"
+    )
     assert upload.checks(None, song) == []
 
 

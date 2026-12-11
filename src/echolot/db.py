@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 58
+VERSION = 59
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -239,6 +239,14 @@ CREATE TABLE refs (                 -- the releases behind ISRCs, for the audio 
     deezer_id INTEGER,              -- NULL: Deezer does not know it
     duration INTEGER,
     fingerprint BLOB,               -- Chromaprint of the 30 s preview; NULL: none
+    checked INTEGER NOT NULL        -- unix time
+);
+CREATE TABLE apple_refs (           -- the second reference, where Deezer has none: Apple Music's release of the
+    isrc TEXT PRIMARY KEY,          -- song, found by its names and length (identity.apple)
+    url TEXT,                       -- its page; NULL: none found
+    preview TEXT,                   -- the address of its 30 s preview (AAC)
+    duration INTEGER,
+    fingerprint BLOB,               -- Chromaprint of the preview; NULL: none
     checked INTEGER NOT NULL        -- unix time
 );
 CREATE TABLE events (               -- everything that was filed into or taken out of the library
@@ -713,6 +721,12 @@ MIGRATIONS = {
     ],
     58: [  # a free download that was a zip is tried again: its song comes out of it now (services/free_links.unpack)
         "UPDATE free_links SET result = 'download failed' WHERE result = 'bad file: codec ''none'' in a .zip file'"
+    ],
+    59: [  # Apple Music's previews where Deezer has none (identity.apple); ISRCs asked as written (with dashes, in
+        # lower case) are asked again in the standard form (identity.standard)
+        "CREATE TABLE IF NOT EXISTS apple_refs (isrc TEXT PRIMARY KEY, url TEXT, preview TEXT, duration INTEGER, "
+        "fingerprint BLOB, checked INTEGER NOT NULL)",
+        "DELETE FROM refs WHERE isrc != upper(replace(isrc, '-', ''))",
     ],
 }
 

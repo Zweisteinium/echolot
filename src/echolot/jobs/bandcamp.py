@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from echolot import db
 from echolot.jobs import acquire
-from echolot.library import audio, filing, identity, origin, rules
+from echolot.library import audio, filing, identity, origin
 from echolot.services import bandcamp, free_links, hypeddit, short_links
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options
@@ -262,7 +262,7 @@ def _file(
     source: str,
     origin_kind: str = "",
 ) -> str:
-    heard = identity.check(con, want.isrc, prepared.path, bool(rules.mix_cut(want.title)), want.length)
+    heard = want.heard(con, prepared.path)
     same = acquire._same_audio(run, con, want, prepared)
     if origin_kind and not same and (copy := _copy(con, want)):  # the artist's own file: its audio decides
         said = identity.compare(prepared.path, run.paths.tracks / copy)

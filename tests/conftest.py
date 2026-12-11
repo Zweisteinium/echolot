@@ -115,12 +115,17 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def offline_audio_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The audio check (identity.py) never asks Deezer in tests."""
+    """The audio check (identity.py) never asks Deezer or Apple Music in tests."""
+    from echolot.services import catalogs
 
     def offline(url: str, raw: bool = False) -> None:
         raise OSError("offline")
 
+    def no_search(query: str, country: str) -> None:
+        raise catalogs.CatalogError("offline")
+
     monkeypatch.setattr("echolot.library.identity._get", offline)
+    monkeypatch.setattr("echolot.library.identity._apple_search", no_search)
     monkeypatch.setattr("echolot.library.identity._clips", {})  # (no preview kept from another test)
 
 
