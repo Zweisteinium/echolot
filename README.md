@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://zweisteinium.github.io/echolot/demo/library.html?tour=1"><b>Take the tour</b></a> ·
+  <a href="https://zweisteinium.github.io/echolot/demo/library.html?tour=1"><b>Try it out live</b></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#why-echolot">Why Echolot</a> ·
   <a href="#how-echolot-compares">Compare</a> ·
@@ -33,7 +33,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="site/img/library-dark.webp">
     <img src="site/img/library-light.webp" alt="Echolot's Library page: 99 % of the lists' songs in the library, its growth over six weeks, and a ring of its quality, 89.5 % FLAC" width="100%">
   </picture></a><br>
-  <sub>The tour runs in your browser on sample data. Nothing is downloaded.</sub>
+  <sub>Try it out live: the real app in your browser, on sample data. Nothing is downloaded.</sub>
 </p>
 
 ## Why Echolot

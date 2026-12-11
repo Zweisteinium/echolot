@@ -13,53 +13,64 @@
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <nav class="wrap nav" aria-label="Site">
-    <a class="brand" href="./"><img src="demo/static/echolot.svg" alt="" width="28" height="28"><span>Echolot</span></a>
+    <a class="brand" href="./"><svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor"><circle cx="16" cy="16" r="7" stroke-width="2.2"/><circle cx="16" cy="16" r="11" stroke-width="1.7" opacity="0.6"/><circle cx="16" cy="16" r="14.75" stroke-width="1.2" opacity="0.32"/></g><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Echolot</span></a>
     <div class="nav-links">
-      <a href="#features">Features</a>
       <a href="#checks">The checks</a>
       <a href="#compare">Compare</a>
+      <a href="#works-with">Works with</a>
       <a href="#start">Get started</a>
     </div>
+    <a class="nav-live" href="{{demo:/library}}?tour=1"><span class="dot" aria-hidden="true"></span>Live demo</a>
     <a class="button small" href="https://github.com/Zweisteinium/echolot">GitHub</a>
   </nav>
 </header>
 
-<main>
+<main id="main">
 <section class="hero">
-  <div class="sea" aria-hidden="true"><span></span><span></span><span></span></div>
-  <div class="wrap">
-    <div class="hero-text">
-      <p class="eyebrow">Self-hosted · Open source</p>
-      <h1>The songs you love,<br><em>kept for good.</em></h1>
-      <p class="lead">Echolot follows your playlists and likes on Spotify, SoundCloud, YouTube Music and Deezer. It keeps them as a music archive on your own server. Every file is checked: the right recording, in the best quality it can find.</p>
-      <div class="actions">
-        <a class="button primary" href="{{demo:/library}}?tour=1">Take the tour</a>
-        <a class="button" href="#start">Get started</a>
-      </div>
-      <p class="fine">Free and open source · Docker on any home server · The tour runs on sample data</p>
+  <div class="wrap hero-text">
+    <h1>The songs you love,<br> <em>kept for good.</em></h1>
+    <p class="lead">Echolot follows your playlists and likes on Spotify, SoundCloud, YouTube Music and Deezer. It keeps them as a music archive on your own server. Every file is checked: the right recording, in the best quality it can find.</p>
+    <div class="actions">
+      <a class="button primary" href="{{demo:/library}}?tour=1">Try it out live</a>
+      <a class="button" href="#start">Get started</a>
     </div>
-    <a class="hero-shot" href="{{demo:/library}}?tour=1" aria-label="Open the demo">
-      <picture>
-        <source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/library-light.webp" width="2560" height="1600" alt="Echolot's Library page: 99 % of the lists' songs in the library, the library's growth over six weeks, and a ring of its quality, 89.5 % FLAC">
-      </picture>
+    <p class="fine">Free and open source. Runs in Docker.</p>
+  </div>
+  <div class="wrap stage">
+    <div class="sonar" aria-hidden="true"><span></span><span></span><span></span></div>
+    <a class="live" href="{{demo:/library}}?tour=1">
+      <span class="live-bar">
+        <span class="dot" aria-hidden="true"></span>
+        <strong>Here you can try it out live now.</strong>
+        <span class="live-note">The real app on sample data. Click anything.</span>
+        <span class="more">Open the demo</span>
+      </span>
+      <span class="live-view">
+        <picture>
+          <source srcset="img/library-phone-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1240">
+          <source srcset="img/library-phone-light.webp" media="(max-width: 600px)" width="780" height="1240">
+          <source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/library-light.webp" width="2560" height="1600" alt="Echolot's Library page">
+        </picture>
+        <span class="cursor" aria-hidden="true"><svg viewBox="0 0 20 24" width="20" height="24" focusable="false"><path d="M2 1.5v18l4.6-4.3 3.1 6.9 3-1.3-3.1-6.8h6.4z"/></svg></span>
+      </span>
     </a>
+  </div>
+  <div class="wrap promises" role="region" aria-label="In short">
+    <div><h2>New songs in minutes</h2><p>Spotify lists are read every 3 minutes, SoundCloud every 5. New songs are searched for straight after.</p></div>
+    <div><h2>The right recording</h2><p>Name, version, length and sound have to match.</p></div>
+    <div><h2>Better over time</h2><p>Lossy songs are searched again until a genuine FLAC turns up.</p></div>
+    <div><h2>Kept for good</h2><p>A song taken down at its source stays in your library.</p></div>
   </div>
 </section>
 
-<section class="promises wrap" aria-label="In short">
-  <div><h2>New songs in minutes</h2><p>Spotify lists are read every 3 minutes, SoundCloud every 5. New songs are searched for straight after.</p></div>
-  <div><h2>The right recording</h2><p>Name, version, length and sound have to match.</p></div>
-  <div><h2>Better over time</h2><p>Lossy songs are searched again until a genuine FLAC turns up.</p></div>
-  <div><h2>Kept for good</h2><p>A song taken down at its source stays in your library.</p></div>
-</section>
-
-<section class="band" id="who">
+<section class="band" id="who" aria-labelledby="who-h">
   <div class="wrap">
     <p class="eyebrow">Start where your music is</p>
-    <h2 class="title">Made for how you listen.</h2>
+    <h2 class="title" id="who-h">Made for how you listen.</h2>
     <div class="people">
       <a class="person" href="{{demo:/lists/spotify:likes:1}}?tour=2">
         <p class="quote">“My likes are on Spotify.”</p>
@@ -85,95 +96,58 @@
   </div>
 </section>
 
-<section class="wrap fixes" aria-labelledby="fixes">
+<section class="wrap" id="why" aria-labelledby="why-h">
   <p class="eyebrow">Why Echolot</p>
-  <h2 class="title" id="fixes">A wrong song is worse than a missing one.</h2>
-  <p class="intro">Most tools take the first file that looks right. Echolot would rather leave a song missing than keep a wrong recording or a broken file.</p>
-  <dl class="fix-list">
+  <h2 class="title" id="why-h">A wrong song is worse than a missing one.</h2>
+  <p class="intro">Most downloaders take the first file that looks right. Echolot would rather leave a song missing than keep a wrong recording or a broken file.</p>
+  <div class="fixes">
+  <p class="fix-head" aria-hidden="true"><span>Usually</span><span>With Echolot</span></p>
+  <dl>
     <div><dt>A downloader takes the first match. Sometimes that is a cover, a remix or a live take.</dt>
       <dd>Artist, title, version and length have to match. Then the sound is held against the release's preview.</dd></div>
     <div><dt>A FLAC can be an MP3 in disguise.</dt>
       <dd>A spectrum check and lossprint find files made from lossy ones. They count as lossy, and the search goes on.</dd></div>
     <div><dt>When a tool is unsure, it guesses.</dt>
-      <dd>Echolot asks. A doubtful download waits in Review with the reason, for you to give it a listen.</dd></div>
+      <dd>Echolot asks. A doubtful download waits on the Review page with the reason, for you to give it a listen.</dd></div>
     <div><dt>A lossy file stays lossy.</dt>
       <dd>The FLAC upgrade searches again twice a day. A genuine FLAC of the same recording replaces the lossy copy.</dd></div>
     <div><dt>Songs disappear from Spotify and SoundCloud.</dt>
-      <dd>Your copy stays. Availability shows what is gone and since when.</dd></div>
+      <dd>Your copy stays. The Availability page shows what is gone and since when.</dd></div>
+    <div><dt>Most tools never look at the artist's own page.</dt>
+      <dd>Echolot gets the artists' free downloads from Bandcamp, Hypeddit and Dropbox. For the rest it shows the Bandcamp price.</dd></div>
     <div><dt>Playlists live in one app.</dt>
       <dd>Each list becomes a playlist in Navidrome for its user. Any Subsonic app plays them.</dd></div>
   </dl>
-</section>
-
-<section class="band deep" id="features">
-  <div class="wrap">
-    <p class="eyebrow">Take a look around</p>
-    <h2 class="title">Everything in one place.</h2>
-    <div class="tour" data-tabs>
-      <div class="tabs" role="tablist" aria-label="Pages">
-        <button type="button" role="tab" aria-controls="t-library" id="tab-library">Library</button>
-        <button type="button" role="tab" aria-controls="t-list" id="tab-list">Lists</button>
-        <button type="button" role="tab" aria-controls="t-history" id="tab-history">History</button>
-        <button type="button" role="tab" aria-controls="t-review" id="tab-review">Review</button>
-        <button type="button" role="tab" aria-controls="t-buy" id="tab-buy">Buy</button>
-        <button type="button" role="tab" aria-controls="t-jobs" id="tab-jobs">Jobs</button>
-      </div>
-      <div class="tab" role="tabpanel" id="t-library" aria-labelledby="tab-library">
-        <div class="tab-text"><h3>Your library at a glance</h3>
-          <p>How complete your lists are, how the library grew and how good its files are. Quality by list shows where FLACs are still to come.</p>
-          <a class="more" href="{{demo:/library}}?tour=1">Open in the demo</a></div>
-        <picture><source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/library-light.webp" width="2560" height="1600" loading="lazy" alt="The Library page with the growth graph and the quality ring"></picture>
-      </div>
-      <div class="tab" role="tabpanel" id="t-list" aria-labelledby="tab-list">
-        <div class="tab-text"><h3>Every song with its file</h3>
-          <p>Each list song by song, with its file and its quality. Show only what is missing or lossy. A song's details tell where its file came from.</p>
-          <a class="more" href="{{demo:/lists/spotify:likes:1}}?tour=2">Open in the demo</a></div>
-        <picture><source srcset="img/list-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/list-light.webp" width="2560" height="1600" loading="lazy" alt="A list's page: its songs with their files and quality"></picture>
-      </div>
-      <div class="tab" role="tabpanel" id="t-history" aria-labelledby="tab-history">
-        <div class="tab-text"><h3>Nothing filed unchecked</h3>
-          <p>Every file that came in, and every one turned down with the reason: another version, another length, another artist, a fake FLAC.</p>
-          <a class="more" href="{{demo:/activity}}?tour=3">Open in the demo</a></div>
-        <picture><source srcset="img/history-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/history-light.webp" width="2560" height="1600" loading="lazy" alt="The History page: files added, upgraded and rejected, each with its reason"></picture>
-      </div>
-      <div class="tab" role="tabpanel" id="t-review" aria-labelledby="tab-review">
-        <div class="tab-text"><h3>You have the last word</h3>
-          <p>A download Echolot isn't sure about waits for you, with the reason and a player. Answer with a click or a key.</p>
-          <a class="more" href="{{demo:/review}}?tour=4">Open in the demo</a></div>
-        <picture><source srcset="img/review-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/review-light.webp" width="2560" height="1600" loading="lazy" alt="The Review page: two downloads waiting for a decision"></picture>
-      </div>
-      <div class="tab" role="tabpanel" id="t-buy" aria-labelledby="tab-buy">
-        <div class="tab-text"><h3>Good for artists too</h3>
-          <p>Lossy SoundCloud songs with their Bandcamp price, and the artists' own free downloads. Echolot gets those by itself, from Bandcamp in FLAC.</p>
-          <a class="more" href="{{demo:/buy}}?tour=6">Open in the demo</a></div>
-        <picture><source srcset="img/buy-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/buy-light.webp" width="2560" height="1600" loading="lazy" alt="The Buy page: songs with their Bandcamp price and free downloads"></picture>
-      </div>
-      <div class="tab" role="tabpanel" id="t-jobs" aria-labelledby="tab-jobs">
-        <div class="tab-text"><h3>It runs by itself</h3>
-          <p>Every job on its schedule, with what it did last time. Pause them all with one click.</p>
-          <a class="more" href="{{demo:/jobs}}?tour=8">Open in the demo</a></div>
-        <picture><source srcset="img/jobs-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/jobs-light.webp" width="2560" height="1600" loading="lazy" alt="The Jobs page: new songs, missing songs and the FLAC upgrade with their schedules"></picture>
-      </div>
-    </div>
   </div>
 </section>
 
-<section class="wrap" id="checks">
+<section class="wrap" id="checks" aria-labelledby="checks-h">
   <p class="eyebrow">The checks</p>
-  <h2 class="title">How a file earns its place.</h2>
+  <h2 class="title" id="checks-h">How a file earns its place.</h2>
   <ol class="steps">
     <li><h3>Before the download</h3><p>A result is skipped when it names another version, has another song's length or doesn't name the artist.</p></li>
     <li><h3>The name</h3><p>Same artist and title once the noise is gone, like “(Official Video)” or “- 2011 Remaster”. Remix, edit, live and VIP keep songs apart.</p></li>
     <li><h3>The length</h3><p>Within 10 s, or 4 % for songs over about four minutes.</p></li>
-    <li><h3>The sound</h3><p>Its fingerprint is held against the release's preview, on your own server. 0.8 alike or more is the recording. Up to 0.7 is another one.</p></li>
+    <li><h3>The sound</h3><p>Its fingerprint is held against the release's preview, on your own server. 0.8 alike or more is the recording. Up to 0.7 is another one. In between, the name and length decide.</p></li>
     <li><h3>The quality</h3><p>Damaged files are rejected. A FLAC made from a lossy file is found by its spectrum and by lossprint, and counts as lossy.</p></li>
     <li><h3>You</h3><p>A probable match is filed and listed for you to confirm. Near misses wait in Review.</p></li>
   </ol>
-  <figure class="diagram">
-    <picture>
-      <source srcset="img/how-it-works-dark.svg" media="(prefers-color-scheme: dark)">
-      <img src="img/how-it-works-light.svg" width="1064" height="360" loading="lazy" alt="Echolot reads your lists on Spotify, SoundCloud and YouTube, gets the songs from Soulseek or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to any Subsonic app">
-    </picture>
+  <figure class="sound">
+    <figcaption>
+      <h3>The sound, step 4</h3>
+      <p>The release's 30 s preview on Deezer or Apple Music, held against the same part of the download.</p>
+      <p class="key" aria-hidden="true"><span class="k-preview">The release's preview</span> <span class="k-file">The download</span></p>
+    </figcaption>
+    <div class="sound-rows">
+      <div class="sound-row">
+        <p><span class="share">0.93</span> alike<br><strong>The recording.</strong> Filed.</p>
+        <svg viewBox="0 0 640 72" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="w-preview" d="M0 27C1.3 26.8 5.3 25.9 8 25.8C10.7 25.7 13.3 26.4 16 26.5C18.7 26.5 21.3 26.5 24 26.2C26.7 26 29.3 25.2 32 25C34.7 24.9 37.3 24.9 40 25.6C42.7 26.2 45.3 27.9 48 29.1C50.7 30.4 53.3 32.4 56 33.1C58.7 33.9 61.3 34.1 64 33.6C66.7 33 69.3 31.1 72 29.8C74.7 28.5 77.3 26.4 80 25.9C82.7 25.3 85.3 25.5 88 26.4C90.7 27.4 93.3 29.8 96 31.6C98.7 33.4 101.3 35.7 104 37.3C106.7 38.8 109.3 39.7 112 40.7C114.7 41.8 117.3 42.2 120 43.7C122.7 45.1 125.3 47.2 128 49.5C130.7 51.9 133.3 55.6 136 58C138.7 60.3 141.3 63 144 63.7C146.7 64.3 149.3 63.4 152 61.8C154.7 60.1 157.3 56.3 160 53.5C162.7 50.7 165.3 47.1 168 45C170.7 42.8 173.3 41.6 176 40.6C178.7 39.6 181.3 39.6 184 38.7C186.7 37.8 189.3 36.7 192 35C194.7 33.4 197.3 30.6 200 29C202.7 27.3 205.3 25.3 208 25C210.7 24.7 213.3 25.7 216 26.9C218.7 28.1 221.3 31 224 32.3C226.7 33.5 229.3 34.8 232 34.3C234.7 33.7 237.3 31.5 240 29.1C242.7 26.8 245.3 22.8 248 20.4C250.7 18 253.3 15.7 256 14.8C258.7 13.8 261.3 14.4 264 14.6C266.7 14.9 269.3 16.1 272 16.4C274.7 16.6 277.3 16.3 280 16.2C282.7 16.1 285.3 15 288 15.8C290.7 16.5 293.3 17.9 296 20.8C298.7 23.6 301.3 28.6 304 33.1C306.7 37.5 309.3 43.6 312 47.4C314.7 51.3 317.3 54.5 320 56.1C322.7 57.7 325.3 57.1 328 56.8C330.7 56.5 333.3 54.7 336 54.2C338.7 53.7 341.3 53.6 344 53.7C346.7 53.9 349.3 55 352 55C354.7 54.9 357.3 54.6 360 53.3C362.7 52 365.3 49.1 368 46.9C370.7 44.8 373.3 41.6 376 40.4C378.7 39.1 381.3 38.8 384 39.6C386.7 40.3 389.3 43.1 392 44.8C394.7 46.6 397.3 49.3 400 49.9C402.7 50.5 405.3 50 408 48.7C410.7 47.3 413.3 44.1 416 41.7C418.7 39.3 421.3 36.3 424 34.4C426.7 32.5 429.3 31.5 432 30.3C434.7 29.1 437.3 28.7 440 27.1C442.7 25.5 445.3 23.2 448 20.7C450.7 18.2 453.3 14.3 456 11.9C458.7 9.6 461.3 7 464 6.6C466.7 6.2 469.3 7.5 472 9.5C474.7 11.4 477.3 15.5 480 18.5C482.7 21.5 485.3 25.1 488 27.3C490.7 29.5 493.3 30.6 496 31.7C498.7 32.7 501.3 32.7 504 33.5C506.7 34.4 509.3 35.4 512 36.9C514.7 38.3 517.3 40.6 520 42C522.7 43.4 525.3 44.9 528 45.2C530.7 45.4 533.3 44.4 536 43.3C538.7 42.3 541.3 39.9 544 38.9C546.7 37.9 549.3 37 552 37.3C554.7 37.7 557.3 39.4 560 41C562.7 42.6 565.3 45.4 568 47C570.7 48.6 573.3 49.9 576 50.4C578.7 50.9 581.3 50.3 584 50C586.7 49.6 589.3 48.7 592 48.4C594.7 48 597.3 48.1 600 48C602.7 47.9 605.3 48.3 608 47.7C610.7 47.1 613.3 46.1 616 44.4C618.7 42.7 621.3 39.9 624 37.5C626.7 35.2 629.3 32.1 632 30.4C634.7 28.6 638.7 27.5 640 27.0"/><path class="w-file" d="M0 26.3C1.3 26.2 5.3 25.3 8 25.4C10.7 25.5 13.3 27 16 27.1C18.7 27.2 21.3 26.5 24 26.2C26.7 25.9 29.3 25.1 32 25.2C34.7 25.3 37.3 25.9 40 26.7C42.7 27.5 45.3 28.5 48 29.8C50.7 31.1 53.3 33.7 56 34.5C58.7 35.2 61.3 35.4 64 34.5C66.7 33.7 69.3 30.7 72 29.3C74.7 27.9 77.3 26.7 80 26.3C82.7 25.9 85.3 26.1 88 27C90.7 28 93.3 30.1 96 32C98.7 34 101.3 37.2 104 38.7C106.7 40.2 109.3 40 112 40.9C114.7 41.7 117.3 42.1 120 43.7C122.7 45.4 125.3 48.3 128 50.8C130.7 53.2 133.3 56 136 58.2C138.7 60.4 141.3 63.4 144 63.9C146.7 64.4 149.3 63.4 152 61.2C154.7 59 157.3 53.8 160 50.9C162.7 48 165.3 45.5 168 43.5C170.7 41.6 173.3 40.4 176 39.3C178.7 38.2 181.3 37.8 184 37C186.7 36.2 189.3 36.1 192 34.4C194.7 32.8 197.3 29.1 200 27.3C202.7 25.6 205.3 23.8 208 23.9C210.7 24 213.3 26.5 216 27.9C218.7 29.4 221.3 31.4 224 32.5C226.7 33.7 229.3 35.4 232 34.9C234.7 34.4 237.3 32.1 240 29.5C242.7 26.9 245.3 21.6 248 19.2C250.7 16.8 253.3 15.9 256 15.3C258.7 14.7 261.3 15.4 264 15.6C266.7 15.8 269.3 16.3 272 16.6C274.7 17 277.3 17.7 280 17.6C282.7 17.5 285.3 15.5 288 16.2C290.7 16.9 293.3 18.5 296 21.8C298.7 25.1 301.3 31.6 304 36.2C306.7 40.7 309.3 45.6 312 49.2C314.7 52.7 317.3 56.1 320 57.5C322.7 58.9 325.3 58.3 328 57.6C330.7 56.8 333.3 53.6 336 53C338.7 52.4 341.3 53.5 344 53.7C346.7 54 349.3 55.1 352 54.7C354.7 54.3 357.3 52.9 360 51.4C362.7 49.9 365.3 48 368 45.8C370.7 43.6 373.3 39.6 376 38.4C378.7 37.1 381.3 37 384 38.2C386.7 39.3 389.3 43.7 392 45.5C394.7 47.4 397.3 48.9 400 49.3C402.7 49.7 405.3 49.3 408 47.9C410.7 46.5 413.3 43.6 416 41.1C418.7 38.5 421.3 34.5 424 32.6C426.7 30.8 429.3 31.1 432 30.2C434.7 29.2 437.3 28.8 440 27C442.7 25.2 445.3 21.9 448 19.3C450.7 16.8 453.3 13.9 456 11.7C458.7 9.6 461.3 6.6 464 6.4C466.7 6.1 469.3 7.6 472 10C474.7 12.5 477.3 18 480 21.1C482.7 24.2 485.3 26.7 488 28.7C490.7 30.7 493.3 31.8 496 32.9C498.7 34 501.3 34.4 504 35.1C506.7 35.9 509.3 36 512 37.4C514.7 38.8 517.3 42 520 43.4C522.7 44.9 525.3 46.2 528 46.1C530.7 45.9 533.3 43.7 536 42.5C538.7 41.3 541.3 39.6 544 38.7C546.7 37.7 549.3 36.5 552 36.8C554.7 37.2 557.3 38.9 560 40.7C562.7 42.6 565.3 46.3 568 47.8C570.7 49.4 573.3 49.8 576 50C578.7 50.3 581.3 49.7 584 49.3C586.7 49 589.3 48.6 592 48.2C594.7 47.8 597.3 47.2 600 47.1C602.7 47 605.3 48 608 47.4C610.7 46.9 613.3 45.8 616 43.8C618.7 41.9 621.3 38.3 624 35.9C626.7 33.5 629.3 31.1 632 29.5C634.7 27.9 638.7 26.9 640 26.3"/></svg>
+      </div>
+      <div class="sound-row">
+        <p><span class="share">0.41</span> alike<br><strong>Another recording.</strong> Turned down.</p>
+        <svg viewBox="0 0 640 72" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="w-preview" d="M0 27C1.3 26.8 5.3 25.9 8 25.8C10.7 25.7 13.3 26.4 16 26.5C18.7 26.5 21.3 26.5 24 26.2C26.7 26 29.3 25.2 32 25C34.7 24.9 37.3 24.9 40 25.6C42.7 26.2 45.3 27.9 48 29.1C50.7 30.4 53.3 32.4 56 33.1C58.7 33.9 61.3 34.1 64 33.6C66.7 33 69.3 31.1 72 29.8C74.7 28.5 77.3 26.4 80 25.9C82.7 25.3 85.3 25.5 88 26.4C90.7 27.4 93.3 29.8 96 31.6C98.7 33.4 101.3 35.7 104 37.3C106.7 38.8 109.3 39.7 112 40.7C114.7 41.8 117.3 42.2 120 43.7C122.7 45.1 125.3 47.2 128 49.5C130.7 51.9 133.3 55.6 136 58C138.7 60.3 141.3 63 144 63.7C146.7 64.3 149.3 63.4 152 61.8C154.7 60.1 157.3 56.3 160 53.5C162.7 50.7 165.3 47.1 168 45C170.7 42.8 173.3 41.6 176 40.6C178.7 39.6 181.3 39.6 184 38.7C186.7 37.8 189.3 36.7 192 35C194.7 33.4 197.3 30.6 200 29C202.7 27.3 205.3 25.3 208 25C210.7 24.7 213.3 25.7 216 26.9C218.7 28.1 221.3 31 224 32.3C226.7 33.5 229.3 34.8 232 34.3C234.7 33.7 237.3 31.5 240 29.1C242.7 26.8 245.3 22.8 248 20.4C250.7 18 253.3 15.7 256 14.8C258.7 13.8 261.3 14.4 264 14.6C266.7 14.9 269.3 16.1 272 16.4C274.7 16.6 277.3 16.3 280 16.2C282.7 16.1 285.3 15 288 15.8C290.7 16.5 293.3 17.9 296 20.8C298.7 23.6 301.3 28.6 304 33.1C306.7 37.5 309.3 43.6 312 47.4C314.7 51.3 317.3 54.5 320 56.1C322.7 57.7 325.3 57.1 328 56.8C330.7 56.5 333.3 54.7 336 54.2C338.7 53.7 341.3 53.6 344 53.7C346.7 53.9 349.3 55 352 55C354.7 54.9 357.3 54.6 360 53.3C362.7 52 365.3 49.1 368 46.9C370.7 44.8 373.3 41.6 376 40.4C378.7 39.1 381.3 38.8 384 39.6C386.7 40.3 389.3 43.1 392 44.8C394.7 46.6 397.3 49.3 400 49.9C402.7 50.5 405.3 50 408 48.7C410.7 47.3 413.3 44.1 416 41.7C418.7 39.3 421.3 36.3 424 34.4C426.7 32.5 429.3 31.5 432 30.3C434.7 29.1 437.3 28.7 440 27.1C442.7 25.5 445.3 23.2 448 20.7C450.7 18.2 453.3 14.3 456 11.9C458.7 9.6 461.3 7 464 6.6C466.7 6.2 469.3 7.5 472 9.5C474.7 11.4 477.3 15.5 480 18.5C482.7 21.5 485.3 25.1 488 27.3C490.7 29.5 493.3 30.6 496 31.7C498.7 32.7 501.3 32.7 504 33.5C506.7 34.4 509.3 35.4 512 36.9C514.7 38.3 517.3 40.6 520 42C522.7 43.4 525.3 44.9 528 45.2C530.7 45.4 533.3 44.4 536 43.3C538.7 42.3 541.3 39.9 544 38.9C546.7 37.9 549.3 37 552 37.3C554.7 37.7 557.3 39.4 560 41C562.7 42.6 565.3 45.4 568 47C570.7 48.6 573.3 49.9 576 50.4C578.7 50.9 581.3 50.3 584 50C586.7 49.6 589.3 48.7 592 48.4C594.7 48 597.3 48.1 600 48C602.7 47.9 605.3 48.3 608 47.7C610.7 47.1 613.3 46.1 616 44.4C618.7 42.7 621.3 39.9 624 37.5C626.7 35.2 629.3 32.1 632 30.4C634.7 28.6 638.7 27.5 640 27.0"/><path class="w-file" d="M0 29C1.3 29 5.3 28.3 8 29C10.7 29.7 13.3 31.8 16 33.2C18.7 34.6 21.3 36.1 24 37.2C26.7 38.4 29.3 38.7 32 40C34.7 41.3 37.3 42.8 40 44.9C42.7 46.9 45.3 50.3 48 52.2C50.7 54 53.3 56.1 56 55.8C58.7 55.5 61.3 53.1 64 50.4C66.7 47.7 69.3 42.6 72 39.6C74.7 36.6 77.3 33.7 80 32.5C82.7 31.2 85.3 32 88 32.2C90.7 32.3 93.3 33.4 96 33.3C98.7 33.1 101.3 32 104 31.3C106.7 30.7 109.3 29.3 112 29.3C114.7 29.4 117.3 30.7 120 31.4C122.7 32.2 125.3 34.3 128 33.9C130.7 33.6 133.3 32 136 29.6C138.7 27.1 141.3 21.9 144 19.2C146.7 16.4 149.3 13.3 152 13.2C154.7 13.2 157.3 15.9 160 18.9C162.7 21.8 165.3 27.5 168 31.1C170.7 34.7 173.3 38 176 40.4C178.7 42.8 181.3 43.6 184 45.4C186.7 47.2 189.3 49.2 192 51.3C194.7 53.4 197.3 56.9 200 58.1C202.7 59.2 205.3 59.8 208 58.1C210.7 56.4 213.3 51.5 216 47.9C218.7 44.3 221.3 38.6 224 36.3C226.7 34 229.3 33.5 232 34.3C234.7 35.1 237.3 39.2 240 41C242.7 42.9 245.3 45.3 248 45.4C250.7 45.5 253.3 43.4 256 41.8C258.7 40.1 261.3 37.1 264 35.5C266.7 34 269.3 33.6 272 32.4C274.7 31.3 277.3 31 280 28.8C282.7 26.5 285.3 22.4 288 18.8C290.7 15.2 293.3 9.4 296 7.3C298.7 5.2 301.3 4.3 304 6.2C306.7 8.2 309.3 14.2 312 19C314.7 23.8 317.3 31 320 35C322.7 39 325.3 41.5 328 43C330.7 44.5 333.3 43.6 336 44.1C338.7 44.7 341.3 45.3 344 46.2C346.7 47.2 349.3 49.5 352 49.9C354.7 50.3 357.3 50 360 48.5C362.7 47.1 365.3 43 368 41.1C370.7 39.2 373.3 36.7 376 37.1C378.7 37.5 381.3 40.8 384 43.7C386.7 46.5 389.3 52.2 392 54.4C394.7 56.6 397.3 57.8 400 56.8C402.7 55.7 405.3 51.3 408 48C410.7 44.7 413.3 39.9 416 36.9C418.7 33.9 421.3 32.1 424 30C426.7 28 429.3 26.7 432 24.4C434.7 22.1 437.3 18.4 440 16C442.7 13.6 445.3 10.1 448 9.8C450.7 9.5 453.3 11.3 456 14.3C458.7 17.2 461.3 23.6 464 27.6C466.7 31.6 469.3 36.4 472 38.2C474.7 40.1 477.3 39.4 480 38.8C482.7 38.2 485.3 35.4 488 34.6C490.7 33.9 493.3 33.7 496 34.2C498.7 34.7 501.3 36.9 504 37.7C506.7 38.6 509.3 39.3 512 39.5C514.7 39.6 517.3 38.4 520 38.8C522.7 39.2 525.3 39.9 528 41.9C530.7 43.8 533.3 48 536 50.6C538.7 53.3 541.3 57 544 57.6C546.7 58.3 549.3 57 552 54.8C554.7 52.5 557.3 47.4 560 44C562.7 40.6 565.3 36.6 568 34.3C570.7 32 573.3 31.2 576 30.2C578.7 29.2 581.3 29.1 584 28.3C586.7 27.4 589.3 25.9 592 25.2C594.7 24.5 597.3 23.5 600 24C602.7 24.4 605.3 26.3 608 28C610.7 29.7 613.3 32.9 616 34.3C618.7 35.7 621.3 36.5 624 36.2C626.7 35.9 629.3 33.7 632 32.5C634.7 31.3 638.7 29.6 640 29.0"/></svg>
+      </div>
+    </div>
   </figure>
 </section>
 
@@ -194,43 +168,67 @@
   </div>
 </section>
 
-<section class="wrap" id="compare">
+<section class="wrap" id="compare" aria-labelledby="compare-h">
   <p class="eyebrow">Compare</p>
-  <h2 class="title">How Echolot compares.</h2>
-  <p class="intro">Each of these does things Echolot doesn't. Codetta tags and organizes albums, Lidarr follows artists' new albums, spotDL downloads a playlist with one command. Echolot keeps your lists, song by song, and checks every file.</p>
-  <div class="table-wrap">
+  <h2 class="title" id="compare-h">How it compares.</h2>
+  <p class="intro">Each of these does things Echolot doesn't. Aurral and SoulSync also follow your playlists, and add discovery, a player and more sources. Lidarr follows artists' albums. Codetta fixes and plays the library you have. Audarr manages albums from Usenet. Echolot keeps your lists, song by song, and checks every file.</p>
+  <div class="table-wrap" role="region" aria-label="Comparison" tabindex="0">
     <table class="compare">
-      <thead><tr><th scope="col"></th><th scope="col">Echolot</th><th scope="col">spotDL</th><th scope="col">Lidarr + Soularr</th><th scope="col">Spytify</th><th scope="col">Codetta</th><th scope="col">Audarr</th></tr></thead>
+      <thead><tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Echolot</th><th scope="col"><a href="https://github.com/lklynet/aurral">Aurral</a></th><th scope="col"><a href="https://github.com/Nezreka/SoulSync">SoulSync</a></th><th scope="col"><a href="https://github.com/Lidarr/Lidarr">Lidarr</a> + <a href="https://github.com/mrusse/soularr">Soularr</a></th><th scope="col"><a href="https://github.com/gavndev/codetta">Codetta</a></th><th scope="col"><a href="https://github.com/apristel/audarr">Audarr</a></th></tr></thead>
       <tbody>
-        <tr><th scope="row">Follows your lists by itself</th><td class="yes">Spotify, SoundCloud, YouTube Music, Deezer</td><td class="some">Spotify, when you run <code>spotdl sync</code></td><td class="yes">Spotify, Last.fm, as albums</td><td class="no">Records what plays</td><td class="no">One import of a Spotify export</td><td class="some">YouTube Music likes, to browse</td></tr>
-        <tr><th scope="row">Checks the recording by its sound</th><td class="yes">Against the release's preview</td><td class="no"></td><td class="some">AcoustID when tags match poorly</td><td class="no"></td><td class="some">AcoustID to identify</td><td class="no"></td></tr>
-        <tr><th scope="row">Finds fake FLACs</th><td class="yes">Spectrum check and lossprint</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
-        <tr><th scope="row">Upgrades lossy songs to FLAC later</th><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="no">By hand</td><td class="yes"></td></tr>
-        <tr><th scope="row">Keeps songs gone from the source</th><td class="yes"></td><td class="some">Sync deletes them unless told not to</td><td class="yes"></td><td class="none">No list sync</td><td class="none">No list sync</td><td class="none">No list sync</td></tr>
-        <tr><th scope="row">Review for doubtful matches</th><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="yes"></td></tr>
-        <tr><th scope="row">Several users with their own playlists</th><td class="yes">In Navidrome</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="yes">Listener accounts</td><td class="no"></td></tr>
-        <tr><th scope="row">The artists' free downloads and prices</th><td class="yes">Bandcamp, Hypeddit, Dropbox</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="some">Bandcamp links</td><td class="no"></td></tr>
-        <tr><th scope="row">Keeps</th><td>Songs</td><td>Songs</td><td>Albums</td><td>Songs as played</td><td>Albums</td><td>Albums</td></tr>
-        <tr><th scope="row">License</th><td>AGPL-3.0</td><td>MIT</td><td>GPL-3.0</td><td>MIT</td><td>AGPL-3.0</td><td>GPL-3.0</td></tr>
+        <tr><th scope="row">Follows your lists by itself</th><td class="yes">Spotify, SoundCloud, YouTube Music, Deezer, likes included</td><td class="yes">Spotify with Liked Songs, public YouTube Music playlists, Last.fm, ListenBrainz</td><td class="yes">Spotify with Liked Songs, Tidal, Qobuz, Deezer, YouTube, ListenBrainz, Last.fm</td><td class="yes">Spotify, Last.fm, as albums</td><td class="no">One import of a Spotify data export</td><td class="no">YouTube Music likes, read when you ask</td></tr>
+        <tr><th scope="row">Gets the music from</th><td>Soulseek, YouTube, SoundCloud, the artists' free downloads</td><td>Soulseek, Usenet, torrents, Tidal, Deezer, YouTube</td><td>Soulseek, Tidal, Qobuz, Deezer, YouTube, SoundCloud, Usenet, torrents</td><td>Usenet, torrents, Soulseek</td><td>Your downloads folder, Soulseek by hand</td><td>Usenet, Soulseek, CD rips, YouTube by plugin</td></tr>
+        <tr><th scope="row">Checks the recording by its sound</th><td class="yes">Against the release's preview</td><td class="no"></td><td class="some">AcoustID, off by default</td><td class="some">AcoustID when tags match poorly</td><td class="some">AcoustID to identify</td><td class="some">Shazam lookup by hand, by plugin</td></tr>
+        <tr><th scope="row">Finds fake FLACs</th><td class="yes">Spectrum check and lossprint</td><td class="no"></td><td class="some">Spectrum check, off by default</td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
+        <tr><th scope="row">Upgrades lossy songs to FLAC later</th><td class="yes"></td><td class="some">Off by default</td><td class="some">Off by default</td><td class="yes"></td><td class="no">By hand</td><td class="yes"></td></tr>
+        <tr><th scope="row">Several users with their own playlists</th><td class="yes">In Navidrome</td><td class="yes"></td><td class="yes">Profiles</td><td class="no"></td><td class="yes">Listener accounts</td><td class="no"></td></tr>
+        <tr><th scope="row">Finds new music for you</th><td class="no"></td><td class="yes">Discovery and flows</td><td class="yes">Discovery and mixes</td><td class="some">New albums of your artists</td><td class="no">Mixes from your library</td><td class="yes">Discover</td></tr>
+        <tr><th scope="row">Plays it</th><td>Through Navidrome</td><td class="yes">Its player, Subsonic apps</td><td class="yes">Its player, Subsonic apps</td><td class="no"></td><td class="yes">Its player, Subsonic apps</td><td class="some">In the browser</td></tr>
+        <tr><th scope="row">Works with the library you have</th><td class="no">Its own folder, planned</td><td class="yes">Also read-only folders</td><td class="yes"></td><td class="yes"></td><td class="yes"></td><td class="yes"></td></tr>
+        <tr><th scope="row">Keeps</th><td>Songs</td><td>Songs, albums, artists</td><td>Songs, albums on request</td><td>Albums</td><td>Albums</td><td>Albums, songs on request</td></tr>
+        <tr><th scope="row">License</th><td>AGPL-3.0</td><td>MIT</td><td>MIT</td><td>GPL-3.0</td><td>AGPL-3.0</td><td>GPL-3.0</td></tr>
       </tbody>
     </table>
   </div>
-  <p class="fine">As of December 2026, from each project's documentation and code. <span class="key"><span class="yes">Yes</span> <span class="some">In part</span> <span class="no">No</span></span> Something out of date? <a href="https://github.com/Zweisteinium/echolot/issues">Open an issue</a>.</p>
+  <p class="fine scroll-hint" aria-hidden="true">The table scrolls sideways.</p>
+  <p class="fine compare-note"><span class="legend"><span class="yes">Yes</span> <span class="some">In part</span> <span class="no">No</span></span> As of 11 December 2026 (Echolot 0.17.1, Aurral 3.3.0, SoulSync 3.7.2, Lidarr 3.1.6 with Soularr 1.2.3, Codetta 0.19.5, Audarr 0.9.21), from each project's documentation and code. “Off by default” means you turn it on. Lidarr's plugins, such as Tubifarry, add YouTube and more sources. Something out of date? <a href="https://github.com/Zweisteinium/echolot/issues">Open an issue</a>.</p>
+  <p class="also">Also worth a look: <a href="https://github.com/wulfftech/wondarr">Wondarr</a>, the closest idea to Echolot and still young. <a href="https://github.com/winters27/octo">octo</a>, which streams the songs you don't have in front of Navidrome. <a href="https://github.com/LumePart/Explo">Explo</a>, which turns ListenBrainz's discovery into playlists.</p>
 </section>
 
-<section class="band deep" id="start">
+<section class="wrap" id="works-with" aria-labelledby="works-h">
+  <p class="eyebrow">Works with</p>
+  <h2 class="title" id="works-h">Beside the tools you already run.</h2>
+  <p class="intro">Echolot does one job: getting the songs of your lists and keeping them right. Playing them, albums and tagging your other music stay with the tools you know.</p>
+  <figure class="diagram" tabindex="0" aria-label="How Echolot works">
+    <picture>
+      <source srcset="img/how-it-works-dark.svg" media="(prefers-color-scheme: dark)">
+      <img src="img/how-it-works-light.svg" width="1064" height="360" loading="lazy" alt="Echolot reads your lists on Spotify, SoundCloud, YouTube and Deezer, gets the songs from Soulseek or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to any Subsonic app">
+    </picture>
+  </figure>
+  <ul class="tools">
+    <li class="main"><h3><a href="https://www.navidrome.org">Navidrome</a></h3><p>Echolot is built on it. Your Navidrome accounts log in to Echolot, each user's lists become their playlists, and their liked songs get hearts.</p></li>
+    <li><h3>Subsonic apps</h3><p>Symfonium, Feishin, Substreamer, Amperfy and the rest play the library through Navidrome.</p></li>
+    <li><h3>ListenBrainz, Last.fm</h3><p>Navidrome sends each user's plays, once they connect their account there.</p></li>
+    <li><h3><a href="https://lidarr.audio">Lidarr</a></h3><p>Albums in Lidarr, songs in Echolot. Give Lidarr its own folder and let Navidrome read both.</p></li>
+    <li><h3><a href="https://github.com/slskd/slskd">slskd</a></h3><p>Echolot can use it for Soulseek, so it shares what you share.</p></li>
+    <li><h3>Jellyfin, Plex</h3><p>They can read the same folder. Jellyfin shows the playlists to everyone, Plex shows none.</p></li>
+    <li><h3>Picard, beets, Mp3tag</h3><p>Keep them for your other music. Echolot names and tags the files in its own folder itself.</p></li>
+  </ul>
+</section>
+
+<section class="band" id="start" aria-labelledby="start-h">
   <div class="wrap start">
     <div>
       <p class="eyebrow">Get started</p>
-      <h2 class="title">Up and running.</h2>
+      <h2 class="title" id="start-h">Up and running.</h2>
       <p>You need Docker with Compose and room for your music. A song in FLAC takes about 30 MB, so 10,000 songs take about 300 GB. For Spotify lists, one person needs Premium to create Echolot's Spotify app.</p>
       <p>Create the first account in Navidrome at port 4533, then log in to Echolot at port 8490 with it.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/Zweisteinium/echolot#get-started">Read the guide</a>
-        <a class="button" href="{{demo:/library}}?tour=1">Take the tour first</a>
+        <a class="button" href="{{demo:/library}}?tour=1">Try it out live first</a>
       </div>
     </div>
-    <pre class="code" aria-label="Install"><code><span class="c"># the music folder and its owner go into .env</span>
+    <pre class="code" role="region" aria-label="Install" tabindex="0"><code><span class="c"># the music folder and its owner go into .env</span>
 git clone --depth 1 https://github.com/Zweisteinium/echolot.git
 cd echolot/deploy
 cp .env.example .env
@@ -240,13 +238,15 @@ docker compose up -d</code></pre>
   </div>
 </section>
 
-<section class="wrap faq" aria-labelledby="faq">
+<section class="wrap" id="faq" aria-labelledby="faq-h">
   <p class="eyebrow">Questions</p>
-  <h2 class="title" id="faq">Good to know.</h2>
-  <div class="faq-grid">
+  <h2 class="title" id="faq-h">Good to know.</h2>
+  <div class="faq">
     <details><summary>Is it legal?</summary><p>Echolot sorts, checks and de-duplicates audio files and keeps them in step with your lists. It doesn't break copy protection. What you get through the sources you connect is your responsibility. Use it for music you are entitled to, and stick to the terms of those services and the law where you live.</p></details>
     <details><summary>Does it change my lists?</summary><p>No. It only reads your lists on Spotify, SoundCloud, YouTube and Deezer.</p></details>
+    <details><summary>Does it play music?</summary><p>No. Navidrome does, in any Subsonic app. A bigger idea, not planned yet, is Echolot as the whole app, with a server and player of its own.</p></details>
     <details><summary>Does it recommend music?</summary><p>No. Keep your streaming service for finding new songs. Echolot keeps the ones you found.</p></details>
+    <details><summary>Can it use the music I have?</summary><p>Not yet. Echolot needs a folder of its own. Navidrome can read your other music beside it.</p></details>
     <details><summary>Albums?</summary><p>Echolot keeps songs, not albums. A song you have under another name is linked, not downloaded again.</p></details>
     <details><summary>Is it ready?</summary><p>It is in beta. Echolot runs every day on a library of over 15,000 songs. Expect the odd rough edge until 1.0.</p></details>
     <details><summary>How is it made?</summary><p>Echolot is built with help from AI: Claude writes much of the code. Its author designs it, reviews the changes and tests the checks against real recordings.</p></details>
@@ -255,32 +255,14 @@ docker compose up -d</code></pre>
 </main>
 
 <footer class="foot">
-  <div class="wrap foot-grid">
-    <p><a class="brand" href="./"><img src="demo/static/echolot.svg" alt="" width="22" height="22"><span>Echolot</span></a></p>
-    <p>Open source under the AGPL. Built on <a href="https://github.com/fiso64/sockseek">Sockseek</a>, <a href="https://github.com/maxdjohnson/lossprint">lossprint</a> and <a href="https://www.navidrome.org">Navidrome</a>.</p>
-    <p><a href="https://github.com/Zweisteinium/echolot">GitHub</a> · <a href="https://hub.docker.com/r/lordlayer/echolot">Docker Hub</a> · <a href="{{demo:/library}}">Demo</a></p>
+  <svg class="seabed" viewBox="0 0 1440 72" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="echo" d="M0 30C120 26 200 14 330 16S560 38 720 34S960 12 1110 14S1340 32 1440 26"/><path class="bed" d="M0 44C120 40 200 28 330 30S560 52 720 48S960 26 1110 28S1340 46 1440 40V72H0Z"/></svg>
+  <div class="foot-in">
+    <div class="wrap foot-grid">
+      <p><a class="brand" href="./"><svg class="mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor"><circle cx="16" cy="16" r="7" stroke-width="2.2"/><circle cx="16" cy="16" r="11" stroke-width="1.7" opacity="0.6"/><circle cx="16" cy="16" r="14.75" stroke-width="1.2" opacity="0.32"/></g><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Echolot</span></a></p>
+      <p>Open source under the AGPL. Built on <a href="https://github.com/fiso64/sockseek">Sockseek</a>, <a href="https://github.com/maxdjohnson/lossprint">lossprint</a> and <a href="https://www.navidrome.org">Navidrome</a>.</p>
+      <p class="foot-links"><a href="https://github.com/Zweisteinium/echolot">GitHub</a> <a href="https://hub.docker.com/r/lordlayer/echolot">Docker Hub</a> <a href="{{demo:/library}}?tour=1">Live demo</a></p>
+    </div>
   </div>
 </footer>
-<script>
-  // the tabs: one panel at a time (without this script all of them show, one under the other)
-  for (const tabs of document.querySelectorAll("[data-tabs]")) {
-    const buttons = [...tabs.querySelectorAll("[role=tab]")];
-    const pick = (b, focus) => {
-      for (const o of buttons) {
-        const on = o === b;
-        o.setAttribute("aria-selected", on);
-        o.tabIndex = on ? 0 : -1;
-        document.getElementById(o.getAttribute("aria-controls")).hidden = !on;
-      }
-      if (focus) b.focus();
-    };
-    tabs.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) pick(b); });
-    tabs.addEventListener("keydown", (e) => {
-      const i = buttons.indexOf(document.activeElement), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (i >= 0 && step) { e.preventDefault(); pick(buttons[(i + step + buttons.length) % buttons.length], true); }
-    });
-    pick(buttons[0]);
-  }
-</script>
 </body>
 </html>
