@@ -24,6 +24,7 @@
   <a href="#get-started">Get started</a> ·
   <a href="#why-echolot">Why Echolot</a> ·
   <a href="#how-echolot-compares">Compare</a> ·
+  <a href="#works-with">Works with</a> ·
   <a href="https://zweisteinium.github.io/echolot/">Website</a>
 </p>
 
@@ -37,8 +38,11 @@
 
 ## Why Echolot
 
-Most tools take the first file that looks right. Echolot would rather leave a song missing than keep a wrong
-recording or a broken file.
+Echolot does one job: it gets the songs of your lists and keeps them right. It is meant to work beside the tools
+you already run, not to replace them (see [Works with](#works-with)).
+
+Most downloaders take the first file that looks right. Echolot would rather leave a song missing than keep a
+wrong recording or a broken file.
 
 | The usual problem | What Echolot does |
 |---|---|
@@ -114,32 +118,67 @@ itself. Soulseek shows your IP address to other users. To hide it behind a VPN, 
 
 ## How Echolot compares
 
-Each of these does things Echolot doesn't. Codetta tags and organizes albums, Lidarr follows artists' new albums,
-spotDL downloads a playlist with one command. Echolot keeps your lists, song by song, and checks every file.
+Each of these does things Echolot doesn't. Aurral and SoulSync also follow your playlists, and add discovery, a
+player and more sources. Lidarr follows artists' albums. Codetta fixes and plays the library you have. Audarr
+manages albums from Usenet. Echolot keeps your lists, song by song, and checks every file.
 
-| | Echolot | [spotDL](https://github.com/spotDL/spotify-downloader) | [Lidarr](https://github.com/Lidarr/Lidarr) + [Soularr](https://github.com/mrusse/soularr) | [Spytify](https://github.com/spytify/spytify) | [Codetta](https://github.com/gavndev/codetta) | [Audarr](https://github.com/apristel/audarr) |
+| | Echolot | [Aurral](https://github.com/lklynet/aurral) | [SoulSync](https://github.com/Nezreka/SoulSync) | [Lidarr](https://github.com/Lidarr/Lidarr) + [Soularr](https://github.com/mrusse/soularr) | [Codetta](https://github.com/gavndev/codetta) | [Audarr](https://github.com/apristel/audarr) |
 |---|---|---|---|---|---|---|
-| Follows your lists by itself | ✓ Spotify, SoundCloud, YouTube Music, Deezer | ◐ Spotify, when you run `spotdl sync` | ✓ Spotify, Last.fm, as albums | – records what plays | – one import of a Spotify export | ◐ YouTube Music likes, to browse |
-| Checks the recording by its sound | ✓ against the release's preview | – | ◐ AcoustID when tags match poorly | – | ◐ AcoustID to identify | – |
-| Finds fake FLACs | ✓ spectrum check and lossprint | – | – | – | – | – |
-| Upgrades lossy songs to FLAC later | ✓ | – | ✓ | – | – by hand | ✓ |
-| Keeps songs gone from the source | ✓ | ◐ sync deletes them unless told not to | ✓ | no list sync | no list sync | no list sync |
-| Review for doubtful matches | ✓ | – | ✓ | – | ✓ | ✓ |
-| Several users with their own playlists | ✓ in Navidrome | – | – | – | ✓ listener accounts | – |
-| The artists' free downloads and prices | ✓ Bandcamp, Hypeddit, Dropbox | – | – | – | ◐ Bandcamp links | – |
-| Keeps | songs | songs | albums | songs as played | albums | albums |
-| License | AGPL-3.0 | MIT | GPL-3.0 | MIT | AGPL-3.0 | GPL-3.0 |
+| Follows your lists by itself | ✓ Spotify, SoundCloud, YouTube Music, Deezer, likes included | ✓ Spotify with Liked Songs, public YouTube Music playlists, Last.fm, ListenBrainz | ✓ Spotify with Liked Songs, Tidal, Qobuz, Deezer, YouTube, ListenBrainz, Last.fm | ✓ Spotify, Last.fm, as albums | – one import of a Spotify data export | – YouTube Music likes, read when you ask |
+| Gets the music from | Soulseek, YouTube, SoundCloud, the artists' free downloads | Soulseek, Usenet, torrents, Tidal, Deezer, YouTube | Soulseek, Tidal, Qobuz, Deezer, YouTube, SoundCloud, Usenet, torrents | Usenet, torrents, Soulseek | your downloads folder, Soulseek by hand | Usenet, Soulseek, CD rips, YouTube by plugin |
+| Checks the recording by its sound | ✓ against the release's preview | – | ◐ AcoustID, off by default | ◐ AcoustID when tags match poorly | ◐ AcoustID to identify | ◐ Shazam lookup by hand, by plugin |
+| Finds fake FLACs | ✓ spectrum check and lossprint | – | ◐ spectrum check, off by default | – | – | – |
+| Upgrades lossy songs to FLAC later | ✓ | ◐ off by default | ◐ off by default | ✓ | – by hand | ✓ |
+| Several users with their own playlists | ✓ in Navidrome | ✓ | ✓ profiles | – | ✓ listener accounts | – |
+| Finds new music for you | – | ✓ discovery and flows | ✓ discovery and mixes | ◐ new albums of your artists | – mixes from your library | ✓ Discover |
+| Plays it | through Navidrome | ✓ its player, Subsonic apps | ✓ its player, Subsonic apps | – | ✓ its player, Subsonic apps | ◐ in the browser |
+| Works with the library you have | – its own folder (planned) | ✓ also read-only folders | ✓ | ✓ | ✓ | ✓ |
+| Keeps | songs | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
+| License | AGPL-3.0 | MIT | MIT | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
 
-As of December 2026 (spotDL 4.6.0, Lidarr 3.1.6 with Soularr 1.2.3, Spytify 2.0.2, Codetta 0.19.4, Audarr
-0.9.19), from each project's documentation and code. Lidarr's nightly plugins add more sources. Something out of
-date? [Open an issue](https://github.com/Zweisteinium/echolot/issues).
+As of 11 December 2026 (Echolot 0.17.1, Aurral 3.3.0, SoulSync 3.7.2, Lidarr 3.1.6 with Soularr 1.2.3, Codetta
+0.19.5, Audarr 0.9.21), from each project's documentation and code. "Off by default" means you turn it on.
+Lidarr's plugins, such as Tubifarry, add YouTube and more sources. Something out of date?
+[Open an issue](https://github.com/Zweisteinium/echolot/issues).
+
+Also worth a look:
+
+- [Wondarr](https://github.com/wulfftech/wondarr) is the closest idea to Echolot: single songs from your lists, checked
+  by AcoustID, upgraded later. It is young.
+- [octo](https://github.com/winters27/octo) sits in front of Navidrome. It streams songs you don't have and keeps
+  the ones you heart or play.
+- [Explo](https://github.com/LumePart/Explo) turns ListenBrainz's discovery into playlists. It pairs well with
+  Echolot, which doesn't recommend music.
 
 ## What it doesn't do
 
 - It doesn't recommend music. Keep your streaming service for finding new songs. Echolot keeps the ones you found.
+- It doesn't play music. Navidrome does, in any Subsonic app.
 - It never changes your lists on Spotify, SoundCloud, YouTube or Deezer. It only reads them.
 - It keeps songs, not albums.
 - It doesn't break copy protection.
+
+## Works with
+
+Echolot keeps the songs of your lists. Everything around that, playing, albums, tagging your other music, stays
+with the tools you already run.
+
+| | |
+|---|---|
+| [Navidrome](https://www.navidrome.org) | Echolot is built on it. Your Navidrome accounts log in to Echolot, each user's lists become their playlists, and their liked songs get hearts. Navidrome only reads the music folder. |
+| Subsonic apps | Symfonium, Feishin, Substreamer, Amperfy and the rest play the library through Navidrome, each user with their own playlists and hearts. |
+| ListenBrainz, Last.fm | Navidrome sends each user's plays, once they connect their account there. |
+| [Lidarr](https://lidarr.audio) | Albums in Lidarr, songs in Echolot. Give Lidarr its own root folder and let Navidrome read both. A song you have in both shows twice. |
+| [slskd](https://github.com/slskd/slskd) | Echolot can use it for Soulseek, so it shares what you share. Beside Echolot's own Soulseek client, it needs another Soulseek name. |
+| Jellyfin, Plex | They can read the same folder. Jellyfin shows the playlists to everyone, Plex shows none. Neither gets the hearts. |
+| Picard, beets, Mp3tag | Use them on your other music. Echolot names, tags and replaces the files in its folder itself, and finds each song by its file name. A file renamed or moved there counts as missing and is downloaded again, and tags edited there don't last. To fix a song, use the Review page or upload a better file. |
+
+Echolot needs a folder of its own, and Navidrome for its logins.
+
+## Where it's going
+
+For now Echolot does one job: getting and curating your library, and doing it really well. A bigger idea, not
+planned yet, is Echolot as the whole app: its own Subsonic server and player that also recommends music.
 
 ## Roadmap
 
@@ -253,18 +292,6 @@ the Spotify login comes back to Echolot by itself. Over plain http you paste one
 page shows where.
 </details>
 
-<details>
-<summary><b>Next to other services</b></summary>
-
-| Service | Works next to Echolot if |
-|---|---|
-| slskd | it doesn't use the same Soulseek name as the daemon at the same time. Or let Echolot use slskd. |
-| Lidarr, Soularr | they have their own root folder, never Echolot's `tracks/`. |
-| beets | it stays out of Echolot's folder. It renames and retags, and Echolot finds songs by their names. |
-| Jellyfin | you're fine with its playlists being shared. It imports the `.m3u` files for everyone with access. |
-| Plex | you don't need the playlists. It reads `tracks/` but not `.m3u` files. |
-| Subsonic apps | always, through Navidrome, each user with their own playlists. |
-</details>
 
 ## How it works
 
