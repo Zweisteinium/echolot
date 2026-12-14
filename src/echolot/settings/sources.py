@@ -1,5 +1,6 @@
 """The lists each user follows (sources table): Spotify playlists and likes, SoundCloud sets and likes, YouTube
-playlists and Liked Music, public Deezer playlists (a Deezer profile's Loved Tracks is one too). Every change
+playlists and Liked Music, public Deezer playlists (a Deezer profile's Loved Tracks is one too), and artists
+(library/artists: all their songs, by their Deezer page; no playlist unless asked). Every change
 passes the config import's checks (check). Each list has a stable key and name (derive) that its state and
 playlist file are named after. A list two users follow is fetched once (lists table), with per-user options;
 Spotify and YouTube likes are per user (spotify:likes:<user id>, youtube:likes:<user id>), SoundCloud likes per
@@ -19,6 +20,7 @@ from typing import Any
 import yaml
 
 from echolot import db
+from echolot.library import artists
 from echolot.library.catalog import LOCAL
 from echolot.services import deezer as deezer_api
 from echolot.services import spotify as spotify_api
@@ -27,7 +29,7 @@ from echolot.settings import options
 
 SERVICES = ("spotify", "soundcloud", "youtube", "deezer")
 PLAYLISTS_ONLY = ("deezer",)  # services without likes of their own
-TOP_LEVEL = {*SERVICES, "removed_playlists"}  # removed_playlists: of old files, ignored
+TOP_LEVEL = {*SERVICES, "artists", "removed_playlists"}  # removed_playlists: of old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
 LIKES = {"Spotify Liked Songs", "SoundCloud Likes", "YouTube Likes"}  # the likes lists' names
 WISHED = "discover"  # a user's hearts in a player on songs the library lacked (web/subsonic): Echolot's own
@@ -43,7 +45,7 @@ def slug(name: str) -> str:
 @dataclass(frozen=True)
 class Source:
     key: str  # spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:likes:<user id>,
-    # youtube:playlist:<id>, deezer:playlist:<id>
+    # youtube:playlist:<id>, deezer:playlist:<id>, artist:deezer:<id>
     name: str  # its playlist file is named after this
     service: str
     url: str
@@ -134,6 +136,10 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
         pid = deezer_api.playlist_id(e["url"]) or slug(e["url"])
         url, shown = f"https://www.deezer.com/playlist/{pid}", e.get("playlist", True) is not False
         out.append(Source(f"deezer:playlist:{pid}", f"deezer-{pid}", "deezer", url, e.get("title"), shown))
+    for e in _entries(config.get("artists")):
+        aid = deezer_api.artist_id(e["url"]) or slug(e["url"])
+        url, shown = deezer_api.artist_url(aid), e.get("playlist") is True
+        out.append(Source(artists.key_of(aid), f"artist-{aid}", artists.SERVICE, url, e.get("title"), shown))
     return [dataclasses.replace(x, user_id=user_id) for x in out]
 
 
@@ -177,6 +183,8 @@ def parse_url(url: str) -> tuple[str, str]:
     if parsed.hostname in ("deezer.com", "www.deezer.com"):
         if pid := deezer_api.playlist_id(url):
             return "deezer", f"https://www.deezer.com/playlist/{pid}"
+        if aid := deezer_api.artist_id(url):
+            return artists.SERVICE, deezer_api.artist_url(aid)
         raise ConfigError("Paste a Deezer playlist link. Your Loved Tracks are under Playlists, Deezer.")
     if parsed.hostname in deezer_api.SHORT_HOSTS:
         raise ConfigError("Short Deezer links can't be read here. Open it and copy the full address.")
@@ -198,7 +206,7 @@ def check(data: Any) -> list[Source]:
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise ConfigError("The file must be a mapping (spotify:, soundcloud:, youtube:, deezer:).")
+        raise ConfigError("The file must be a mapping (spotify:, soundcloud:, youtube:, deezer:, artists:).")
     problems += [f"Unknown setting '{k}'." for k in data if k not in TOP_LEVEL]
     if not isinstance(data.get("removed_playlists", True), bool):
         problems.append("removed_playlists must be true or false.")
@@ -243,6 +251,7 @@ def check(data: Any) -> list[Source]:
                     problems.append(f"{where}: {url} is not a {service} URL.")
             except ConfigError as err:
                 problems.append(f"{where}: {err}")
+    problems += _check_artists(data.get("artists"))
     if problems:
         raise ConfigError(" ".join(problems))
     lists = derive(data)
@@ -251,6 +260,26 @@ def check(data: Any) -> list[Source]:
     if dupes:
         raise ConfigError("Listed twice: " + ", ".join(dupes))
     return lists
+
+
+def _check_artists(entries: Any) -> list[str]:
+    """The problems of the artists: section (Deezer artist links, each with title and playlist options)."""
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        return ["artists must be a list."]
+    problems = []
+    for n, e in enumerate(entries, 1):
+        where, url = f"artists #{n}", e.get("url") if isinstance(e, dict) else e
+        if isinstance(e, dict):
+            problems += [f"{where}: unknown option '{k}'." for k in e if k not in ENTRY_KEYS]
+            if "playlist" in e and not isinstance(e["playlist"], bool):
+                problems.append(f"{where}: playlist must be true or false.")
+            if "title" in e and not isinstance(e["title"], str):
+                problems.append(f"{where}: title must be text.")
+        if not isinstance(url, str) or not deezer_api.artist_id(url):
+            problems.append(f"{where}: needs an artist's Deezer link (https://www.deezer.com/artist/<id>).")
+    return problems
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -352,12 +381,18 @@ def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:
     for r in rows:
         if r["likes"]:
             sections[r["service"]]["likes"] = (_options(r) or True) if r["enabled"] else False
+    followed = []
     for r in rows:
-        if not r["likes"]:
+        if r["service"] == artists.SERVICE:  # (no playlist unless asked)
+            o = {"title": r["title"]} if r["title"] else {}
+            o |= {"playlist": True} if r["playlist"] else {}
+            followed.append({"url": r["url"], **o} if o else r["url"])
+        elif not r["likes"]:
             o = _options(r)
             entry = {"url": r["url"], **o} if o else r["url"]
             sections[r["service"]].setdefault("playlists", []).append(entry)
-    return {name: s for name, s in sections.items() if s}
+    out: dict[str, Any] = {name: s for name, s in sections.items() if s}
+    return out | ({"artists": followed} if followed else {})
 
 
 class _Dumper(yaml.SafeDumper):
@@ -417,6 +452,8 @@ def _next_position(con: sqlite3.Connection, user_id: int | None) -> int:
 
 def list_key(service: str, url: str) -> str:
     """The key of a list by its link (parse_url's service and canonical link)."""
+    if service == artists.SERVICE:
+        return derive({"artists": [url]})[0].key
     return derive({service: {"playlists": [url]}})[0].key
 
 
@@ -455,6 +492,10 @@ def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | N
             _, canonical = parse_url(e["url"])
             playlist = int(e.get("playlist", True) is not False)
             rows.append((list_key(service, canonical), service, 0, canonical, e.get("title") or None, playlist, 1))
+    for e in _entries(data.get("artists")):
+        aid, playlist = deezer_api.artist_id(e["url"]) or "", int(e.get("playlist") is True)
+        url, title = deezer_api.artist_url(aid), e.get("title") or None
+        rows.append((artists.key_of(aid), artists.SERVICE, 0, url, title, playlist, 1))
     con.execute("DELETE FROM sources WHERE user_id IS ? AND service NOT IN (?, ?)", (user_id, *OWN))
     for n, row in enumerate(rows):
         _insert(con, user_id, row, n)
@@ -475,7 +516,7 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
     service, canonical = parse_url(url)
     key = list_key(service, canonical)
     if con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
-        raise ConfigError("You sync that list already.")
+        raise ConfigError("You follow that artist already." if service == "artist" else "You sync that list already.")
     row = (key, service, 0, canonical, title.strip() or None, int(playlist), 1)
     _change(con, user_id, lambda: _insert(con, user_id, row, _next_position(con, user_id)))
     return key

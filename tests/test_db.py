@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V58 = "DROP TABLE apple_refs; "  # schema 58
+V59 = "DROP TABLE artist_releases; DROP TABLE artist_suggestions; "  # schema 59
+V58 = V59 + "DROP TABLE apple_refs; "  # schema 58
 V57 = V58  # schema 57 (58 changed data only)
 V56 = V57 + "DROP TABLE short_links; "  # schema 56
 V55 = V56 + "ALTER TABLE recordings DROP COLUMN everyone; "  # schema 55
@@ -278,7 +279,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V58} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V59} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -307,12 +308,28 @@ def test_isrcs_asked_as_written_are_asked_again(tmp_path: Path) -> None:
     for isrc in ("USUM71703861", "US-UM7-17-03862", "usum71703863"):
         con.execute("INSERT INTO refs (isrc, checked) VALUES (?, 1)", (isrc,))
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V58} PRAGMA user_version = 58;")
     con.close()
     db.init(path)
     con = db.connect(path)
     assert [r[0] for r in con.execute("SELECT isrc FROM refs")] == ["USUM71703861"]
     assert {"isrc", "url", "preview", "duration", "fingerprint", "checked"} == columns(con, "apple_refs")
+    con.close()
+
+
+def test_followed_artists_get_their_tables(tmp_path: Path) -> None:
+    """Schema 60: the followed artists' releases and the artists a user follows on Spotify (library/artists)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert {"artist", "release", "title", "kind", "released", "songs"} == columns(con, "artist_releases")
+    assert {"user_id", "spotify_id", "name", "picture", "deezer_id", "choice", "seen"} == columns(
+        con, "artist_suggestions"
+    )
     con.close()
 
 

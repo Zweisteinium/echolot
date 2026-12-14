@@ -17,7 +17,8 @@
       {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" title="Record this list's songs with Mitschnitt">{{ icon('record', 14) }} Record</button>{% endif %}
       {% if has_rule %}<button type="button" data-open="rule-dialog" title="Which of its songs come into the library">Which songs</button>{% endif %}
       {% if have %}<button type="button" data-export-open title="Download the list's songs as a zip">{{ icon('download', 14) }} Download</button>{% endif %}
-      {% if not local %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(lst.service, 14) }} Open on {{ lst.service|source }} ↗</a>{% endif %}
+      {% set at = 'deezer' if lst.service == 'artist' else lst.service %}
+      {% if not local %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(at, 14) }} Open on {{ at|source }} ↗</a>{% endif %}
     </div>
 </div>
 <section class="card">
@@ -171,6 +172,15 @@
 <dialog id="rule-dialog" class="modal box" data-light aria-labelledby="rule-title">
   <form method="post" action="/held/rule">{{ csrf_input }}<input type="hidden" name="key" value="{{ lst.key }}">
     <h2 id="rule-title">Which songs come in</h2>
+    {% if lst.service == 'artist' %}
+    <div class="choices">
+      <label class="check"><input type="radio" name="takes" value="own"{% if r.takes == 'own' %} checked{% endif %}> <span>Their own songs <span class="muted">· recommended</span>
+        <span class="hint">One of each song: the original, else an edit such as the radio edit.</span></span></label>
+      <label class="check"><input type="radio" name="takes" value="all"{% if r.takes == 'all' %} checked{% endif %}> <span>All their songs
+        <span class="hint">Remixes, edits and live versions too.</span></span></label>
+    </div>
+    <p class="muted small">Everyone who follows {{ lst.title }} shares this choice. A song you take or leave out stays as you chose.</p>
+    {% else %}
     {% set sc = lst.service == 'soundcloud' %}
     <div class="choices">
       <label class="check"><input type="radio" name="takes" value="songs"{% if r.takes == 'songs' %} checked{% endif %}> <span>Songs, and ask me about the rest{% if default_rule.takes == 'songs' %} <span class="muted">· recommended</span>{% endif %}
@@ -183,6 +193,7 @@
     <label for="rule-longest">Longest song, in minutes<span class="hint">Longer uploads count as sets or mixes. Releases come in at any length. Empty means no limit.</span></label>
     <input type="number" id="rule-longest" name="longest" min="1" max="600" value="{{ r.longest if r.longest is not none }}" placeholder="No limit" class="short-input">
     {% if lst.key.startswith('youtube:likes') %}<p class="muted small">YouTube Music also lists the music videos you liked on YouTube. To list only what you liked in YouTube Music, turn off “Show your liked music from YouTube” in its settings.</p>{% endif %}
+    {% endif %}
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
   </form>
 </dialog>

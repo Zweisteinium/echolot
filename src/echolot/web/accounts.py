@@ -18,6 +18,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
+from echolot.jobs import lists
 from echolot.services import deezer, slskd, soulseek, soundcloud, spotify, youtube
 from echolot.settings import options, sources
 from echolot.settings.vault import VaultError
@@ -264,6 +265,8 @@ def _finish_login(request: Request, con: sqlite3.Connection, query: dict[str, li
         return back(SPOTIFY_ACCOUNT, error=str(e))
     with con:
         db.set_meta(con, f"{STATE}:{uid}", "")
+        db.set_meta(con, f"{lists.FOLLOWS}{uid}", "")  # (the artists the user follows there: read now)
+    request.app.state.worker.trigger("artists")
     return back("/playlists#spotify", ok="Spotify connected.")
 
 

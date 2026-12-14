@@ -6,6 +6,8 @@ wins on any list and outlasts the song leaving it.
 A song: a release (Deezer or Spotify has it) at any length; up to the rule's longest length, on YouTube an official
 video, an upload whose title names a version (a remix, a bootleg, live, ...) or an "Artist - Title" upload by an
 artist the library has, on SoundCloud any upload. The lists' jobs judge each upload once (song_uploads, `judge`).
+
+A followed artist's list takes their own songs or all their recordings (library/artists.whys).
 """
 
 import datetime
@@ -17,6 +19,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from echolot.library import artists as followed
 from echolot.library import catalog, rules
 from echolot.services import catalogs
 
@@ -49,12 +52,19 @@ def likes(key: str) -> bool:
 
 
 def sorted_by_rule(key: str) -> bool:
-    """A list whose rule can be set: of uploads."""
-    return key.split(":", 1)[0] in UPLOADS
+    """A list whose rule can be set: of uploads, or a followed artist's."""
+    return key.split(":", 1)[0] in UPLOADS or followed.artist_of(key) is not None
+
+
+def rules_of(key: str) -> tuple[str, ...]:
+    """The rules a list may have (list_rules.takes)."""
+    return followed.TAKES if followed.artist_of(key) is not None else TAKES
 
 
 def default(key: str) -> Rule:
-    """Likes ask about what seems no song; a playlist someone made takes everything."""
+    """Likes ask about what seems no song; a playlist someone made takes everything; an artist their own songs."""
+    if followed.artist_of(key) is not None:
+        return Rule(followed.DEFAULT, None)
     return Rule("songs", LONGEST) if likes(key) and sorted_by_rule(key) else Rule("all", None)
 
 
@@ -92,6 +102,8 @@ def split(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str | Non
     rule = rule_of(con, key)
     choices = dict(con.execute("SELECT song_key, choice FROM list_choices WHERE list_key = ?", (key,)).fetchall())
     facts = {r["key"]: r for r in con.execute(FACTS, (json.dumps(songs),))}
+    if followed.artist_of(key) is not None:
+        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs])
     return [place(rule, facts[k]["service"], facts[k]["upload"], facts[k]["length"], choices.get(k)) for k in songs]
 
 

@@ -1,10 +1,12 @@
 """Deezer's public API (api.deezer.com), without an account or app: a profile's public playlists (its Loved
-Tracks among them) and a playlist's songs with their ISRC. Deezer takes no new apps (since 2025), so a list
-to sync must be public; a private one answers like a deleted one. Deezer allows about 50 requests per 5 s per
-address: an answer of too many requests waits and asks again."""
+Tracks among them) and a playlist's songs with their ISRC; artists, their releases and a release's songs (the
+followed artists, library/artists). Deezer takes no new apps (since 2025), so a list to sync must be public; a
+private one answers like a deleted one. Deezer allows about 50 requests per 5 s per address: requests keep GAP
+apart, and an answer of too many requests waits and asks again."""
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -17,7 +19,10 @@ HEADERS = {"User-Agent": "Echolot (self-hosted music library)"}
 QUOTA, NO_DATA = 4, 800  # Deezer's error codes: too many requests; no such item (also a private one)
 WAIT = 5  # s before asking again after too many requests
 SHORT_HOSTS = ("link.deezer.com", "deezer.page.link")  # the app's share links, which lead to the full one
-LINK = re.compile(r"(?:www\.)?deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|profile)/(\d+)")
+LINK = re.compile(r"(?:www\.)?deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|profile|artist)/(\d+)")
+GAP = 0.11  # s between two requests: a followed artist's first read asks hundreds (one per release)
+_paced = threading.Lock()
+_last = 0.0  # time.monotonic() of the last request
 
 
 class DeezerError(Exception):
@@ -32,6 +37,11 @@ def _link(url: str, kind: str) -> str | None:
 def playlist_id(url: str) -> str | None:
     """The id of a deezer.com/[en/]playlist/<id> link."""
     return _link(url, "playlist")
+
+
+def artist_id(url: str) -> str | None:
+    """The id of a deezer.com/[en/]artist/<id> link."""
+    return _link(url, "artist")
 
 
 def profile_id(url: str) -> str | None:
@@ -51,8 +61,18 @@ def full_link(url: str) -> str:
         raise DeezerError(f"The share link did not open ({e}).") from e
 
 
+def _pace() -> None:
+    """Wait until GAP has passed since the last request (of any thread)."""
+    global _last
+    with _paced:
+        if (wait := _last + GAP - time.monotonic()) > 0:
+            time.sleep(wait)
+        _last = time.monotonic()
+
+
 def _get(url: str) -> dict[str, Any]:
     for attempt in range(3):
+        _pace()
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=30) as r:
                 data = json.load(r)
@@ -71,7 +91,7 @@ def _get(url: str) -> dict[str, Any]:
 
 
 def _pages(path: str) -> Iterator[dict[str, Any]]:
-    url: str | None = f"{API}{path}?limit={PAGE}"
+    url: str | None = f"{API}{path}{'&' if '?' in path else '?'}limit={PAGE}"
     while url:
         page = _get(url)
         yield from page.get("data") or []
@@ -138,4 +158,61 @@ def tracks(pid: str) -> list[dict[str, Any]]:
                 "url": t.get("link") or f"https://www.deezer.com/track/{t['id']}",
             }
         )
+    return out
+
+
+def _artist(a: dict[str, Any]) -> dict[str, Any]:
+    aid = str(a["id"])
+    out = {"id": aid, "name": a.get("name") or aid, "picture": a.get("picture_medium") or a.get("picture") or None}
+    return out | {"fans": a.get("nb_fan") or 0, "releases": a.get("nb_album") or 0, "url": artist_url(aid)}
+
+
+def artist_url(aid: str) -> str:
+    return f"https://www.deezer.com/artist/{aid}"
+
+
+def artist(aid: str) -> dict[str, Any]:
+    """An artist: id, name, picture, fans, releases (how many Deezer lists), url."""
+    return _artist(_get(f"{API}/artist/{aid}"))
+
+
+def search_artists(query: str, limit: int = 10) -> list[dict[str, Any]]:
+    """The artists a search finds, the best first (as artist gives them)."""
+    return [_artist(a) for a in _get(f"{API}/search/artist?limit={limit}&q={urllib.parse.quote(query)}")["data"]]
+
+
+def _release(a: dict[str, Any]) -> dict[str, Any]:
+    kind = a.get("record_type") or "album"
+    return {"id": str(a["id"]), "title": a.get("title") or "", "kind": kind, "released": a.get("release_date") or None}
+
+
+def releases(aid: str, name: str) -> list[dict[str, Any]]:
+    """An artist's releases as a main artist, the newest first: id, title, kind (album, ep, single, compile),
+    released (YYYY-MM-DD; None for one only the search found). Deezer lists a few hundred at most (Armin van
+    Buuren: 424, back to 2015, 2026-12): the album search by the artist's name finds older ones."""
+    found = {r["id"]: r for r in map(_release, _pages(f"/artist/{aid}/albums"))}
+    query = urllib.parse.quote(f'artist:"{name}"')
+    for a in _pages(f"/search/album?q={query}"):
+        if str((a.get("artist") or {}).get("id")) == aid and str(a["id"]) not in found:
+            found[str(a["id"])] = _release(a) | {"released": None}
+    return list(found.values())
+
+
+def release(rid: str) -> dict[str, Any]:
+    """A release's facts, as releases gives them."""
+    return _release(_get(f"{API}/album/{rid}"))
+
+
+def release_songs(rid: str) -> list[dict[str, Any]]:
+    """A release's songs in order: id, title (with its version: "Levels (Radio Edit)"), artist (its main
+    artist's name) and artist_id, length (s), isrc, position, disc, readable (it plays on Deezer)."""
+    out = []
+    for t in _pages(f"/album/{rid}/tracks"):
+        title, version = t.get("title") or "", " ".join((t.get("title_version") or "").split())
+        if version and version.casefold() not in title.casefold():
+            title = f"{title} {version}"
+        by = t.get("artist") or {}
+        song = {"id": str(t["id"]), "title": title, "artist": by.get("name") or "", "artist_id": str(by.get("id", ""))}
+        song |= {"length": t.get("duration") or 0, "isrc": t.get("isrc") or None, "position": t.get("track_position")}
+        out.append(song | {"disc": t.get("disk_number"), "readable": t.get("readable", True) is not False})
     return out

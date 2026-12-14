@@ -7,13 +7,13 @@
 {% set can_upload = user.can('upload') %}
 {% set SERVICES = (('spotify', 'Spotify', 'your playlists and likes'), ('soundcloud', 'SoundCloud', 'your likes and sets'), ('youtube', 'YouTube Music', 'your playlists and likes'), ('deezer', 'Deezer', 'your public playlists and likes')) %}
 <div class="page-head">
-  <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ lists|length|num }}</span></h1>
-    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing.{% endcall %}</div>
+  <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ count|num }}</span></h1>
+    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing. Artists you follow are at the end.{% endcall %}</div>
   <div class="actions">
     {% if can_upload %}{{ add_music(record, user.everyone) }}{% endif %}
   </div>
 </div>
-{{ sprite(['playlist', 'check', 'add']) }}
+{{ sprite(['playlist', 'check', 'add', 'close']) }}
 {# the field finds a list by its name, or syncs the link pasted into it (without script: always syncs) #}
 <form method="post" action="/sources/add" class="pl-tools" id="follow" autocomplete="off">{{ csrf_input }}
   <div class="omni">{{ icon('search', 18) }}<input type="search" name="url" required value="{{ request.query_params.get('url', '') }}" placeholder="Find a list, or paste a link to sync one" aria-label="Find a list, or a link to sync" enterkeyhint="search"{% if request.query_params.get('url') %} aria-invalid="true" autofocus{% endif %}>
@@ -27,6 +27,7 @@
   <nav class="pl-jump" aria-label="Jump to">
     {% for service, label, _ in SERVICES %}<a href="#{{ service }}">{{ icon(service, 15) }} {{ label }} <span class="n"></span></a>{% endfor %}
     <a href="#link">{{ icon('link', 15) }} By link <span class="n"></span></a>
+    <a href="#artists">{{ icon('artist', 15) }} Artists <span class="n"></span></a>
   </nav>
 </form>
 
@@ -53,6 +54,11 @@
 <section class="pl-section" id="link">
   <header class="pl-head"><h2>{{ icon('link', 20) }} By link</h2><span class="end"><span class="pill" data-followed></span></span></header>
   <div hx-get="/sources/other" hx-trigger="load" hx-swap="outerHTML">{{ loading(2) }}</div>
+</section>
+
+<section class="pl-section" id="artists" data-noun="artist">
+  <header class="pl-head"><h2>{{ icon('artist', 20) }} Artists</h2><span class="end"><span class="pill" data-followed data-word="followed"></span></span></header>
+  <div hx-get="/sources/artists" hx-trigger="load" hx-swap="outerHTML">{{ loading(2) }}</div>
 </section>
 
 {% for service, label, _ in SERVICES %}
@@ -97,13 +103,14 @@
         }
         for (const el of $$(".kind-filter [data-n]", section)) el.textContent = kinds[el.dataset.n] || 0;
         const pill = $("[data-followed]", section);
-        if (pill && n.all) pill.textContent = `${n.on} of ${n.all} synced`;
+        if (pill && n.all) pill.textContent = pill.dataset.word ? `${n.on} ${pill.dataset.word}` : `${n.on} of ${n.all} synced`;
         if (pill) pill.hidden = !pill.textContent;
         $(`.pl-jump a[href="#${section.id}"] .n`).textContent = $(".pl-grid:not(.skeleton)", section) ? n.shown : "";
         let empty = $(".pl-empty", section);
         if (!empty && n.all) { empty = document.createElement("p"); empty.className = "pl-empty"; $(".pl-grid", section).after(empty); }
         if (empty) {
-          empty.textContent = words ? `No list here matches “${field.value.trim()}”.` : "No list here fits the filter.";
+          const noun = section.dataset.noun || "list";
+          empty.textContent = words ? `No ${noun} here matches “${field.value.trim()}”.` : `No ${noun} here fits the filter.`;
           empty.hidden = n.shown > 0;
         }
       }
@@ -201,7 +208,7 @@
         const total = $("#followed-count");
         const change = elt.classList.contains("on") - was.get(elt.id);
         was.delete(elt.id);
-        total.textContent = (parseInt(total.textContent.replace(/\D/g, "")) || 0) + change;
+        if (!elt.closest("#artists")) total.textContent = (parseInt(total.textContent.replace(/\D/g, "")) || 0) + change;
       }
       if (elt.closest(".pl-section, .kind-filter") || elt.matches("[id^=kinds-]")) refresh();
       if (pinned && elt.matches(".pl-grid")) jump(pinned, "auto");  // (lists above it arrived later)

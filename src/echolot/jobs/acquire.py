@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from echolot.library import artists as followed
 from echolot.library import audio, catalog, filing, identity, origin, recordings, review, rules, tagging
 from echolot.library.filing import Want
 from echolot.services import slskd, soulseek, spotify, ytdlp
@@ -50,6 +51,7 @@ TRANSFER_SECONDS = 45 * 60  # a download's limit
 SLOW_AFTER = 120  # s a download moves before its speed tells whether it ends in TRANSFER_SECONDS
 POLL_SECONDS = 2
 REFILL_SECONDS = 15  # a run of new songs takes the songs that came meanwhile this often (and as a song ends)
+ARTIST_BATCH = 50  # songs only followed artists have, per run of new songs: the lists' new songs never wait long
 EDIT_REVIEW = "another edit, in review"  # a YouTube song's download, probably a library song's other edit
 FOUND = {"new", "upgrade", "duplicate", "linked", EDIT_REVIEW}  # linked: the library had it under other names
 RULED_OUT = {"duplicate", "wrong-song", "mismatch"}  # by the file's content (not a failed or damaged transfer)
@@ -382,12 +384,12 @@ SEARCHED = "s.service IN ('spotify', 'youtube', 'deezer', 'discover')"  # the so
 
 
 def _missing(con: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Searched songs not in the library, greyed-out ones first (most at risk); one per recording
-    (recordings.twins)."""
+    """Searched songs not in the library: the lists' first, then those only followed artists have (artist_only),
+    greyed-out ones first (most at risk); one per recording (recordings.twins)."""
     rows = con.execute(
-        "SELECT s.*, coalesce(a.tries, 0) AS tries, coalesce(a.last_try, 0) AS last_try FROM wanted s "
-        f"LEFT JOIN attempts a ON a.song_key = s.key WHERE {SEARCHED} AND s.file IS NULL "
-        "ORDER BY s.unavailable IS NULL, s.artist, s.title"
+        "SELECT s.*, coalesce(a.tries, 0) AS tries, coalesce(a.last_try, 0) AS last_try, "
+        f"{followed.only_artists()} AS artist_only FROM wanted s LEFT JOIN attempts a ON a.song_key = s.key "
+        f"WHERE {SEARCHED} AND s.file IS NULL ORDER BY artist_only, s.unavailable IS NULL, s.artist, s.title"
     ).fetchall()
     twins = recordings.twins(rows)
     return [r for r in rows if r["key"] not in twins]
@@ -429,9 +431,11 @@ def unsearched(con: sqlite3.Connection) -> set[str]:
 
 def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = False) -> str:
     """Search and download songs, several at a time, each song's attempt counted as it ends. `new` (New songs
-    search): songs that come meanwhile join while it runs (a slow download holds up only its own place), and
-    a miss starts the fallback at once."""
-    songs = run.todo(songs)
+    search): songs that come meanwhile join while it runs (a slow download holds up only its own place), the
+    lists' songs before those only followed artists have (ARTIST_BATCH of them a run), and a miss starts the
+    fallback at once."""
+    room = [ARTIST_BATCH]  # (new) songs only followed artists have, still taken this run
+    songs = _admit(run.todo(songs), room) if new else run.todo(songs)
     if not songs:
         return "nothing to search"
     fetcher = Fetcher(run, purpose)
@@ -517,11 +521,11 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
             if new and not (run.stop.is_set() or run.give_way.is_set()) and time.monotonic() < deadline:
                 con = run.connect()
                 try:
-                    came = [r for r in run.todo(_new(con)) if r["key"] not in seen]
+                    came = _admit([r for r in run.todo(_new(con)) if r["key"] not in seen], room)
                 finally:
                     con.close()
                 seen |= {r["key"] for r in came}
-                queue += came
+                queue = sorted(queue + came, key=lambda r: r["artist_only"])  # (the lists' songs first)
                 total += len(came)
                 deadline += 15 * len(came)
     run.after.add("library")
@@ -530,6 +534,19 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
         run.left = total - done
         summary += f"; gave way, {run.left} left"
     return summary
+
+
+def _admit(rows: list[sqlite3.Row], room: list[int]) -> list[sqlite3.Row]:
+    """The rows a run takes: every list's song, and of those only followed artists have as many as `room` still
+    allows (room[0], counted down)."""
+    out = []
+    for r in rows:
+        if r["artist_only"]:
+            if room[0] <= 0:
+                continue
+            room[0] -= 1
+        out.append(r)
+    return out
 
 
 def _in_library(run: "Run", want: Want, index: recordings.Index) -> Outcome | None:
@@ -764,7 +781,7 @@ def fallback(run: "Run") -> str:
             "SELECT s.*, coalesce(a.tries, 0) AS tries FROM wanted s LEFT JOIN attempts a ON a.song_key = s.key "
             f"WHERE s.file IS NULL AND coalesce(a.last_fallback, 0) < {CUT_SHORT} AND (({SEARCHED} "
             "AND a.tries >= 1) OR (s.service = 'soundcloud' AND s.unavailable IS NOT NULL)) "
-            "ORDER BY coalesce(a.last_fallback, 0) > 0, s.unavailable IS NULL",
+            f"ORDER BY coalesce(a.last_fallback, 0) > 0, {followed.only_artists()}, s.unavailable IS NULL",
             (day, week),
         ).fetchall()
         twins = recordings.twins(songs)

@@ -1,0 +1,18 @@
+{# the artists the user follows as cards, then those they follow on Spotify, each offered until they decide
+   (web/sources.artist_cards); a choice answers with all of it again #}
+{% from "_icons.html" import icon %}
+<div id="artist-cards" class="artist-cards">
+{% if cards %}
+<div class="pl-grid">{% for c in cards %}{% include "_card.html" %}{% endfor %}</div>
+{% else %}<p class="muted">Artists you follow show up here. Find one in <a href="/discover">Search</a>, or paste a Deezer artist link above.</p>{% endif %}
+{% if offered or spotify_note or unmatched or turned_down %}
+<h3 class="pl-sub">{{ icon('spotify', 16) }} You follow on Spotify</h3>
+{% if spotify_note %}<div class="pl-connect"><p><b>Connect Spotify again</b> to see the artists you follow there.</p><button type="button" data-account="spotify-account">Connect again</button></div>{% endif %}
+{% if offered %}<p class="muted">Follow them here too? Decide one by one.</p>
+<div class="pl-grid">{% for c in offered %}{% include "_card.html" %}{% endfor %}</div>{% endif %}
+{% if unmatched or turned_down %}<form method="post" action="/sources/artists/offer" hx-post="/sources/artists/offer" hx-target="#artist-cards" hx-swap="outerHTML" class="pl-aside">{{ csrf_input }}
+  {% if unmatched %}<span>{{ unmatched|num }} of them {{ 'is' if unmatched == 1 else 'are' }} not on Deezer.</span>{% endif %}
+  {% if turned_down %}<span>You turned down {{ turned_down|num }}.</span> <button name="choice" value="again" class="link-button">Offer {{ 'it' if turned_down == 1 else 'them' }} again</button>{% endif %}
+</form>{% endif %}
+{% endif %}
+</div>

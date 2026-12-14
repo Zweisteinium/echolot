@@ -1,6 +1,7 @@
 """The followed lists as they are at their source: Spotify through the API, SoundCloud (and its downloads)
 through yt-dlp, YouTube through YouTube Music (a private list and Liked Music with a follower's login) and
-yt-dlp, Deezer through its API. A list that can't be read keeps its last state.
+yt-dlp, Deezer through its API, followed artists through Deezer's (library/artists). A list that can't be read
+keeps its last state.
 
 Songs are never forgotten (their links, attempts and downloads stay); list_songs holds what a list has now and
 Echolot takes, list_held the rest (library/takes), list_history what it ever had; songs coming and going are
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
+from echolot.library import artists as followed
 from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
@@ -443,6 +445,146 @@ def _read_spotify_list(
     return True
 
 
+# ---------------------------------------------------------------- followed artists
+
+FULL_READ = datetime.timedelta(days=7)  # an artist's releases are listed again this often, whatever their count
+
+
+def artists(run: "Run") -> str:
+    """The followed artists (library/artists): each one's count of releases on Deezer, one request; a new count,
+    or FULL_READ since their releases were last listed, lists them again and reads the songs of each release not
+    read before. Then the artists each user follows on Spotify, offered one by one."""
+    con = run.connect()
+    try:
+        sync_table(con)
+        with con:  # (the releases of artists nobody follows any more)
+            followed_now = "SELECT substr(key, ?) FROM sources WHERE service = ?"
+            sql = f"DELETE FROM artist_releases WHERE artist NOT IN ({followed_now})"
+            con.execute(sql, (len(followed.KEY) + 1, followed.SERVICE))
+        none = not any(s.service == followed.SERVICE for s in sources.followed(con))
+    finally:
+        con.close()
+    read = lambda con, sp, s: _fetch_artist(run, con, s)  # noqa: E731
+    message = "no followed artists" if none else _read_lists(run, followed.SERVICE, deezer_api.DeezerError, read)
+    return message + _spotify_follows(run)
+
+
+def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
+    """One artist's songs, if their count of releases changed or FULL_READ passed: True if read. Each release
+    read is kept as it comes (a run that stops goes on from there); its count is stored once all were read."""
+    aid = followed.artist_of(s.key) or ""
+    facts = deezer_api.artist(aid)
+    row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
+    count, _, day = (row["snapshot"] or "").partition(" ") if row else ("", "", "")
+    today = datetime.date.today()
+    since = (today - datetime.date.fromisoformat(day)) if day else FULL_READ
+    if row and row["fetched"] and count == str(facts["releases"]) and since < FULL_READ:
+        with con:
+            now = datetime.datetime.now().isoformat(timespec="seconds")
+            sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
+            con.execute(sql, (now, s.title or facts["name"], facts["picture"], s.key))
+        return False
+    complete = _read_releases(run, con, aid, facts["name"])
+    chosen, name = _artist_songs(con, aid), facts["name"]
+    with con:
+        for x in chosen:
+            names = list(dict.fromkeys([x["artist"] or name, name]))  # (a song by another main artist names both)
+            meta = {"album": x["album"], "length": x["length"], "isrc": x["isrc"], "released": x["released"]}
+            meta |= {"track": x["position"], "tracks": x["tracks"], "disc": x["disc"], "artists": json.dumps(names)}
+            _song(con, f"deezer:{x['id']}", "deezer", artist=names[0], title=x["title"], url=TRACK + x["id"], **meta)
+    snapshot = f"{facts['releases']} {today.isoformat()}" if complete else None
+    added = {f"deezer:{x['id']}": x["released"] for x in chosen}
+    _store(con, s, [f"deezer:{x['id']}" for x in chosen], name, facts["picture"], snapshot, added=added)
+    return True
+
+
+def _artist_songs(con: sqlite3.Connection, aid: str) -> list[dict[str, Any]]:
+    """An artist's songs from their releases as read (artists.songs_of), preferring songs Echolot knows."""
+    rows = con.execute("SELECT * FROM artist_releases WHERE artist = ?", (aid,)).fetchall()
+    songs = [x for r in rows for x in json.loads(r["songs"])]
+    keys = json.dumps([f"deezer:{x['id']}" for x in songs])
+    isrcs = json.dumps([recordings.isrc_key(x["isrc"]) for x in songs if x["isrc"]])
+    known = {r[0] for r in con.execute(f"SELECT key FROM songs WHERE key IN ({EACH})", (keys,))}
+    had = {r[0] for r in con.execute(f"SELECT {ISRC} FROM songs WHERE {ISRC} IN ({EACH})", (isrcs,))}
+    return followed.songs_of(rows, known, had)
+
+
+EACH = "SELECT value FROM json_each(?)"
+ISRC = "upper(replace(isrc, '-', ''))"  # (as recordings.isrc_key, and indexed: songs_isrc)
+TRACK = "https://www.deezer.com/track/"
+
+
+def _read_releases(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> bool:
+    """List an artist's releases, forget those gone, read each new one's songs of theirs into artist_releases.
+    True if every release was read."""
+    listed = deezer_api.releases(aid, name)
+    have = {r[0] for r in con.execute("SELECT release FROM artist_releases WHERE artist = ?", (aid,))}
+    gone = have - {r["id"] for r in listed}
+    with con:
+        con.executemany("DELETE FROM artist_releases WHERE artist = ? AND release = ?", [(aid, r) for r in gone])
+    new, failed = [r for r in listed if r["id"] not in have], 0
+    for n, r in enumerate(new):
+        if run.stop.is_set():
+            return False
+        if len(new) > 1:
+            run.say(f"{name}: release {n + 1} of {len(new)}")
+        try:
+            r = r | (deezer_api.release(r["id"]) if r["released"] is None else {})
+            songs = followed.of_release(aid, name, r["kind"], deezer_api.release_songs(r["id"]))
+        except deezer_api.DeezerError as e:
+            log.info("artist %s, release %s: %s", aid, r["id"], e)
+            failed += 1
+            continue
+        row = (aid, r["id"], r["title"], r["kind"], r["released"], json.dumps(songs))
+        with con:
+            con.execute("INSERT OR REPLACE INTO artist_releases VALUES (?, ?, ?, ?, ?, ?)", row)
+    return not failed
+
+
+FOLLOWS = "artist_follows:"  # meta + user id: when the artists they follow on Spotify were read, or NO_PERMISSION
+NO_PERMISSION = "no permission"  # their Spotify login is from before Echolot asked for their follows
+
+
+def _spotify_follows(run: "Run") -> str:
+    """The artists each user follows on Spotify, kept as suggestions (artists.remember_follows): those Spotify
+    lists, matched to Deezer by name. A login from before Echolot asked for them is noted (FOLLOWS)."""
+    con = run.connect()
+    new = 0
+    try:
+        for uid in _active(con):
+            if run.stop.is_set():
+                break
+            try:
+                follows = spotify.Spotify(con, run.vault, uid).followed_artists()
+            except spotify.SpotifyResting:
+                break
+            except spotify.SpotifyScope:
+                with con:
+                    db.set_meta(con, f"{FOLLOWS}{uid}", NO_PERMISSION)
+                continue
+            except spotify.SpotifyError as e:  # (not connected)
+                log.info("spotify follows of user %s: %s", uid, e)
+                continue
+            with con:
+                new += followed.remember_follows(con, uid, follows, lambda name: _deezer_artist(run, name))
+                db.set_meta(con, f"{FOLLOWS}{uid}", datetime.datetime.now().isoformat(timespec="seconds"))
+    finally:
+        con.close()
+    return f"; {new} artists followed on Spotify to look at" if new else ""
+
+
+def _deezer_artist(run: "Run", name: str) -> str | None:
+    """The Deezer id of an artist by name (artists.match); LookupError when Deezer did not answer, or the run
+    stops (looked up next time)."""
+    if run.stop.is_set():
+        raise LookupError("stopped")
+    try:
+        found = followed.match(name, deezer_api.search_artists(name))
+    except deezer_api.DeezerError as e:
+        raise LookupError(str(e)) from e
+    return found["id"] if found else None
+
+
 # ---------------------------------------------------------------- YouTube
 
 
@@ -505,7 +647,7 @@ def _read_lists(run: "Run", service: str, failure: type[Exception], read: ReadLi
     return message + (f"; {new} new songs to search" if new else "")
 
 
-SERVICE_NAMES = {"youtube": "YouTube", "deezer": "Deezer"}
+SERVICE_NAMES = {"youtube": "YouTube", "deezer": "Deezer", followed.SERVICE: "Artists"}
 
 
 def _link(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify | None) -> int:

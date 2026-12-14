@@ -1,6 +1,6 @@
 {# a list's songs it does not take (web/held.context): those waiting for a choice by why, those left out; a choice
    swaps the whole section -#}
-<section class="card held" id="held"{% if not (held_groups or left_out or checking) %} hidden{% endif %}>
+<section class="card held" id="held"{% if not (held_groups or left_total or checking) %} hidden{% endif %}>
   {% if held_groups %}
   <h2>Waiting for you <span class="count">{{ asked|num }}</span></h2>
   <p class="lead">These may be no songs. What you keep comes into the library and the playlist.</p>
@@ -16,10 +16,11 @@
   {% endfor %}
   {% endif %}
   {% if checking %}<p class="muted small">{{ checking|num }} more {{ 'waits' if checking == 1 else 'wait' }} for a release check. That takes a few minutes.</p>{% endif %}
-  {% if left_out %}
+  {% if left_total %}
   <details class="held-left"{% if not held_groups %} open{% endif %}>
-    <summary>Left out <span class="count">{{ left_out|length|num }}</span></summary>
+    <summary>Left out <span class="count">{{ left_total|num }}</span></summary>
     <ul class="held-rows">{% for r in left_out %}{% include "_held_row.html" %}{% endfor %}</ul>
+    {% if left_total > left_out|length %}<p class="small"><a href="/lists/{{ lst.key }}?left=all#held">Show all {{ left_total|num }}</a></p>{% endif %}
   </details>
   {% endif %}
 </section>

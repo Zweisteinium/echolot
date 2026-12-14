@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 API = "https://api.spotify.com/v1"
 ACCOUNTS = "https://accounts.spotify.com"
-SCOPES = "user-library-read playlist-read-private playlist-read-collaborative"
+SCOPES = "user-library-read playlist-read-private playlist-read-collaborative user-follow-read"
 LIKED_SONGS_IMAGE = "https://misc.scdn.co/liked-songs/liked-songs-640.png"
 SECRET, REFRESH = "spotify.client_secret", "spotify.refresh_token"  # REFRESH:<user id>, one login per user
 
@@ -96,6 +96,10 @@ class SpotifyError(RuntimeError):
 
 class SpotifyNotFound(SpotifyError):
     """404: gone, or one of Spotify's own playlists (the API withholds them: embedded reads them)."""
+
+
+class SpotifyScope(SpotifyError):
+    """403: the login lacks a permission Echolot asks for now (connecting again gives it)."""
 
 
 GONE = "Spotify no longer shows it. It was deleted or made private."  # a playlist neither the API nor its embed has
@@ -401,6 +405,24 @@ class Spotify:
         items = (self.get(url).get("tracks") or {}).get("items") or []
         same = (t for t in items if ((t.get("external_ids") or {}).get("isrc") or "").upper() == isrc.upper())
         return next((t for t in same if t.get("is_playable") is not False), None)
+
+    def followed_artists(self) -> list[dict[str, Any]]:
+        """The artists the user follows: id, name, picture. SpotifyScope for a login from before Echolot asked for
+        them (user-follow-read): connecting again gives it."""
+        out: list[dict[str, Any]] = []
+        url: str | None = "/me/following?type=artist&limit=50"
+        while url:
+            try:
+                d = self.get(url).get("artists") or {}
+            except SpotifyError as e:
+                if "HTTP 403" in str(e):
+                    raise SpotifyScope("Connect Spotify again to see the artists you follow there.") from e
+                raise
+            for a in d.get("items") or []:
+                images = sorted(a.get("images") or [], key=lambda i: abs((i.get("width") or 0) - 250))
+                out.append({"id": a["id"], "name": a.get("name") or "", "picture": (images or [{}])[0].get("url")})
+            url = d.get("next")
+        return out
 
     def artist_image(self, artist_id: str) -> str | None:
         return ((self.get(f"/artists/{artist_id}").get("images") or [{}])[0] or {}).get("url")

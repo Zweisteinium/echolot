@@ -105,7 +105,7 @@ def test_search_my_missing_songs(app, login: Callable[..., TestClient], settings
     assert timon.post("/jobs/mine", data={"what": "search"}).status_code == 200
     timon.post("/jobs/mine", data={"what": "check"})
     wk = app.state.worker
-    lists = {"sync": None, "youtube": None, "soundcloud": None, "deezer": None}
+    lists = {"sync": None, "youtube": None, "soundcloud": None, "deezer": None, "artists": None}
     assert wk.requested == {"sweep": {uid}, "fallback": {uid}} | lists
     wk.trigger("sweep")  # an admin's Run now: everyone's
     assert wk.requested["sweep"] is None

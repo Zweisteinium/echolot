@@ -1,4 +1,5 @@
-"""Search page (Discover): Deezer, Apple Music and SoundCloud at once, merged by library/discover.
+"""Search page (Discover): Deezer, Apple Music and SoundCloud at once, merged by library/discover, and the
+artists the search names on Deezer, to follow (library/artists).
 
 Sources are asked in parallel for at most WAIT s; answers are cached CACHE_SECONDS (Apple Music allows about
 20 searches a minute). A failed source rests REST s (Apple answers 403 when asked too often, and players
@@ -20,12 +21,14 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from echolot.library import catalog, discover, tagging
+from echolot.library import artists as followed
+from echolot.library import catalog, discover, rules, tagging
 from echolot.library.discover import Hit
 from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
+from echolot.web import sources as sources_page
 from echolot.web import stats, wishes
 from echolot.web.common import DB, page
 
@@ -36,6 +39,8 @@ MIN_LENGTH = 2  # characters a query needs
 REST = 60.0  # s a source that failed is left out
 _resting: dict[str, tuple[float, str]] = {}  # source -> (until, why)
 _cache: dict[tuple[str, bool], tuple[float, list[Hit], dict[str, str]]] = {}
+_artist_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+ARTISTS = 3  # artist cards above the songs at most
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(6, thread_name_prefix="discover")
 
@@ -137,12 +142,20 @@ def _answer(request: Request, con: DB, q: str) -> dict:
     if len(q) < MIN_LENGTH:
         return {**out, "seconds": 0}
     t0 = time.monotonic()
-    if LINK.match(q):  # a list to follow, or a song searched by its names
+    if LINK.match(q):  # a list or an artist to follow, or a song searched by its names
         out["link"] = link = _link(request, con, q)
         if "song" not in link:
             return {**out, "seconds": time.monotonic() - t0}
         q = " ".join(link["song"])
+    named = _pool.submit(_find_artists, q) if "link" not in out else None
     hits, failed = search(request, con, q)
+    if named:  # (none if Deezer does not answer within WAIT)
+        try:
+            found = named.result(timeout=max(0.0, WAIT - (time.monotonic() - t0)))
+        except (TimeoutError, deezer.DeezerError):
+            found = []
+        state = sources_page._state(con, request.state.user.id)
+        out["artists"] = [sources_page._card(_artist_card(a), state) for a in found]
     results = discover.merge(hits)[:40]
     cat, now, user = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds"), request.state.user
     for n, r in enumerate(results):
@@ -164,21 +177,62 @@ LINK = re.compile(
 SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)(\w+)")
 
 
-def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]:
-    """A pasted link: {follow: a list's card (web/sources)}, {song: (artist, title)} or {error}."""
-    from echolot.web import sources as sources_page
+def _find_artists(query: str) -> list[dict[str, Any]]:
+    """Deezer's artists the search names (every word of their name in it, or every word of it in their name), the
+    best first: at most ARTISTS, cached as the songs are. None when Deezer did not answer."""
+    key, asked = " ".join(query.casefold().split()), rules.words(query)
+    with _lock:
+        if (cached := _artist_cache.get(key)) and time.monotonic() - cached[0] < CACHE_SECONDS:
+            return cached[1]
+    found = []
+    for a in deezer.search_artists(query, limit=10):
+        name = rules.words(a["name"])
+        if name.strip() and (name in asked or asked in name):
+            found.append(a)
+    with _lock:
+        if len(_artist_cache) > 256:
+            _artist_cache.pop(next(iter(_artist_cache)))
+        _artist_cache[key] = (time.monotonic(), found[:ARTISTS])
+    return found[:ARTISTS]
 
+
+def _artist_card(a: dict[str, Any]) -> dict[str, Any]:
+    """An artist as Search shows them (sources._card adds whether the user follows them)."""
+    card = {"key": followed.key_of(a["id"]), "service": followed.SERVICE, "url": a["url"], "name": a["name"]}
+    return card | {"image": a["picture"], "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
+
+
+SPOTIFY_ARTIST = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?artist/|spotify:artist:)(\w+)")
+
+
+def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]:
+    """A pasted link: {follow: a list's card (web/sources)}, {artist: an artist's card}, {song: (artist, title)}
+    or {error}. A Spotify artist is found on Deezer by their name."""
+    state = sources_page._state(con, request.state.user.id)
     try:
+        if m := SPOTIFY_ARTIST.search(url):
+            return {"artist": sources_page._card(_artist_card(_from_spotify(request, con, m.group(1))), state)}
         service, canonical = sources.parse_url(deezer.full_link(url))
+        if service == followed.SERVICE:
+            facts = deezer.artist(deezer.artist_id(canonical) or "")
+            return {"artist": sources_page._card(_artist_card(facts), state)}
         name, image = sources_page._preview(con, request, service, canonical)
         card = {"key": sources.list_key(service, canonical), "service": service, "url": canonical, "name": name}
-        state = sources_page._state(con, request.state.user.id)
         return {"follow": sources_page._card(card | {"image": image}, state)}  # (Sync, or Synced if it is)
-    except (ConfigError, deezer.DeezerError) as e:
+    except (ConfigError, deezer.DeezerError, spotify.SpotifyError) as e:
         why = str(e)
     if song := _track(request, con, url):
         return {"song": song}
     return {"error": why}
+
+
+def _from_spotify(request: Request, con: sqlite3.Connection, spotify_id: str) -> dict[str, Any]:
+    """The Deezer artist of a Spotify artist (artists.match on their name); ConfigError if Deezer lacks them."""
+    name = spotify.Spotify(con, request.app.state.vault).get(f"/artists/{spotify_id}").get("name") or ""
+    found = followed.match(name, deezer.search_artists(name)) if name else None
+    if not found:
+        raise ConfigError(f"Deezer does not know {name or 'that artist'}, so Echolot can't follow them.")
+    return found
 
 
 def _track(request: Request, con: sqlite3.Connection, url: str) -> tuple[str, str] | None:

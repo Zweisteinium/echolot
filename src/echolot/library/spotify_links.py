@@ -8,6 +8,7 @@ import threading
 from datetime import datetime, timedelta
 from typing import Any
 
+from echolot.library import artists as followed
 from echolot.services import spotify
 
 AGAIN = timedelta(days=30)  # a song no release of which plays here is looked for again after this
@@ -15,6 +16,10 @@ BATCH = 50  # tracks per request
 SEARCHES = 200  # ISRC searches per refresh
 COLUMNS = "song_key, track_id, plays, how, found, checked"
 ISRC = "coalesce(nullif(s.isrc, ''), json_extract(k.plays, '$.isrc'), '')"  # the song's, else its last track's
+# a song only followed artists have is looked for once Soulseek did not find it (they bring hundreds at once)
+SEARCHED_FIRST = (
+    f"(NOT {followed.only_artists()} OR (s.file IS NULL AND s.key IN (SELECT song_key FROM attempts WHERE tries > 0)))"
+)
 
 
 def _now() -> str:
@@ -79,7 +84,7 @@ def refresh(
     due = (datetime.now() - AGAIN).isoformat(timespec="seconds")
     sql = (
         f"SELECT s.key, {ISRC} AS isrc, k.how FROM wanted s LEFT JOIN spotify_links k ON k.song_key = s.key "
-        f"WHERE s.key NOT LIKE 'spotify:%' AND {ISRC} != '' "
+        f"WHERE s.key NOT LIKE 'spotify:%' AND {ISRC} != '' AND {SEARCHED_FIRST} "
         "AND (k.song_key IS NULL OR (k.track_id IS NULL AND k.found < ?)) LIMIT ?"
     )
     for r in con.execute(sql, (due, SEARCHES)).fetchall():

@@ -1,0 +1,18 @@
+{# Search: an artist on Deezer, with Follow and the choice of their own songs or all (_macros.sync_form: the answer
+   is this card again); its icons come from the results' sprite #}
+{% from "_icons.html" import icon %}{% from "_macros.html" import sync_form %}
+{% set on = c.mode != 'off' %}
+<article class="link-card artist-card{{ ' on' if on }}">
+  <div class="discover-cover link-cover">{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 22) }}{% endif %}</div>
+  <div class="discover-body">
+    <div class="muted small">{{ icon('artist', 14) }} Artist on <a href="{{ c.url }}" target="_blank" rel="noopener">Deezer</a></div>
+    <div class="discover-title">{{ c.name }}</div>
+    {% set facts = [] %}
+    {% if on %}{% set facts = [('All their songs' if c.takes == 'all' else 'Their own songs')] %}
+    {% else %}{% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
+      {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}{% endif %}
+    <div class="muted small">{{ facts|join(' · ') }}{% if on and c.in_library %} · <a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %} · their songs come in a moment{% endif %}</div>
+    {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
+  </div>
+  {{ sync_form(c, csrf_input, fresh, 'artist', choose=true) }}
+</article>

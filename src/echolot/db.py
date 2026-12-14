@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 59
+VERSION = 60
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -177,8 +177,27 @@ CREATE TABLE list_held (            -- a list's songs it does not take (library/
 CREATE INDEX list_held_song ON list_held(song_key);
 CREATE TABLE list_rules (           -- which songs a list takes (library/takes); none: takes.default
     list_key TEXT PRIMARY KEY,
-    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all
+    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all; an artist: own, all
     longest INTEGER                 -- minutes: a longer upload is no song unless released; NULL: no limit
+);
+CREATE TABLE artist_releases (      -- the releases of the followed artists on Deezer, as last read (library/artists)
+    artist TEXT NOT NULL,           -- Deezer's artist id
+    release TEXT NOT NULL,          -- Deezer's album id
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,             -- album, ep, single, compile
+    released TEXT,                  -- YYYY-MM-DD
+    songs TEXT NOT NULL,            -- JSON: the release's songs of the artist (library/artists.of_release)
+    PRIMARY KEY (artist, release)
+);
+CREATE TABLE artist_suggestions (   -- artists a user follows on Spotify, offered to follow here one by one
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    spotify_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    picture TEXT,
+    deezer_id TEXT,                 -- the same artist on Deezer; NULL: not found there
+    choice TEXT,                    -- NULL: open; skip: not wanted (follow: the user follows it here)
+    seen TEXT NOT NULL,             -- when Spotify last listed it
+    PRIMARY KEY (user_id, spotify_id)
 );
 CREATE TABLE list_choices (         -- a user's choice for a song of a list; kept when the song leaves the list
     list_key TEXT NOT NULL,
@@ -727,6 +746,13 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS apple_refs (isrc TEXT PRIMARY KEY, url TEXT, preview TEXT, duration INTEGER, "
         "fingerprint BLOB, checked INTEGER NOT NULL)",
         "DELETE FROM refs WHERE isrc != upper(replace(isrc, '-', ''))",
+    ],
+    60: [  # followed artists: their releases on Deezer, and the artists a user follows on Spotify (library/artists)
+        "CREATE TABLE IF NOT EXISTS artist_releases (artist TEXT NOT NULL, release TEXT NOT NULL, title TEXT NOT NULL, "
+        "kind TEXT NOT NULL, released TEXT, songs TEXT NOT NULL, PRIMARY KEY (artist, release))",
+        "CREATE TABLE IF NOT EXISTS artist_suggestions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE "
+        "CASCADE, spotify_id TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, deezer_id TEXT, choice TEXT, "
+        "seen TEXT NOT NULL, PRIMARY KEY (user_id, spotify_id))",
     ],
 }
 

@@ -47,10 +47,11 @@ JOBS = [
             "Asks Spotify what changed and reads only those lists, a few requests a run. New songs start New songs "
             "search.", priority=3),
     JobInfo("search_new", "New songs search", "soulseek", None,
-            "Searches the new songs of Spotify, YouTube and Deezer lists.",
+            "Searches the new songs of your lists and the artists you follow.",
             "Looks in your library first: the same recording is linked, not downloaded. Then searches Soulseek, FLAC "
             "first, and checks each download's length, tags and audio. Doubtful ones wait in Review. Songs Soulseek "
-            "lacks go to the YouTube and SoundCloud search.", priority=3, started_by="Spotify, YouTube and Deezer lists"),
+            "lacks go to the YouTube and SoundCloud search. Your lists' songs come first.", priority=3,
+            started_by="Spotify, YouTube and Deezer lists, and followed artists"),
     JobInfo("soundcloud", "New SoundCloud songs", "web", 5,
             "Checks your SoundCloud lists and downloads new songs.",
             "Asks SoundCloud what changed and reads only those lists, each at least hourly. Downloads the uploader's "
@@ -68,6 +69,12 @@ JOBS = [
             "Asks Deezer whether each public playlist changed and reads only those. Its songs come with their ISRC "
             "and are searched like Spotify songs. Private playlists can't be read: Deezer takes no new apps.",
             priority=3, beside=True),
+    JobInfo("artists", "Followed artists", "web", 180,
+            "Checks the artists you follow for new releases. New songs start the search.",
+            "Asks Deezer how many releases each artist has and reads their releases again only when that changed, "
+            "and once a week. A new release's songs come in like a list's. Your own lists' songs are searched "
+            "first, then the artists' songs, a batch at a time. It also looks at the artists you follow on "
+            "Spotify, offered to you under Playlists.", priority=3, beside=True),
     JobInfo("fallback", "YouTube & SoundCloud search", "web", 120,
             "Searches YouTube and SoundCloud for songs Soulseek lacks.",
             "Tries the song's own video, the release's audio on YouTube, a YouTube search, then SoundCloud. The "
@@ -182,6 +189,7 @@ PACE = {
     "soundcloud": Pace(3, LIKES, 60, ADDED.format("SoundCloud")),
     "youtube": Pace(10, PAGES, 180, ADDED.format("YouTube")),
     "deezer": Pace(slow=180, late=ADDED.format("Deezer")),
+    "artists": Pace(slow=1440, late="A new release comes in up to {gap} after it came out."),
     "library": Pace(slow=60, late="New files, Review decisions and playlists wait up to {gap}."),
     "fallback": Pace(slow=1440, late="Songs Soulseek lacks wait up to {gap} for YouTube and SoundCloud."),
     "sweep": Pace(slow=2880, late="Songs are due daily. " + WAITED),
@@ -197,6 +205,7 @@ STEPS = {  # each job's short name inside its task
     "soundcloud": "SoundCloud",
     "youtube": "YouTube",
     "deezer": "Deezer",
+    "artists": "Artists",
     "sweep": "Soulseek",
     "fallback": "YouTube & SoundCloud",
     "upgrade": "Scheduled",
@@ -235,9 +244,9 @@ TASKS = [
         "new",
         "New songs",
         "Checks your lists and gets their new songs.",
-        ("sync", "soundcloud", "youtube", "deezer", "search_new"),  # tile order
-        (("Check now", ("sync", "youtube", "soundcloud", "deezer"), "Check all your lists now"),),
-        about="Spotify and SoundCloud are asked every few minutes, Deezer and YouTube less often. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
+        ("sync", "soundcloud", "youtube", "deezer", "artists", "search_new"),  # tile order
+        (("Check now", ("sync", "youtube", "soundcloud", "deezer", "artists"), "Check all your lists now"),),
+        about="Spotify and SoundCloud are asked every few minutes, Deezer and YouTube less often, the artists you follow every few hours. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
     ),
     Task(
         "missing",

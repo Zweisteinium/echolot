@@ -16,6 +16,8 @@ from echolot.web.common import DB, back, page
 router = APIRouter(include_in_schema=False)
 CHOICES = {"keep": "keep", "out": "out", "undo": None}  # a form's choice -> list_choices.choice
 JOB = {"youtube": "youtube", "soundcloud": "soundcloud"}  # reads (and judges) a list of uploads
+LEFT_SHOWN = 100  # left-out songs on the page until asked for all: a row is about 1.3 KB, and a followed artist's
+# list holds hundreds of versions (Armin van Buuren's: 894)
 Songs = Annotated[list[str], Form(alias="song")]
 LONGEST = 600  # minutes: the longest a rule's "longest song" may be
 
@@ -39,7 +41,9 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     index = cache.get(con, takes.title_index) if any(r["service"] == "youtube" for r in asked) else {}
     out = {"held_groups": [g for g in groups if g[2]], "asked": len(asked), "rule": takes.rule_of(con, lst["key"])}
     out["maybe"] = {r["key"]: takes.maybe_same(index, r) for r in asked if r["service"] == "youtube"}
-    out["left_out"] = [r for r in rows if r["why"] in takes.LEFT_OUT]
+    left = [r for r in rows if r["why"] in takes.LEFT_OUT]
+    shown = len(left) if request.query_params.get("left") == "all" else LEFT_SHOWN
+    out["left_out"], out["left_total"] = left[:shown], len(left)
     out["checking"] = sum(1 for r in rows if r["why"] == takes.WAIT)
     out["has_rule"], out["default_rule"] = takes.sorted_by_rule(lst["key"]), takes.default(lst["key"])
     return out
@@ -117,7 +121,7 @@ def rule(
 ) -> Response:
     """Which songs a list takes; the songs it holds or takes now follow."""
     _list(request, con, key)
-    if not takes.sorted_by_rule(key) or which not in takes.TAKES:
+    if not takes.sorted_by_rule(key) or which not in takes.rules_of(key):
         raise HTTPException(400, "Unknown choice.")
     try:
         minutes = int(longest) if longest.strip() else None
@@ -128,7 +132,8 @@ def rule(
     takes.set_rule(con, key, which, minutes)
     taken, held = takes.apply(con, key)
     _after(request, con, key, taken, held)
-    request.app.state.worker.trigger(JOB[key.split(":", 1)[0]])  # (songs to judge for the new rule)
+    if job := JOB.get(key.split(":", 1)[0]):  # (songs to judge for the new rule; an artist's are judged here)
+        request.app.state.worker.trigger(job)
     return back(f"/lists/{key}", ok="Saved. The list follows it now.")
 
 

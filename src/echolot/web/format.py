@@ -79,6 +79,7 @@ SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundClo
 SOURCES |= {"soundcloud-search": "SoundCloud", "manual": "By hand", "mitschnitt": "Mitschnitt"}
 SOURCES |= {"bandcamp": "Bandcamp", "dropbox": "Dropbox", "deezer": "Deezer"}
 SOURCES["echolot"] = "Echolot"  # the lists Echolot keeps itself (Wished, the Unreleased lists)
+SOURCES["artist"] = "Artists"  # the artists followed (library/artists)
 
 
 def source(name: str | None) -> str:
