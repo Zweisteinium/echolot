@@ -105,6 +105,13 @@ def test_settings_in_the_shapes_of_both_versions() -> None:
     assert soulseek.SEARCH["necessaryCond"] == {"strictArtist": False, "lengthTolerance": 3}  # (a copy was changed)
 
 
+def test_any_length_leaves_the_length_out() -> None:
+    """Sockseek reads a length of 0 as 0 s: with the length tolerance only files without a length would be found."""
+    d = Replay({("POST", "/api/jobs/search/tracks"): "search-submit"})
+    d.search("Scooter", "Aiii Shot The DJ", 0, soulseek.search_settings())
+    assert d.sent[0][2]["songQuery"] == {"artist": "Scooter", "title": "Aiii Shot The DJ"}
+
+
 @versions
 def test_a_peer_that_failed_is_tried_last_then_not_at_all(version: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Sockseek counts only successes (its fails-to-ignore never applies): Echolot remembers the failures."""

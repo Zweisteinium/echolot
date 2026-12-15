@@ -166,7 +166,9 @@ class Daemon:
                 "version": info.get("version") or "", "started": info.get("startedAtUtc") or ""}  # fmt: skip
 
     def search(self, artist: str, title: str, length: int, settings: dict) -> str:
-        query = {"artist": artist, "title": title, "length": int(length or 0)}
+        """length 0: any length (Sockseek reads 0 as 0 s, so its length tolerance would let only files without
+        a length through)."""
+        query = {"artist": artist, "title": title} | ({"length": int(length)} if length else {})
         body = {"songQuery": query, "includeFullResults": False, "options": {"downloadSettings": wire(settings)}}
         job = self._call("POST", "/api/jobs/search/tracks", body)
         self._submitted[job["jobId"]] = time.monotonic()
