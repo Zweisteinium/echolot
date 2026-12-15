@@ -141,7 +141,7 @@ def rule(
 
 @router.get("/held/match", response_class=HTMLResponse)
 def match(request: Request, con: DB, key: str, song: str, q: str = "") -> HTMLResponse:
-    """Library songs a held upload may be, by the words typed (the Search page's "On your lists")."""
+    """Library songs a held upload may be, by the words typed (stats.find)."""
     lst = _list(request, con, key)
     found = stats.find(con, q, stats.scope(request.state.user), 8) if q.strip() else []
     found = [r for r in found if r["file"] and r["key"] != song]

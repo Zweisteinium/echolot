@@ -451,16 +451,18 @@ FULL_READ = datetime.timedelta(days=7)  # an artist's releases are listed again 
 
 
 def artists(run: "Run") -> str:
-    """The followed artists (library/artists): each one's count of releases on Deezer, one request; a new count,
-    or FULL_READ since their releases were last listed, lists them again and reads the songs of each release not
-    read before. Then the artists each user follows on Spotify, offered one by one."""
+    """The followed artists (library/artists): each one's count of releases on Deezer, one request (and of
+    uploads on SoundCloud, if theirs count); a new count, or FULL_READ since their releases were last listed,
+    lists them again, reads the songs of each release not read before and looks for their songs on others'
+    releases. Then the artists each user follows on Spotify, offered one by one."""
     con = run.connect()
     try:
         sync_table(con)
-        with con:  # (the releases of artists nobody follows any more)
+        with con:  # (what is kept of artists nobody follows any more)
             followed_now = "SELECT substr(key, ?) FROM sources WHERE service = ?"
-            sql = f"DELETE FROM artist_releases WHERE artist NOT IN ({followed_now})"
-            con.execute(sql, (len(followed.KEY) + 1, followed.SERVICE))
+            for table in ("artist_releases", "artist_songs", "artist_settings"):
+                sql = f"DELETE FROM {table} WHERE artist NOT IN ({followed_now})"
+                con.execute(sql, (len(followed.KEY) + 1, followed.SERVICE))
         none = not any(s.service == followed.SERVICE for s in sources.followed(con))
     finally:
         con.close()
@@ -470,43 +472,167 @@ def artists(run: "Run") -> str:
 
 
 def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
-    """One artist's songs, if their count of releases changed or FULL_READ passed: True if read. Each release
-    read is kept as it comes (a run that stops goes on from there); its count is stored once all were read."""
+    """One artist's songs, if anything changed (their count of releases, FULL_READ passed, their SoundCloud
+    uploads or whether those count): True if read. A full read lists their releases (each new one's songs kept as
+    they come: a run that stops goes on from there) and their songs on others' releases; its snapshot ("<count>
+    <day> [sc:<profile>:<uploads>]") is stored once all were read."""
     aid = followed.artist_of(s.key) or ""
     facts = deezer_api.artist(aid)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
-    count, _, day = (row["snapshot"] or "").partition(" ") if row else ("", "", "")
+    count, day, uploads = [*(row["snapshot"] or "" if row else "").split(), "", "", ""][:3]
     today = datetime.date.today()
     since = (today - datetime.date.fromisoformat(day)) if day else FULL_READ
-    if row and row["fetched"] and count == str(facts["releases"]) and since < FULL_READ:
+    full = not (row and row["fetched"] and count == str(facts["releases"]) and since < FULL_READ)
+    name, complete = facts["name"], True
+    if full:  # (their songs on others' releases after their releases: those it skips)
+        complete = _read_releases(run, con, aid, name) and _read_appearances(run, con, aid, name)
+    sc, read = _artist_uploads(run, con, aid, name, full)  # (after their releases: whose profile shares their songs)
+    if not full and sc == uploads and not read:
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
             sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
-            con.execute(sql, (now, s.title or facts["name"], facts["picture"], s.key))
+            con.execute(sql, (now, s.title or name, facts["picture"], s.key))
         return False
-    complete = _read_releases(run, con, aid, facts["name"])
-    chosen, name = _artist_songs(con, aid), facts["name"]
+    chosen = _artist_songs(con, aid)
     with con:
+        followed.save_settings(con, aid, name=name)  # (whose versions are theirs: takes.split)
         for x in chosen:
             names = list(dict.fromkeys([x["artist"] or name, name]))  # (a song by another main artist names both)
             meta = {"album": x["album"], "length": x["length"], "isrc": x["isrc"], "released": x["released"]}
             meta |= {"track": x["position"], "tracks": x["tracks"], "disc": x["disc"], "artists": json.dumps(names)}
-            _song(con, f"deezer:{x['id']}", "deezer", artist=names[0], title=x["title"], url=TRACK + x["id"], **meta)
-    snapshot = f"{facts['releases']} {today.isoformat()}" if complete else None
-    added = {f"deezer:{x['id']}": x["released"] for x in chosen}
-    _store(con, s, [f"deezer:{x['id']}" for x in chosen], name, facts["picture"], snapshot, added=added)
+            url, service = x.get("url") or TRACK + x["id"], x.get("service") or "deezer"
+            _song(con, followed.song_key(x), service, artist=names[0], title=x["title"], url=url, **meta)
+    snapshot = " ".join(filter(None, [str(facts["releases"]), today.isoformat() if full else day, sc]))
+    added = {followed.song_key(x): x["released"] for x in chosen}
+    _store(con, s, list(added), name, facts["picture"], snapshot if complete else None, added=added)
+    if any(x.get("service") == "soundcloud" for x in chosen):
+        run.after.add("soundcloud")  # (an upload comes from SoundCloud itself)
     return True
 
 
 def _artist_songs(con: sqlite3.Connection, aid: str) -> list[dict[str, Any]]:
-    """An artist's songs from their releases as read (artists.songs_of), preferring songs Echolot knows."""
-    rows = con.execute("SELECT * FROM artist_releases WHERE artist = ?", (aid,)).fetchall()
-    songs = [x for r in rows for x in json.loads(r["songs"])]
-    keys = json.dumps([f"deezer:{x['id']}" for x in songs])
+    """An artist's songs (artists.songs_of) from their releases as read and their songs beyond them (their
+    uploads only if those count), preferring songs Echolot knows."""
+    rows = [dict(r) for r in con.execute("SELECT * FROM artist_releases WHERE artist = ?", (aid,))]
+    sources_now = followed.SOURCES if followed.settings(con, aid)["soundcloud"] else ("deezer",)
+    sql = f"SELECT source, song FROM artist_songs WHERE artist = ? AND theirs AND source IN ({EACH})"
+    rows += followed.releases_of(con.execute(sql, (aid, json.dumps(sources_now))))
+    songs = [x for r in rows for x in (json.loads(r["songs"]) if isinstance(r["songs"], str) else r["songs"])]
+    keys = json.dumps([followed.song_key(x) for x in songs])
     isrcs = json.dumps([recordings.isrc_key(x["isrc"]) for x in songs if x["isrc"]])
     known = {r[0] for r in con.execute(f"SELECT key FROM songs WHERE key IN ({EACH})", (keys,))}
     had = {r[0] for r in con.execute(f"SELECT {ISRC} FROM songs WHERE {ISRC} IN ({EACH})", (isrcs,))}
     return followed.songs_of(rows, known, had)
+
+
+def _read_appearances(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> bool:
+    """Their songs on others' releases: Deezer's search by their name (deezer.SEARCHED songs at most; a very
+    known artist's fill it with covers) and their top songs (some on releases their list of releases lacks),
+    each song not on a release of theirs looked at once (artists.appearance: one Deezer credits them on) into
+    artist_songs. True if every one was. (A song whose title alone names them, "Song (<Artist> Remix)" without
+    Deezer's credit, stays out: it may be another's cover of it.)"""
+    mine = {r[0] for r in con.execute("SELECT release FROM artist_releases WHERE artist = ?", (aid,))}
+    seen = {r[0] for r in con.execute("SELECT id FROM artist_songs WHERE artist = ? AND source = 'deezer'", (aid,))}
+    try:
+        found = {h["id"]: h for h in deezer_api.search_tracks(name) + deezer_api.top(aid)}
+    except deezer_api.DeezerError as e:
+        log.info("artist %s, their songs on others' releases: %s", aid, e)
+        return False
+    new, failed = [h for h in found.values() if h["release"] not in mine and h["id"] not in seen], 0
+    for n, hit in enumerate(new):
+        if run.stop.is_set():
+            return False
+        if len(new) > 1:
+            run.say(f"{name}: songs on others' releases, {n + 1} of {len(new)}")
+        try:
+            song = followed.appearance(aid, deezer_api.track(hit["id"]))
+        except deezer_api.DeezerError as e:
+            log.info("artist %s, track %s: %s", aid, hit["id"], e)
+            failed += 1
+            continue
+        row = (aid, "deezer", hit["id"], song is not None, json.dumps(song) if song else None)
+        with con:
+            con.execute("INSERT OR REPLACE INTO artist_songs VALUES (?, ?, ?, ?, ?)", row)
+    return not failed
+
+
+def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
+    """Their SoundCloud uploads, if those count (artist_settings): the profile found (artists.profiles and
+    same_profile) unless known, and its uploads read again when their count changed, at a full read or after
+    FULL_READ (one request otherwise). Returns the snapshot's part (sc:<profile>:<uploads>; sc: none found;
+    '' off) and whether the uploads were read. Without a SoundCloud login, or when SoundCloud fails, what was
+    read stays."""
+    cfg = followed.settings(con, aid)
+    if not cfg["soundcloud"]:
+        return "", False
+    kept = f"sc:{cfg['sc_id']}:{cfg['sc_uploads']}" if cfg["sc_id"] else "sc"
+    token = sc_api.any_token(con, run.vault)
+    if not token or (not cfg["sc_id"] and cfg["sc_how"] == "none" and not full):  # (none found: again when full)
+        return kept, False
+    try:
+        listed = None
+        if not cfg["sc_id"]:
+            found = _find_profile(con, token, aid, name)
+            with con:
+                if found is None:
+                    followed.save_settings(con, aid, sc_how="none")
+                    return "sc", False
+                profile, listed = found
+                page = {"sc_page": profile["page"], "sc_name": profile["name"], "sc_how": "found"}
+                followed.save_settings(con, aid, sc_id=profile["id"], **page)
+            cfg = followed.settings(con, aid)
+        now = sc_api.user(token, cfg["sc_id"])
+        stale = not cfg["sc_read"] or datetime.date.today() - datetime.date.fromisoformat(cfg["sc_read"]) >= FULL_READ
+        if listed is None and (full or stale or now["uploads"] != cfg["sc_uploads"]):
+            listed = sc_api.uploads(token, cfg["sc_id"])
+    except sc_api.SoundCloudError as e:
+        log.info("artist %s, SoundCloud: %s", aid, e)
+        return kept, False
+    if listed is not None:
+        _keep_uploads(con, aid, name, listed)
+        with con:
+            followed.save_settings(con, aid, sc_uploads=now["uploads"], sc_read=datetime.date.today().isoformat())
+    return f"sc:{cfg['sc_id']}:{now['uploads']}", listed is not None
+
+
+def _find_profile(
+    con: sqlite3.Connection, token: str, aid: str, name: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    """Their SoundCloud profile and its uploads: of those named as them, the most followed one whose uploads
+    share songs with their releases (artists.same_profile); None if none does."""
+    titles = followed.titles(con, aid)
+    for profile in followed.profiles(name, sc_api.find_users(token, name)):
+        listed = sc_api.uploads(token, profile["id"])
+        if followed.same_profile(titles, [title for _, title in upload_names(con, listed, name)]):
+            return profile, listed
+    return None
+
+
+def upload_names(con: sqlite3.Connection, tracks: list[dict[str, Any]], name: str) -> list[tuple[str, str]]:
+    """The uploads of an artist's profile named as other SoundCloud songs are (_names): artist and title, the
+    artist as Deezer names them when it is them ("DURDENHAUER" -> "Durdenhauer"), the title without what names
+    no version (_plain: "Great Spirit [A State Of Trance 793] **TOTW**" is their song "Great Spirit")."""
+    known, out = _spotify_artists(con), []
+    for t in tracks:
+        artist, title = _names(con, t["uploader"], t["artist"], t["title"], known)
+        title = _plain(STARRED.sub("", title)) or title
+        out.append(((name if rules.artist_key(artist) == rules.artist_key(name) else artist), title))
+    return out
+
+
+STARRED = re.compile(r"\s*\*\*[^*]+\*\*")  # "**TOTW**"
+
+
+def _keep_uploads(con: sqlite3.Connection, aid: str, name: str, listed: list[dict[str, Any]]) -> None:
+    """A profile's uploads as read into artist_songs (theirs unless SoundCloud only previews it); those gone
+    from it go."""
+    rows = []
+    for t, named in zip(listed, upload_names(con, listed, name), strict=True):
+        song = followed.upload(t, *named)
+        rows.append((aid, "soundcloud", t["id"], song is not None, json.dumps(song) if song else None))
+    with con:
+        con.execute("DELETE FROM artist_songs WHERE artist = ? AND source = 'soundcloud'", (aid,))
+        con.executemany("INSERT INTO artist_songs VALUES (?, ?, ?, ?, ?)", rows)
 
 
 EACH = "SELECT value FROM json_each(?)"
@@ -1000,7 +1126,8 @@ def soundcloud(run: "Run") -> str:
     try:
         sync_table(con)
         srcs = [s for s in sources.followed(con) if s.service == "soundcloud"]
-        if not srcs:
+        uploads = {tid: url for tid, url in con.execute(ARTIST_UPLOADS)}  # followed artists' (library/artists)
+        if not srcs and not uploads:
             return "no SoundCloud lists"
         tokens = {s.key: _sc_token(con, run.vault, s.key) for s in srcs}  # a follower's own (a private set)
         states: dict[str, str] = {}
@@ -1017,7 +1144,7 @@ def soundcloud(run: "Run") -> str:
         any_token = sc_api.any_token(con, run.vault)
     finally:
         con.close()
-    if not srcs:
+    if not srcs and not uploads:
         return f"{total} lists, 0 changed"
     work = run.paths.inbox("soundcloud")
     shutil.rmtree(work, ignore_errors=True)  # what an interrupted run left
@@ -1057,6 +1184,7 @@ def soundcloud(run: "Run") -> str:
             con.close()
     urls = {tid: url for tracks in listed.values() for tid, url in tracks}
     _sc_pages(run, ydl, urls)
+    urls = uploads | urls
     con = run.connect()
     try:
         have = {r[0] for r in con.execute(SC_HAVE)}
@@ -1067,6 +1195,8 @@ def soundcloud(run: "Run") -> str:
         for key, tracks in listed.items():
             for tid, _ in tracks:
                 lists_of.setdefault(f"soundcloud:{tid}", set()).add(key)
+        for k, key in con.execute(ARTIST_LISTS):
+            lists_of.setdefault(k, set()).add(key)
         limits = takes.download_limits(con, {f"soundcloud:{tid}": lists_of[f"soundcloud:{tid}"] for tid in urls})
     finally:
         con.close()
@@ -1171,6 +1301,13 @@ def _sc_changed(con: sqlite3.Connection, s: Source, states: dict[str, str], refu
 
 READ_AGAIN = "read_again:"  # meta READ_AGAIN<list key>: read the list at the next run (web/takes: a song kept)
 HELD_ALL = "SELECT song_key, list_key FROM list_held WHERE list_key LIKE 'soundcloud:%'"
+# the uploads followed artists' lists take (library/artists): downloaded as the SoundCloud lists' songs are
+ARTIST_SC = (
+    f"FROM list_songs l JOIN songs s ON s.key = l.song_key WHERE l.list_key LIKE '{followed.KEY}%' "
+    "AND s.service = 'soundcloud' AND s.url LIKE 'https://soundcloud.com/%'"
+)
+ARTIST_LISTS = f"SELECT l.song_key, l.list_key {ARTIST_SC}"
+ARTIST_UPLOADS = f"SELECT DISTINCT substr(s.key, 12), s.url {ARTIST_SC}"
 
 
 def _forget_meta(run: "Run", key: str) -> None:
@@ -1204,24 +1341,28 @@ def _sc_pages(run: "Run", ydl: ytdlp.YtDlp, urls: dict[str, str]) -> None:
         con.close()
 
 
-def _names(con: sqlite3.Connection, uploader: str, artist: str, title: str) -> tuple[str, str]:
+def _names(
+    con: sqlite3.Connection, uploader: str, artist: str, title: str, known: set[str] | None = None
+) -> tuple[str, str]:
     """A SoundCloud track's artist and title (ytdlp.artist_title) without release decoration
     (tagging.clean_title: "[Free DL]", "( deleting soon save it on spotify )"), turned round when the title
-    is an artist of your Spotify songs and the artist is not: "Outside (Hardstyle) - crypvolk", uploaded by
-    neither."""
+    is an artist of your Spotify songs (`known`, if read already: _spotify_artists) and the artist is not:
+    "Outside (Hardstyle) - crypvolk", uploaded by neither."""
     a, t = ytdlp.artist_title(uploader, artist, title)
     t = tagging.clean_title(t, a)
-    known = {
-        rules.artist_key(name)
-        for r in con.execute("SELECT artist, artists FROM songs WHERE service = 'spotify'")
-        for name in [r["artist"], *json.loads(r["artists"] or "[]")]
-        if name
-    }
+    known = _spotify_artists(con) if known is None else known
     if t.count("(") != t.count(")") or t.count("[") != t.count("]"):
         log.info("soundcloud: an odd title, as uploaded? %r -> %s - %s", title, a, t)
     if rules.artist_key(t) in known and rules.artist_key(a) not in known:
         return t, a
     return a, t
+
+
+def _spotify_artists(con: sqlite3.Connection) -> set[str]:
+    """The artist keys of your Spotify songs (_names)."""
+    rows = con.execute("SELECT artist, artists FROM songs WHERE service = 'spotify'")
+    names = [n for r in rows for n in [r["artist"], *json.loads(r["artists"] or "[]")] if n]
+    return {rules.artist_key(n) for n in names}
 
 
 def _file_pages(con: sqlite3.Connection, tracks: Path) -> dict[str, list[str]]:
@@ -1317,6 +1458,9 @@ def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
     con = run.connect()
     try:
         artist, title = _names(con, d["uploader"], d["artist"], d["title"])
+        known = con.execute("SELECT artist FROM songs WHERE key = ?", (key,)).fetchone()
+        if known and rules.artist_key(known[0]) == rules.artist_key(artist):  # (as named: a followed artist's)
+            artist = known[0]
         want = Want(artist, title, length, key)
         with con:
             _song(con, key, "soundcloud", artist=artist, title=title, length=length, url=url)

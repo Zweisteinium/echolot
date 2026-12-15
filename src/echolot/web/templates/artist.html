@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, sprite %}
+{% from "_macros.html" import sync_form %}
+{% block title %}{{ about.name }} · Echolot{% endblock %}
+{% block content %}
+{{ sprite(['playlist', 'check', 'add']) }}
+<a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
+<div class="page-head">
+  <div class="page-title"><h1>{{ about.name }}</h1>
+    <p class="lead">{% if not followers %}Nobody follows them yet.{% elif mine %}{{ 'You follow them.' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow' if followers == 2 else ' others follow') ~ ' them.' }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them.{% endif %}</p></div>
+  <div class="actions"><a class="button" href="{{ about.url }}" target="_blank" rel="noopener" title="Open the artist on Deezer">{{ icon('deezer', 14) }} Open on Deezer ↗</a></div>
+</div>
+<section class="card artist-hero">
+  <div class="artist-photo">{% if about.picture %}<img src="{{ about.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 40) }}{% endif %}</div>
+  <div class="artist-about">
+    {% set on = c.mode != 'off' %}
+    {% if on and c.in_library %}<p><a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} songs in the library</a>{% if c.asks %} · <a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endif %}</p>
+    {% elif on and not c.fetched %}<p>Their songs are being fetched.</p>
+    {% elif on %}<p>No songs of theirs yet.</p>
+    {% else %}<p>Follow them to get their songs, new ones as they come out.</p>{% endif %}
+    <article class="artist-follow">{{ sync_form(c, csrf_input, false, 'page', choose=true) }}</article>
+  </div>
+</section>
+{% if followers %}{% include "_artist_settings.html" %}{% endif %}
+<section class="card" aria-labelledby="platforms-title">
+  <h2 id="platforms-title">On each platform</h2>
+  <div hx-get="/artists/{{ aid }}/platforms" hx-trigger="load" hx-swap="outerHTML">
+    <div class="platforms skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(3) %}<div class="platform"><span class="line"></span><span class="line short"></span><span class="line"></span></div>{% endfor %}</div>
+  </div>
+</section>
+{% if newest %}<section class="card" aria-labelledby="newest-title">
+  <h2 id="newest-title">Newest releases</h2>
+  <div class="release-grid">
+    {% for r in newest %}<a class="release" href="{{ r.url }}" target="_blank" rel="noopener">
+      <span class="release-cover">{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<span aria-hidden="true">♫</span>{% endif %}</span>
+      <span class="release-title" title="{{ r.title }}">{{ r.title }}</span>
+      <span class="muted small">{{ {'ep': 'EP', 'compile': 'Compilation'}.get(r.kind, r.kind|capitalize) }}{% if r.released %} · {{ r.released[:4] }}{% endif %}</span>
+    </a>{% endfor %}
+  </div>
+</section>{% endif %}
+{% endblock %}

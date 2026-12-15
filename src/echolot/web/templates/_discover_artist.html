@@ -2,16 +2,18 @@
    is this card again); its icons come from the results' sprite #}
 {% from "_icons.html" import icon %}{% from "_macros.html" import sync_form %}
 {% set on = c.mode != 'off' %}
+{% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] %}
 <article class="link-card artist-card{{ ' on' if on }}">
-  <div class="discover-cover link-cover">{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 22) }}{% endif %}</div>
+  <a class="discover-cover link-cover" href="{{ artist_page }}" tabindex="-1" aria-hidden="true">{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 22) }}{% endif %}</a>
   <div class="discover-body">
     <div class="muted small">{{ icon('artist', 14) }} Artist on <a href="{{ c.url }}" target="_blank" rel="noopener">Deezer</a></div>
-    <div class="discover-title">{{ c.name }}</div>
+    <div class="discover-title"><a href="{{ artist_page }}">{{ c.name }}</a></div>
     {% set facts = [] %}
-    {% if on %}{% set facts = [('All their songs' if c.takes == 'all' else 'Their own songs')] %}
-    {% else %}{% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
-      {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}{% endif %}
-    <div class="muted small">{{ facts|join(' · ') }}{% if on and c.in_library %} · <a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %} · fetching their songs{% endif %}</div>
+    {% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
+    {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}
+    <div class="muted small">{% if on and c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %}Fetching their songs{% elif on %}No songs of theirs yet{% else %}{{ facts|join(' · ') }}{% endif %}</div>
+    {% if on %}{% set action = artist_page ~ '/settings' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="closest article" hx-swap="outerHTML" class="takes-toggle">{{ csrf_input }}<input type="hidden" name="set" value="remixes"><input type="hidden" name="at" value="artist">
+      <label class="switch" title="Others' remixes and live versions too. Shared by everyone who follows them."><input type="checkbox" role="switch" name="on" value="1"{% if c.takes == 'all' %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Remixes too</label><noscript><button>Save</button></noscript></form>{% endif %}
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>
   {{ sync_form(c, csrf_input, fresh, 'artist', choose=true) }}

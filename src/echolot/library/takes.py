@@ -102,8 +102,9 @@ def split(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str | Non
     rule = rule_of(con, key)
     choices = dict(con.execute("SELECT song_key, choice FROM list_choices WHERE list_key = ?", (key,)).fetchall())
     facts = {r["key"]: r for r in con.execute(FACTS, (json.dumps(songs),))}
-    if followed.artist_of(key) is not None:
-        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs])
+    if (aid := followed.artist_of(key)) is not None:  # (their name: what is theirs)
+        name = followed.name_of(con, aid)
+        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs], name)
     return [place(rule, facts[k]["service"], facts[k]["upload"], facts[k]["length"], choices.get(k)) for k in songs]
 
 

@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V59 = "DROP TABLE artist_releases; DROP TABLE artist_suggestions; "  # schema 59
+V60 = "DROP TABLE artist_songs; DROP TABLE artist_settings; "  # schema 60
+V59 = V60 + "DROP TABLE artist_releases; DROP TABLE artist_suggestions; "  # schema 59
 V58 = V59 + "DROP TABLE apple_refs; "  # schema 58
 V57 = V58  # schema 57 (58 changed data only)
 V56 = V57 + "DROP TABLE short_links; "  # schema 56
@@ -279,7 +280,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V59} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V60} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -322,7 +323,7 @@ def test_followed_artists_get_their_tables(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V59} PRAGMA user_version = 59;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -330,6 +331,21 @@ def test_followed_artists_get_their_tables(tmp_path: Path) -> None:
     assert {"user_id", "spotify_id", "name", "picture", "deezer_id", "choice", "seen"} == columns(
         con, "artist_suggestions"
     )
+    con.close()
+
+
+def test_followed_artists_get_their_other_songs_and_settings(tmp_path: Path) -> None:
+    """Schema 61: songs on others' releases and SoundCloud uploads, and each artist's SoundCloud profile."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert {"artist", "source", "id", "theirs", "song"} == columns(con, "artist_songs")
+    settings = {"artist", "name", "soundcloud", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read"}
+    assert settings == columns(con, "artist_settings")
     con.close()
 
 

@@ -29,7 +29,7 @@ from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
 from echolot.web import sources as sources_page
-from echolot.web import stats, wishes
+from echolot.web import wishes
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -108,8 +108,7 @@ def discover_redirect(request: Request) -> RedirectResponse:
 
 @router.get("/", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    wished, own = _wished(request, con), _own(request, con, q)
-    return page(request, "discover.html", nav="search", q=q, own=own, **{**wished, **_answer(request, con, q)})
+    return page(request, "discover.html", nav="search", q=q, **{**_wished(request, con), **_answer(request, con, q)})
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
@@ -118,17 +117,6 @@ def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "")
     response = page(request, "_discover_results.html", q=q, **_answer(request, con, q))
     response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
     return response
-
-
-@router.get("/discover/own", response_class=HTMLResponse)
-def discover_own(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    """The songs of the user's lists the search names, at once (the catalogues take seconds)."""
-    return page(request, "_discover_own.html", q=q, own=_own(request, con, q))
-
-
-def _own(request: Request, con: DB, q: str) -> list[dict]:
-    q = q.strip()
-    return [] if len(q) < MIN_LENGTH or LINK.match(q) else stats.find(con, q, stats.scope(request.state.user))
 
 
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}

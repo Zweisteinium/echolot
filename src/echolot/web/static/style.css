@@ -1424,16 +1424,6 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 .discover-search .spinner { position: absolute; right: 0.9rem; top: 50%; width: 1rem; height: 1rem; margin-top: -0.5rem; border-radius: 50%;
   border: 2px solid var(--border); border-top-color: var(--accent); opacity: 0; transition: opacity 0.2s; animation: spin 0.8s linear infinite; }
 .discover-search.htmx-request .spinner { opacity: 1; }
-/* Search: the songs of your lists it names, above the catalogues' results */
-.own-results { margin: 0 0 1rem; padding: 0.6rem 0.85rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--track) 45%, var(--surface)); }
-.own-head { margin: 0 0 0.3rem; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
-.own-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.own-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 0.2rem 1rem; flex-wrap: wrap;
-  padding: 0.35rem 0; border-top: 1px solid var(--rule); }
-.own-list li:first-child { border-top: 0; }
-.own-song { min-width: 0; overflow-wrap: anywhere; }
-.own-facts { display: inline-flex; align-items: baseline; gap: 0.75rem; }
 a.chip:hover { text-decoration: none; }
 .discover-meta { margin: 0 0 0.5rem; }
 .discover-hint { margin: 0; }
@@ -1477,6 +1467,42 @@ a.chip:hover { text-decoration: none; }
 .artist-card .link-cover { border-radius: 50%; }
 .artist-card.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .artist-card .pl-actions { min-width: 11rem; }
+/* an artist's name and picture lead to their page; a followed one's card has the Remixes too switch */
+.pl-name a, .discover-title a { color: inherit; }
+.pl-name a:hover, .discover-title a:hover { color: var(--accent); text-decoration: none; }
+.takes-toggle { margin: 0.35rem 0 0; }
+.takes-toggle .switch { font-weight: 400; color: var(--muted); }
+
+/* an artist's page: their picture beside what the library has of them; the platforms side by side, as wide
+   as their facts need (13rem: "123 albums · 45 EPs" on one line); their newest releases as covers */
+.artist-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+.artist-photo { flex: none; display: grid; place-items: center; width: 7.5rem; aspect-ratio: 1; overflow: hidden;
+  border-radius: 50%; background: var(--track); color: var(--muted); }
+.artist-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.artist-about { flex: 1 1 15rem; min-width: 0; display: grid; gap: 0.35rem; }
+.artist-about p { margin: 0; }
+.artist-follow .pl-actions { max-width: 22rem; margin: 0; padding-top: 0.3rem; }
+.artist-settings .setting { display: grid; gap: 0.1rem; padding: 0.65rem 0; border-top: 1px solid var(--rule); }
+.artist-settings .setting .hint { margin: 0 0 0 2.8rem; }  /* (under the label, past the switch) */
+.artist-settings .setting-more { margin: 0 0 0.65rem 2.8rem; font-size: var(--fs-sm); }
+.artist-settings .setting-more form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.artist-settings .setting-more input[type="url"] { flex: 1 1 14rem; min-width: 0; }
+.artist-settings > p.muted { margin: 0.4rem 0 0; }
+.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 1.5rem; }
+.platform { display: grid; align-content: start; gap: 0.2rem; min-width: 0; }
+.platform h3 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.15rem; font-size: var(--fs-md); }
+.platform p { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.platform .platform-main { color: var(--text); font-weight: 500; }
+.platforms.skeleton .line { width: 80%; }  /* (drawn as the lists' skeleton) */
+.platforms.skeleton .line.short { width: 55%; }
+.release-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1rem 0.9rem; }
+.release { display: grid; align-content: start; gap: 0.1rem; min-width: 0; color: inherit; }
+.release:hover { text-decoration: none; }
+.release:hover .release-title { color: var(--accent); }
+.release-cover { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 0.35rem; overflow: hidden;
+  border-radius: var(--radius-sm); background: var(--track); color: var(--muted); }
+.release-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.release-title { font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-artists { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
 .discover-artists .link-card { margin: 0; }
 .discover-from { margin: 0 0 0.35rem; }

@@ -1,0 +1,37 @@
+{# a followed artist's list: where its songs come from, and what it takes (web/artists.settings): remixes too,
+   their songs only on SoundCloud. Shared by everyone who follows them; a follower or an admin changes them #}
+{% set sc = settings.soundcloud %}
+<section class="card artist-settings" id="artist-settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">Their songs</h2>
+  {% set found = [counts.own|num ~ (' song' if counts.own == 1 else ' songs') ~ ' from their releases'] %}
+  {% if counts.appears %}{% set found = found + [counts.appears|num ~ ' from releases of others'] %}{% endif %}
+  {% if sc and counts.only_sc %}{% set found = found + [counts.only_sc|num ~ ' only on SoundCloud'] %}{% endif %}
+  <p class="lead">{% if c.fetched or counts.own %}{{ found|join(' · ') }}{% else %}Their songs are being fetched.{% endif %}</p>
+  {% if error %}<p class="bad-text">{{ error }}</p>{% endif %}
+  {% set action = '/artists/' ~ aid ~ '/settings' %}
+  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
+    <input type="hidden" name="set" value="remixes">
+    <label class="switch"><input type="checkbox" role="switch" name="on" value="1"{% if takes == 'all' %} checked{% endif %}{% if not may %} disabled{% endif %}><span class="switch-track" aria-hidden="true"></span>Remixes too</label>
+    <span class="hint">{% if takes == 'all' %}Every version comes in. Others' remixes and live versions too.{% else %}One of each song: their original, else their own remix or edit.{% endif %}</span>
+    {% if may %}<noscript><button>Save</button></noscript>{% endif %}
+  </form>
+  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
+    <input type="hidden" name="set" value="soundcloud">
+    <label class="switch"><input type="checkbox" role="switch" name="on" value="1"{% if sc %} checked{% endif %}{% if not may %} disabled{% endif %}><span class="switch-track" aria-hidden="true"></span>SoundCloud-only songs</label>
+    <span class="hint">Their edits and remixes that no store sells, from their SoundCloud profile.{% if sc %}
+      {% if settings.sc_id %} Profile: <a href="{{ settings.sc_page }}" target="_blank" rel="noopener">{{ settings.sc_name }}</a>{{ ', as pasted' if settings.sc_how == 'link' }}.
+      {% elif settings.sc_how == 'none' %} No profile of theirs was found by their name.
+      {% else %} Their profile is looked for with the next run.{% endif %}{% endif %}</span>
+    {% if may %}<noscript><button>Save</button></noscript>{% endif %}
+  </form>
+  {% if may and sc %}<details class="setting-more"{% if error or settings.sc_how == 'none' %} open{% endif %}>
+    <summary>{{ 'Paste their profile' if settings.sc_how == 'none' else 'Another profile?' }}</summary>
+    <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML" class="inline-form">{{ csrf_input }}
+      <input type="hidden" name="set" value="profile">
+      <input type="url" name="link" placeholder="https://soundcloud.com/…" aria-label="Link to their SoundCloud profile" required>
+      <button>Use it</button>
+    </form>
+    {% if settings.sc_how == 'link' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="profile"><button class="link-button">Look for it by their name again</button></form>{% endif %}
+  </details>{% endif %}
+  <p class="muted small">{% if may %}Everyone who follows {{ about.name }} shares these settings.{% else %}Those who follow {{ about.name }} change these settings.{% endif %}</p>
+</section>

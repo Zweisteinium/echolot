@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 60
+VERSION = 61
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -188,6 +188,25 @@ CREATE TABLE artist_releases (      -- the releases of the followed artists on D
     released TEXT,                  -- YYYY-MM-DD
     songs TEXT NOT NULL,            -- JSON: the release's songs of the artist (library/artists.of_release)
     PRIMARY KEY (artist, release)
+);
+CREATE TABLE artist_songs (         -- a followed artist's songs beyond their own releases (library/artists)
+    artist TEXT NOT NULL,           -- Deezer's artist id
+    source TEXT NOT NULL,           -- deezer: another's release a search found; soundcloud: an upload of their profile
+    id TEXT NOT NULL,               -- the track's id there
+    theirs INTEGER NOT NULL,        -- 1: Deezer credits them on it, or their profile uploaded it; 0: checked, not theirs
+    song TEXT,                      -- JSON as an artist_releases song, with its release; NULL when not theirs
+    PRIMARY KEY (artist, source, id)
+);
+CREATE TABLE artist_settings (      -- a followed artist's SoundCloud profile and whether its uploads count (shared)
+    artist TEXT PRIMARY KEY,        -- Deezer's artist id
+    name TEXT,                      -- their name on Deezer (what a title part naming them says: artists.maker)
+    soundcloud INTEGER NOT NULL DEFAULT 0,  -- 1: their uploads no release has come in too
+    sc_id TEXT,                     -- their SoundCloud profile's id; NULL: none known
+    sc_page TEXT,                   -- its address
+    sc_name TEXT,
+    sc_how TEXT,                    -- found (by their name and songs), link (a user pasted it), none (looked, not found)
+    sc_uploads INTEGER,             -- its count of uploads when last read
+    sc_read TEXT                    -- when its uploads were last read (YYYY-MM-DD)
 );
 CREATE TABLE artist_suggestions (   -- artists a user follows on Spotify, offered to follow here one by one
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -753,6 +772,12 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS artist_suggestions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE "
         "CASCADE, spotify_id TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, deezer_id TEXT, choice TEXT, "
         "seen TEXT NOT NULL, PRIMARY KEY (user_id, spotify_id))",
+    ],
+    61: [  # followed artists: their songs on others' releases and their SoundCloud uploads (library/artists)
+        "CREATE TABLE IF NOT EXISTS artist_songs (artist TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, "
+        "theirs INTEGER NOT NULL, song TEXT, PRIMARY KEY (artist, source, id))",
+        "CREATE TABLE IF NOT EXISTS artist_settings (artist TEXT PRIMARY KEY, name TEXT, soundcloud INTEGER NOT NULL "
+        "DEFAULT 0, sc_id TEXT, sc_page TEXT, sc_name TEXT, sc_how TEXT, sc_uploads INTEGER, sc_read TEXT)",
     ],
 }
 
