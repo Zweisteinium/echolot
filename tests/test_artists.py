@@ -356,6 +356,18 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
         con.execute("UPDATE lists SET snapshot = '3 2026-01-01' WHERE key = ?", (KEY,))
     run_artists(settings)
     assert api["asked"] == ["7", "8"]
+    api["found"].append({"id": "9", "title": "Y (Avicii Remix)", "artist_id": "9", "release": "90"})
+    api["tracks"]["9"] = base | {
+        "id": "9",
+        "title": "Y (Avicii Remix)",
+        "credits": ["9"],
+        "release": "90",
+        "album": "Y",
+    }
+    with con:  # (read today by an older version, which kept no settings: a full read all the same)
+        con.execute("DELETE FROM artist_settings WHERE artist = ?", (AID,))
+    run_artists(settings)
+    assert api["asked"] == ["7", "8", "9"]
     profile = {"id": "50", "name": "AVICII", "page_name": "avicii", "page": "https://soundcloud.com/avicii"}
     profile |= {"followers": 9, "uploads": 4}
     tracks = [upload("60", "Levels", 300), upload("61", "Only Here"), upload("62", "Set", 4000)]

@@ -473,16 +473,17 @@ def artists(run: "Run") -> str:
 
 def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
     """One artist's songs, if anything changed (their count of releases, FULL_READ passed, their SoundCloud
-    uploads or whether those count): True if read. A full read lists their releases (each new one's songs kept as
-    they come: a run that stops goes on from there) and their songs on others' releases; its snapshot ("<count>
-    <day> [sc:<profile>:<uploads>]") is stored once all were read."""
+    uploads or whether those count, a read by an older version): True if read. A full read lists their releases
+    (each new one's songs kept as they come: a run that stops goes on from there) and their songs on others'
+    releases; its snapshot ("<count> <day> [sc:<profile>:<uploads>]") is stored once all were read."""
     aid = followed.artist_of(s.key) or ""
     facts = deezer_api.artist(aid)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
     count, day, uploads = [*(row["snapshot"] or "" if row else "").split(), "", "", ""][:3]
     today = datetime.date.today()
     since = (today - datetime.date.fromisoformat(day)) if day else FULL_READ
-    full = not (row and row["fetched"] and count == str(facts["releases"]) and since < FULL_READ)
+    known = followed.settings(con, aid)["name"] is not None  # (else read by an older version: not beyond releases)
+    full = not (row and row["fetched"] and known and count == str(facts["releases"]) and since < FULL_READ)
     name, complete = facts["name"], True
     if full:  # (their songs on others' releases after their releases: those it skips)
         complete = _read_releases(run, con, aid, name) and _read_appearances(run, con, aid, name)
