@@ -1,6 +1,6 @@
-"""Soulseek through the Sockseek daemon's HTTP job API (v3 and v4; the daemon runs in the VPN's network
+"""Soulseek through the Sockseek daemon's HTTP job API (3.0 and 3.1; the daemon runs in the VPN's network
 namespace), polled. A job gone after a daemon restart raises Lost: the caller retries without counting a try.
-Echolot sends its search settings (SEARCH) with every job.
+Echolot sends its search settings (SEARCH) with every job, in the shape of either version (wire).
 """
 
 import contextlib
@@ -22,9 +22,9 @@ if TYPE_CHECKING:
 
 # Sockseek's filters (necessary) and preferences. The artist is no filter: Sockseek's wants the whole name as
 # in the path ("Riko & Para" is not "Para_x_Riko"); rules.prejudge checks it (aliases, any order)
-SEARCH: dict[str, Any] = {  # lists are patches of Sockseek's own: {"replace": [...]}
+SEARCH: dict[str, Any] = {  # a list replaces Sockseek's own
     "necessaryCond": {"strictArtist": False, "lengthTolerance": 3},
-    "preferredCond": {"formats": {"replace": ["flac"]}, "minBitrate": 200, "maxBitrate": 2500,
+    "preferredCond": {"formats": ["flac"], "minBitrate": 200, "maxBitrate": 2500,
                       "maxSampleRate": 48000, "strictTitle": True, "strictArtist": True},
     "maxStaleTime": 90000,  # ms without progress before Sockseek gives a transfer up
 }  # fmt: skip
@@ -49,12 +49,34 @@ def record(user: str, ok: bool) -> None:
 
 def search_settings(*, desperate: bool = False, flac_only: bool = False) -> dict:
     """downloadSettings for a job. desperate: a search without results is repeated with the title
-    alone and the artist alone. flac_only: only FLAC files count (upgrades)."""
+    alone and the artist alone. flac_only: only FLAC files count (upgrades). Sockseek 3.1 would also loosen
+    a search on its own (fallbackLevel 2); Echolot loosens by the song's tries (acquire.LOOSEN), so the level
+    is 0, or 3 when desperate (3.0's desperate search)."""
     search = json.loads(json.dumps(SEARCH))
-    search["desperateSearch"] = desperate
+    search["desperateSearch"], search["fallbackLevel"] = desperate, 3 if desperate else 0
     if flac_only:
-        search["necessaryCond"]["formats"] = {"replace": ["flac"]}
+        search["necessaryCond"]["formats"] = ["flac"]
     return {"search": search, "preprocess": {"removeFt": True}}
+
+
+def wire(settings: dict) -> dict:
+    """downloadSettings as both daemon versions read them, in one object: Sockseek 3.1 takes operations on
+    its settings' paths ("Search.NecessaryCond.LengthTolerance") and refuses a request without them, 3.0
+    takes nested patches with lists as {"replace": [...]}. Each ignores the other's keys."""
+
+    def nested(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: nested(x) for k, x in v.items()}
+        return {"replace": v} if isinstance(v, list) else v
+
+    def operations(v: dict, prefix: str = "") -> list[dict]:
+        out = []
+        for k, x in v.items():
+            path = prefix + k[:1].upper() + k[1:]
+            out += operations(x, path + ".") if isinstance(x, dict) else [{"path": path, "value": x}]
+        return out
+
+    return {**nested(settings), "operations": operations(settings)}
 
 
 class DaemonError(RuntimeError):
@@ -145,9 +167,8 @@ class Daemon:
 
     def search(self, artist: str, title: str, length: int, settings: dict) -> str:
         query = {"artist": artist, "title": title, "length": int(length or 0)}
-        job = self._call("POST", "/api/jobs/search/tracks",
-                         {"songQuery": query, "includeFullResults": False,
-                          "options": {"downloadSettings": settings}})  # fmt: skip
+        body = {"songQuery": query, "includeFullResults": False, "options": {"downloadSettings": wire(settings)}}
+        job = self._call("POST", "/api/jobs/search/tracks", body)
         self._submitted[job["jobId"]] = time.monotonic()
         return job["jobId"]
 
@@ -195,9 +216,9 @@ class Daemon:
 
     def download(self, search_job: str, c: Candidate, parent_dir: str, settings: dict) -> str:
         """Start downloading one found file into parent_dir (the daemon's path); the song job id."""
-        started = self._call("POST", f"/api/jobs/{search_job}/downloads/files",
-                             {"files": [{"username": c.user, "filename": c.path}],
-                              "options": {"outputParentDir": parent_dir, "downloadSettings": settings}})  # fmt: skip
+        options = {"outputParentDir": parent_dir, "downloadSettings": wire(settings)}
+        body = {"files": [{"username": c.user, "filename": c.path}], "options": options}
+        started = self._call("POST", f"/api/jobs/{search_job}/downloads/files", body)
         jobs = started if isinstance(started, list) else [started]
         self._submitted[jobs[0]["jobId"]] = time.monotonic()
         self._users[jobs[0]["jobId"]] = c.user

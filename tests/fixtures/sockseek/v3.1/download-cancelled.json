@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/jobs/c643c3b1-3694-465a-b091-c65b2cb02f6e",
+    "body": null
+  },
+  "status": 200,
+  "response": {
+    "summary": {
+      "jobId": "c643c3b1-3694-465a-b091-c65b2cb02f6e",
+      "displayId": 2,
+      "workflowId": "10e0bd62-fc3d-4439-bf05-2470f6650ccb",
+      "kind": "song",
+      "lifecycleState": "Terminal",
+      "activityPhase": "None",
+      "terminalOutcome": "Cancelled",
+      "skipReason": "None",
+      "queryText": "Scooter - Aiii Shot The DJ",
+      "failureReason": "Cancelled",
+      "sourceJobId": "8213594a-5c26-4f3f-93e3-db0648303165",
+      "appliedAutoProfiles": [],
+      "availableActions": [],
+      "cancellationSource": "UserRequestedJob",
+      "printOption": 0
+    },
+    "payload": {
+      "kind": "song",
+      "query": {
+        "artist": "Scooter",
+        "title": "Aiii Shot The DJ",
+        "length": 5,
+        "artistMaybeWrong": false
+      },
+      "candidateCount": 1,
+      "resolvedUsername": "local",
+      "resolvedFilename": "Scooter\\Scooter - Aiii Shot The DJ.flac",
+      "resolvedHasFreeUploadSlot": true,
+      "resolvedUploadSpeed": 100,
+      "resolvedSize": 68199,
+      "resolvedSampleRate": 44100,
+      "resolvedExtension": ".flac",
+      "resolvedAttributes": [
+        {
+          "type": "BitRate",
+          "value": 95
+        },
+        {
+          "type": "Length",
+          "value": 5
+        },
+        {
+          "type": "VariableBitRate",
+          "value": 1
+        },
+        {
+          "type": "SampleRate",
+          "value": 44100
+        },
+        {
+          "type": "BitDepth",
+          "value": 16
+        }
+      ],
+      "jobId": "c643c3b1-3694-465a-b091-c65b2cb02f6e",
+      "displayId": 2,
+      "lifecycleState": "Terminal",
+      "activityPhase": "None",
+      "terminalOutcome": "Cancelled",
+      "skipReason": "None",
+      "failureReason": "Cancelled",
+      "bytesTransferred": 17049,
+      "totalBytes": 68199,
+      "progressPercent": 25,
+      "availableActions": [],
+      "transferState": "Cancelled",
+      "cancellationSource": "UserRequestedJob",
+      "downloadSource": "None"
+    },
+    "children": []
+  }
+}

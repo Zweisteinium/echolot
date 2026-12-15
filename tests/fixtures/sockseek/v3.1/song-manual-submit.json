@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/jobs/downloads/song",
+    "body": {
+      "songQuery": {
+        "artist": "Scooter",
+        "title": "Aiii Shot The DJ",
+        "length": 5
+      },
+      "options": {
+        "outputParentDir": "/out/manual"
+      },
+      "downloadBehavior": {
+        "default": "Manual"
+      }
+    }
+  },
+  "status": 202,
+  "response": {
+    "jobId": "2ae581cd-4001-4489-a77b-bb14eecbfc52",
+    "displayId": 7,
+    "workflowId": "13e2b097-4c23-4c9b-9942-15ec14ec678a",
+    "kind": "song",
+    "lifecycleState": "Pending",
+    "activityPhase": "None",
+    "terminalOutcome": "None",
+    "skipReason": "None",
+    "queryText": "Scooter - Aiii Shot The DJ",
+    "appliedAutoProfiles": [],
+    "availableActions": [],
+    "cancellationSource": "None",
+    "printOption": 0
+  }
+}

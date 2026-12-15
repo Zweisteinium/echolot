@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/jobs/2ae581cd-4001-4489-a77b-bb14eecbfc52/cancel",
+    "body": null
+  },
+  "status": 202,
+  "response": null
+}
