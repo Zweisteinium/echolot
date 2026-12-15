@@ -316,12 +316,13 @@ def test_follow_an_artist_from_search(
     found = [{"id": AID, "name": "Avicii", "picture": "p", "fans": 9, "releases": 3, "url": URL}]
     found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     found += [{"id": "3", "name": "Someone Else", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
+    found += [{"id": "4", "name": "Avicii & Someone", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
     monkeypatch.setattr(discover_page, "search", lambda *a, **k: ([], {}))
     discover_page._artist_cache.clear()
     client = login(create_app(settings))
     page = client.get("/discover/results", params={"q": "avicii"}).text
-    assert "Avicii Tribute Band" in page and "Someone Else" not in page and "Remixes too" in page
+    assert "Avicii Tribute Band" in page and "Someone" not in page and "Remixes too" in page  # (nor their duet)
     assert "9 fans · 3 releases" in page and "Nothing found" not in page
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "artist", "takes": "all"}
     card = client.post("/sources/follow", data=data, headers={"HX-Request": "true"}).text
@@ -369,7 +370,7 @@ def test_an_artists_rule_on_their_list(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The list page asks own songs or all; saving it sorts the list again. Of many songs left out it lists the
-    first LEFT_SHOWN, all on request."""
+    first LEFT_SHOWN, all on request, folded until then (their songs first)."""
     con = db.connect(settings.db_path)
     sources.add_list(con, 1, URL, playlist=False)
     lists.sync_table(con)
@@ -377,11 +378,11 @@ def test_an_artists_rule_on_their_list(
     client = login(create_app(settings))
     page = client.get(f"/lists/{KEY}").text
     assert "Their own songs" in page and "Open on Deezer" in page and 'name="longest"' not in page
-    assert "another version of their song" in page
+    assert "another version of their song" in page and '<details class="held-left">' in page
     assert 'data-remember="lists-artist"' in client.get("/library").text  # (the Library's group of them)
     monkeypatch.setattr(held, "LEFT_SHOWN", 0)
     assert "Show all 1</a>" in client.get(f"/lists/{KEY}").text
-    assert "Skrillex Remix" in client.get(f"/lists/{KEY}?left=all").text
+    assert "Skrillex Remix" in (page := client.get(f"/lists/{KEY}?left=all").text) and 'held-left" open' in page
     assert client.post("/held/rule", data={"key": KEY, "takes": "songs"}).status_code == 400
     r = client.post("/held/rule", data={"key": KEY, "takes": "all"}, follow_redirects=False)
     assert r.status_code == 303 and takes.rule_of(con, KEY).takes == "all"

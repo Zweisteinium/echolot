@@ -11,7 +11,7 @@
     {% if on %}{% set facts = [('All their songs' if c.takes == 'all' else 'Their own songs')] %}
     {% else %}{% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
       {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}{% endif %}
-    <div class="muted small">{{ facts|join(' · ') }}{% if on and c.in_library %} · <a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %} · their songs come in a moment{% endif %}</div>
+    <div class="muted small">{{ facts|join(' · ') }}{% if on and c.in_library %} · <a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %} · fetching their songs{% endif %}</div>
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>
   {{ sync_form(c, csrf_input, fresh, 'artist', choose=true) }}

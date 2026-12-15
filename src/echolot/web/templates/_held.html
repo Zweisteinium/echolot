@@ -17,7 +17,7 @@
   {% endif %}
   {% if checking %}<p class="muted small">{{ checking|num }} more {{ 'waits' if checking == 1 else 'wait' }} for a release check. That takes a few minutes.</p>{% endif %}
   {% if left_total %}
-  <details class="held-left"{% if not held_groups %} open{% endif %}>
+  <details class="held-left"{% if left_open %} open{% endif %}>
     <summary>Left out <span class="count">{{ left_total|num }}</span></summary>
     <ul class="held-rows">{% for r in left_out %}{% include "_held_row.html" %}{% endfor %}</ul>
     {% if left_total > left_out|length %}<p class="small"><a href="/lists/{{ lst.key }}?left=all#held">Show all {{ left_total|num }}</a></p>{% endif %}

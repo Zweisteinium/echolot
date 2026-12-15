@@ -91,7 +91,7 @@
       for (const section of sections) {
         const kind = $(".kind-filter input:checked", section)?.value || "all";
         const kinds = {}, n = { all: 0, on: 0, shown: 0 };
-        for (const card of $$(".pl-grid:not(.skeleton) > .pl", section)) {
+        for (const card of $$(".pl-grid:not(.skeleton, .pl-offers) > .pl", section)) {  // (offers are no lists yet)
           const on = card.classList.contains("on"), k = card.dataset.kind;
           const text = !words || card.dataset.name.includes(words);
           const fits = show === "all" || (show === "on") === on, whose = kind === "all" || k === kind;

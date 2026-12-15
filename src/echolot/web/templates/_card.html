@@ -9,7 +9,7 @@
     <div class="pl-name" title="{{ c.name }}">{{ c.name }}</div>
     {% set about %}{% if c.offer %}{% elif c.service == 'artist' %}{{ 'All their songs' if c.takes == 'all' else 'Their own songs' }}{% elif c.owner %}{{ 'Yours' if c.owner == 'you' else 'By ' ~ c.owner }}{% else %}{{ c.service|source }}{% endif %}{% if c.kind == 'collab' %} · collaborative{% endif %}{% if c.songs is not none %} · {{ c.songs|num }} songs{% endif %}{% endset %}
     {% if about|trim %}<div class="pl-meta" title="{{ about }}">{{ about }}</div>{% endif %}
-    <div class="pl-meta">{% if not on %}{{ 'Not followed' if c.service == 'artist' else 'Not synced' }}{% elif c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif c.fetched %}{{ 'No songs of theirs yet' if c.service == 'artist' else 'It has no songs' }}{% else %}{{ 'Their songs come in a moment' if c.service == 'artist' else 'Its songs come with the next run' }}{% endif %}</div>
+    <div class="pl-meta">{% if not on %}{{ 'Not followed' if c.service == 'artist' else 'Not synced' }}{% elif c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif c.fetched %}{{ 'No songs of theirs yet' if c.service == 'artist' else 'It has no songs' }}{% else %}{{ 'Fetching their songs' if c.service == 'artist' else 'Its songs come with the next run' }}{% endif %}</div>
     {% if on and c.asks %}<div class="pl-meta"><a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a></div>{% endif %}
     {% if c.note %}<p class="pl-note">{{ c.note }}</p>{% endif %}
     {% set yt_likes = c.key.startswith('youtube:likes') %}

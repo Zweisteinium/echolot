@@ -189,11 +189,20 @@ def _find_artists(query: str) -> list[dict[str, Any]]:
         name = rules.words(a["name"])
         if name.strip() and (name in asked or asked in name):
             found.append(a)
+    exact = rules.artist_key(query)
+    if any(rules.artist_key(a["name"]) == exact for a in found):  # (then not their duets, which Deezer lists apart)
+        found = [a for a in found if not _duet_of(a["name"], exact)]
     with _lock:
         if len(_artist_cache) > 256:
             _artist_cache.pop(next(iter(_artist_cache)))
         _artist_cache[key] = (time.monotonic(), found[:ARTISTS])
     return found[:ARTISTS]
+
+
+def _duet_of(name: str, key: str) -> bool:
+    """Whether an artist's name credits the artist of `key` first and someone with them ("Martin Garrix & Justin
+    Mylo"): Deezer has an artist for many such pairs, with few fans."""
+    return rules.artist_key(name) != key and rules.artist_key(rules.first_artist(name)) == key
 
 
 def _artist_card(a: dict[str, Any]) -> dict[str, Any]:
