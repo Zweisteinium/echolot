@@ -157,7 +157,6 @@
         if (show && !dialog.open) { dialog.showModal(); draw(); }
         else if (!show && dialog.open) dialog.close();
       },
-      tint(rgb) { view?.tint(rgb); },
       drawn: () => view?.stats() ?? null,  // (for a look from the console: the drawing's scale and a frame's time)
       // a framed page has loaded (or come back): from its first one on, the frame is the window
       shown(win) {
@@ -184,8 +183,9 @@
       if (!s || audio.src === QUIET || !audio.getAttribute("src")) return;
       failed += 1;
       tell("error", `“${s.title}” did not play. Its file may be gone, or this browser cannot play its format.`);
-      if (failed < 3 && at + 1 < order.length) player.forth();  // (not through a whole list of them)
-      else tell();
+      if (failed < 3 && at + 1 < order.length) return player.forth();  // (not through a whole list of them)
+      audio.pause();
+      tell();
     });
     for (const e of ["play", "pause", "durationchange", "waiting", "seeked"]) audio.addEventListener(e, () => { keep(false); tell(); });
     let saved = 0;
@@ -246,7 +246,11 @@
       form.target = FRAME;  // (its answer lands in the frame)
     });
     addEventListener("popstate", (e) => { if (framed && !e.state?.framed) location.reload(); });  // back past the frame's first page
-    stage()?.addEventListener("close", () => view?.stop());
+    stage()?.addEventListener("close", () => {
+      view?.stop();
+      stage().classList.remove("idle");
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    });
     return player;
   }
 
@@ -329,26 +333,9 @@
   above?.shown(window);
   paint();
 
-  // a cover that loaded gives the stage its tint: its mean colour, from a few pixels of it
   for (const img of all('[data-show="cover"]')) {
-    const staged = !above && !!stage?.contains(img);
-    img.addEventListener("error", () => { img.hidden = true; if (staged) P.tint(null); });
-    img.addEventListener("load", () => {
-      img.hidden = false;
-      if (!staged) return;
-      try {
-        const cv = Object.assign(document.createElement("canvas"), { width: 8, height: 8 }), ctx = cv.getContext("2d", { willReadFrequently: true });
-        ctx.drawImage(img, 0, 0, 8, 8);
-        const px = ctx.getImageData(0, 0, 8, 8).data, sum = [0, 0, 0];
-        let weight = 0;
-        for (let i = 0; i < px.length; i += 4) {  // (vivid pixels count more: a cover's colour, not its grey)
-          const w = 0.05 + (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2])) / 255;
-          for (let c = 0; c < 3; c++) sum[c] += w * px[i + c];
-          weight += w;
-        }
-        P.tint(sum.map((v) => v / weight / 255));
-      } catch (e) { P.tint(null); }
-    });
+    img.addEventListener("error", () => { img.hidden = true; });
+    img.addEventListener("load", () => { img.hidden = false; });
   }
 
   const start = async (el) => {
@@ -376,7 +363,7 @@
     else if (act === "shuffle") P.shuffle();
     else if (act === "repeat") P.repeat();
     else if (act === "close") P.close();
-    else if (act === "stage") P.stage();
+    else if (act === "stage" || (act === "about" && matchMedia("(max-width: 720px)").matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about") window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(P.state().song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
     else if (act === "queue") {

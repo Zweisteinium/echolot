@@ -88,7 +88,7 @@
       if (now.cover) img.src = now.cover;
       $(".player-source").href = now.page;
       $(".player-source").title = now.kind === "soundcloud" ? "On SoundCloud" : `Preview from ${now.source === "apple" ? "Apple Music" : "Deezer"}`;
-      if (now.kind === "soundcloud") soundcloud(now.src);
+      if (now.kind === "soundcloud") { window.EcholotPlayer?.pause(); soundcloud(now.src); }  // (the library's player gives way)
       else { audio.src = now.src; audio.play(); }
       render();
     }

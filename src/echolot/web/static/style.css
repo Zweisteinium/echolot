@@ -1908,8 +1908,9 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .playbar-cover { width: 2.5rem; height: 2.5rem; }
 .playbar-cover img, .stage-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .playbar-names { min-width: 0; display: grid; line-height: 1.3; }
-.playbar-title { justify-self: start; max-width: 100%; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-align: left; }
-.playbar-title, .playbar-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.playbar-title { justify-self: start; display: block; min-width: 0; max-width: 100%; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-align: left; }
+.playbar-title > span { display: block; }  /* (a button cuts its own text in the middle: its span ends in an ellipsis) */
+.playbar-title > span, .playbar-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .playbar-title:hover { color: var(--accent); }
 .playbar-keys, .playbar-more, .playbar-seek, .playbar-volume, .stage-keys, .stage-side, .stage-seek { display: flex; align-items: center; }
 .playbar-keys { gap: 0.25rem; }
@@ -1962,7 +1963,7 @@ tr.now > td:has(.song-more) { color: var(--accent); }
   .playbar-done span { display: block; width: 0; height: 100%; background: var(--brand); }
 }
 /* the page frame (player.js): once a song plays, the pages open in it, so the song goes on from page to page */
-html.framing { overflow: hidden; }
+html.framing { overflow: hidden; scrollbar-gutter: auto; }  /* (the framed page keeps its own scrollbar's room) */
 html.framing #page-frame { display: block; position: fixed; z-index: 100; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
 html.framing #page-frame.loading { opacity: 0; pointer-events: none; }
 /* the stage: the whole window, dark like deep water in either theme, as the visualizer's light adds up on it */
@@ -1974,11 +1975,12 @@ dialog.stage:not([open]) { display: none; }
 html:has(dialog.stage[open]) { overflow: hidden; scrollbar-gutter: auto; }  /* (no scrollbar of the page beside the stage) */
 dialog.stage::backdrop { background: #04070d; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.stage-ui { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; transition: opacity 0.5s; }
+.stage-ui { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; transition: opacity 0.5s; }
 .stage.idle { cursor: none; }
 .stage.idle .stage-ui { opacity: 0; }
 .stage-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.1rem; }
-.stage-from { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-from { flex: 1; min-width: 0; color: var(--muted); text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-top .icon-button { flex: none; }
 .stage-foot { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem 1.5rem;
   padding: 4rem 2rem calc(1.4rem + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgb(4 7 13 / 0.82), rgb(4 7 13 / 0)); }
 .stage-now { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
@@ -1998,7 +2000,7 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-queue { grid-row: 2; justify-self: end; align-self: end; width: min(22rem, calc(100vw - 2rem)); max-height: 100%; margin: 0 1rem; padding: 0.4rem;
   overflow-y: auto; list-style: none; background: rgb(9 13 20 / 0.86); border: 1px solid var(--border); border-radius: var(--radius); }
 .stage-queue[hidden] { display: none; }
-.stage-queue button { display: grid; width: 100%; height: auto; padding: 0.4rem 0.55rem; border: 0; background: none; color: var(--text); text-align: left; justify-items: start;
+.stage-queue button { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; height: auto; padding: 0.4rem 0.55rem; border: 0; background: none; color: var(--text); text-align: left; justify-items: start;
   line-height: 1.3; }
 .stage-queue button:hover, .stage-queue button:focus-visible { background: var(--surface); }
 .stage-queue button > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2010,6 +2012,7 @@ dialog.stage::backdrop { background: #04070d; }
   .stage-seek { grid-row: 2; }
   .stage-keys { grid-column: 1 / -1; justify-content: center; }
   .stage-side { position: absolute; top: 0.9rem; right: 3.6rem; }
+  .stage-from { margin-right: 2.5rem; }  /* (the queue's button sits there) */
   .stage-side .playbar-volume { display: none; }
   .stage-names h2 { font-size: var(--fs-lg); }
 }

@@ -13,7 +13,7 @@
 <div class="playbar" id="playbar" role="region" aria-label="Player">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
   <button type="button" class="playbar-cover" data-player="stage" aria-label="Show the visualizer" title="Show the visualizer"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}</button>
-  <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" data-show="title" title="About this song"></button><span class="muted small playbar-artist" data-show="artist"></span></div>
+  <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist" data-show="artist"></span></div>
   <div class="playbar-keys">
     <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song">{{ icon('previous', 20) }}</button>
     {{ toggle(20) }}

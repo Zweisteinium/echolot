@@ -9,7 +9,7 @@
 // - eight bands, low to high: the eight small cubes around, each as big as its band is loud
 // - the wave itself: the ring around the cubes, the left side's on the left, the right side's on the right
 // - loudness: the glow behind it all, how bright the rings are, how close the view is
-// - its colour (dull or bright sound): the rings go from blue to teal
+// - its colour (dull or bright sound): the rings and the glow go from blue to teal
 // Everything is lines and points whose light adds up, drawn by the graphics card from a few small textures:
 // a frame costs the browser a spectrum, two waves and six draw calls. The picture is drawn smaller when frames
 // come late (QUALITY), and not at all while the stage is closed or the tab hidden.
@@ -135,7 +135,7 @@ uniform vec3 u_tone;
 uniform float u_glow, u_time;
 out vec4 o;
 float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void main() {  // deep water: darker below, a glow behind the cubes in the cover's colour, the corners dimmed
+void main() {  // deep water: darker below, a glow behind the cubes, the corners dimmed
   vec2 uv = gl_FragCoord.xy / u_res, p = (gl_FragCoord.xy - u_middle) / u_res.y;
   vec3 c = mix(vec3(0.010, 0.017, 0.034), vec3(0.016, 0.034, 0.068), uv.y);
   c += u_tone * u_glow * (exp(-dot(p, p) * 4.5) + 0.25 * exp(-dot(p, p) * 0.9));
@@ -207,7 +207,7 @@ function listener(ears) {
     quiet[b] = x < quiet[b] ? x : quiet[b] + (x - quiet[b]) * drift;
     most[b] = x > most[b] ? x : most[b] + (x - most[b]) * drift;
     const top = Math.max(most[b], 0.3), reach = Math.max(top - quiet[b], 0.3);  // (silence stays at zero)
-    return Math.min(Math.max((x - top + reach) / reach, 0), 1) ** 1.6;
+    return Math.min(x / 0.4, 1) * Math.min(Math.max((x - top + reach) / reach, 0), 1) ** 1.6;  // (and a band far below the loudest stays small)
   };
   let ceiling = 0.3, lowWas = 0, highWas = 0, lowFlux = 0, highFlux = 0, sinceKick = 1, sinceSpark = 1;
   const start = (side) => {  // a rising crossing of zero to draw from, so the wave stands still
@@ -318,7 +318,6 @@ export function create(canvas, ears) {
     tints[4 * box + 3] = width;
   };
   const mixed = (f, by, white) => { for (let i = 0; i < 3; i++) shade[i] = (BLUE[i] + (TEAL[i] - BLUE[i]) * f) * by + white; return shade; };
-  const cover = { now: tone(0.5), to: null };
 
   const build = () => {
     const program = (vertex, light) => {
@@ -475,9 +474,7 @@ export function create(canvas, ears) {
       const a = orbit + (b * Math.PI) / 4, level = bands[b], size = 0.055 + 0.15 * level;
       place(boxes, 2 + b, Math.sin(a) * 3.1, CUBE_Y + Math.cos(a) * 0.4 + 0.35 * level, Math.cos(a) * 3.1, time * (0.3 + 0.05 * b) + 2 * level, a + time * 0.2, b, size);
       light(2 + b, b / 7, 0.16 + 1.2 * level, 0, 2.6);
-      for (let i = 0; i < 3; i++) tints[4 * (2 + b) + i] += 0.35 * cover.now[i] * level;  // (a touch of the cover's colour)
     }
-    if (cover.to) for (let i = 0; i < 3; i++) cover.now[i] = follow(cover.now[i], cover.to[i], dt, 0.7, 0.7);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer);
     gl.viewport(0, 0, W, H);
@@ -492,7 +489,7 @@ export function create(canvas, ears) {
     gl.disable(gl.BLEND);
     let u = use(draws.water, null);
     gl.uniform2f(u.u_middle, W / 2, middle);
-    gl.uniform3fv(u.u_tone, cover.now);
+    gl.uniform3fv(u.u_tone, mixed(Math.min(Math.max((heard.bright - 0.25) * 2.2, 0), 1), 1, 0));
     gl.uniform1f(u.u_glow, 0.03 + 0.09 * close + 0.07 * low);
     gl.uniform1f(u.u_time, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -547,11 +544,6 @@ export function create(canvas, ears) {
   canvas.addEventListener("webglcontextrestored", start);
   return {
     start, stop,
-    // the cover's colour for the glow: kept vivid, never darker than the water needs
-    tint(rgb) {
-      const top = rgb ? Math.max(...rgb, 0.01) : 0;
-      cover.to = rgb ? rgb.map((v, i) => 0.7 * (v / top) + 0.3 * tone(0.5)[i]) : tone(0.5);
-    },
     stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard }),
   };
 }
