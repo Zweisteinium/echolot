@@ -6,7 +6,7 @@ import types
 import pytest
 
 from echolot import db
-from echolot.library import discover
+from echolot.library import discover, rules
 from echolot.library.discover import Hit
 from echolot.services import catalogs
 from echolot.services import soundcloud as sc_api
@@ -46,6 +46,42 @@ def test_more_sources_rank_higher() -> None:
     """A song two catalogues list comes before one only the top of one list has."""
     hits = [Hit("deezer", 0, "A", "Solo", 100), Hit("deezer", 3, "B", "Both", 150), Hit("apple", 2, "B", "Both", 151)]
     assert [r.title for r in discover.merge(hits)] == ["Both", "Solo"]
+
+
+def test_names_matching_the_search_rank_first() -> None:
+    """How well the names match counts by far the most, typos and a word typed half allowed: the matching song
+    comes first even from a source's last place, a version not asked for after the original. Being well known,
+    in the library or followed only orders songs matched about as well."""
+    assert (
+        discover.match("avici levles", "Avicii", "Levels") > 0.8 > discover.match("avici levles", "Levelz", "Avicious")
+    )
+    assert discover.match("durdenhaur oudezidjs", "Durdenhauer", "Oudezijds") >= 0.85
+    assert discover.match("levels", "Avicii", "Levels (Skrillex Remix)") < discover.match("levels", "Avicii", "Levels")
+    assert discover.match("levels skrillex remix", "Avicii", "Levels (Skrillex Remix)") > 0.85
+    assert discover.match("odymel love bullet", "Odymel", "Love Bullet (Pt.2)") > 0.9  # (a part is no version)
+    hits = [
+        Hit("deezer", 0, "FOVOS", "No Sleep", 200, known=0.9),
+        Hit("deezer", 7, "Trancemaster Krause", "Party", 210),
+    ]
+    ranked = discover.rank(discover.merge(hits), "trancemaster krause", set(), set())
+    assert [r.artist for r in ranked] == ["Trancemaster Krause", "FOVOS"]
+    two = [Hit("deezer", 0, "Avicii", "Levels", 200, known=0.9), Hit("deezer", 1, "BigXthaPlug", "Levels", 180)]
+    assert discover.rank(discover.merge(two), "levels", set(), set())[0].artist == "Avicii"  # (well known)
+    keys = rules.artist_keys("BigXthaPlug")
+    assert discover.rank(discover.merge(two), "levels", keys, keys)[0].artist == "BigXthaPlug"  # (yours)
+
+
+def test_artists_named_by_the_search() -> None:
+    """An artist comes up from a name typed half or with a typo, the full name before longer ones; among those
+    named alike the library's and followed ones first, then the better known."""
+    found = [{"id": "1", "name": "Trance M", "fans": 1}, {"id": "2", "name": "Trancemaster Krause", "fans": 356}]
+    found += [{"id": "3", "name": "Trancemission", "fans": 315}, {"id": "4", "name": "Someone", "fans": 9999}]
+    assert [a["id"] for a in discover.rank_artists(found, "Trancem", set(), set())] == ["2", "3", "1"]
+    library = rules.artist_keys("Trancemaster Krause")
+    assert discover.rank_artists(found, "Trancem", set(), {"3"})[0]["id"] == "3"  # (followed)
+    assert discover.rank_artists(found, "trancemaster kruase", library, set())[0]["id"] == "2"
+    named = [{"id": "5", "name": "Avicii Tribute Band", "fans": 50000}, {"id": "6", "name": "Avicii", "fans": 10}]
+    assert [a["id"] for a in discover.rank_artists(named, "avicii", set(), set())] == ["6", "5"]
 
 
 def test_the_sources_answers_become_hits(monkeypatch: pytest.MonkeyPatch) -> None:

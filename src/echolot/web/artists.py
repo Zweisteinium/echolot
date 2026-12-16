@@ -104,7 +104,7 @@ def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
                 return {"q": q, "found": [], "found_error": NO_ARTIST}
             named = [linked]
         else:
-            named = discover._find_artists(q)
+            named = discover.find_artists(con, uid, q)
     except (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError) as e:
         return {"q": q, "found": [], "found_error": str(e)}
     state = sources_page._state(con, uid)

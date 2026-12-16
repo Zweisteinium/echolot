@@ -135,17 +135,19 @@ def _answer(request: Request, con: DB, q: str) -> dict:
         if "song" not in link:
             return {**out, "seconds": time.monotonic() - t0}
         q = " ".join(link["song"])
-    named = _pool.submit(_find_artists, q) if "link" not in out else None
+    named = _pool.submit(_deezer_artists, q) if "link" not in out else None
     hits, failed = search(request, con, q)
+    user, library = request.state.user, library_artists(con)
+    ids, keys = followed_artists(con, user.id)
     if named:  # (none if Deezer does not answer within WAIT)
         try:
-            found = named.result(timeout=max(0.0, WAIT - (time.monotonic() - t0)))
+            found = rank_artists(named.result(timeout=max(0.0, WAIT - (time.monotonic() - t0))), q, library, ids)
         except (TimeoutError, deezer.DeezerError):
             found = []
-        state = sources_page._state(con, request.state.user.id)
+        state = sources_page._state(con, user.id)
         out["artists"] = [sources_page._card(_artist_card(a), state) for a in found]
-    results = discover.merge(hits)[:40]
-    cat, now, user = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds"), request.state.user
+    results = discover.rank(discover.merge(hits), q, library, keys)[:40]
+    cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
     for n, r in enumerate(results):
         out["plays"][n] = play(r.sources)
         if entries := cat.song(r.artist, r.title, r.seconds):
@@ -166,26 +168,49 @@ LINK = re.compile(
 SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)(\w+)")
 
 
-def _find_artists(query: str) -> list[dict[str, Any]]:
-    """Deezer's artists the search names (every word of their name in it, or every word of it in their name), the
-    best first: at most ARTISTS, cached as the songs are. None when Deezer did not answer."""
-    key, asked = " ".join(query.casefold().split()), rules.words(query)
+def _deezer_artists(query: str) -> list[dict[str, Any]]:
+    """The artists Deezer's search finds (it allows typos and a name typed half), cached as the songs are."""
+    key = " ".join(query.casefold().split())
     with _lock:
         if (cached := _artist_cache.get(key)) and time.monotonic() - cached[0] < CACHE_SECONDS:
             return cached[1]
-    found = []
-    for a in deezer.search_artists(query, limit=10):
-        name = rules.words(a["name"])
-        if name.strip() and (name in asked or asked in name):
-            found.append(a)
-    exact = rules.artist_key(query)
-    if any(rules.artist_key(a["name"]) == exact for a in found):  # (then not their duets, which Deezer lists apart)
-        found = [a for a in found if not _duet_of(a["name"], exact)]
+    found = deezer.search_artists(query, limit=10)
     with _lock:
         if len(_artist_cache) > 256:
             _artist_cache.pop(next(iter(_artist_cache)))
-        _artist_cache[key] = (time.monotonic(), found[:ARTISTS])
-    return found[:ARTISTS]
+        _artist_cache[key] = (time.monotonic(), found)
+    return found
+
+
+def rank_artists(found: list[dict[str, Any]], query: str, library: set[str], ids: set[str]) -> list[dict[str, Any]]:
+    """Of the artists found, those the search names, the best first (discover.rank_artists), at most ARTISTS; not
+    the duets of one named exactly (Deezer lists many pairs apart)."""
+    ranked, exact = discover.rank_artists(found, query, library, ids), rules.artist_key(query)
+    if any(rules.artist_key(a["name"]) == exact for a in ranked):
+        ranked = [a for a in ranked if not _duet_of(a["name"], exact)]
+    return ranked[:ARTISTS]
+
+
+def find_artists(con: sqlite3.Connection, user_id: int, query: str) -> list[dict[str, Any]]:
+    """The artists a search names (rank_artists), Deezer's search asked now or cached."""
+    return rank_artists(_deezer_artists(query), query, library_artists(con), followed_artists(con, user_id)[0])
+
+
+def library_artists(con: sqlite3.Connection) -> set[str]:
+    """The artist keys of the library's folders (catalog.Entry.akeys)."""
+    folders = con.execute("SELECT DISTINCT substr(path, 1, instr(path, '/') - 1) FROM files WHERE path LIKE '%/%'")
+    return {k for (folder,) in folders for k in rules.artist_keys(folder)}
+
+
+def followed_artists(con: sqlite3.Connection, user_id: int) -> tuple[set[str], set[str]]:
+    """The Deezer ids of the artists a user follows and their artist keys (by the names last read)."""
+    sql = "SELECT s.key, a.name FROM sources s LEFT JOIN artist_settings a ON s.key = ? || a.artist "
+    rows = con.execute(sql + "WHERE s.user_id = ? AND s.service = ?", (followed.KEY, user_id, followed.SERVICE))
+    ids, keys = set(), set()
+    for key, name in rows:
+        ids.add(followed.artist_of(key) or "")
+        keys |= rules.artist_keys(name or "")
+    return ids - {""}, keys
 
 
 def _duet_of(name: str, key: str) -> bool:

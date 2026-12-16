@@ -30,6 +30,9 @@ def _get(url: str) -> Any:
         raise CatalogError(f"not reachable: {e}") from e
 
 
+RANKS = 1_000_000  # Deezer's rank of the best known songs (a song's popularity, 0 up to this)
+
+
 def deezer(query: str, limit: int = 20) -> list[Hit]:
     d = _get(f"https://api.deezer.com/search/track?limit={limit}&q={urllib.parse.quote(query)}")
     if "error" in d:  # (a quota or a bad query: answered with HTTP 200)
@@ -39,6 +42,7 @@ def deezer(query: str, limit: int = 20) -> list[Hit]:
         album, artist = t.get("album") or {}, (t.get("artist") or {}).get("name") or ""
         hit = Hit("deezer", n, artist, t.get("title") or "", float(t.get("duration") or 0), album.get("title") or "")
         hit.url, hit.preview, hit.cover = t.get("link") or "", t.get("preview") or "", album.get("cover_medium") or ""
+        hit.known = min(1.0, (t.get("rank") or 0) / RANKS)
         out.append(hit)
     return out
 

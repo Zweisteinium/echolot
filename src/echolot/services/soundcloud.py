@@ -7,6 +7,7 @@ import base64
 import datetime
 import json
 import logging
+import math
 import sqlite3
 import threading
 import time
@@ -289,6 +290,9 @@ def liked(token: str, page: str) -> dict[str, str]:
     return out
 
 
+PLAYS = 7  # an upload played 10^PLAYS times is as well known as songs get (Hit.known)
+
+
 def search(token: str, query: str, limit: int = 20) -> list["Hit"]:
     """SoundCloud's search results as discover.Hit, best first, names split as for downloads (artist_title)."""
     from echolot.library.discover import Hit
@@ -305,5 +309,6 @@ def search(token: str, query: str, limit: int = 20) -> list["Hit"]:
         art = t.get("artwork_url") or (t.get("user") or {}).get("avatar_url") or ""
         hit.cover = art.replace("-large.", "-t300x300.")
         hit.year = (t.get("release_date") or t.get("display_date") or t.get("created_at") or "")[:4]
+        hit.known = min(1.0, math.log10(1 + (t.get("playback_count") or 0)) / PLAYS)
         out.append(hit)
     return out

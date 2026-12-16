@@ -1,9 +1,12 @@
 """A song search over several catalogues at once (Deezer, Apple Music, SoundCloud), their hits merged into one
 list, best first. The same release from several sources is one result naming them all: an artist in common (a
 source may name only the main one) and the same title key (rules.title_key: "(Original Mix)" goes, "Remix" or
-"Extended" stays) within LENGTH seconds. A result ranks by each source's place for it and by how many sources
-suggest it."""
+"Extended" stays) within LENGTH seconds. A result ranks by how well its names match the search (match: typos and
+half-typed words allowed) far above all else, then a little by each source's place for it and how many sources
+suggest it, how well known it is, and whether its artist is in the library or followed (rank)."""
 
+import difflib
+import math
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -17,6 +20,13 @@ TOGETHER = 0.6  # the bonus per further source that suggests the same song
 LONGEST = 20 * 60  # s: a longer upload is a DJ mix or a whole album, no song
 INVISIBLE = "\u2800\u200b\u200c\u200d\u2060\ufeff"  # blanks some uploads pad names with
 ARTISTS = re.compile(r"\s*[,;/]\s*|\s+(?:&|and|x|feat\.?|ft\.?|featuring|vs\.?|with)\s+", re.I)
+TYPO = 0.75  # difflib ratio from which two words count as one with a typo ("levles", "avici")
+PREFIX = 3  # letters a word typed so far needs to count as the start of a longer one ("trancem")
+HEAVY = 8  # letters from which a word weighs no more (a long word counts more than "a" or "dj")
+UNASKED = 0.05  # what a version the search does not ask for costs (a remix, a live take: the original first)
+VERSIONS = rules.VERSION_WORDS - {"pt", "ii", "iii", "iv"}  # (a part is no version)
+# a song's score: how well its names match counts by far the most; the rest only orders like matches
+MATCH, PLACES, KNOWN_WELL, IN_LIBRARY, FOLLOWED = 10.0, 0.8, 0.6, 0.4, 0.5
 
 
 @dataclass
@@ -33,6 +43,7 @@ class Hit:
     preview: str = ""  # a short excerpt (Deezer, Apple Music: 30 s mp3)
     cover: str = ""
     year: str = ""
+    known: float = 0  # how well known, 0 to 1 (Deezer's rank, SoundCloud's plays; Apple Music tells none)
 
     def __post_init__(self) -> None:
         self.artist, self.title = (" ".join(v.strip(INVISIBLE).split()) for v in (self.artist, self.title))
@@ -117,3 +128,76 @@ def merge(hits: Iterable[Hit]) -> list[Result]:
         places = {s.source: s.position for s in r.sources}
         r.score = sum(WEIGHT.get(src, 0.5) / (1 + pos) for src, pos in places.items()) + TOGETHER * (len(places) - 1)
     return sorted(results, key=lambda r: -r.score)
+
+
+def _words(s: str) -> list[str]:
+    return rules.words(s).split()
+
+
+def _weighted(words: list[str], values: list) -> float:
+    """The values' mean, each weighing as much as its word's letters (HEAVY at most); 0 without words."""
+    weights = [min(len(w), HEAVY) for w in words]
+    return sum(w * v for w, v in zip(weights, values, strict=True)) / sum(weights) if words else 0.0
+
+
+def _like(typed: str, word: str) -> float:
+    """How much `word` is the searched word `typed`: 1 the same, 0.9 its start (typed so far), else by the letters
+    they share (a typo or two), 0 below TYPO; short words only the same or a start."""
+    if typed == word:
+        return 1.0
+    if len(typed) >= PREFIX and word.startswith(typed):
+        return 0.9
+    if min(len(typed), len(word)) < 4:
+        return 0.0
+    ratio = difflib.SequenceMatcher(None, typed, word).ratio()
+    return 0.95 * ratio if ratio >= TYPO else 0.0
+
+
+def match(query: str, artist: str, title: str = "") -> float:
+    """How well names match a search, 0 to 1: mostly how much of the search they hold (each searched word's best
+    like among the artist's and title's words, or the artist's name written as one word at most 0.9), a little
+    how much of the artist and the core title the search names. A version it does not ask for costs UNASKED."""
+    asked = _words(query)
+    if not asked:
+        return 0.0
+    own = _words(artist)
+    joined = rules.artist_key(artist)  # ("memphislk" for "Memphis LK"; "trancem" for "Trance M" only as a start)
+    words = own + _words(title)
+    best = [max([_like(q, w) for w in words] + [0.9 * _like(q, joined)]) for q in asked]
+    typed = "".join(asked)  # (the artist's name, its last word typed half so far)
+    typing = len(typed) >= PREFIX and joined.startswith(typed) and asked[-1] not in own
+    named = own + _words(rules.segments(title)[0])
+    covered = [(typing and n < len(own)) or max(_like(q, w) for q in asked) >= TYPO for n, w in enumerate(named)]
+    held, share = _weighted(asked, best), _weighted(named, covered)
+    unasked = bool(set(_words(title)) & VERSIONS - set(asked))
+    return max(0.0, 0.8 * held + 0.2 * share - UNASKED * unasked)
+
+
+def rank(results: list[Result], query: str, library: set[str], followed: set[str]) -> list[Result]:
+    """The results by their score: MATCH times how well their names match the search, then a little their places
+    in the sources (merge), how well known they are and whether their artist (by artist key) has songs in the
+    library or is followed."""
+    for r in results:
+        akeys = {k for h in r.hits for k in h.akeys}
+        places = min(r.score, 2.0) / 2.0
+        boost = PLACES * places + KNOWN_WELL * max(h.known for h in r.hits)
+        boost += IN_LIBRARY * bool(akeys & library) + FOLLOWED * bool(akeys & followed)
+        r.score = MATCH * max(match(query, h.artist, h.title) for h in r.hits) + boost
+    return sorted(results, key=lambda r: -r.score)
+
+
+FANS, ARTIST_IN_LIBRARY, ARTIST_FOLLOWED = 0.03, 0.12, 0.15  # an artist's score beside match: per tenfold fans, ...
+LIKELY = 0.6  # an artist named this well at least is shown
+
+
+def rank_artists(found: list[dict], query: str, library: set[str], followed: set[str]) -> list[dict]:
+    """Artists a search found (deezer.search_artists) named at least LIKELY well, best first: by how well their
+    name matches (match), then a little by their fans and whether the library has their songs (by artist key) or
+    the user follows them (Deezer id)."""
+    scored = []
+    for a in found:
+        named = match(query, a["name"])
+        if named >= LIKELY:
+            boost = FANS * math.log10(1 + (a.get("fans") or 0)) + ARTIST_FOLLOWED * (a["id"] in followed)
+            scored.append((named + boost + ARTIST_IN_LIBRARY * (rules.artist_key(a["name"]) in library), a))
+    return [a for _, a in sorted(scored, key=lambda x: -x[0])]
