@@ -17,7 +17,7 @@ from echolot.jobs import acquire, lists
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import artists, spotify_links, takes
-from echolot.services import catalogs, deezer, spotify
+from echolot.services import catalogs, deezer, musicbrainz, spotify
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.settings.vault import Vault
@@ -735,6 +735,70 @@ class AppSpotify:
 
 
 APPLE = [("True", "2013-09-13", "album"), ("Levels", "2011-10-28", "single"), ("Hey", "2014-01-01", "single")]
+OTHER_ID = "0000000000000000000002"  # another Avicii on Spotify
+
+
+def test_musicbrainz_checks_their_artist_on_spotify(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MusicBrainz checks the artist on Spotify found by their name. When it knows them as another artist than
+    Deezer's, every song waits for the user, who may take the one it links to Deezer's; when it knows the two as
+    one, the page says so. When MusicBrainz fails, what it said stays. With no Spotify artist of their name the
+    one MusicBrainz links is theirs."""
+    monkeypatch.setattr(AppSpotify, "named", {SPOTIFY_ID: "AVICII", OTHER_ID: "Avicii"})
+    monkeypatch.setattr(lists.spotify, "Spotify", AppSpotify)
+    other = f"https://open.spotify.com/artist/{OTHER_ID}"
+    mb = {"pages": {URL: {"mb1"}, f"https://open.spotify.com/artist/{SPOTIFY_ID}": {"mb2"}}, "fail": False}
+
+    def artists_of(pages: list[str]) -> dict[str, set[str]]:
+        if mb["fail"]:
+            raise musicbrainz.MusicBrainzError("MusicBrainz is busy")
+        return {p: mb["pages"][p] for p in pages if p in mb["pages"]}
+
+    monkeypatch.setattr(musicbrainz, "artists_of", artists_of)
+    monkeypatch.setattr(musicbrainz, "pages_of", lambda mbid: [other, URL] if mbid == "mb1" else [])
+    monkeypatch.setattr(deezer, "albums", lambda aid: [])
+    artist_page._kept.clear()
+    client = login(create_app(settings))
+    client.post("/sources/follow", data={"key": KEY, "service": "artist", "url": URL, "mode": "songs"})
+    run_artists(settings)
+    con = db.connect(settings.db_path)
+    cfg = artists.settings(con, AID)
+    assert (cfg["sp_id"], cfg["sp_how"], cfg["mb_how"], cfg["mb_id"], cfg["mb_spotify"]) == (
+        SPOTIFY_ID,
+        "found",
+        "apart",
+        "mb1",
+        OTHER_ID,
+    )
+    assert con.execute("SELECT count(*) FROM list_songs WHERE list_key = ?", (KEY,)).fetchone()[0] == 0
+    page = client.get(f"/artists/{AID}").text
+    assert 'rel="noopener">MusicBrainz</a> knows <a href="https://open.spotify.com/artist/' in page
+    assert "on Spotify as another artist, so each release waits for you." in page
+    assert f'name="link" value="{other}"' in page and 'name="via" value="musicbrainz"' in page
+    data = {"set": "spotify", "via": "musicbrainz", "link": other}
+    client.post(f"/artists/{AID}/settings", data=data)
+    cfg = artists.settings(con, AID)
+    assert (cfg["sp_id"], cfg["sp_how"], cfg["mb_how"]) == (OTHER_ID, "musicbrainz", None)  # (asked again)
+    mb["pages"][other] = {"mb1"}
+    run_artists(settings)
+    assert artists.settings(con, AID)["mb_how"] == "same"
+    page = client.get(f"/artists/{AID}").text
+    assert ", as MusicBrainz links them. <a" in page and "MusicBrainz</a> confirms it. The rest waits for you." in page
+    mb["fail"] = True
+    with con:
+        con.execute("UPDATE artist_settings SET mb_read = '2020-01-01'")
+    run_artists(settings)
+    assert artists.settings(con, AID)["mb_how"] == "same"  # (kept: asked again with the next run)
+    mb["fail"] = False
+    monkeypatch.setattr(AppSpotify, "search_artists", lambda self, name, limit=5: [])  # (none of their name)
+    client.post(f"/artists/{AID}/settings", data={"set": "spotify"})  # (looked for again)
+    run_artists(settings)
+    cfg = artists.settings(con, AID)
+    assert (cfg["sp_id"], cfg["sp_how"], cfg["mb_how"]) == (OTHER_ID, "musicbrainz", "same")
+    con.close()
+    assert artists.musicbrainz({"a", "b"}, {"a"}) == "several" and artists.musicbrainz(set(), {"a"}) == "one"
+    assert artists.musicbrainz(set(), set()) == "none" and artists.spotify_of([other, other.replace("2", "3")]) is None
 
 
 def test_an_artists_page(

@@ -35,22 +35,31 @@
     </form>
     {% if settings.sc_how == 'link' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="profile"><button class="link-button">Look for it by their name again</button></form>{% endif %}
   </details>{% endif %}
-  {% set sp = settings.sp_how %}
+  {% set sp, mb = settings.sp_how, settings.mb_how %}
+  {% set theirs %}<a href="https://open.spotify.com/artist/{{ settings.sp_id }}" target="_blank" rel="noopener">{{ settings.sp_name or 'their artist' }}</a>{% endset %}
+  {% set brainz %}{% if settings.mb_id %}<a href="https://musicbrainz.org/artist/{{ settings.mb_id }}" target="_blank" rel="noopener">MusicBrainz</a>{% else %}MusicBrainz{% endif %}{% endset %}
   <div class="setting">
     <span class="setting-name"><span class="setting-icon" aria-hidden="true">{{ icon('spotify', 18) }}</span>Checked on Spotify</span>
-    <span class="hint">{% if settings.sp_id %}Only releases that Spotify lists for <a href="https://open.spotify.com/artist/{{ settings.sp_id }}" target="_blank" rel="noopener">{{ settings.sp_name or 'their artist' }}</a> come in{{ {'follow': ', the artist followed there', 'link': ', as pasted'}.get(sp, '') }}. The rest waits for you.
+    <span class="hint">{% if settings.sp_id and disputed %}{{ brainz }} knows {{ theirs }} on Spotify as another artist, so each release waits for you.
+      {%- elif settings.sp_id %}Only releases that Spotify lists for {{ theirs }} come in{{ {'follow': ', the artist followed there', 'link': ', as pasted', 'musicbrainz': ', as MusicBrainz links them'}.get(sp, '') }}.
+      {%- if mb == 'same' %} {{ brainz }} confirms it.{% elif mb == 'apart' %} {{ brainz }} knows them as another artist.{% elif mb == 'several' %} {{ brainz }} says Deezer files namesakes with them.{% endif %} The rest waits for you.
       {%- elif sp == 'none' %}No Spotify artist of their name shares their releases, so each one waits for you.
       {%- elif sp == 'off' %}Echolot takes their releases as Deezer lists them. A Spotify app under Accounts lets it check them.
       {%- else %}Their releases are checked on Spotify with the next run.{% endif %}</span>
   </div>
-  {% if may and sp != 'off' %}<details class="setting-more"{% if sp == 'none' %} open{% endif %}>
+  {% if may and sp != 'off' %}<details class="setting-more"{% if sp == 'none' or disputed %} open{% endif %}>
     <summary>{{ 'Paste their Spotify link' if sp == 'none' else 'Another Spotify artist?' }}</summary>
+    {% if settings.mb_spotify %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}
+      <input type="hidden" name="set" value="spotify"><input type="hidden" name="via" value="musicbrainz">
+      <input type="hidden" name="link" value="https://open.spotify.com/artist/{{ settings.mb_spotify }}">
+      <p>MusicBrainz links <a href="https://open.spotify.com/artist/{{ settings.mb_spotify }}" target="_blank" rel="noopener">another artist</a> to their Deezer page. <button class="link-button">Use that one</button></p>
+    </form>{% endif %}
     <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML" class="inline-form">{{ csrf_input }}
       <input type="hidden" name="set" value="spotify">
       <input type="url" name="link" placeholder="https://open.spotify.com/artist/…" aria-label="Link to their artist on Spotify" required>
       <button>Use it</button>
     </form>
-    {% if sp == 'link' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="spotify"><button class="link-button">Look for it by their name again</button></form>{% endif %}
+    {% if sp in ('link', 'musicbrainz') %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="spotify"><button class="link-button">Look for it by their name again</button></form>{% endif %}
   </details>{% endif %}
   <p class="muted small">{% if may %}Everyone who follows {{ about.name }} shares these settings.{% else %}Those who follow {{ about.name }} change these settings.{% endif %}</p>
 </section>

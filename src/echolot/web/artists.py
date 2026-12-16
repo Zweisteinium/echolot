@@ -161,7 +161,8 @@ def _followed(request: Request, con: sqlite3.Connection, aid: str, about: dict[s
         return out | {"may": False}
     rule, cfg = takes.rule_of(con, key).takes, artists.settings(con, aid)
     counted = artists.counts(con, aid, rule, about["name"], None if cfg["soundcloud"] else [])
-    return out | {"may": out["mine"] or user.admin, "takes": rule, "settings": cfg, "counts": counted}
+    out |= {"may": out["mine"] or user.admin, "takes": rule, "settings": cfg, "counts": counted}
+    return out | {"disputed": artists.disputed(cfg)}
 
 
 def _state(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
@@ -293,12 +294,14 @@ def settings(
     change: Annotated[str, Form(alias="set")],
     on: Annotated[str, Form()] = "",
     link: Annotated[str, Form()] = "",
+    via: Annotated[str, Form()] = "",
     at: Annotated[str, Form()] = "",
 ) -> Response:
     """A followed artist's settings, for everyone who follows them: remixes (their list takes all their songs, or
     their own), soundcloud (their songs only on SoundCloud count), profile (their SoundCloud profile: a link, or
-    none to look again), spotify (their artist on Spotify, whose releases vouch for Deezer's: a link, or none to
-    look again). at: card (Artists), artist (Search), else the artist page."""
+    none to look again), spotify (their artist on Spotify, whose releases vouch for Deezer's: a link, via
+    musicbrainz when it is the one MusicBrainz links, or none to look again). at: card (Artists), artist
+    (Search), else the artist page."""
     key, user = artists.key_of(aid), request.state.user
     mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
     anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()
@@ -318,7 +321,7 @@ def settings(
         if not error:
             worker.trigger("artists")
     elif change == "spotify":
-        error = _spotify_artist(request, con, aid, link.strip())
+        error = _spotify_artist(request, con, aid, link.strip(), "musicbrainz" if via == "musicbrainz" else "link")
         if not error:
             taken, kept_out = takes.apply(con, key)  # (all wait for the check, which the job does now)
             held._after(request, con, key, taken, kept_out)
@@ -350,9 +353,9 @@ def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> 
     return ""
 
 
-def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: str) -> str:
-    """Their artist on Spotify from a link (their releases are checked against it from now on), or none: looked
-    for again. An error message, or ''."""
+def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: str, how: str = "link") -> str:
+    """Their artist on Spotify from a link (their releases are checked against it from now on; `how`: pasted,
+    link, or offered by MusicBrainz, musicbrainz), or none: looked for again. An error message, or ''."""
     found: dict[str, Any] = dict.fromkeys(artists.SPOTIFY)
     if link:
         if not (m := discover.SPOTIFY_ARTIST.search(link)):
@@ -361,7 +364,7 @@ def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: s
             artist = spotify.Spotify(con, request.app.state.vault).artist(m.group(1))
         except spotify.SpotifyError as e:
             return f"Spotify doesn't know that artist. {e}" if isinstance(e, spotify.SpotifyNotFound) else str(e)
-        found |= {"sp_id": artist["id"], "sp_name": artist["name"], "sp_how": "link"}
+        found |= {"sp_id": artist["id"], "sp_name": artist["name"], "sp_how": how}
     with con:
         con.execute("DELETE FROM artist_isrcs WHERE artist = ?", (aid,))
         artists.save_settings(con, aid, **found)

@@ -8,6 +8,7 @@ Echolot takes, list_held the rest (library/takes), list_history what it ever had
 changes (availability.record_list).
 """
 
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -28,8 +29,8 @@ from echolot.library import artists as followed
 from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
+from echolot.services import musicbrainz, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
-from echolot.services import spotify, ytdlp
 from echolot.services import youtube as youtube_api
 from echolot.settings import options, sources
 from echolot.settings.sources import Source
@@ -595,11 +596,13 @@ def _read_named(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> boo
 
 
 ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at most (the rest wait for the next)
+MB_READ = datetime.timedelta(days=30)  # what MusicBrainz says of a followed artist is asked again this often
 
 
 def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
     """Their artist on Spotify, whose releases vouch for Deezer's (artists.checks): the one known, else looked for
-    (_find_artist; again at a full read if none was found). Their releases there are read again when Spotify's
+    (_find_artist, else the one MusicBrainz links: _linked; again at a full read if none was found), checked on
+    MusicBrainz (_artist_musicbrainz). Their releases there are read again when Spotify's
     count changed, at a full read or after FULL_READ (and their songs there Deezer's search missed looked for:
     _read_named), and then the recordings no release vouches for are looked up (artists.to_look_up). Their
     picture there is theirs here (sp_picture), asked again after FULL_READ. Returns the
@@ -616,8 +619,11 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
     changed = cfg["sp_how"] == "off"
     try:
         if not cfg["sp_id"] and (cfg["sp_how"] in (None, "off") or full):
-            found = _find_artist(con, sp, aid, name)
-            facts = {"sp_id": found["id"], "sp_name": found["name"], "sp_how": "found"} if found else {"sp_how": "none"}
+            found, how = _find_artist(con, sp, aid, name), "found"
+            if found is None and (linked := _linked(aid)):
+                with contextlib.suppress(spotify.SpotifyNotFound):  # (a link MusicBrainz still has)
+                    found, how = sp.artist(linked), "musicbrainz"
+            facts = {"sp_id": found["id"], "sp_name": found["name"], "sp_how": how} if found else {"sp_how": "none"}
             facts |= {"sp_picture": found["picture"] or ""} if found else {}
             with con:
                 followed.save_settings(con, aid, **(dict.fromkeys(followed.SPOTIFY) | facts))
@@ -631,6 +637,7 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
             facts = {"sp_name": cfg["sp_name"] or about["name"], "sp_picture": about["picture"] or ""}
             with con:
                 followed.save_settings(con, aid, **facts)
+        changed |= _artist_musicbrainz(con, aid, cfg["sp_id"])  # (before the look-ups: none while disputed)
         count = sp.release_total(cfg["sp_id"])
         if cfg["sp_releases"] is None or full or stale or count != cfg["sp_count"]:
             listed = json.dumps(sp.artist_releases(cfg["sp_id"]))
@@ -643,6 +650,43 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
         log.info("artist %s, Spotify: %s", aid, e)
         return kept, changed
     return f"sp:{cfg['sp_id']}:{count}", changed
+
+
+def _linked(aid: str) -> str | None:
+    """The Spotify artist MusicBrainz links to their Deezer page, when it knows that page as one artist with one
+    Spotify artist (artists.spotify_of); None otherwise, or when MusicBrainz fails."""
+    page = deezer_api.artist_url(aid)
+    try:
+        ids = musicbrainz.artists_of([page]).get(page, set())
+        return followed.spotify_of(musicbrainz.pages_of(min(ids))) if len(ids) == 1 else None
+    except musicbrainz.MusicBrainzError as e:
+        log.info("artist %s, MusicBrainz: %s", aid, e)
+        return None
+
+
+def _artist_musicbrainz(con: sqlite3.Connection, aid: str, sp_id: str) -> bool:
+    """What MusicBrainz says of their Deezer page and their artist on Spotify (artists.musicbrainz), asked again
+    after MB_READ (and when their artist on Spotify changes: its settings are forgotten then); and where the two
+    are not one, the Spotify artist it links to Deezer's (mb_spotify). True if what it says changed. When
+    MusicBrainz fails, what it said stays, and it is asked with the next run."""
+    cfg, today = followed.settings(con, aid), datetime.date.today()
+    if cfg["mb_read"] and today - datetime.date.fromisoformat(cfg["mb_read"]) < MB_READ:
+        return False
+    deezer_page, spotify_page = deezer_api.artist_url(aid), f"https://open.spotify.com/artist/{sp_id}"
+    try:
+        linked = musicbrainz.artists_of([deezer_page, spotify_page])
+        theirs, other = linked.get(deezer_page, set()), linked.get(spotify_page, set())
+        how = followed.musicbrainz(theirs, other)
+        pages = musicbrainz.pages_of(min(theirs)) if len(theirs) == 1 and how != "same" else []
+    except musicbrainz.MusicBrainzError as e:
+        log.info("artist %s, MusicBrainz: %s", aid, e)
+        return False
+    mb_id = min(theirs) if len(theirs) == 1 else min(other) if len(other) == 1 else None
+    offered = followed.spotify_of(pages)
+    facts = {"mb_id": mb_id, "mb_how": how, "mb_spotify": offered if offered != sp_id else None}
+    with con:
+        followed.save_settings(con, aid, **facts, mb_read=today.isoformat())
+    return (cfg["mb_how"], cfg["mb_spotify"]) != (how, facts["mb_spotify"])
 
 
 def _find_artist(con: sqlite3.Connection, sp: spotify.Spotify, aid: str, name: str) -> dict[str, Any] | None:

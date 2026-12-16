@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 63
+VERSION = 64
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -215,7 +215,12 @@ CREATE TABLE artist_settings (      -- a followed artist's SoundCloud profile an
     sp_releases TEXT,               -- JSON: their releases there, others' with them on too (spotify.artist_releases)
     sp_count INTEGER,               -- how many Spotify listed (a new count reads them again)
     sp_read TEXT,                   -- when they were read (YYYY-MM-DD)
-    sp_picture TEXT                 -- their picture there, shown for them ('' none; NULL not asked yet)
+    sp_picture TEXT,                -- their picture there as shown (empty if none and NULL before it was asked)
+                                    -- (no comma in this comment: SQLite drops the next column up to one)
+    mb_id TEXT,                     -- their artist on MusicBrainz (of their Deezer page, else of the Spotify one)
+    mb_how TEXT,                    -- what MusicBrainz says of the two: same, apart, several, one, none
+    mb_spotify TEXT,                -- the Spotify artist MusicBrainz links to their Deezer page, when not theirs
+    mb_read TEXT                    -- when MusicBrainz was asked (YYYY-MM-DD)
 );
 CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist's Spotify artist on a recording
     artist TEXT NOT NULL,           -- Deezer's artist id
@@ -808,6 +813,9 @@ MIGRATIONS = {
         "DELETE FROM artist_suggestions WHERE choice IS NULL",  # (matched to Deezer by name: by releases at the next read)
     ],
     63: ["ALTER TABLE artist_settings ADD COLUMN sp_picture TEXT"],  # a followed artist's picture is Spotify's
+    64: [  # MusicBrainz checks a followed artist's artist on Spotify (artists.musicbrainz)
+        *(f"ALTER TABLE artist_settings ADD COLUMN {c} TEXT" for c in ("mb_id", "mb_how", "mb_spotify", "mb_read"))
+    ],
 }
 
 

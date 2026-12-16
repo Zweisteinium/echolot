@@ -5,7 +5,7 @@
 {% from "_macros.html" import how %}
 <div class="page-head">
   <div class="page-title"><h1>Artists <span class="count" id="artist-count">{{ cards|length|num }}</span></h1>
-    {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Follow</b> takes their own releases and their songs on releases of others. Echolot checks each song before it comes in. <b>Remixes too</b> adds others' remixes and live versions. {{ use('playlist', 13) }} also makes them a playlist in the music server. Everyone who follows an artist shares their settings. Echolot lists the releases with Deezer, which needs no account. Deezer files artists of one name together, so a release comes in only when Spotify lists it for the same artist. The rest waits for you. Stopping deletes nothing.{% endcall %}</div>
+    {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Follow</b> takes their own releases and their songs on releases of others. Echolot checks each song before it comes in. <b>Remixes too</b> adds others' remixes and live versions. {{ use('playlist', 13) }} also makes them a playlist in the music server. Everyone who follows an artist shares their settings. Echolot lists the releases with Deezer, which needs no account. Deezer files artists of one name together, so a release comes in only when Spotify lists it for the same artist. MusicBrainz checks that it is the same where it knows them. The rest waits for you. Stopping deletes nothing.{% endcall %}</div>
 </div>
 {{ sprite(['playlist', 'check', 'add', 'close']) }}
 {# the field finds artists by name or by a link to them (without script: the page again with ?q=); it also narrows

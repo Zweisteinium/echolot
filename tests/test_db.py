@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V62 = "ALTER TABLE artist_settings DROP COLUMN sp_picture; "  # schema 62
+V63 = "".join(f"ALTER TABLE artist_settings DROP COLUMN {c}; " for c in ("mb_id", "mb_how", "mb_spotify", "mb_read"))
+V62 = V63 + "ALTER TABLE artist_settings DROP COLUMN sp_picture; "  # schema 62
 V61 = (
     V62
     + "DROP TABLE artist_isrcs; ALTER TABLE artist_releases DROP COLUMN upc; "
@@ -289,7 +290,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V62} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V63} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -388,11 +389,27 @@ def test_followed_artists_get_their_picture_on_spotify(tmp_path: Path) -> None:
     con = db.connect(path)
     con.execute("INSERT INTO artist_settings (artist, name, sp_id) VALUES ('7', 'Odymel', 'sp7')")
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V62} PRAGMA user_version = 62;")
     con.close()
     db.init(path)
     con = db.connect(path)
     assert tuple(con.execute("SELECT sp_id, sp_picture FROM artist_settings").fetchone()) == ("sp7", None)
+    con.close()
+
+
+def test_musicbrainz_checks_followed_artists(tmp_path: Path) -> None:
+    """Schema 64: what MusicBrainz says of a followed artist's artist on Spotify, asked with the next run."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO artist_settings (artist, name, sp_id) VALUES ('7', 'Odymel', 'sp7')")
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    row = con.execute("SELECT sp_id, mb_id, mb_how, mb_spotify, mb_read FROM artist_settings").fetchone()
+    assert tuple(row) == ("sp7", None, None, None, None)
     con.close()
 
 

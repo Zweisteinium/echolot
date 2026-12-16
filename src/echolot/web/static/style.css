@@ -1494,6 +1494,7 @@ a.chip:hover { text-decoration: none; }
 .artist-settings .setting-icon { display: inline-flex; justify-content: center; width: 2.3rem; color: var(--muted); }  /* (a switch's width) */
 .artist-settings .setting-more { margin: 0 0 0.65rem 2.8rem; font-size: var(--fs-sm); }
 .artist-settings .setting-more form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.artist-settings .setting-more form p { margin: 0; }
 .artist-settings .setting-more input[type="url"] { flex: 1 1 14rem; min-width: 0; }
 .artist-settings > p.muted { margin: 0.4rem 0 0; }
 .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 1.5rem; }

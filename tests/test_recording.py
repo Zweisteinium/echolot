@@ -660,6 +660,8 @@ def test_spotify_lossy_only_is_for_good_and_migrated(settings: Settings) -> None
             con.execute(f"ALTER TABLE artist_settings DROP COLUMN {column}")
         con.execute("DROP TABLE artist_isrcs")
         con.execute("ALTER TABLE artist_settings DROP COLUMN sp_picture")  # (schema 63's)
+        for column in ("mb_id", "mb_how", "mb_spotify", "mb_read"):  # (schema 64's)
+            con.execute(f"ALTER TABLE artist_settings DROP COLUMN {column}")
         con.execute("PRAGMA user_version = 30")
     con.close()
     db.init(settings.db_path)

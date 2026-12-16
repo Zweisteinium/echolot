@@ -31,7 +31,10 @@ theirs Spotify lists for them (the same barcode), or a recording Spotify credits
 for others' releases, whose names repeat). The rest waits for the user's choice ('doubt'). Their songs on Spotify
 that Deezer's search by their name missed are looked for by title (unknown). Their artist on Spotify is the one a
 user follows there, one pasted, or the one of their name sharing the most releases with Deezer's (best). Spotify
-keeps namesakes apart where Deezer and Apple Music do not. Without a Spotify app nothing is checked.
+keeps namesakes apart where Deezer and Apple Music do not. Without a Spotify app nothing is checked. MusicBrainz,
+whose editors link each artist to their pages elsewhere, checks one found by their name (musicbrainz): when it
+knows that one and Deezer's as two artists, nothing is vouched for until the user picks theirs (disputed); when
+none of their name shares their releases, the one it links to Deezer's is theirs.
 
 The artists a user follows on Spotify are offered one by one (artist_suggestions), each matched to the Deezer
 artist of their name sharing the most releases with them. Songs only followed artists have are searched after
@@ -358,8 +361,9 @@ def settings(con: sqlite3.Connection, artist_id: str) -> dict[str, Any]:
 
 
 SETTINGS = ("name", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read")  # artist_settings' columns
-# their artist on Spotify
+# their artist on Spotify, and what MusicBrainz says of it (asked again when it changes)
 SPOTIFY = ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read", "sp_picture")
+SPOTIFY += ("mb_id", "mb_how", "mb_spotify", "mb_read")
 SETTINGS += SPOTIFY
 
 
@@ -427,6 +431,32 @@ def _deezer_songs(con: sqlite3.Connection, artist_id: str) -> tuple[list[sqlite3
     releases = con.execute("SELECT * FROM artist_releases WHERE artist = ?", (artist_id,)).fetchall()
     sql = "SELECT song FROM artist_songs WHERE artist = ? AND source = 'deezer' AND theirs"
     return releases, [json.loads(r[0]) for r in con.execute(sql, (artist_id,))]
+
+
+def musicbrainz(deezer: set[str], spotify: set[str]) -> str:
+    """What MusicBrainz says of a followed artist, by the ids of its artists their page on Deezer and the one of
+    their artist on Spotify are linked to: same (one artist), apart (two), several (a page holds namesakes), one
+    (it knows one page), none."""
+    if len(deezer) > 1 or len(spotify) > 1:
+        return "several"
+    if deezer and spotify:
+        return "same" if deezer == spotify else "apart"
+    return "one" if deezer or spotify else "none"
+
+
+def disputed(cfg: Mapping[str, Any]) -> bool:
+    """Whether MusicBrainz knows their artist on Spotify, found by their name, as another artist than Deezer's:
+    then Spotify vouches for none of their songs (one followed there or pasted stays theirs)."""
+    return cfg["sp_how"] == "found" and cfg["mb_how"] == "apart"
+
+
+SPOTIFY_PAGE = re.compile(r"https://open\.spotify\.com/artist/([0-9A-Za-z]{22})$")
+
+
+def spotify_of(pages: Iterable[str]) -> str | None:
+    """The Spotify artist among an artist's pages (musicbrainz.pages_of), when there is one only."""
+    ids = {m.group(1) for p in pages if (m := SPOTIFY_PAGE.match(p))}
+    return ids.pop() if len(ids) == 1 else None
 
 
 def upc_key(upc: str | None) -> str:
@@ -515,7 +545,7 @@ def checks(con: sqlite3.Connection, artist_id: str) -> dict[str, str]:
     if cfg["sp_how"] is None or (cfg["sp_id"] and cfg["sp_releases"] is None):
         songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
         return dict.fromkeys(map(song_key, songs), "wait")
-    theirs = json.loads(cfg["sp_releases"]) if cfg["sp_id"] else None
+    theirs = json.loads(cfg["sp_releases"]) if cfg["sp_id"] and not disputed(cfg) else None
     rows = con.execute("SELECT isrc, theirs FROM artist_isrcs WHERE artist = ?", (artist_id,))
     return doubts(releases, appearances, theirs, {r[0]: bool(r[1]) for r in rows})
 
@@ -525,7 +555,7 @@ def to_look_up(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]
     theirs there vouches for, never looked up, or found not theirs before `stale` (a date: Spotify may have
     them now)."""
     cfg = settings(con, artist_id)
-    if not cfg["sp_id"] or cfg["sp_releases"] is None:
+    if not cfg["sp_id"] or cfg["sp_releases"] is None or disputed(cfg):
         return []
     releases, appearances = _deezer_songs(con, artist_id)
     sql = "SELECT isrc, theirs FROM artist_isrcs WHERE artist = ? AND (theirs OR checked >= ?)"
@@ -537,8 +567,10 @@ def to_look_up(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]
 
 def unknown(con: sqlite3.Connection, artist_id: str) -> list[str]:
     """The titles of the songs their artist on Spotify is credited on (spotify.artist_releases) that no song of
-    theirs from Deezer carries (rules.title_key): to look for on Deezer."""
+    theirs from Deezer carries (rules.title_key): to look for on Deezer. None while it is disputed."""
     cfg = settings(con, artist_id)
+    if disputed(cfg):
+        return []
     releases, appearances = _deezer_songs(con, artist_id)
     songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
     known = {rules.title_key(x["title"]) for x in songs}
