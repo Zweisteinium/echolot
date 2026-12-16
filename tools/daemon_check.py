@@ -12,6 +12,7 @@ Runs inside a throwaway container of the Sockseek image, without network, agains
 --mock DIR creates a few short test files in DIR (ffmpeg) and starts three mock daemons itself: normal (5031),
 slow transfers (5032, a running download is cancelled) and failing transfers (5033).
 Without it, the daemon at --url is checked as it is (no downloads unless --download).
+The image needs python3 and ffmpeg: build a throwaway one FROM the Sockseek image with `apk add python3 ffmpeg`.
 """
 
 import argparse
@@ -29,6 +30,29 @@ MOCK_FILES = [  # (path, ffmpeg args)
     ("Scooter/Scooter - Aiii Shot The DJ (Club Mix).mp3", ["-b:a", "320k"]),
     ("Other/Someone - Something.flac", []),
 ]
+
+
+def settings(search: dict) -> dict:
+    """options.downloadSettings with these search settings, in the shapes of both versions as Echolot sends them
+    (soulseek.wire): Sockseek 3.1 reads operations on its settings' paths, 3.0 nested patches with lists as
+    {"replace": [...]}."""
+
+    def nested(v: object) -> object:
+        if isinstance(v, dict):
+            return {k: nested(x) for k, x in v.items()}
+        return {"replace": v} if isinstance(v, list) else v
+
+    def operations(v: dict, prefix: str) -> list[dict]:
+        out = []
+        for k, x in v.items():
+            path = prefix + k[:1].upper() + k[1:]
+            out += operations(x, path + ".") if isinstance(x, dict) else [{"path": path, "value": x}]
+        return out
+
+    return {"search": nested(search), "operations": operations(search, "Search.")}
+
+
+PLAIN = settings({"desperateSearch": False, "fallbackLevel": 0})
 
 
 class Daemon:
@@ -109,11 +133,7 @@ def search(d: Daemon, prefix: str = "") -> tuple[str, list[dict]]:
     _, job = d.call(
         "POST",
         "/api/jobs/search/tracks",
-        {
-            "songQuery": QUERY,
-            "includeFullResults": True,
-            "options": {"downloadSettings": {"search": {"desperateSearch": False}}},
-        },
+        {"songQuery": QUERY, "includeFullResults": True, "options": {"downloadSettings": PLAIN}},
         name=prefix and f"{prefix}search-submit",
     )
     d.wait(job["jobId"])
@@ -130,11 +150,7 @@ def basic(d: Daemon, check, out: str, download: bool) -> None:
     status, job = d.call(
         "POST",
         "/api/jobs/search/tracks",
-        {
-            "songQuery": QUERY,
-            "includeFullResults": True,
-            "options": {"downloadSettings": {"search": {"desperateSearch": False}}},
-        },
+        {"songQuery": QUERY, "includeFullResults": True, "options": {"downloadSettings": PLAIN}},
         name="search-submit",
     )
     check(status == 202 and job.get("kind") == "search", "search submitted")
@@ -168,13 +184,31 @@ def basic(d: Daemon, check, out: str, download: bool) -> None:
     status, _ = d.call("GET", "/api/jobs/00000000-0000-0000-0000-000000000000", name="job-unknown")
     check(status == 404, f"unknown job: {status}")
 
+    # Echolot's settings take effect: its length tolerance (3.1 has none by default), its formats, and a query
+    # without a length matches any (Sockseek reads a length of 0 as 0 s)
+    no_length = {k: v for k, v in QUERY.items() if k != "length"}
+    for what, query, search, want in [
+        ("length tolerance 3 at 100 s", QUERY | {"length": 100}, {"necessaryCond": {"lengthTolerance": 3}}, 0),
+        ("FLAC only", QUERY, {"necessaryCond": {"formats": ["flac"]}}, 1),
+        ("no length, any length", no_length, {"necessaryCond": {"lengthTolerance": 3}}, 2),
+    ]:
+        body = {"songQuery": query, "options": {"downloadSettings": settings(search)}}
+        status, job = d.call("POST", "/api/jobs/search/tracks", body)
+        if status != 202:
+            check(False, f"settings, {what}: HTTP {status} {str(job)[:200]}")
+            continue
+        d.wait(job["jobId"])
+        _, found = d.call("GET", f"/api/jobs/{job['jobId']}/results/files")
+        n = len(found.get("items", []))
+        check(n == want, f"settings, {what}: {n} candidates (want {want})")
+
     if not (download and items):
         return
     pick = [it["ref"] for it in items if "Club" not in it["ref"]["filename"]][:1]
     status, started = d.call(
         "POST",
         f"/api/jobs/{search_job}/downloads/files",
-        {"files": pick, "options": {"outputParentDir": f"{out}/picked"}},
+        {"files": pick, "options": {"outputParentDir": f"{out}/picked", "downloadSettings": PLAIN}},
         name="download-submit",
     )
     check(status == 202 and isinstance(started, list) and started, "download submitted")

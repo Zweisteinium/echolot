@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/jobs/84e5966c-439f-4a7a-8c4d-98256db3ded8/downloads/files",
+    "body": {
+      "files": [
+        {
+          "username": "local",
+          "filename": "Scooter\\Scooter - Aiii Shot The DJ.flac"
+        }
+      ],
+      "options": {
+        "outputParentDir": "/out/picked",
+        "downloadSettings": {
+          "search": {
+            "desperateSearch": false,
+            "fallbackLevel": 0
+          },
+          "operations": [
+            {
+              "path": "Search.DesperateSearch",
+              "value": false
+            },
+            {
+              "path": "Search.FallbackLevel",
+              "value": 0
+            }
+          ]
+        }
+      }
+    }
+  },
+  "status": 202,
+  "response": [
+    {
+      "jobId": "f91743da-cf44-4205-aa95-e2b8488d7101",
+      "displayId": 6,
+      "workflowId": "d4cb80b5-f92a-4b39-ad24-77a995cd8299",
+      "kind": "song",
+      "lifecycleState": "Pending",
+      "activityPhase": "None",
+      "terminalOutcome": "None",
+      "skipReason": "None",
+      "queryText": "Scooter - Aiii Shot The DJ",
+      "sourceJobId": "84e5966c-439f-4a7a-8c4d-98256db3ded8",
+      "appliedAutoProfiles": [],
+      "availableActions": [],
+      "cancellationSource": "None",
+      "printOption": 0
+    }
+  ]
+}

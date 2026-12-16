@@ -334,9 +334,7 @@ def connect(con: Any, vault: Any, opts: Any, timeout: float = 30) -> Slskd:
 
 
 def _values(v: Any) -> list[str]:
-    """A list setting of soulseek.SEARCH ({"replace": [...]} patches Sockseek's own list)."""
-    if isinstance(v, dict):
-        v = v.get("replace") or []
+    """A list setting of soulseek.SEARCH."""
     return [str(x) for x in v or []]
 
 

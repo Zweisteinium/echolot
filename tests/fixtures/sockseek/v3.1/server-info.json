@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/server/info",
+    "body": null
+  },
+  "status": 200,
+  "response": {
+    "name": "Sockseek",
+    "version": "3.1.0.0",
+    "startedAtUtc": "2026-12-15T16:03:01.7911798+00:00"
+  }
+}
