@@ -175,10 +175,12 @@ def test_spotify_vouches_for_deezers_releases() -> None:
     """A release on Deezer is theirs on Spotify by its barcode, else (one lacks it) by its title out at most a
     year apart. A song of a release Spotify does not list for them waits for its recording's check (ISRC), then
     is theirs if Spotify credits them on it, or of the ISRC of a song it vouches for; else it is doubted. Without
-    an artist on Spotify every song is."""
+    an artist on Spotify every song is. A song on others' releases waits for its check even when Spotify lists a
+    release of that name: those names repeat ("Techno 2026")."""
     theirs = [
         {"title": "Levels", "released": "2011-10-28", "upc": "0602527000001"},
         {"title": "True", "released": "2013"},
+        {"title": "Hers", "released": "2022-07-22", "upc": "77"},  # (others' releases count by ISRC only)
     ]
     assert artists.listed({"title": "Levels (Remixes)", "released": "2019-01-01", "upc": "602527000001"}, theirs)
     assert not artists.listed({"title": "Levels", "released": "2011-10-28", "upc": "5000"}, theirs)  # (another's)
@@ -197,8 +199,8 @@ def test_spotify_vouches_for_deezers_releases() -> None:
     appears = [{"id": "6", "title": "Remix", "length": 200, "isrc": "SE6", "album": "Hers", "released": "2022-07-22"}]
     got = artists.doubts([levels, sha, hit], appears, theirs, {"US1": False})
     assert got == {"deezer:2": "doubt", "deezer:3": "doubt", "deezer:5": "wait", "deezer:6": "wait"}
-    assert artists.doubts([levels, sha, hit], appears, theirs, {"US1": False, "SE5": True, "SE6": False}) == {
-        "deezer:2": "doubt", "deezer:3": "doubt", "deezer:6": "doubt"}  # fmt: skip
+    checked, doubted = {"US1": False, "SE5": True, "SE6": False}, {"deezer:2": "doubt", "deezer:3": "doubt"}
+    assert artists.doubts([levels, sha, hit], appears, theirs, checked) == doubted | {"deezer:6": "doubt"}
     assert set(artists.doubts([levels], [], None, {}).values()) == {"doubt"}  # (no artist on Spotify)
     songs = [
         {"key": "deezer:1", "title": "Hide", "length": 200},
@@ -288,7 +290,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
     songs["11"] = [song("3", "Wake Me Up", 247, "SE3"), song("4", "Hey Brother", 255, "SE4", position=2)]
     songs["12"] = [song("5", "First", 300)]
     state: dict = {"read": [], "listed": 0, "releases": [levels, true, early], "songs": songs}
-    state |= {"found": [], "top": [], "tracks": {}, "asked": []}  # Deezer's search by name, their top; credits
+    state |= {"found": [], "top": [], "tracks": {}, "asked": [], "named": {}}  # search by name, top, credits, ...
 
     def track(tid: str) -> dict:
         state["asked"].append(tid)
@@ -310,7 +312,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(deezer, "releases", releases)
     monkeypatch.setattr(deezer, "release", lambda rid: {"released": "2008-05-01", "upc": f"U{rid}"})
     monkeypatch.setattr(deezer, "release_songs", release_songs)
-    monkeypatch.setattr(deezer, "search_tracks", lambda q: list(state["found"]))
+    search = lambda q, most=deezer.SEARCHED: list(state["named"].get(q, state["found"]))  # noqa: E731
+    monkeypatch.setattr(deezer, "search_tracks", search)
     monkeypatch.setattr(deezer, "top", lambda aid: list(state["top"]))
     monkeypatch.setattr(deezer, "track", track)
     monkeypatch.setattr(lists.spotify, "Spotify", NoSpotify)
@@ -511,21 +514,32 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An artist followed from Spotify is checked against the artist followed there: a release of the same
-    barcode is theirs, a song Spotify credits them on too; the rest waits for the user, by release. A recording
-    found not theirs is looked up again a week on; nothing is looked up twice before."""
-    credits: dict[str, set[str]] = {"SE3": {SPOTIFY_ID}, "SE4": {"someone"}}
+    barcode is theirs, a song Spotify credits them on too; the rest waits for the user, by release. A song
+    Spotify credits them on that Deezer's search by their name missed is looked for by its title (a namesake's
+    of that title stays out). A recording found not theirs is looked up again a week on; nothing is looked up
+    twice before."""
+    credits: dict[str, set[str]] = {"SE3": {SPOTIFY_ID}, "SE4": {"someone"}, "SE20": {SPOTIFY_ID}}
     asked: list[str] = []
 
     class Catalog(AppSpotify):
         def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
-            levels = {"title": "Levels", "released": "2011-10-28", "kind": "single", "upc": "U10"}
-            return [levels, {"title": "True", "released": "2013-09-13", "kind": "album", "upc": "999"}]
+            levels = {"title": "Levels", "released": "2011-10-28", "kind": "single", "upc": "U10", "songs": ["Levels"]}
+            true = {"title": "True", "released": "2013-09-13", "kind": "album", "upc": "999", "songs": ["Hey Brother"]}
+            club = {"title": "Club Night 2026", "released": "2026-01-09", "kind": "appears_on", "upc": "88"}
+            return [levels, true, club | {"songs": ["Nights (Avicii Edit)", "Lonely"]}]
 
         def credited(self, isrc: str) -> set[str]:
             asked.append(isrc)
             return credits.get(isrc, set())
 
     monkeypatch.setattr(lists.spotify, "Spotify", Catalog)
+    base = {"artist": "Avicii", "length": 210, "position": 1, "disc": 1, "album": "Club Night 2026"}
+    api["named"]["Avicii Nights (Avicii Edit)"] = [{"id": "20", "title": "Nights", "artist_id": AID, "release": "200"}]
+    api["tracks"]["20"] = base | {"id": "20", "title": "Nights (Avicii Edit)", "isrc": "SE20", "credits": [AID]}
+    api["named"]["Avicii Lonely"] = [{"id": "21", "title": "Lonely", "artist_id": "9", "release": "210"}]
+    api["tracks"]["21"] = base | {"id": "21", "title": "Lonely", "isrc": "SE21", "credits": ["9"]}
+    for n in ("20", "21"):
+        api["tracks"][n] |= {"release": f"{n}0", "released": "2026-01-09"}
     con = db.connect(settings.db_path)
     with con:
         artists.remember_follows(con, 1, [{"id": SPOTIFY_ID, "name": "AVICII", "picture": None}], lambda a: AID)
@@ -536,22 +550,19 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     assert (cfg["sp_id"], cfg["sp_name"], cfg["sp_how"]) == (SPOTIFY_ID, "AVICII", "follow")
     assert run_artists(settings)[0].startswith("1 lists, 1 changed")
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
-    assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:3", "deezer:1"]  # (True's by its credit)
+    assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:20", "deezer:3", "deezer:1"]  # (True's: credit)
     held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
-    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt", "deezer:5": "doubt"} and sorted(asked) == [
-        "SE3",
-        "SE4",
-    ]
+    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt", "deezer:5": "doubt"}
+    assert sorted(asked) == ["SE20", "SE3", "SE4"] and sorted(api["asked"]) == ["20", "21"]
     assert takes.asks(con, 1, artists=True) == 2 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
     page = client.get(f"/lists/{KEY}").text
-    assert (
-        "These may be by another artist of the same name." in page and "True · 2013" in page and "Early · 2008" in page
-    )
-    assert run_artists(settings)[0] == "1 lists, 0 changed" and len(asked) == 2
+    assert "These may be by another artist of the same name." in page and "True · 2013" in page
+    assert "Early · 2008" in page
+    assert run_artists(settings)[0] == "1 lists, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
     credits["SE4"] = {SPOTIFY_ID}  # (Spotify credits them now)
     with con:
         con.execute("UPDATE artist_isrcs SET checked = '2020-01-01' WHERE NOT theirs")
-    assert run_artists(settings)[0].startswith("1 lists, 1 changed") and asked[2:] == ["SE4"]
+    assert run_artists(settings)[0].startswith("1 lists, 1 changed") and asked[3:] == ["SE4"]
     assert "deezer:4" in [r[0] for r in con.execute(listed, (KEY,))]
     con.close()
 

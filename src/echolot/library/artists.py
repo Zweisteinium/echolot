@@ -26,11 +26,12 @@ longer than LONG_UPLOAD (a DJ set) is held either way. What the rule leaves out 
 keeps it like any list's song.
 
 Deezer files artists of one name as one (its "Mixed Feelings" holds a 1976 soul band, an indie band, an Italian
-singer and two dance acts, 2026-12), so the same artist on Spotify vouches for its songs (checks): a release
-Spotify lists for them (the same barcode), or a recording Spotify credits them on (its ISRC). The rest waits for
-the user's choice ('doubt'). Their artist on Spotify is the one a user follows there, one pasted, or the one of
-their name sharing the most releases with Deezer's (best). Spotify keeps namesakes apart where Deezer and Apple
-Music do not. Without a Spotify app nothing is checked.
+singer and two dance acts, 2026-12), so the same artist on Spotify vouches for its songs (checks): a release of
+theirs Spotify lists for them (the same barcode), or a recording Spotify credits them on (its ISRC, the only way
+for others' releases, whose names repeat). The rest waits for the user's choice ('doubt'). Their songs on Spotify
+that Deezer's search by their name missed are looked for by title (unknown). Their artist on Spotify is the one a
+user follows there, one pasted, or the one of their name sharing the most releases with Deezer's (best). Spotify
+keeps namesakes apart where Deezer and Apple Music do not. Without a Spotify app nothing is checked.
 
 The artists a user follows on Spotify are offered one by one (artist_suggestions), each matched to the Deezer
 artist of their name sharing the most releases with them. Songs only followed artists have are searched after
@@ -246,11 +247,10 @@ def whys(
     doubts: Mapping[str, str] | None = None,
 ) -> list[str | None]:
     """Where each of an artist's songs (title, length, service; in the list's order) goes: None in, else why held
-    (takes.place). One their artist on Spotify does not vouch for is held as `doubts` says (song key -> doubt,
-    wait: checks) unless kept. Of the rest, `own` takes per song (core_of) what the artist `name` made: its originals, else
-    their own version of it (another's song: their remix, edit or rework, one; one naming nobody counts as
-    theirs), else one edit; the rest is held ('skip'). A long upload (a DJ set) is held either way; a choice
-    wins."""
+    (takes.place). One their artist on Spotify does not vouch for is held as `doubts` says (song key -> doubt, wait:
+    checks) unless kept. Of the rest, `own` takes per song (core_of) what the artist `name` made: its originals,
+    else their own version of it (another's song: their remix, edit or rework, one; one naming nobody counts as
+    theirs), else one edit; the rest is held ('skip'). A long upload (a DJ set) is held either way; a choice wins."""
     out = [None if c == "keep" else doubts.get(_key(s)) for s, c in zip(songs, choices, strict=True)] if doubts else []
     out = out or [None] * len(songs)
     if takes != "all":
@@ -475,12 +475,11 @@ def doubts(
 ) -> dict[str, str]:
     """The songs on Deezer of a followed artist that their artist on Spotify does not vouch for, by song key:
     doubt (maybe a namesake's), or wait (its recording not looked up on Spotify yet). It vouches for the songs of
-    a release `theirs` lists (their releases there, artist_releases rows; None: no artist there, all doubted),
-    for those of a recording Spotify credits them on (`isrcs`: ISRC -> whether, as looked up) and for those of
-    the same ISRC as a song it vouches for."""
-    sure, unsure = set(), []
-    appearing = [{"title": x["album"], "released": x["released"], "upc": None, "songs": [x]} for x in appearances]
-    for r in [*map(dict, releases), *appearing]:
+    a release of theirs (artist_releases rows) that `theirs` lists (their releases there; None: no artist there,
+    all doubted), for those of a recording Spotify credits them on (`isrcs`: ISRC -> whether, as looked up) and
+    for those of the same ISRC as a song it vouches for."""
+    sure, unsure = set(), list(appearances)  # (others' releases have names like "Techno 2026": songs by ISRC only)
+    for r in map(dict, releases):
         songs = json.loads(r["songs"]) if isinstance(r["songs"], str) else r["songs"]
         if theirs is not None and listed(r, theirs):
             sure |= {recordings.isrc_key(x["isrc"]) for x in songs}
@@ -522,6 +521,17 @@ def to_look_up(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]
     waiting = doubts(releases, appearances, json.loads(cfg["sp_releases"]), isrcs)
     songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
     return list(dict.fromkeys(recordings.isrc_key(x["isrc"]) for x in songs if waiting.get(song_key(x)) == "wait"))
+
+
+def unknown(con: sqlite3.Connection, artist_id: str) -> list[str]:
+    """The titles of the songs their artist on Spotify is credited on (spotify.artist_releases) that no song of
+    theirs from Deezer carries (rules.title_key): to look for on Deezer."""
+    cfg = settings(con, artist_id)
+    releases, appearances = _deezer_songs(con, artist_id)
+    songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
+    known = {rules.title_key(x["title"]) for x in songs}
+    named = [t for r in json.loads(cfg["sp_releases"] or "[]") for t in r.get("songs") or []]
+    return list(dict.fromkeys(t for t in named if rules.title_key(t) not in known))
 
 
 # ---------------------------------------------------------------- Spotify's follows, offered one by one

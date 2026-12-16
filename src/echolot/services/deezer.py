@@ -207,15 +207,15 @@ def release(rid: str) -> dict[str, Any]:
 SEARCHED = 300  # songs a search lists at most (Deezer's own limit)
 
 
-def search_tracks(query: str) -> list[dict[str, Any]]:
-    """The songs a search finds (by title, artist or credit), the best first, SEARCHED at most: id, title,
+def search_tracks(query: str, most: int = SEARCHED) -> list[dict[str, Any]]:
+    """The songs a search finds (by title, artist or credit), the best first, `most` at most: id, title,
     artist_id, release (its album's id)."""
-    out, url = [], f"{API}/search/track?limit=100&q={urllib.parse.quote(query)}"
-    while url and len(out) < SEARCHED:
+    out, url = [], f"{API}/search/track?limit={min(most, 100)}&q={urllib.parse.quote(query)}"
+    while url and len(out) < most:
         page = _get(url)
         out += [_hit(t) for t in page.get("data") or []]
         url = page.get("next")
-    return out[:SEARCHED]
+    return out[:most]
 
 
 def top(aid: str) -> list[dict[str, Any]]:

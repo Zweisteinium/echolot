@@ -475,9 +475,9 @@ def artists(run: "Run") -> str:
 def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
     """One artist's songs, if anything changed (their count of releases, FULL_READ passed, their artist on
     Spotify or what was checked there, their SoundCloud uploads or whether those count, a read by an older
-    version, a release without its UPC): True if read. A full read lists their releases (each new one's songs kept as they come: a run that
-    stops goes on from there) and their songs on others' releases; its snapshot ("<count> <day> [sc:<profile>:
-    <uploads>] [sp:<artist>:<count>]") is stored once all were read."""
+    version, a release without its UPC): True if read. A full read lists their releases (each new one's songs
+    kept as they come: a run that stops goes on from there) and their songs on others' releases; its snapshot
+    ("<count> <day> [sc:<profile>:<uploads>] [sp:<artist>:<count>]") is stored once all were read."""
     aid = followed.artist_of(s.key) or ""
     facts = deezer_api.artist(aid)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
@@ -538,17 +538,24 @@ def _read_appearances(run: "Run", con: sqlite3.Connection, aid: str, name: str) 
     each song not on a release of theirs looked at once (artists.appearance: one Deezer credits them on) into
     artist_songs. True if every one was. (A song whose title alone names them, "Song (<Artist> Remix)" without
     Deezer's credit, stays out: it may be another's cover of it.)"""
-    mine = {r[0] for r in con.execute("SELECT release FROM artist_releases WHERE artist = ?", (aid,))}
-    seen = {r[0] for r in con.execute("SELECT id FROM artist_songs WHERE artist = ? AND source = 'deezer'", (aid,))}
     try:
-        found = {h["id"]: h for h in deezer_api.search_tracks(name) + deezer_api.top(aid)}
+        found = deezer_api.search_tracks(name) + deezer_api.top(aid)
     except deezer_api.DeezerError as e:
         log.info("artist %s, their songs on others' releases: %s", aid, e)
         return False
-    new, failed = [h for h in found.values() if h["release"] not in mine and h["id"] not in seen], 0
+    return _keep_appearances(run, con, aid, name, found)[0]
+
+
+def _keep_appearances(run: "Run", con: sqlite3.Connection, aid: str, name: str, hits: list[dict]) -> tuple[bool, bool]:
+    """Look at each song found (deezer.search_tracks) not on a release of theirs once (artists.appearance) and
+    keep it in artist_songs. Returns whether every one was looked at and whether one of theirs was new."""
+    mine = {r[0] for r in con.execute("SELECT release FROM artist_releases WHERE artist = ?", (aid,))}
+    seen = {r[0] for r in con.execute("SELECT id FROM artist_songs WHERE artist = ? AND source = 'deezer'", (aid,))}
+    new = [h for h in {h["id"]: h for h in hits}.values() if h["release"] not in mine and h["id"] not in seen]
+    failed, theirs = 0, False
     for n, hit in enumerate(new):
         if run.stop.is_set():
-            return False
+            return False, theirs
         if len(new) > 1:
             run.say(f"{name}: songs on others' releases, {n + 1} of {len(new)}")
         try:
@@ -557,10 +564,33 @@ def _read_appearances(run: "Run", con: sqlite3.Connection, aid: str, name: str) 
             log.info("artist %s, track %s: %s", aid, hit["id"], e)
             failed += 1
             continue
+        theirs |= song is not None
         row = (aid, "deezer", hit["id"], song is not None, json.dumps(song) if song else None)
         with con:
             con.execute("INSERT OR REPLACE INTO artist_songs VALUES (?, ?, ?, ?, ?)", row)
-    return not failed
+    return not failed, theirs
+
+
+NAMED = 25  # songs a search by name and title lists (the song itself, its other releases, namesakes' songs)
+NAMED_PER_RUN = 50  # songs of their artist on Spotify looked for on Deezer per run at most
+
+
+def _read_named(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> bool:
+    """Look for the songs their artist on Spotify is credited on that no song of theirs from Deezer carries
+    (artists.unknown) on Deezer by name and title, NAMED_PER_RUN at most (a search by a name that is also a
+    phrase, "Mixed Feelings", lists others' songs of that title). Each found is looked at like their songs on
+    others' releases (_keep_appearances). True if one of theirs was new."""
+    theirs = False
+    for title in followed.unknown(con, aid)[:NAMED_PER_RUN]:
+        if run.stop.is_set():
+            break
+        try:
+            hits = deezer_api.search_tracks(f"{name} {title}", NAMED)
+        except deezer_api.DeezerError as e:
+            log.info("artist %s, %r on Deezer: %s", aid, title, e)
+            continue
+        theirs |= _keep_appearances(run, con, aid, name, hits)[1]
+    return theirs
 
 
 ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at most (the rest wait for the next)
@@ -569,9 +599,10 @@ ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at m
 def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
     """Their artist on Spotify, whose releases vouch for Deezer's (artists.checks): the one known, else looked for
     (_find_artist; again at a full read if none was found). Their releases there are read again when Spotify's
-    count changed, at a full read or after FULL_READ, and then the recordings no release vouches for are looked up
-    (artists.to_look_up). Returns the snapshot's part (sp:<artist>:<count>; sp: none found; '' without a Spotify
-    app) and whether anything changed. When Spotify fails or rests, what was read stays."""
+    count changed, at a full read or after FULL_READ (and their songs there Deezer's search missed looked for:
+    _read_named), and then the recordings no release vouches for are looked up (artists.to_look_up). Returns the
+    snapshot's part (sp:<artist>:<count>; sp: none found; '' without a Spotify app) and whether anything changed.
+    When Spotify fails or rests, what was read stays."""
     cfg, today = followed.settings(con, aid), datetime.date.today()
     try:
         sp = spotify.Spotify(con, run.vault)
@@ -601,6 +632,7 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
             changed |= listed != cfg["sp_releases"]
             with con:
                 followed.save_settings(con, aid, sp_releases=listed, sp_count=count, sp_read=today.isoformat())
+            changed |= _read_named(run, con, aid, name)  # (before the look-up: Spotify vouches for what it finds)
         changed |= _look_up(run, con, sp, aid, name, cfg["sp_id"])
     except spotify.SpotifyError as e:
         log.info("artist %s, Spotify: %s", aid, e)
