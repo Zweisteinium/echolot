@@ -81,10 +81,16 @@ def heard(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool, bool]]:
             raise container.Unreadable("no audio in it")
         return answer(maest=maest, bpm=138.0 if tempo else None)
 
-    monkeypatch.setattr(container, "health", lambda url: READY)
+    monkeypatch.setattr(container, "health", lambda url, timeout=8: READY)
     monkeypatch.setattr(container, "labels", lambda url: NAMES)
     monkeypatch.setattr(container, "analyse", analyse)
     return asked
+
+
+def keep(side: Any, path: str, said: dict[str, Any], tag: tuple = (None, False), length: float | None = None) -> None:
+    """Store an answer as the job would: what the answer holds is what was asked."""
+    w = sense.Waiting(path, said["maest"] is not None, said["tempo"] is not None, length)
+    sense.store(side, w, said, tag)
 
 
 def switch(settings: Settings, **values: Any) -> options.Genres:
@@ -120,6 +126,8 @@ def served() -> Iterator[tuple[str, list[dict[str, Any]]]]:
             self.wfile.write(raw)
 
         def do_GET(self) -> None:
+            if self.path == "/list":
+                return self.say(200, ["not", "an", "object"])  # type: ignore[arg-type]
             self.say(200, READY if self.path == "/healthz" else {"labels": NAMES})
 
         def do_POST(self) -> None:
@@ -167,6 +175,8 @@ def test_a_file_the_container_cant_read_is_told_from_a_container_in_trouble(
     assert not isinstance(trouble.value, container.Unreadable)
     with pytest.raises(container.SenseError, match="does not answer"):
         container.health("http://127.0.0.1:1")
+    with pytest.raises(container.SenseError, match="does not answer"):
+        container._ask(url, "/list")  # (something else lives at this address)
 
 
 # ------------------------------------------------------------ the store
@@ -174,8 +184,9 @@ def test_a_file_the_container_cant_read_is_told_from_a_container_in_trouble(
 
 def test_what_was_heard_is_kept_when_a_later_answer_lacks_it(settings: Settings) -> None:
     with closing(sense.connect(settings.data_dir)) as side:
-        sense.store(side, FIRST, answer(maest=True, bpm=128.0), (126.0, True))
-        sense.store(side, FIRST, answer(top=9), (None, False))  # (asked again without MAEST and the tempo)
+        keep(side, FIRST, answer(maest=True, bpm=128.0), (126.0, True))
+        again = sense.Waiting(FIRST, False, False, fresh=False)  # (asked once more, without MAEST and the tempo)
+        sense.store(side, again, answer(top=9), (None, False))
         row = side.execute("SELECT * FROM heard WHERE path = ?", (FIRST,)).fetchone()
         assert (
             int(container.numbers(row["effnet"]).argmax()) == 9 and int(container.numbers(row["maest"]).argmax()) == 7
@@ -186,6 +197,32 @@ def test_what_was_heard_is_kept_when_a_later_answer_lacks_it(settings: Settings)
         sense.fail(side, SECOND, "no audio in it")
         failed = side.execute("SELECT error, effnet FROM heard WHERE path = ?", (SECOND,)).fetchone()
         assert tuple(failed) == ("no audio in it", None)
+        sense.fail(side, FIRST, "The worker stopped on this file.")  # (what was heard before stays)
+        assert sense.retry(side) == 2
+        left = {r["path"]: r["error"] for r in side.execute("SELECT path, error FROM heard")}
+        assert left == {FIRST: None}  # (asked again on the next run)
+
+
+def test_another_audio_at_a_files_place_keeps_nothing_of_the_old(settings: Settings) -> None:
+    with closing(sense.connect(settings.data_dir)) as side:
+        keep(side, FIRST, answer(maest=True, bpm=128.0), (126.0, True))
+        with side:
+            grid = json.dumps({"curves": {}, "parts": [], "grid": {"bpm": 128.0, "beat": 0.2}})
+            side.execute("UPDATE heard SET feel = ? WHERE path = ?", (grid, FIRST))
+        keep(side, FIRST, answer(top=9, duration=260.0))
+        row = side.execute("SELECT * FROM heard WHERE path = ?", (FIRST,)).fetchone()
+        assert (row["maest"], row["tempo"], row["deeptemp"]) == (None, None, None) and "grid" not in row["feel"]
+
+
+def test_what_a_short_song_lacks_is_not_asked_again(settings: Settings) -> None:
+    full = options.Genres(mode="full", bpm=True)
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        short = answer(duration=12.0) | {"curves": None, "parts": None}  # (under 30 s: MAEST has no window)
+        for path in (FIRST, SECOND, TUNE):
+            sense.store(side, sense.Waiting(path, True, True), short, (None, False))
+        assert sense.waiting(con, side, full) == []
+        row = side.execute("SELECT maest, tempo FROM heard WHERE path = ?", (FIRST,)).fetchone()
+        assert tuple(row) == (b"", "{}") and sense._heard(side.execute("SELECT * FROM heard").fetchone()).maest is None
 
 
 def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings) -> None:
@@ -193,12 +230,12 @@ def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings
     with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
         assert {w.path for w in sense.waiting(con, side, standard)} == {FIRST, SECOND, TUNE}
         assert len(sense.waiting(con, side, standard, 1)) == 1
-        sense.store(side, FIRST, answer(), (None, False))
+        keep(side, FIRST, answer())
         sense.fail(side, TUNE, "no audio in it")
         assert [w.path for w in sense.waiting(con, side, standard)] == [SECOND]  # (a failed file is not asked again)
         more = {w.path: (w.maest, w.tempo) for w in sense.waiting(con, side, full)}
         assert more == {FIRST: (True, True), SECOND: (True, True)}
-        sense.store(side, FIRST, answer(maest=True), (None, False))
+        keep(side, FIRST, answer(maest=True))
         still = set(sense.waiting(con, side, full))  # (MAEST is there now, the tempo still waits)
         assert still == {sense.Waiting(FIRST, False, True), sense.Waiting(SECOND, True, True)}
         assert sense.counts(con, side) == {"files": 3, "heard": 1, "failed": 1, "judged": 0}
@@ -209,7 +246,7 @@ def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings
             sense.Waiting(FIRST, False, False) in again
             and again[again.index(sense.Waiting(FIRST, False, False))].length == 260
         )
-        sense.store(side, FIRST, answer(duration=251.0), (None, False), 260.0)  # (the container counts it shorter)
+        keep(side, FIRST, answer(duration=251.0), length=260.0)  # (the container counts it shorter)
         assert sense.Waiting(FIRST, False, False) not in sense.waiting(con, side, standard)  # (heard once all the same)
         sense.fail(side, TUNE, "no audio in it", 180.0)
         with con:
@@ -222,17 +259,22 @@ def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings
 
 def test_a_better_file_takes_over_what_was_heard(settings: Settings) -> None:
     with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
-        sense.store(side, FIRST, answer(duration=200.0), (None, False))
+        keep(side, FIRST, answer(duration=200.0))
         with side:
             grid = json.dumps({"curves": {}, "parts": [], "grid": {"bpm": 128.0, "beat": 0.2}})
             side.execute("UPDATE heard SET feel = ? WHERE path = ?", (grid, FIRST))
-        sense.store(side, "Gone/Gone - Song.mp3", answer(), (None, False))
+        keep(side, "Gone/Gone - Song.mp3", answer())
         with con:
             flac = FIRST.replace(".mp3", ".flac")
             con.execute("UPDATE files SET path = ?, duration = 200.4 WHERE path = ?", (flac, FIRST))
         assert sense.carry(con, side) == 1
         rows = {r["path"]: json.loads(r["feel"]) for r in side.execute("SELECT path, feel FROM heard")}
         assert list(rows) == [flac] and "grid" not in rows[flac]  # (the beats sit elsewhere in another encoding)
+        with side:
+            side.execute("DELETE FROM heard")
+        keep(side, FIRST, answer(duration=200.0))  # (two old files of one name, one new)
+        keep(side, FIRST.replace(".mp3", ".m4a"), answer(duration=200.0))
+        assert sense.carry(con, side) == 1 and [r[0] for r in side.execute("SELECT path FROM heard")] == [flac]
         with con:
             con.execute("DELETE FROM files")
         assert sense.carry(con, side) == 0  # (a library not scanned forgets nothing)
@@ -267,11 +309,11 @@ def test_a_bundle_made_elsewhere_is_taken_over(settings: Settings, tmp_path: Pat
     refs |= {"spotify:s2": {"discogs": None, "spotify": [], "beatport": None, "year": 2020}}
     (folder / "refs.json").write_text(json.dumps(refs))
     with closing(sense.connect(folder)) as other:
-        sense.store(other, FIRST, answer(top=9), (None, False))
-        sense.store(other, SECOND, answer(), (None, False))
+        keep(other, FIRST, answer(top=9))
+        keep(other, SECOND, answer())
         sense.set_labels(other, NAMES)
     with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
-        sense.store(side, FIRST, answer(top=7), (None, False))  # (heard here already: stays)
+        keep(side, FIRST, answer(top=7))  # (heard here already: stays)
         assert sense.take(con, settings.data_dir, folder) == {"model": 1, "labels": 2, "refs": 1, "heard": 1}
         assert (settings.data_dir / "genres.npz").read_bytes() == b"a model"
         tops = {r["path"]: int(container.numbers(r["effnet"]).argmax()) for r in side.execute("SELECT * FROM heard")}
@@ -343,7 +385,7 @@ def test_the_full_mode_waits_for_its_model(settings: Settings, heard: list[tuple
 def test_a_container_that_does_not_answer_is_left_alone_for_a_while(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def down(url: str) -> dict[str, Any]:
+    def down(url: str, timeout: float = 8) -> dict[str, Any]:
         raise container.SenseError(f"The analysis container at {url} does not answer.")
 
     monkeypatch.setattr(container, "health", down)
@@ -354,7 +396,7 @@ def test_a_container_that_does_not_answer_is_left_alone_for_a_while(
         assert not job.due(con, run)
         job._down["until"] = 0.0
         assert job.due(con, run)
-    monkeypatch.setattr(container, "health", lambda url: READY | {"ready": False, "licence": False})
+    monkeypatch.setattr(container, "health", lambda url, timeout=8: READY | {"ready": False, "licence": False})
     assert job.run(start(settings)).startswith("The analysis container has no models yet.")
 
 
@@ -388,7 +430,7 @@ def test_a_container_that_goes_away_stops_the_run_and_keeps_what_was_heard(
             raise container.SenseError(f"The analysis container at {url} does not answer.")
         return listen(url, path, maest, tempo)
 
-    def health(url: str) -> dict[str, Any]:
+    def health(url: str, timeout: float = 8) -> dict[str, Any]:
         if not state["up"]:
             raise container.SenseError(f"The analysis container at {url} does not answer.")
         return READY
@@ -401,6 +443,53 @@ def test_a_container_that_goes_away_stops_the_run_and_keeps_what_was_heard(
     assert len(judged(settings)) >= 1 and job._down["until"] > 0  # (what was heard is judged all the same)
     with closing(sense.connect(settings.data_dir)) as side:
         assert side.execute("SELECT count(*) FROM heard WHERE error IS NOT NULL").fetchone()[0] == 0
+
+
+def test_when_nothing_works_from_the_start_the_run_ends_and_says_so(
+    settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def analyse(url: str, path: str, maest: bool, tempo: bool) -> dict[str, Any]:
+        heard.append((path, maest, tempo))
+        raise container.Unreadable("There is no such file.")  # (its music folder is another one)
+
+    monkeypatch.setattr(container, "analyse", analyse)
+    monkeypatch.setattr(job, "ALL_FAIL", 2)
+    switch(settings, mode="standard", parallel=1)
+    said = job.run(start(settings))
+    assert said == "The first 2 files all failed. The last: There is no such file. 2 can't be read"
+    assert len(heard) == 2 and job._down["until"] > 0  # (the third file was left alone)
+
+
+def test_a_broken_store_or_model_stops_neither_upkeep_nor_the_pages(
+    settings: Settings, heard: list[tuple[str, bool, bool]], login: Callable[..., TestClient]
+) -> None:
+    switch(settings, mode="full", bpm=True)
+    (settings.data_dir / sense.MODEL).write_bytes(b"not a model")
+    run = start(settings)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)
+    assert job.run(run).startswith("The model file genres.npz can't be read")
+    switch(settings, mode="standard")
+    (settings.data_dir / sense.FILE).write_bytes(b"not a database, " * 300)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)
+    page = login(create_app(settings)).get("/settings")
+    assert page.status_code == 200 and 'id="genres"' in page.text and "files heard" not in page.text
+
+
+def test_songs_wait_for_the_styles_names_and_lose_a_verdict_nothing_backs(settings: Settings) -> None:
+    standard = options.Genres(mode="standard")
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        keep(side, FIRST, answer())
+        assert sense.judge(con, side, standard, None) == 0  # (no names yet: nothing is stamped)
+        assert con.execute("SELECT count(*) FROM song_genres").fetchone()[0] == 0
+        sense.set_labels(side, NAMES)
+        assert sense.judge(con, side, standard, None) == 1
+        assert con.execute("SELECT genre FROM song_genres").fetchone()[0] == "Trance"
+        with side:
+            side.execute("DELETE FROM heard")  # (its file was replaced by one that can't be read)
+        sense.judge(con, side, options.Genres(mode="standard", bpm=True), None)
+        assert con.execute("SELECT count(*) FROM song_genres").fetchone()[0] == 0
 
 
 def test_a_run_that_gives_way_leaves_the_rest(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
@@ -490,7 +579,7 @@ def test_the_settings_switch_it_on_and_start_the_job(
 ) -> None:
     started: list[str] = []
     monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, *a, **k: started.append(name))
-    monkeypatch.setattr(container, "health", lambda url: READY | {"ready": False, "licence": False})
+    monkeypatch.setattr(container, "health", lambda url, timeout=8: READY | {"ready": False, "licence": False})
     page = client.get("/settings").text
     assert 'id="genres"' in page and 'value="off" checked' in page and "Accept and download" not in page
     form = {"mode": "standard", "bpm": "1", "url": "http://sense:8492/", "parallel": "3"}
@@ -506,6 +595,22 @@ def test_the_settings_switch_it_on_and_start_the_job(
     assert "Not+saved" in bad.headers["location"]
     off = client.post("/settings/genres", data={"mode": "off", "url": opts.url}, follow_redirects=False)
     assert "are+off" in off.headers["location"] and started == ["genres"]
+
+
+def test_failed_files_are_tried_again_on_request(
+    client: TestClient, settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switch(settings, mode="standard")
+    job.run(start(settings))
+    started: list[str] = []
+    monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, *a, **k: started.append(name))
+    page = client.get("/settings").text
+    assert "1 can&#39;t be read" in page and 'formaction="/settings/genres/retry"' in page
+    again = client.post("/settings/genres/retry", follow_redirects=False)
+    assert "1+files+are+tried+again" in again.headers["location"] and started == ["genres"]
+    assert 'formaction="/settings/genres/retry"' not in client.get("/settings").text
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        assert [w.path for w in sense.waiting(con, side, options.Genres(mode="standard"))] == [TUNE]
 
 
 def test_accepting_the_licence_tells_the_container(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

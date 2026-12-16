@@ -71,7 +71,10 @@ def model(data_dir: Path) -> genres.Model | None:
         return None
     changed = path.stat().st_mtime
     if path not in _models or _models[path][0] != changed:
-        _models[path] = (changed, genres.Model.load(path))
+        try:
+            _models[path] = (changed, genres.Model.load(path))
+        except Exception as e:  # (a file cut short, another format, a missing part)
+            raise ValueError(f"The model file {MODEL} can't be read: {e}") from e
     return _models[path][1]
 
 
@@ -108,19 +111,24 @@ def tag_tempo(snap: dict[str, Any] | None) -> tuple[float | None, bool]:
     return (bpm if bpm and 40 <= bpm <= 300 else None), "beatport" in shop
 
 
-def store(
-    side: sqlite3.Connection,
-    rel: str,
-    answer: dict[str, Any],
-    tag: tuple[float | None, bool],
-    asked: float | None = None,
-) -> None:
-    """A file's answer from the container. One without MAEST or the tempo leaves what was stored of them.
-    `asked` is the file's length in the library: the container's own count can differ, and must not look like
-    another audio on the next run."""
-    old = side.execute("SELECT feel, tempo FROM heard WHERE path = ?", (rel,)).fetchone()
+@dataclass(frozen=True)
+class Waiting:
+    """A file to ask the container about, and what for."""
+
+    path: str
+    maest: bool
+    tempo: bool
+    length: float | None = field(default=None, compare=False)  # the file's, in the library
+    fresh: bool = field(default=True, compare=False)  # nothing kept of it, or another audio is at its place now
+
+
+def store(side: sqlite3.Connection, w: Waiting, answer: dict[str, Any], tag: tuple[float | None, bool]) -> None:
+    """A file's answer from the container. When only more was asked of a file heard before (MAEST, the tempo), what
+    was stored of the rest stays. What was asked and can't be had (MAEST of a song under 30 s) is stored as empty,
+    so it is not asked again."""
+    old = None if w.fresh else side.execute("SELECT feel, tempo FROM heard WHERE path = ?", (w.path,)).fetchone()
     said, was = answer.get("tempo"), json.loads(old["tempo"]) if old and old["tempo"] else {}
-    voices = None
+    voices = {} if w.tempo else None
     if said:
         voices = {k: said.get(k) for k in ("multifeature", "confidence", "degara", "curve")}
         voices |= {"tag": tag[0], "beatport": tag[1]} | {k: was[k] for k in ("beat_this", "store") if k in was}
@@ -128,15 +136,15 @@ def store(
     if feel and old and old["feel"]:
         feel |= {k: v for k, v in json.loads(old["feel"]).items() if k == "grid"}
     row = {
-        "path": rel,
+        "path": w.path,
         "duration": answer["duration"],
-        "asked": asked,
+        "asked": w.length,
         "version": answer["version"],
         "effnet": container.blob(answer["effnet"]),
         "embedding": container.blob(answer["embedding"]),
-        "maest": container.blob(answer.get("maest")),
+        "maest": container.blob(answer.get("maest")) or (b"" if w.maest else None),
         "heads": json.dumps(answer.get("heads") or {}),
-        "tempo": json.dumps(voices) if voices else None,
+        "tempo": json.dumps(voices) if voices is not None else None,
         "deeptemp": container.blob(said.get("deeptemp")) if said else None,
         "deepsquare": container.blob(said.get("deepsquare")) if said else None,
         "key": answer.get("key"),
@@ -144,8 +152,9 @@ def store(
         "feel": json.dumps(feel) if feel else None,
         "at": now(),
     }
+    kept = PARTS if not w.fresh else ()
     keep = ", ".join(
-        f"{c} = coalesce(excluded.{c}, {c})" if c in PARTS else f"{c} = excluded.{c}" for c in row if c != "path"
+        f"{c} = coalesce(excluded.{c}, {c})" if c in kept else f"{c} = excluded.{c}" for c in row if c != "path"
     )
     sql = f"INSERT INTO heard ({', '.join(row)}) VALUES ({', '.join('?' * len(row))}) ON CONFLICT (path) DO UPDATE SET "
     with side:
@@ -159,17 +168,17 @@ FAILED = (
 
 
 def fail(side: sqlite3.Connection, rel: str, error: str, asked: float | None = None) -> None:
-    """A file the container can't analyse: noted, and not asked again until another audio is at its place."""
+    """A file the container can't analyse: noted, and not asked again until another audio is at its place, or an
+    admin has them tried again (retry)."""
     with side:
         side.execute(FAILED, (rel, container.VERSION, error[:300], asked, now()))
 
 
-@dataclass(frozen=True)
-class Waiting:
-    path: str
-    maest: bool
-    tempo: bool
-    length: float | None = field(default=None, compare=False)  # the file's, in the library
+def retry(side: sqlite3.Connection) -> int:
+    """Forget the failures, so the next run asks about these files again. How many."""
+    with side:
+        kept = side.execute("UPDATE heard SET error = NULL WHERE error IS NOT NULL AND effnet IS NOT NULL").rowcount
+        return kept + side.execute("DELETE FROM heard WHERE error IS NOT NULL").rowcount
 
 
 def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
@@ -185,8 +194,10 @@ def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
     moved = 0
     with side:
         for r in gone:
-            new = by_stem.get(r["path"].rpartition(".")[0])
+            stem = r["path"].rpartition(".")[0]
+            new = by_stem.get(stem)
             if new and r["duration"] and files[new] and abs(files[new] - r["duration"]) <= SAME:
+                del by_stem[stem]  # (one file takes over from one)
                 feel = json.loads(r["feel"]) if r["feel"] else None
                 kept = json.dumps({k: v for k, v in feel.items() if k != "grid"}) if feel else None
                 side.execute(
@@ -210,7 +221,8 @@ def waiting(con: sqlite3.Connection, side: sqlite3.Connection, opts: options.Gen
         if h is None or other:
             out.append(Waiting(f["path"], want_maest, opts.bpm, f["duration"]))
         elif not h["error"] and ((want_maest and not h["maest"]) or (opts.bpm and not h["tempo"])):
-            out.append(Waiting(f["path"], want_maest and not h["maest"], opts.bpm and not h["tempo"], f["duration"]))
+            more = (want_maest and not h["maest"], opts.bpm and not h["tempo"])
+            out.append(Waiting(f["path"], *more, f["duration"], fresh=False))
         if limit and len(out) >= limit:
             break
     return out
@@ -308,12 +320,15 @@ def judge(
     for r in todo:
         h = side.execute("SELECT * FROM heard WHERE path = ?", (r["file"],)).fetchone()
         heard = _heard(h) if h is not None else None
-        if heard is None:
+        if heard is None or (opts.mode == "standard" and not names):  # (judged once there is something to go by)
+            if r["model"] is not None:
+                with con:
+                    con.execute("DELETE FROM song_genres WHERE key = ?", (r["key"],))
             continue
         said = genres.Decision(None, "-")
         if full:
             said = mdl.decide(_song(r, heard), others)
-        elif opts.mode == "standard" and names:
+        elif opts.mode == "standard":
             said = genres.Decision(genres.standard(heard, names)[0], "audio")
         beat = None
         if opts.bpm:

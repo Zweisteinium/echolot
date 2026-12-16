@@ -183,7 +183,10 @@
     {% if genres_state.counts %}
     <div class="field">
       <div class="label">Library<span class="hint">What was heard is kept. Another mode judges the songs again in seconds.</span></div>
-      <div class="control"><span class="muted">{{ genres_state.counts }}</span></div>
+      <div class="control">
+        <span class="muted">{{ genres_state.counts }}</span>
+        {% if genres_state.failed %}<button formaction="/settings/genres/retry" title="Ask the container about these files once more.">Try again</button>{% endif %}
+      </div>
     </div>
     {% endif %}
   </div>

@@ -22,26 +22,32 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 BATCH = 40  # files heard before their songs are judged, so the pages fill while a long run goes on
 RETRY = 1800  # s before upkeep starts the job again after the container did not answer
+ALL_FAIL = 8  # files failing from a run's start, none heard: the container's folder or models, not the files
 REF = "INSERT INTO genre_refs (key, spotify, at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET spotify = excluded.spotify"
 _down = {"until": 0.0}
 
 
 def due(con: sqlite3.Connection, run: "Run") -> bool:
     """Switched on, and files wait to be heard or songs to be judged. Not right after the container failed, and
-    not while the full mode lacks its model (saving the settings says so once)."""
-    opts = options.get(con, options.Genres)
-    mdl = sense.model(run.data) if opts.mode == "full" else None
-    if not opts.on or time.time() < _down["until"] or (opts.mode == "full" and mdl is None):
-        return False
-    side = sense.connect(run.data)
+    not while the full mode lacks its model (saving the settings says so once). Upkeep asks: it never raises."""
     try:
-        if sense.waiting(con, side, opts, 1):
-            return True
-        sign = sense.signature(opts, mdl)
-        stale = "SELECT 1 FROM song_genres WHERE model != ? LIMIT 1"
-        return con.execute(stale, (sign,)).fetchone() is not None
-    finally:
-        side.close()
+        opts = options.get(con, options.Genres)
+        if not opts.on or time.time() < _down["until"]:
+            return False
+        mdl = sense.model(run.data) if opts.mode == "full" else None
+        if opts.mode == "full" and mdl is None:
+            return False
+        side = sense.connect(run.data)
+        try:
+            if sense.waiting(con, side, opts, 1):
+                return True
+            stale = "SELECT 1 FROM song_genres WHERE model != ? LIMIT 1"
+            return con.execute(stale, (sense.signature(opts, mdl),)).fetchone() is not None
+        finally:
+            side.close()
+    except Exception:  # (a broken store or model file must not stop upkeep: the job itself says what is wrong)
+        log.exception("genres: due")
+        return False
 
 
 def run(run: "Run") -> str:
@@ -52,21 +58,26 @@ def run(run: "Run") -> str:
         return "off (Server settings, Genres and BPM)"
     side = sense.connect(run.data)
     try:
-        mdl = sense.model(run.data) if opts.mode == "full" else None
+        try:
+            mdl = sense.model(run.data) if opts.mode == "full" else None
+        except ValueError as e:
+            return str(e)
         if opts.mode == "full" and mdl is None:
             return f"The full mode needs its model: the file {sense.MODEL} in Echolot's data folder."
         counts: Counter[str] = Counter(moved=sense.carry(con, side))
         asked = _spotify_genres(run, con) if mdl is not None else []
-        run.say("Judging the songs heard already")  # (first: a long run would keep them waiting)
-        counts["judged"] += sense.judge(con, side, opts, mdl, asked) if asked else 0
-        counts["judged"] += sense.judge(con, side, opts, mdl)
         todo = run.todo(sense.waiting(con, side, opts), lambda w: w.path)
-        if todo:
-            try:
+        try:
+            if todo or not sense.labels(side):
+                _ready(opts.url, side)
+            run.say("Judging the songs heard already")  # (first: a long run would keep them waiting)
+            counts["judged"] += sense.judge(con, side, opts, mdl, asked) if asked else 0
+            counts["judged"] += sense.judge(con, side, opts, mdl)
+            if todo:
                 _hear(run, con, side, opts, mdl, todo, counts)
-            except container.SenseError as e:
-                _down["until"] = time.time() + RETRY
-                return f"{e} {_summary(counts, run)}".strip()
+        except container.SenseError as e:
+            _down["until"] = time.time() + RETRY
+            return f"{e} {_summary(counts, run)}".strip()
         return _summary(counts, run) or "nothing to do"
     finally:
         side.close()
@@ -79,6 +90,16 @@ def _summary(counts: Counter[str], run: "Run") -> str:
     return ", ".join(parts + ([f"{run.left} left"] if run.left else []))
 
 
+def _ready(url: str, side: sqlite3.Connection) -> dict[str, Any]:
+    """The container's state once it can analyse (else SenseError), with the styles' names stored."""
+    state = container.health(url)
+    if not state.get("ready"):
+        raise container.SenseError("The analysis container has no models yet. Accept their licence in Server settings.")
+    if not sense.labels(side):
+        sense.set_labels(side, container.labels(url))
+    return state
+
+
 def _hear(
     run: "Run",
     con: sqlite3.Connection,
@@ -88,13 +109,11 @@ def _hear(
     todo: list[sense.Waiting],
     counts: Counter[str],
 ) -> None:
-    """Ask the container about `todo`, `opts.parallel` files at a time, and judge their songs batch by batch."""
+    """Ask the container about `todo`, `opts.parallel` files at a time, and judge their songs batch by batch. A
+    file it can't analyse is noted and left. When nothing works from the start, the fault is not the files': the
+    run ends and says so."""
     state = container.health(opts.url)
-    if not state.get("ready"):
-        raise container.SenseError("The analysis container has no models yet. Accept their licence in Server settings.")
-    if not sense.labels(side):
-        sense.set_labels(side, container.labels(opts.url))
-    folder, fresh, total = run.paths.tracks.name, [], len(todo)
+    folder, fresh, total, failed = run.paths.tracks.name, [], len(todo), 0
 
     def ask(w: sense.Waiting) -> dict[str, Any]:
         return container.analyse(opts.url, f"{folder}/{w.path}", w.maest, w.tempo)
@@ -102,6 +121,12 @@ def _hear(
     def judge() -> None:
         counts["judged"] += sense.judge(con, side, opts, mdl, sense.songs_of(con, fresh))
         fresh.clear()
+
+    def well() -> bool:
+        try:
+            return bool(container.health(opts.url).get("ready"))
+        except container.SenseError:
+            return False
 
     width = max(1, min(opts.parallel, int(state.get("workers") or 1)))
     with concurrent.futures.ThreadPoolExecutor(width) as pool:
@@ -116,33 +141,31 @@ def _hear(
                 if not flying:
                     break
                 done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
+                gone = None
                 for future in done:
                     w, n = flying.pop(future), n + 1
                     try:
-                        tag = sense.tag_tempo(originals.load(con, w.path))
-                        sense.store(side, w.path, future.result(), tag, w.length)
+                        sense.store(side, w, future.result(), sense.tag_tempo(originals.load(con, w.path)))
                         counts["heard"] += 1
                         fresh.append(w.path)
                     except container.SenseError as e:
-                        if not isinstance(e, container.Unreadable) and not _ready(opts.url):
-                            raise
+                        if not isinstance(e, container.Unreadable) and not well():
+                            gone = gone or e  # (the answers that did come are still kept)
+                            continue
                         sense.fail(side, w.path, str(e), w.length)  # (the container is well: it is the file)
-                        counts["failed"] += 1
+                        counts["failed"], failed = counts["failed"] + 1, failed + 1
                         run.note(f"{w.path}: {e}")
+                        if failed >= ALL_FAIL and not counts["heard"]:
+                            gone = container.SenseError(f"The first {failed} files all failed. The last: {e}")
                     run.say(f"{run.of(n, total)}: {w.path}", n, total)
+                if gone:
+                    raise gone
                 if len(fresh) >= BATCH:
                     judge()
         finally:
             for waiting in flying:
                 waiting.cancel()
             judge()
-
-
-def _ready(url: str) -> bool:
-    try:
-        return bool(container.health(url).get("ready"))
-    except container.SenseError:
-        return False
 
 
 def _spotify_genres(run: "Run", con: sqlite3.Connection) -> list[str]:

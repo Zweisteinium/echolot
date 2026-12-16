@@ -29,7 +29,10 @@ def _ask(url: str, path: str, body: dict[str, Any] | None = None, timeout: float
     request = urllib.request.Request(url.rstrip("/") + path, data=data, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as r:
-            return json.load(r)
+            got = json.load(r)
+        if not isinstance(got, dict):
+            raise ValueError("not an object")
+        return got
     except urllib.error.HTTPError as e:
         try:
             said = str(json.load(e).get("error") or "")
@@ -42,9 +45,9 @@ def _ask(url: str, path: str, body: dict[str, Any] | None = None, timeout: float
         raise SenseError(f"The analysis container at {url} does not answer.") from e
 
 
-def health(url: str) -> dict[str, Any]:
+def health(url: str, timeout: float = QUICK) -> dict[str, Any]:
     """{ready, licence, missing, fetching, workers, busy}: whether its models are there and their licence accepted."""
-    got = _ask(url, "/healthz")
+    got = _ask(url, "/healthz", timeout=timeout)
     if got.get("version") != VERSION:
         raise SenseError(f"The analysis container speaks version {got.get('version')}, Echolot needs {VERSION}.")
     return got

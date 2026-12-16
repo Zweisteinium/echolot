@@ -253,32 +253,30 @@ def settings_discogs(
 
 def _genres_state(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
     """The Genres and BPM card: whether the model file is there, what the container says of itself (asked only
-    while switched on), and how far the library is."""
+    while switched on, and briefly), and how far the library is. A broken store shows nothing."""
     opts, data = options.get(con, options.Genres), request.app.state.settings.data_dir
-    out: dict[str, Any] = {
-        "model": (data / sense.MODEL).is_file(),
-        "pill": "",
-        "ok": False,
-        "licence": False,
-        "counts": "",
-    }
+    out: dict[str, Any] = {"model": (data / sense.MODEL).is_file(), "pill": "", "ok": False, "licence": False}
+    out |= {"counts": "", "failed": 0}
     if not opts.on:
         return out
     try:
-        state = container.health(opts.url)
+        state = container.health(opts.url, timeout=2)
         waits = "Downloading its models" if state.get("fetching") else "Needs its models"
         out |= {"ok": bool(state.get("ready")), "pill": "Ready" if state.get("ready") else waits}
         out["licence"] = not state.get("ready") and not state.get("licence")
     except container.SenseError:
         out["pill"] = "Does not answer"
-    side = sense.connect(data)
     try:
-        n = sense.counts(con, side)
-    finally:
-        side.close()
+        side = sense.connect(data)
+        try:
+            n = sense.counts(con, side)
+        finally:
+            side.close()
+    except sqlite3.Error:
+        return out
     out["counts"] = f"{n['heard']:,} of {n['files']:,} files heard · {n['judged']:,} songs judged"
     out["counts"] += f" · {n['failed']:,} can't be read" if n["failed"] else ""
-    return out
+    return out | {"failed": n["failed"]}
 
 
 @router.post("/settings/genres", include_in_schema=False)
@@ -312,6 +310,18 @@ def settings_genres_models(con: DB) -> RedirectResponse:
     except container.SenseError as e:
         return back("/settings#genres", error=str(e))
     return back("/settings#genres", ok="Accepted. The container downloads its models now, about 360 MB.")
+
+
+@router.post("/settings/genres/retry", include_in_schema=False)
+def settings_genres_retry(request: Request, con: DB) -> RedirectResponse:
+    """Ask again about the files the container could not analyse."""
+    side = sense.connect(request.app.state.settings.data_dir)
+    try:
+        n = sense.retry(side)
+    finally:
+        side.close()
+    request.app.state.worker.trigger("genres")
+    return back("/settings#genres", ok=f"{n} files are tried again, under Jobs.")
 
 
 # ------------------------------------------------------------ echolot.yml

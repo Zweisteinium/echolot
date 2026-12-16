@@ -191,7 +191,7 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
 
 def _genres(args: argparse.Namespace, settings: Settings) -> int:
     """`genres load`: take over a model, labels and stored analysis made elsewhere. `genres status`: how far the
-    library is."""
+    library is. `genres retry`: ask again about the files that failed."""
     from echolot import db
     from echolot.library import sense
     from echolot.settings import options
@@ -208,6 +208,9 @@ def _genres(args: argparse.Namespace, settings: Settings) -> int:
             return 0
         opts, side = options.get(con, options.Genres), sense.connect(settings.data_dir)
         try:
+            if args.action == "retry":
+                print(f"{sense.retry(side)} files are tried again on the job's next run.")
+                return 0
             n = sense.counts(con, side)
         finally:
             side.close()
@@ -273,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     genres = commands.add_parser("genres", help="genres and BPM from the audio")
     genre_actions = genres.add_subparsers(dest="action", required=True)
     genre_actions.add_parser("status", help="how many files are heard and songs judged")
+    genre_actions.add_parser("retry", help="ask again about the files the container could not analyse")
     load = genre_actions.add_parser("load", help="take over a model, labels and stored analysis from a folder")
     load.add_argument("folder", help="with any of genres.npz, labels.json, refs.json, sense.db")
 
