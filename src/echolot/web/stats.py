@@ -107,6 +107,16 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
 }
 
 
+def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
+    """A song of the (user's) lists that has a library file, as the player needs it."""
+    mine, args = _mine(uid)
+    sql = (
+        "SELECT s.key, s.artist, s.title, s.length, s.file, f.quality, f.kbps FROM songs s JOIN files f ON f.path = s.file "
+        f"WHERE s.key = ? AND {mine}"
+    )
+    return con.execute(sql, (key, *args)).fetchone()
+
+
 def song(
     con: Connection, key: str, uid: int | None = None, paths: Paths | None = None, user_id: int | None = None
 ) -> dict[str, Any] | None:

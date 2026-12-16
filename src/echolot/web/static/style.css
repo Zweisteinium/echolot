@@ -1891,3 +1891,125 @@ label.check input { flex: none; }
 .export-link input[type="text"] { flex: 1 1 16rem; min-width: 0; font-size: var(--fs-sm); }
 .share-card h1 { overflow-wrap: anywhere; }
 .share-card .stack { width: 100%; }
+
+/* ------------------------------------------------------------------ the player
+   The line at the window's bottom (_player.html, static/player.js), centred in the page's column like Search's
+   preview line, and the stage it opens. --playbar: the room the line takes at the page's foot. A page in the
+   player's frame draws the line itself, so menus, sheets and dialogs lie over it as on any page */
+.playbar, #page-frame { display: none; }
+html.has-player { --playbar: 4.25rem; }
+html.has-player main { padding-bottom: calc(3rem + var(--playbar)); }
+html.has-player .player { bottom: calc(var(--playbar) + 0.75rem); }
+html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 1rem); right: 1rem; bottom: 0.75rem; max-width: 64rem; height: 3.5rem;
+  margin: 0 auto; padding: 0 0.5rem; display: grid; grid-template-columns: 2.5rem minmax(6rem, 15rem) auto minmax(9rem, 1fr) auto;
+  align-items: center; gap: 0.75rem; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
+.playbar-cover, .stage-cover { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; color: var(--muted);
+  background: var(--track); border-radius: var(--radius-sm); }
+.playbar-cover { width: 2.5rem; height: 2.5rem; }
+.playbar-cover img, .stage-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.playbar-names { min-width: 0; display: grid; line-height: 1.3; }
+.playbar-title { justify-self: start; max-width: 100%; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-align: left; }
+.playbar-title, .playbar-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.playbar-title:hover { color: var(--accent); }
+.playbar-keys, .playbar-more, .playbar-seek, .playbar-volume, .stage-keys, .stage-side, .stage-seek { display: flex; align-items: center; }
+.playbar-keys { gap: 0.25rem; }
+.playbar-seek, .stage-seek { gap: 0.6rem; min-width: 0; }
+.playbar-seek .num, .stage-seek .num { min-width: 2.4rem; }
+.playbar-seek .num:last-child, .stage-seek .num:last-child { text-align: left; }
+.playbar-more { gap: 0.15rem; }
+.playbar-volume { gap: 0.2rem; margin-right: 0.35rem; }
+.playbar-volume .seek-range { flex: none; width: 5rem; }
+.playbar-done { display: none; }
+.playbar .icon-button, .stage .icon-button { width: var(--h); height: var(--h); border-radius: 50%; }
+.playbar-echo .echo { width: 1.125rem; height: 1.125rem; }
+.playbar:not(.playing) .echo circle, tr:not(.playing) > td > .row-play .echo circle { animation: none; }
+.playing .player-toggle .when-paused, .when-muted, .muted-now .when-loud { display: none; }
+.playing .player-toggle .when-playing { display: flex; }
+.muted-now .when-muted { display: inline; }
+.seek-range { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; cursor: pointer; -webkit-appearance: none; appearance: none;
+  background: linear-gradient(var(--accent), var(--accent)) 0 / var(--v, 0%) 100% no-repeat, var(--track); }
+.seek-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
+.seek-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
+.seek-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+[data-player="seek"]:not(:hover, :focus-visible, :active)::-webkit-slider-thumb { opacity: 0; }
+[data-player="seek"]:not(:hover, :focus-visible, :active)::-moz-range-thumb { opacity: 0; }
+/* a song's number in a list plays it: the number gives way to the play mark under the pointer (always where
+   nothing hovers), and to the echo while the song is the player's */
+.row-play { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: none;
+  color: inherit; font: inherit; font-variant-numeric: tabular-nums; line-height: 1; vertical-align: middle; }
+.row-play > * { grid-area: 1 / 1; }
+.row-play .icon, .row-play .echo { visibility: hidden; }
+tr:hover > td > .row-play > span, .row-play:focus-visible > span, tr.now > td > .row-play > span { visibility: hidden; }
+tr:hover > td > .row-play .icon, .row-play:focus-visible .icon { visibility: visible; color: var(--accent); }
+tr.now > td > .row-play .echo { visibility: visible; }
+tr.now > td > .row-play .icon { visibility: hidden; }
+tr.now > td:has(.song-more) { color: var(--accent); }
+@media (hover: none) {
+  .row-play > span { visibility: hidden; }
+  tr:not(.now) > td > .row-play .icon { visibility: visible; }
+}
+@media (max-width: 1000px) {  /* (the line's five parts need about 46 rem beside the menu: below it the volume's slider goes) */
+  .playbar-volume .seek-range { display: none; }
+  .playbar-volume { margin-right: 0; }
+}
+@media (max-width: 720px) {  /* a phone: over the tab bar, with the cover, the names and two keys; its top edge shows how far the song is */
+  html.has-player { --playbar: 4rem; }
+  html.has-player main { padding-bottom: calc(5.25rem + var(--playbar) + env(safe-area-inset-bottom)); }
+  html.has-player .player { bottom: calc(4.4rem + var(--playbar) + env(safe-area-inset-bottom)); }
+  html.has-player .playbar { left: 0.5rem; right: 0.5rem; bottom: calc(4.4rem + env(safe-area-inset-bottom)); grid-template-columns: 2.5rem minmax(0, 1fr) auto; }
+  .playbar-seek, .playbar-more, .playbar [data-player="prev"] { display: none; }
+  .playbar-done { display: block; position: absolute; left: 0.4rem; right: 0.4rem; top: 0; height: 2px; border-radius: 1px; overflow: hidden; }
+  .playbar-done span { display: block; width: 0; height: 100%; background: var(--brand); }
+}
+/* the page frame (player.js): once a song plays, the pages open in it, so the song goes on from page to page */
+html.framing { overflow: hidden; }
+html.framing #page-frame { display: block; position: fixed; z-index: 100; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+html.framing #page-frame.loading { opacity: 0; pointer-events: none; }
+/* the stage: the whole window, dark like deep water in either theme, as the visualizer's light adds up on it */
+dialog.stage { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0;
+  border: 0; overflow: hidden; background: #04070d; color: #e6e9ee; color-scheme: dark;
+  --text: #e6e9ee; --muted: #9aa4b2; --accent: #6aa9f2; --accent-2: #3fc1c9; --accent-text: #0b0f15; --track: rgb(255 255 255 / 0.16);
+  --border: rgb(255 255 255 / 0.18); --surface: rgb(255 255 255 / 0.08); }
+dialog.stage:not([open]) { display: none; }
+html:has(dialog.stage[open]) { overflow: hidden; scrollbar-gutter: auto; }  /* (no scrollbar of the page beside the stage) */
+dialog.stage::backdrop { background: #04070d; }
+.stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage-ui { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; transition: opacity 0.5s; }
+.stage.idle { cursor: none; }
+.stage.idle .stage-ui { opacity: 0; }
+.stage-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.1rem; }
+.stage-from { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-foot { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem 1.5rem;
+  padding: 4rem 2rem calc(1.4rem + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgb(4 7 13 / 0.82), rgb(4 7 13 / 0)); }
+.stage-now { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
+.stage-cover { flex: none; width: 4rem; height: 4rem; }
+.stage-names { min-width: 0; }
+.stage-names h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-names p { margin: 0.15rem 0 0; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
+.stage-names p > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-quality { flex: none; background: var(--surface); color: var(--text); }
+.stage-keys { gap: 0.5rem; }
+.stage-keys .player-toggle { width: 3rem; height: 3rem; margin: 0 0.35rem; }
+.stage .icon-button { color: var(--text); }
+.stage .icon-button:hover, .stage .icon-button:focus-visible { color: var(--accent); background: var(--surface); border-color: transparent; }
+.stage .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"] { color: var(--accent-2); }
+.stage-side { justify-content: flex-end; gap: 0.15rem; }
+.stage-seek { grid-column: 1 / -1; }
+.stage-queue { grid-row: 2; justify-self: end; align-self: end; width: min(22rem, calc(100vw - 2rem)); max-height: 100%; margin: 0 1rem; padding: 0.4rem;
+  overflow-y: auto; list-style: none; background: rgb(9 13 20 / 0.86); border: 1px solid var(--border); border-radius: var(--radius); }
+.stage-queue[hidden] { display: none; }
+.stage-queue button { display: grid; width: 100%; height: auto; padding: 0.4rem 0.55rem; border: 0; background: none; color: var(--text); text-align: left; justify-items: start;
+  line-height: 1.3; }
+.stage-queue button:hover, .stage-queue button:focus-visible { background: var(--surface); }
+.stage-queue button > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-queue li.here button > span:first-child { color: var(--accent-2); }
+.stage-queue .more { padding: 0.4rem 0.55rem; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 720px) {
+  .stage-foot { grid-template-columns: minmax(0, 1fr) auto; gap: 0.9rem; padding: 3rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom)); }
+  .stage-now { grid-column: 1 / -1; }
+  .stage-seek { grid-row: 2; }
+  .stage-keys { grid-column: 1 / -1; justify-content: center; }
+  .stage-side { position: absolute; top: 0.9rem; right: 3.6rem; }
+  .stage-side .playbar-volume { display: none; }
+  .stage-names h2 { font-size: var(--fs-lg); }
+}

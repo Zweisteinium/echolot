@@ -9,6 +9,12 @@
   <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
+  {# the player (static/player.js): its line has its room before the page is drawn; a page without the menu (the
+     login) leaves the player's frame for the whole window #}
+  <script>try {
+    {% if user %}if (sessionStorage.getItem("echolot:player")) document.documentElement.classList.add("has-player");
+    {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);{% endif %}
+  } catch (e) {}</script>
   <script src="{{ asset('htmx.min.js') }}" defer></script>
   <script src="{{ asset('idiomorph-ext.min.js') }}" defer></script>
 </head>
@@ -91,7 +97,8 @@
   </main>
   {% endblock %}
   {% if user %}</div>{% endif %}
-  {% if user %}<dialog id="song-panel" class="modal" data-light aria-labelledby="song-panel-title"><div id="song-panel-body"></div></dialog>
+  {% if user %}{% include "_player.html" %}
+  <dialog id="song-panel" class="modal" data-light aria-labelledby="song-panel-title"><div id="song-panel-body"></div></dialog>
   <dialog id="confirm" class="modal box confirm" data-light aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
       <div class="dialog-actions"><button value="">Cancel</button><button value="go" data-go></button></div></form>
@@ -597,5 +604,6 @@
       });
     }
   </script>
+  {% if user %}<script src="{{ asset('player.js') }}"></script>{% endif %}
 </body>
 </html>

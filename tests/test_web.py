@@ -1100,7 +1100,7 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
 def test_answers_carry_the_security_headers(client: TestClient) -> None:
     for url in ("/library", "/login", "/static/style.css"):
         r = client.get(url)
-        assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY", url
+        assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "SAMEORIGIN", url
         assert r.headers["referrer-policy"] == "same-origin", url
 
 

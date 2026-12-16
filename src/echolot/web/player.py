@@ -1,0 +1,74 @@
+"""The player: the library's songs in the browser. A list's songs in its order, or one song, as a queue for
+static/player.js (it builds the addresses), with each song's file (Range requests seek in it) and its embedded picture."""
+
+import sqlite3
+import zlib
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+from echolot.library import audio
+from echolot.web import cache, stats
+from echolot.web.common import DB
+
+router = APIRouter(include_in_schema=False)
+MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg"}
+PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
+FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
+KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
+
+
+def _entry(s: sqlite3.Row) -> dict[str, Any]:
+    """A song as the player takes it. `v` changes with the file, so another copy is another address."""
+    lossy = f"{s['kbps']} kbps" if s["kbps"] else "Lossy"
+    names = {"key": s["key"], "artist": s["artist"], "title": s["title"], "length": s["length"] or 0}
+    return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(s['file'].encode()):x}"}
+
+
+@router.get("/player/queue")
+def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = "", song: str = "") -> JSONResponse:
+    """What to play: a list's songs that have a file, each recording once (the whole queue comes, and `start`
+    says where `song` is in it), or the one song."""
+    uid = stats.scope(request.state.user)
+    if not key:
+        row = stats.playable(con, song, uid)
+        if row is None:
+            raise HTTPException(404, "No file of this song to play.")
+        return JSONResponse({"title": "", "start": 0, "songs": [_entry(row)]})
+    lst = stats.get_list(con, key, uid)
+    if lst is None:
+        raise HTTPException(404, "No such list.")
+    songs = cache.get(con, stats.list_songs, key)
+    same = stats.same_as(songs)
+    rows = [s for s in songs if s["file"] and s["position"] not in same]
+    if not rows:
+        raise HTTPException(404, "No song of this list is in the library yet.")
+    start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
+    return JSONResponse({"title": lst["title"] or "", "start": start, "songs": [_entry(s) for s in rows]})
+
+
+def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
+    """The song's library file: of a song on the user's lists (any song for an admin)."""
+    user = request.state.user
+    row = stats.playable(con, song, None if user.admin else user.id)
+    tracks = request.app.state.settings.library_dir
+    if row is None or tracks is None or not (tracks / row["file"]).is_file():
+        raise HTTPException(404, "No file of this song to play.")
+    return tracks / row["file"]
+
+
+@router.get("/player/audio")
+def play(request: Request, con: DB, song: str) -> FileResponse:
+    path = _file(request, con, song)
+    return FileResponse(path, media_type=MEDIA.get(path.suffix.lower()))
+
+
+@router.get("/player/cover")
+def cover(request: Request, con: DB, song: str) -> Response:
+    data = audio.picture(_file(request, con, song))
+    if not data:
+        raise HTTPException(404, "No picture in the file.")
+    kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
+    return Response(data, media_type=kind, headers=KEPT)

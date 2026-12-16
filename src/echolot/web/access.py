@@ -10,6 +10,7 @@ PERMITTED with that permission. A route listed nowhere is admin-only, so a new p
 """
 
 import hmac
+import json
 import logging
 import sqlite3
 import urllib.parse
@@ -83,6 +84,9 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/held/rule"),
     ("GET", "/held/match"),
     ("GET", "/held/play"),
+    ("GET", "/player/queue"),  # (the player: the songs of their own lists: web/player)
+    ("GET", "/player/audio"),
+    ("GET", "/player/cover"),
     ("GET", "/exports/estimate"),  # (a user's own downloads of their lists, an admin's of any: web/exports)
     ("POST", "/exports"),
     ("GET", "/exports/panel"),
@@ -163,9 +167,11 @@ def _identify(request: Request) -> tuple[auth.User | None, str, str, bool]:
         con.close()
 
 
-SECURE_HEADERS = {  # every answer: no type sniffing, never in another site's frame, no address to other sites
+# every answer: no type sniffing, in no other site's frame (the player frames Echolot's own pages), no address to
+# other sites
+SECURE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
+    "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "same-origin",
 }
 
@@ -174,7 +180,24 @@ async def secure_headers(request: Request, call_next: Callable[[Request], Awaita
     response = await call_next(request)
     for name, value in SECURE_HEADERS.items():
         response.headers.setdefault(name, value)
-    return response
+    return _out_of_frame(request, response)
+
+
+def _out_of_frame(request: Request, response: Response) -> Response:
+    """A framed page (the player's page frame, static/player.js) sent on to another site, as a login at Spotify
+    is: that site refuses a frame, so the whole window goes there (the answer's cookies kept)."""
+    where = response.headers.get("location", "")
+    there = urllib.parse.urlsplit(where).netloc
+    framed = request.headers.get("sec-fetch-dest") == "iframe" and 300 <= response.status_code < 400
+    if not framed or not there or there == request.url.netloc:
+        return response
+    address = json.dumps(where).replace("<", "\\u003c")
+    out = HTMLResponse(f"<!doctype html><script>top.location.replace({address})</script>")
+    for cookie in response.headers.getlist("set-cookie"):
+        out.headers.append("set-cookie", cookie)
+    for name, value in SECURE_HEADERS.items():
+        out.headers.setdefault(name, value)
+    return out
 
 
 async def authenticate(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

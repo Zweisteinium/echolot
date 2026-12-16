@@ -1,0 +1,54 @@
+{# the player (static/player.js): the line at the window's bottom, and the stage it opens, where the visualizer
+   draws what plays (static/visualizer.js). One set of marks (data-player: an action, data-show: a value) for both -#}
+{% from "_icons.html" import icon, echo -%}
+{% macro toggle(size) -%}
+<button type="button" class="player-toggle" data-player="toggle" aria-label="Play"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
+{%- endmacro %}
+{% macro seek() -%}
+<span class="num muted small" data-show="time">0:00</span><input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek"><span class="num muted small" data-show="length">0:00</span>
+{%- endmacro %}
+{% macro volume() -%}
+<span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
+{%- endmacro %}
+<div class="playbar" id="playbar" role="region" aria-label="Player">
+  <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
+  <button type="button" class="playbar-cover" data-player="stage" aria-label="Show the visualizer" title="Show the visualizer"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}</button>
+  <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" data-show="title" title="About this song"></button><span class="muted small playbar-artist" data-show="artist"></span></div>
+  <div class="playbar-keys">
+    <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song">{{ icon('previous', 20) }}</button>
+    {{ toggle(20) }}
+    <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song">{{ icon('next', 20) }}</button>
+  </div>
+  <div class="playbar-seek">{{ seek() }}</div>
+  <div class="playbar-more">
+    {{ volume() }}
+    <button type="button" class="icon-button playbar-echo" data-player="stage" aria-label="Show the visualizer" title="Show the visualizer">{{ echo() }}</button>
+    <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
+  </div>
+</div>
+<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}">
+  <canvas class="stage-canvas" aria-hidden="true"></canvas>
+  <div class="stage-ui">
+    <div class="stage-top">
+      <button type="button" class="icon-button" data-player="stage" aria-label="Close the visualizer" title="Close the visualizer">{{ icon('chevron-down', 22) }}</button>
+      <span class="small stage-from" data-show="from"></span>
+      <button type="button" class="icon-button" data-player="full" aria-label="Fill the screen" title="Fill the screen">{{ icon('fullscreen', 20) }}</button>
+    </div>
+    <ol class="stage-queue" data-show="queue" aria-label="Up next" hidden></ol>
+    <div class="stage-foot">
+      <div class="stage-now">
+        <div class="stage-cover"><img alt="" data-show="cover" hidden>{{ icon('songs', 28) }}</div>
+        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span><span class="pill stage-quality" data-show="quality" hidden></span></p></div>
+      </div>
+      <div class="stage-keys">
+        <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', 20) }}</button>
+        <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song">{{ icon('previous', 26) }}</button>
+        {{ toggle(26) }}
+        <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song">{{ icon('next', 26) }}</button>
+        <button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat">{{ icon('repeat', 20) }}</button>
+      </div>
+      <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-label="Show what plays next" title="Show what plays next">{{ icon('queue', 20) }}</button></div>
+      <div class="stage-seek">{{ seek() }}</div>
+    </div>
+  </div>
+</dialog>
