@@ -76,6 +76,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/discover"),
     ("GET", "/discover/results"),
     ("GET", "/discover/wished"),
+    ("GET", "/discover/preview"),
     ("POST", "/discover/{sid}/get"),
     ("POST", "/discover/{sid}/forget"),
     ("GET", "/lists/{key:path}"),

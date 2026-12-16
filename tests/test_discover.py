@@ -189,6 +189,23 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Type a few more letters" in client.get("/discover/results", params={"q": "x"}).text
 
 
+def test_a_deezer_preview_comes_at_a_fresh_address(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A kept preview address expires: Search asks for the track's current one, which the audio follows."""
+    from echolot.web import create_app
+
+    def track(track_id: str) -> dict[str, str]:
+        if track_id != "42":
+            raise catalogs.CatalogError("no data")
+        return {"preview": "https://cdnt-preview.dzcdn.net/fresh.mp3"}
+
+    monkeypatch.setattr(catalogs, "track", track)
+    client = login(create_app(settings), "timon", admin=False)
+    r = client.get("/discover/preview", params={"track": "42"}, follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "https://cdnt-preview.dzcdn.net/fresh.mp3"
+    assert client.get("/discover/preview", params={"track": "7"}, follow_redirects=False).status_code == 404
+    assert client.get("/discover/preview", params={"track": "x/../1"}, follow_redirects=False).status_code == 422
+
+
 def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     """A player's search gets Navidrome's songs, then Discover hits the library lacks, marked "♥ to add".
     A heart wishes the hit (with Deezer's ISRC) and passes only library ids on to Navidrome."""

@@ -314,6 +314,19 @@ def play(hits: Sequence[Hit | dict[str, Any]]) -> dict[str, str] | None:
     return None
 
 
+@router.get("/discover/preview")
+def fresh_preview(track: Annotated[str, Query(pattern=r"^\d+$")]) -> RedirectResponse:
+    """A Deezer preview by its track, at a fresh address: the one a search or a wish keeps expires (discover.html
+    asks here once it fails)."""
+    try:
+        url = catalogs.track(track).get("preview")
+    except (OSError, ValueError, catalogs.CatalogError):
+        url = None
+    if not url:
+        raise HTTPException(404, "No preview.")
+    return RedirectResponse(url, 307)
+
+
 @router.post("/discover/{sid}/get", response_class=HTMLResponse)
 def get_song(request: Request, con: DB, sid: str) -> HTMLResponse:
     """Get: the user wishes the song; it is searched at once and goes into their "Echolot · Wished"."""
