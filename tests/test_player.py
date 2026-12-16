@@ -49,7 +49,8 @@ def test_a_song_plays_from_its_file_and_seeks_in_it(client: TestClient) -> None:
 
 
 def test_a_songs_picture_is_its_files(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert client.get("/player/cover", params={"song": "spotify:s1"}).status_code == 404  # (none in the file)
+    none = client.get("/player/cover", params={"song": "spotify:s1"})
+    assert none.status_code == 404 and none.headers["cache-control"] == "private, max-age=86400"  # (none in the file)
     monkeypatch.setattr(audio, "picture", lambda path: JPEG if path.name.endswith("First Song.mp3") else None)
     picture = client.get("/player/cover", params={"song": "spotify:s1"})
     assert picture.content == JPEG and picture.headers["content-type"] == "image/jpeg"

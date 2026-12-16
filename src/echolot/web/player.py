@@ -70,8 +70,8 @@ def play(request: Request, con: DB, song: str) -> FileResponse:
 @router.get("/player/cover")
 def cover(request: Request, con: DB, song: str) -> Response:
     data = audio.picture(_file(request, con, song))
-    if not data:
-        raise HTTPException(404, "No picture in the file.")
+    if not data:  # (kept too: the line, the stage and the next song's prefetch ask for it)
+        raise HTTPException(404, "No picture in the file.", headers=KEPT)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
     return Response(data, media_type=kind, headers=KEPT)
 
