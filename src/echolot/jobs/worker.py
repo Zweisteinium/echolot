@@ -138,6 +138,8 @@ def upkeep(run: Run) -> str:
             parts.append(f"review: {'; '.join(same)}")
         if merged := recordings.merge_edits(con, run.paths):
             parts.append(f"other edits: {'; '.join(merged)}")
+        if unlinked := recordings.unlink_versions(con):
+            parts.append(f"linked to another version, searched again: {'; '.join(unlinked)}")
         parts.append(f"{scanned}; {catalog.match_songs(con)}")
         if linked := recordings.link_isrc(con, run.paths):
             catalog.match_songs(con)

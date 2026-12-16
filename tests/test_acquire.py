@@ -602,6 +602,57 @@ def test_a_song_the_library_has_under_other_names_is_linked(run: Run, monkeypatc
     ]
 
 
+def test_another_version_is_not_linked_by_its_preview_or_its_isrc(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A remix, an instrumental or a live take of a library song is searched for itself, even when its preview
+    sounds like the file or it carries the file's ISRC: their names must agree on the version."""
+    from echolot.library import recordings
+
+    con = run.connect()
+    with con:
+        con.execute("UPDATE songs SET isrc = 'QZAAA0000001' WHERE key = 'spotify:s1'")
+        con.execute("UPDATE files SET duration = 201 WHERE path = 'Artist A/Artist A - First Song.mp3'")
+        sql = "INSERT INTO songs (key, service, artist, title, length, isrc) VALUES (?, 'spotify', ?, ?, 201, ?)"
+        con.execute(sql, ("spotify:live", "Artist A", "First Song - Live", "QZAAA0000001"))
+        con.execute(sql, ("spotify:inst", "Artist A", "First Song (Instrumental)", "QZBBB0000002"))
+        listed = "INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', ?, ?)"
+        con.executemany(listed, [(10, "spotify:live"), (11, "spotify:inst")])
+    assert recordings.link_isrc(con, run.paths) == 0
+    con.close()
+    monkeypatch.setattr(identity, "check", lambda con, isrc, path, *args: identity.Evidence("same", "x"))
+    rows = [r for r in missing(run) if r["key"] == "spotify:inst"]
+    acquire._search(run, rows, "search")
+    assert FakeDaemon.searches  # (searched, not linked)
+    con = run.connect()
+    links = [r[0] for r in con.execute("SELECT link FROM songs WHERE key IN ('spotify:live', 'spotify:inst')")]
+    con.close()
+    assert links == [None, None]
+
+
+def test_links_to_another_version_are_undone_once(run: Run) -> None:
+    """Songs a preview or an ISRC alone linked to another version's file are missing again, once; links made by
+    hand or by the same audio, and those of the same version, stay."""
+    from echolot.library import recordings
+
+    con = run.connect()
+    path, link = "Artist A/Artist A - First Song.mp3", json.dumps(["Artist A", "First Song", 201])
+    sql = "INSERT INTO songs (key, service, artist, title, length, link) VALUES (?, 'spotify', 'Artist A', ?, 201, ?)"
+    event = "INSERT INTO events (ts, action, path, song, reason) VALUES ('2026-12-01', 'linked', ?, ?, ?)"
+    cases = [("remix", "First Song - Remix", "the release's audio"), ("live", "First Song - Live", "ISRC QZ1")]
+    cases += [("same", "First Song - Remix", "the same audio, 0.998"), ("hand", "First Song (Live)", "merged by hand")]
+    cases += [("edit", "First Song - Radio Edit", "the release's audio")]
+    with con:
+        for key, title, why in cases:
+            con.execute(sql, (f"spotify:{key}", title, link))
+            con.execute(event, (path, f"spotify:{key}", f"same recording as {path} ({why})"))
+    assert recordings.unlink_versions(con) == ["Artist A - First Song - Remix", "Artist A - First Song - Live"]
+    linked = "SELECT key FROM songs WHERE link IS NOT NULL AND key LIKE 'spotify:%' ORDER BY key"
+    assert [r[0] for r in con.execute(linked)] == ["spotify:edit", "spotify:hand", "spotify:same"]
+    with con:
+        con.execute("UPDATE songs SET link = ? WHERE key = 'spotify:remix'", (link,))
+    assert recordings.unlink_versions(con) == []  # (once)
+    con.close()
+
+
 def add_missing(run: Run, key: str, title: str, tries: int = 0, last_try: int = 0, last_fallback: int = 0) -> None:
     con = run.connect()
     with con:

@@ -368,6 +368,12 @@ def segments(title: str | None) -> tuple[str, list[str]]:
     return (parts[0], parts[1:]) if parts else ("", [])
 
 
+def version_words(title: str | None) -> set[str]:
+    """The words of a title that mark another recording of its song (VERSION_WORDS: remix, live, instrumental,
+    Pt. ...): two titles name the same version only with the same of these."""
+    return set(_vwords(title or "")) & VERSION_WORDS
+
+
 def _vwords(s: str) -> list[str]:
     """Words of s, 'part' as 'pt' (as title_key does), "lo fi" as 'lofi'."""
     out: list[str] = []

@@ -24,7 +24,7 @@ TYPO = 0.75  # difflib ratio from which two words count as one with a typo ("lev
 PREFIX = 3  # letters a word typed so far needs to count as the start of a longer one ("trancem")
 HEAVY = 8  # letters from which a word weighs no more (a long word counts more than "a" or "dj")
 UNASKED = 0.05  # what a version the search does not ask for costs (a remix, a live take: the original first)
-VERSIONS = rules.VERSION_WORDS - {"pt", "ii", "iii", "iv"}  # (a part is no version)
+PARTS = {"pt", "ii", "iii", "iv"}  # version words of a part, no version for ranking (a part is another song)
 # a song's score: how well its names match counts by far the most; the rest only orders like matches
 MATCH, PLACES, KNOWN_WELL, IN_LIBRARY, FOLLOWED = 10.0, 0.8, 0.6, 0.4, 0.5
 
@@ -169,7 +169,7 @@ def match(query: str, artist: str, title: str = "") -> float:
     named = own + _words(rules.segments(title)[0])
     covered = [(typing and n < len(own)) or max(_like(q, w) for q in asked) >= TYPO for n, w in enumerate(named)]
     held, share = _weighted(asked, best), _weighted(named, covered)
-    unasked = bool(set(_words(title)) & VERSIONS - set(asked))
+    unasked = bool(rules.version_words(title) - PARTS - rules.version_words(query))
     return max(0.0, 0.8 * held + 0.2 * share - UNASKED * unasked)
 
 

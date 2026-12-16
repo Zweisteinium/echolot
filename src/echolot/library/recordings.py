@@ -90,8 +90,40 @@ def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
 
 
 def _fits(song: sqlite3.Row, e: catalog.Entry) -> bool:
-    """The file can be the song's recording: as long, with the core of its title."""
-    return rules.same_length(song["length"], e.duration) and core(e.title) == core(song["title"])
+    """The file can be the song's recording: as long, with the core of its title, of the same version (a live take
+    may carry the studio recording's ISRC)."""
+    title, versions = song["title"], rules.version_words(song["title"])
+    same_name = core(e.title) == core(title) and rules.version_words(e.title) == versions
+    return rules.same_length(song["length"], e.duration) and same_name
+
+
+VERSION_LINKS = "version_links"  # meta: the links to another version are undone (unlink_versions)
+WEAK = ("(the release's audio)", "(ISRC ")  # a link's reason when a preview or an ISRC alone made it
+
+
+def unlink_versions(con: sqlite3.Connection) -> list[str]:
+    """Once (meta VERSION_LINKS): the songs a preview or an ISRC alone linked to a file of another version (before
+    in_library and link_isrc compared the version words: "Despacito" to "Despacito - Remix") are missing again,
+    searched for themselves. Links made by hand or by the same audio stay. Returns their names."""
+    from echolot import db
+
+    if db.get_meta(con, VERSION_LINKS):
+        return []
+    sql = (
+        "SELECT s.key, s.artist, s.title, s.link, e.path, e.reason FROM songs s JOIN events e ON e.id = (SELECT "
+        "max(x.id) FROM events x WHERE x.song = s.key AND x.action = 'linked') WHERE s.link IS NOT NULL AND NOT "
+        "s.close_match"
+    )
+    gone = []
+    for r in con.execute(sql).fetchall():
+        folder, title = json.loads(r["link"])[:2]
+        made = folder == (r["path"] or "").partition("/")[0] and any(w in (r["reason"] or "") for w in WEAK)
+        if made and rules.version_words(title) != rules.version_words(r["title"]):
+            gone.append(r)
+    with con:
+        con.executemany("UPDATE songs SET link = NULL, file = NULL WHERE key = ?", [(r["key"],) for r in gone])
+        db.set_meta(con, VERSION_LINKS, "1")
+    return [f"{r['artist']} - {r['title']}" for r in gone]
 
 
 def isrc_key(isrc: str | None) -> str:
@@ -119,11 +151,13 @@ def twins(rows: list[sqlite3.Row]) -> dict[str, str]:
 
 
 def in_library(con: sqlite3.Connection, paths: Paths, want: Want, index: Index) -> catalog.Entry | None:
-    """A library file that is this song by its release's audio (a like title and length), or None."""
+    """A library file that is this song by its release's audio (a like title of the same version, and length), or
+    None. (A preview does not tell a remix, an instrumental or a live take from the song: their names must.)"""
     if not want.isrc or rules.mix_cut(want.title):
         return None
+    versions = rules.version_words(want.title)
     for e in index.candidates(want.title, want.length):
-        if want.heard(con, paths.tracks / e.path).verdict == "same":
+        if rules.version_words(e.title) == versions and want.heard(con, paths.tracks / e.path).verdict == "same":
             return e
     return None
 
