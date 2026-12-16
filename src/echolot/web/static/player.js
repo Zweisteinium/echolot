@@ -7,7 +7,7 @@
 // download, another site) goes the old way, and the song picks up where it was (sessionStorage).
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", FRAME = "page-frame";
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -55,6 +55,19 @@
       const s = song();
       if (!s || !("mediaSession" in navigator)) return;
       navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: from, artwork: [{ src: address(s, "cover") }] });
+    };
+    const position = () => {  // the system's media controls: whether it plays, and where in the song
+      if (!("mediaSession" in navigator)) return;
+      navigator.mediaSession.playbackState = !song() ? "none" : audio.paused ? "paused" : "playing";
+      const length = audio.duration;
+      if (!Number.isFinite(length) || !length || !navigator.mediaSession.setPositionState) return;
+      try { navigator.mediaSession.setPositionState({ duration: length, position: Math.min(audio.currentTime, length), playbackRate: audio.playbackRate || 1 }); } catch (e) {}
+    };
+    const ahead = () => {  // the next song's picture and feel, ready for a quick change
+      const s = songs[order[at + 1]];
+      if (!s) return;
+      new Image().src = address(s, "cover");
+      feel(s);
     };
     const load = (play, time = 0) => {
       const s = song();
@@ -113,6 +126,8 @@
         if (!view && ears) {  // (three modules, each by its own address: static/visualizer.js, feel.js, figures.js)
           const [visualizer, feeling, figures] = await Promise.all(["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])));
           view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
+          const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;  // (the piece last chosen with L)
+          if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
           show();
         }
         if (view && dialog.open) view.start();
@@ -140,6 +155,7 @@
         load(true);
       },
       toggle() { if (song()) audio.paused ? audio.play().catch(() => tell()) : audio.pause(); },
+      resume() { if (song() && audio.paused) audio.play().catch(() => tell()); },
       pause() { audio.pause(); },
       forth() {
         if (at + 1 < order.length) at += 1;
@@ -153,9 +169,10 @@
         load(true);
       },
       jump(index) { const to = order.indexOf(index); if (to >= 0) { at = to; load(true); } },
-      seek(seconds) {
-        if (!Number.isFinite(audio.duration)) return;
-        audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration - 0.25);
+      seek(seconds) {  // (before the file is known, its length is the song's)
+        const end = Number.isFinite(audio.duration) ? audio.duration : song()?.length || 0;
+        if (!end) return;
+        audio.currentTime = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
         tell("time");
       },
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
@@ -166,7 +183,7 @@
         order = shuffle ? mix(now) : songs.map((_, i) => i);
         at = shuffle ? 0 : now;
         keep(true);
-        tell();
+        tell("queue");
       },
       repeat() { repeat = !repeat; keep(false); tell(); },
       close() {
@@ -189,6 +206,7 @@
         if (!view) return "";
         const all = view.looks();
         looked = name === undefined ? (looked + 1) % all.length : Math.max(all.indexOf(name), 0);
+        write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
       },
       poke: (what) => view?.poke(what),
@@ -211,7 +229,7 @@
     };
 
     audio.addEventListener("ended", () => player.forth());
-    audio.addEventListener("playing", () => { failed = 0; graph?.ctx.resume().catch(() => {}); });
+    audio.addEventListener("playing", () => { failed = 0; graph?.ctx.resume().catch(() => {}); ahead(); });
     audio.addEventListener("error", () => {
       const s = song();
       if (!s || audio.src === QUIET || !audio.getAttribute("src")) return;
@@ -221,15 +239,16 @@
       audio.pause();
       tell();
     });
-    for (const e of ["play", "pause", "durationchange", "waiting", "seeked"]) audio.addEventListener(e, () => { keep(false); tell(); });
+    for (const e of ["play", "pause", "durationchange", "waiting", "seeked"]) audio.addEventListener(e, () => { keep(false); position(); tell(); });
     let saved = 0;
     audio.addEventListener("timeupdate", () => {
       if (Date.now() - saved > 5000) { saved = Date.now(); keep(false); }
       tell("time");
     });
     if ("mediaSession" in navigator) {
-      const act = { play: () => player.toggle(), pause: () => player.pause(), previoustrack: () => player.back(), nexttrack: () => player.forth(),
-        seekto: (e) => player.seek(e.seekTime) };
+      const by = (e, sign) => player.seek(audio.currentTime + sign * (e.seekOffset || 10));
+      const act = { play: () => player.resume(), pause: () => player.pause(), stop: () => player.pause(), previoustrack: () => player.back(),
+        nexttrack: () => player.forth(), seekto: (e) => player.seek(e.seekTime), seekbackward: (e) => by(e, -1), seekforward: (e) => by(e, 1) };
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
     }
 
@@ -342,7 +361,7 @@
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
         });
         upNext();
-      }
+      } else if (what === "queue") upNext();
       show("from", (el) => { el.textContent = note || (s.from ? `From ${s.from}` : ""); });
       for (const el of [document.getElementById("playbar"), stage]) {
         el?.classList.toggle("playing", !s.paused);
@@ -354,7 +373,10 @@
       all('[data-player="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(s.repeat)));
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
-      if (!s.paused && wasPaused) others.forEach((a) => a.pause());
+      if (!s.paused && wasPaused) {  // (a player that is no media element, like SoundCloud's in Search, listens for the event)
+        others.forEach((a) => a.pause());
+        document.dispatchEvent(new Event("echolot:playing"));
+      }
       wasPaused = s.paused;
     }
     const done = s.length ? Math.min(s.time / s.length, 1) : 0;
@@ -363,9 +385,16 @@
     show("done", (el) => { el.style.width = `${100 * done}%`; });
     if (!seeking) all('[data-player="seek"]').forEach((r) => { r.value = Math.round(1000 * done); r.style.setProperty("--v", `${100 * done}%`); });
   };
+  const say = (text, ms = 2500) => {  // a word on the stage's top line, for a while (a toast would lie behind the stage)
+    note = text;
+    clearTimeout(noted);
+    noted = setTimeout(() => { note = ""; paint(); }, ms);
+    paint();
+  };
   const hear = (what, detail) => {
-    if (what === "error") return window.toast?.(detail, "error");
-    paint(what);
+    if (what !== "error") return paint(what);
+    if (stage?.open) say(detail, 6000);
+    window.toast?.(detail, "error");
   };
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
@@ -385,10 +414,14 @@
     P.prime();
     try {
       const r = await fetch(`/player/queue?${new URLSearchParams({ list, song: key })}`, { headers: { Accept: "application/json" } });
-      const found = await r.json();
-      if (!r.ok) throw new Error(typeof found.detail === "string" ? found.detail : "");
+      const found = await r.json().catch(() => ({}));
+      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
       P.play(found.songs, found.start, found.title, list);
-    } catch (e) { window.toast?.(e.message || "That did not play. Try it again.", "error"); }
+    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }  // (not the browser's words for a failed request)
+  };
+  const full = () => {  // the whole page fills the screen: a dialog itself cannot, and the stage lies over the page
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   };
   document.addEventListener("click", (e) => {
     const go = e.target.closest?.("[data-player-list], [data-player-song]");
@@ -407,7 +440,7 @@
     else if (act === "close") P.close();
     else if (act === "stage" || (act === "about" && matchMedia("(max-width: 720px)").matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about") window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(P.state().song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
-    else if (act === "full") document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
+    else if (act === "full") full();
     else if (act === "queue") {
       const box = stage.querySelector('[data-show="queue"]');
       box.hidden = !box.hidden;
@@ -420,30 +453,60 @@
     if (!range) return;
     range.style.setProperty("--v", `${(100 * range.value) / range.max}%`);
     if (range.dataset.player === "volume") P.volume(range.value / 100);
-    else seeking = true;  // (the song jumps once the thumb is let go)
+    else { seeking = true; hint(range, range.value / range.max); }  // (the song jumps once the thumb is let go)
   });
   document.addEventListener("change", (e) => {
     const range = e.target.closest?.('input[data-player="seek"]');
     if (!range) return;
     seeking = false;
+    hint(range, null);
     P.seek((range.value / 1000) * P.state().length);
   });
+  // the time under the pointer, or under the thumb while it is dragged, above the seek bar (style.css [data-at])
+  const hint = (range, share) => {
+    const length = P.state().length, holder = range.parentElement;
+    if (!length || share === null) return delete holder.dataset.at;
+    const box = range.getBoundingClientRect(), at = Math.min(Math.max(share, 0), 1);
+    holder.dataset.at = mmss(at * length);
+    holder.style.setProperty("--at", `${box.left - holder.getBoundingClientRect().left + at * box.width}px`);
+  };
+  document.addEventListener("pointermove", (e) => {
+    const range = e.target.closest?.('input[data-player="seek"]');
+    if (range && !seeking) { const box = range.getBoundingClientRect(); hint(range, (e.clientX - box.left) / box.width); }
+  });
+  document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
+  // keys: space plays or pauses on any page. On the stage also ← → (10 s), ↑ ↓ (volume), M, F, N, P and L
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
     const busy = e.target.matches?.("button, a, summary, input, label") || !!document.querySelector("dialog[open]:not(.stage)");
-    if (e.key === " " && !typing && (staged || !busy)) { e.preventDefault(); P.toggle(); }
-    else if (staged && !e.target.matches?.("input") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) P.seek(P.state().time + (e.key === "ArrowLeft" ? -10 : 10));
-    else if (staged && !typing && e.key.length === 1) {
-      word = (word + e.key.toLowerCase()).slice(-5);
-      if (word === "cubes") P.poke("cubes");  // (the visualizer's first piece, back as a guest)
-      else if (e.key.toLowerCase() === "l") {  // L: the next piece in the middle, whatever the song
-        note = LOOKS[P.look()] || "";
-        clearTimeout(noted);
-        noted = setTimeout(() => { note = ""; paint(); }, 2500);
-        paint();
-      }
+    if (e.key === " " && !typing && (staged || !busy)) {
+      e.preventDefault();
+      const other = staged ? null : [...others].find((a) => !a.paused);  // (a preview that plays stops first)
+      return other ? other.pause() : P.toggle();
     }
+    if (!staged || typing) return;
+    const s = P.state(), key = e.key.length === 1 ? e.key.toLowerCase() : e.key, slider = e.target.matches?.("input");  // (a slider takes the arrows)
+    if ((key === "ArrowLeft" || key === "ArrowRight") && !slider) { e.preventDefault(); P.seek(s.time + (key === "ArrowLeft" ? -10 : 10)); }
+    else if ((key === "ArrowUp" || key === "ArrowDown") && !slider) {
+      e.preventDefault();
+      P.volume((s.muted ? 0 : s.level) + (key === "ArrowUp" ? 0.1 : -0.1));
+      say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
+    }
+    else if (key === "m") { P.mute(); say(P.state().muted ? "Muted" : "", 1500); }
+    else if (key === "f") full();
+    else if (key === "n") P.forth();
+    else if (key === "p") P.back();
+    else if (key === "l") say(LOOKS[P.look()] || "");  // L: the next piece in the middle, whatever the song
+    if (key.length !== 1) return;
+    word = (word + key).slice(-5);
+    if (word === "cubes") P.poke("cubes");  // (the visualizer's first piece, back as a guest)
+  });
+  // the stage's button for the full screen says what it does next
+  document.addEventListener("fullscreenchange", () => {
+    const on = !!document.fullscreenElement, label = on ? "Leave full screen" : "Fill the screen";
+    stage?.classList.toggle("full", on);
+    all('[data-player="full"]').forEach((b) => { b.setAttribute("aria-label", label); b.title = `${label} (F)`; });
   });
   // another player of the page starts (a preview, a download in Review): the song pauses, and the other way round
   const play = HTMLMediaElement.prototype.play;
@@ -459,6 +522,6 @@
       idle = setTimeout(() => { if (stage.open && !P.state().paused && !stage.querySelector("[data-show=queue]:not([hidden])")) stage.classList.add("idle"); }, 4000);
     };
     for (const e of ["pointermove", "pointerdown", "keydown", "focusin"]) stage.addEventListener(e, wake);
-    if (!stage.requestFullscreen) stage.querySelector('[data-player="full"]').hidden = true;
+    if (!document.fullscreenEnabled || !html.requestFullscreen) stage.querySelector('[data-player="full"]').hidden = true;  // (an iPhone)
   }
 })();

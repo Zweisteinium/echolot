@@ -1902,7 +1902,8 @@ label.check input { flex: none; }
 .playbar, #page-frame { display: none; }
 html.has-player { --playbar: 4.25rem; }
 html.has-player main { padding-bottom: calc(3rem + var(--playbar)); }
-html.has-player .player { bottom: calc(var(--playbar) + 0.75rem); }
+html.has-player .player { bottom: calc(var(--playbar) + 0.75rem); left: calc(var(--side) + 1rem); right: 1rem; width: auto; max-width: 64rem; margin: 0 auto;
+  transform: none; }  /* (Search's preview line sits on the line, as wide) */
 html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 1rem); right: 1rem; bottom: 0.75rem; max-width: 64rem; height: 3.5rem;
   margin: 0 auto; padding: 0 0.5rem; display: grid; grid-template-columns: 2.5rem minmax(6rem, 15rem) auto minmax(9rem, 1fr) auto;
   align-items: center; gap: 0.75rem; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
@@ -1937,6 +1938,13 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .seek-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 [data-player="seek"]:not(:hover, :focus-visible, :active)::-webkit-slider-thumb { opacity: 0; }
 [data-player="seek"]:not(:hover, :focus-visible, :active)::-moz-range-thumb { opacity: 0; }
+.playbar-seek, .stage-seek { position: relative; }
+:is(.playbar-seek, .stage-seek)[data-at]::after { content: attr(data-at); position: absolute; left: var(--at); bottom: calc(50% + 0.6rem); transform: translateX(-50%);
+  padding: 0.05rem 0.35rem; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; }
+.playbar-seek[data-at]::after { bottom: calc(100% + 1.4rem); }  /* (above the line, not across its edge) */
+.stage .when-full, .stage.full .when-window { display: none; }
+.stage.full .when-full { display: flex; }
 /* a song's number in a list plays it: the number gives way to the play mark under the pointer (always where
    nothing hovers), and to the echo while the song is the player's */
 .row-play { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: none;
@@ -1959,7 +1967,7 @@ tr.now > td:has(.song-more) { color: var(--accent); }
 @media (max-width: 720px) {  /* a phone: over the tab bar, with the cover, the names and two keys; its top edge shows how far the song is */
   html.has-player { --playbar: 4rem; }
   html.has-player main { padding-bottom: calc(5.25rem + var(--playbar) + env(safe-area-inset-bottom)); }
-  html.has-player .player { bottom: calc(4.4rem + var(--playbar) + env(safe-area-inset-bottom)); }
+  html.has-player .player { bottom: calc(4.4rem + var(--playbar) + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem; }
   html.has-player .playbar { left: 0.5rem; right: 0.5rem; bottom: calc(4.4rem + env(safe-area-inset-bottom)); grid-template-columns: 2.5rem minmax(0, 1fr) auto; }
   .playbar-seek, .playbar-more, .playbar [data-player="prev"] { display: none; }
   .playbar-done { display: block; position: absolute; left: 0.4rem; right: 0.4rem; top: 0; height: 2px; border-radius: 1px; overflow: hidden; }

@@ -3,7 +3,7 @@
    action, data-show: a value) for both -#}
 {% from "_icons.html" import icon, echo -%}
 {% macro toggle(size) -%}
-<button type="button" class="player-toggle" data-player="toggle" aria-label="Play"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
+<button type="button" class="player-toggle" data-player="toggle" aria-label="Play" title="Play or pause (Space)" aria-keyshortcuts="Space"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
 {%- endmacro %}
 {% macro seek() -%}
 <span class="num muted small" data-show="time">0:00</span><input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek"><span class="num muted small" data-show="length">0:00</span>
@@ -31,9 +31,9 @@
   <canvas class="stage-canvas" aria-hidden="true"></canvas>
   <div class="stage-ui">
     <div class="stage-top">
-      <button type="button" class="icon-button" data-player="stage" aria-label="Close the visualizer" title="Close the visualizer">{{ icon('chevron-down', 22) }}</button>
+      <button type="button" class="icon-button" data-player="stage" aria-label="Close the visualizer" title="Close the visualizer (Esc)" aria-keyshortcuts="Escape">{{ icon('chevron-down', 22) }}</button>
       <span class="small stage-from" data-show="from"></span>
-      <button type="button" class="icon-button" data-player="full" aria-label="Fill the screen" title="Fill the screen">{{ icon('fullscreen', 20) }}</button>
+      <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
     </div>
     <ol class="stage-queue" data-show="queue" aria-label="Up next" hidden></ol>
     <div class="stage-foot">
@@ -43,9 +43,9 @@
       </div>
       <div class="stage-keys">
         <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', 20) }}</button>
-        <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song">{{ icon('previous', 26) }}</button>
+        <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (P)" aria-keyshortcuts="P">{{ icon('previous', 26) }}</button>
         {{ toggle(26) }}
-        <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song">{{ icon('next', 26) }}</button>
+        <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (N)" aria-keyshortcuts="N">{{ icon('next', 26) }}</button>
         <button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat">{{ icon('repeat', 20) }}</button>
       </div>
       <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-label="Show what plays next" title="Show what plays next">{{ icon('queue', 20) }}</button></div>
