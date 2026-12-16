@@ -1,6 +1,8 @@
-"""The player: a list's queue, a song's file and picture, and what its page frame needs of every answer."""
+"""The player: a list's queue, a song's file, picture and feel, and what its page frame needs of every answer."""
 
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 
 import pytest
 from fastapi.responses import RedirectResponse
@@ -57,6 +59,21 @@ def test_a_songs_picture_is_its_files(client: TestClient, monkeypatch: pytest.Mo
     assert client.get("/player/cover", params={"song": "spotify:s2"}).status_code == 404
 
 
+def test_a_songs_feel_comes_from_the_file_beside_the_database(client: TestClient, settings: Settings) -> None:
+    empty = client.get("/player/feel", params={"song": "spotify:s1"})
+    assert empty.json() == {} and empty.headers["content-type"] == "application/json"  # (no file: by ear)
+    with closing(sqlite3.connect(settings.data_dir / "feel.db")) as store, store:
+        store.execute("CREATE TABLE feel (key TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID")
+        store.execute("INSERT INTO feel VALUES (?, ?)", ("spotify:s1", '{"v":1,"bpm":128,"genre":"House"}'))
+    saved = client.get("/player/feel", params={"song": "spotify:s1"})
+    assert saved.json() == {"v": 1, "bpm": 128, "genre": "House"}
+    assert saved.headers["cache-control"] == "private, max-age=600"
+    assert client.get("/player/feel", params={"song": "spotify:s2"}).json() == {}  # (not in it)
+    assert client.get("/player/feel", params={"song": "spotify:s3"}).status_code == 404  # (no file to play)
+    (settings.data_dir / "feel.db").write_bytes(b"not a database")
+    assert client.get("/player/feel", params={"song": "spotify:s1"}).json() == {}
+
+
 def test_only_their_own_songs_play(settings: Settings, login: Callable[..., TestClient]) -> None:
     app = create_app(settings)
     login(app)
@@ -65,6 +82,7 @@ def test_only_their_own_songs_play(settings: Settings, login: Callable[..., Test
     assert guest.get("/player/queue", params={"song": "spotify:s1"}).status_code == 404
     assert guest.get("/player/audio", params={"song": "spotify:s1"}).status_code == 404
     assert guest.get("/player/cover", params={"song": "spotify:s1"}).status_code == 404
+    assert guest.get("/player/feel", params={"song": "spotify:s1"}).status_code == 404
     stranger = TestClient(app).get("/player/audio", params={"song": "spotify:s1"}, follow_redirects=False)
     assert stranger.status_code != 200
 
@@ -73,6 +91,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     page = client.get(f"/lists/{LIKES}")
     assert 'id="playbar"' in page.text and 'id="stage"' in page.text and "/static/player.js?v=" in page.text
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
+    assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
     assert f'<button type="button" data-player-list="{LIKES}"' in page.text  # Play, in the head
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
     assert f'data-player-list="{LIKES}" data-player-song="spotify:s2"' in page.text

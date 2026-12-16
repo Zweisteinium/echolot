@@ -25,8 +25,19 @@
     const audio = new Audio();
     const heard = new Set();  // each page's listener: (what, detail) => …
     let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false;
-    let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0;
+    let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0;
+    const feels = new Map();  // each song's saved feel (web/player.py), asked for once
     const song = () => songs[order[at]] || null;
+    const feel = (s) => {
+      const id = s.key + s.v;
+      if (feels.size > 300) feels.clear();
+      if (!feels.has(id)) feels.set(id, fetch(address(s, "feel"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+      return feels.get(id);
+    };
+    const show = () => {  // the visualizer learns what plays
+      const s = song();
+      view?.song(s ? { key: s.key, v: s.v, title: s.title, artist: s.artist, length: s.length, cover: address(s, "cover"), saved: feel(s) } : null);
+    };
     const tell = (what = "state", detail = null) => {
       for (const fn of [...heard]) { try { fn(what, detail); } catch (e) { heard.delete(fn); } }  // (a page that is gone)
     };
@@ -54,6 +65,7 @@
       if (play) audio.play().catch(() => tell());
       announce();
       keep(false);
+      show();
       tell("song");
     };
     const mix = (first) => {  // the songs in a new random order, `first` first
@@ -75,7 +87,17 @@
       sides.connect(left, 0);
       sides.connect(right, 1);
       source.connect(gain).connect(ctx.destination);
-      graph = { ctx, gain, all, left, right };
+      // where the song is, for the visualizer: the audio's own time moves in steps of some 40 ms, too coarse for a beat.
+      // Between its steps the time runs on with the wall clock
+      let ahead = null;
+      const clock = () => {
+        const wall = performance.now() / 1000, time = audio.currentTime || 0, by = time - wall;
+        if (audio.paused || audio.seeking || audio.playbackRate !== 1) ahead = null;
+        else if (ahead === null || Math.abs(by - ahead) > 0.12 || by > ahead) ahead = by;  // (a step is never early, and a jump is a seek)
+        else ahead -= 0.00002;
+        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted };
+      };
+      graph = { ctx, gain, all, left, right, clock };
       audio.volume = 1;
       audio.muted = false;
       loud();
@@ -88,7 +110,11 @@
       try {
         const ears = tap();
         if (ears) ears.ctx.resume().catch(() => {});
-        if (!view && ears) view = (await import(dialog.dataset.visualizer)).create(dialog.querySelector("canvas"), ears);
+        if (!view && ears) {  // (three modules, each by its own address: static/visualizer.js, feel.js, figures.js)
+          const [visualizer, feeling, figures] = await Promise.all(["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])));
+          view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
+          show();
+        }
         if (view && dialog.open) view.start();
       } catch (e) { console.error(e); }
     };
@@ -158,6 +184,14 @@
         else if (!show && dialog.open) dialog.close();
       },
       drawn: () => view?.stats() ?? null,  // (for a look from the console: the drawing's scale and a frame's time)
+      feel: () => (song() ? feel(song()) : Promise.resolve({})),
+      look(name) {  // the piece in the middle: the next one, or the one named ("": the song's own again)
+        if (!view) return "";
+        const all = view.looks();
+        looked = name === undefined ? (looked + 1) % all.length : Math.max(all.indexOf(name), 0);
+        return view.force(all[looked]);
+      },
+      poke: (what) => view?.poke(what),
       // a framed page has loaded (or come back): from its first one on, the frame is the window
       shown(win) {
         if (!frame || win !== frame.contentWindow) return;
@@ -262,7 +296,8 @@
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
   const others = new Set();  // the page's other players (previews, Review): one sound at a time
-  let drawn = null, wasPaused = true, seeking = false, idle = 0;
+  const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes" };
+  let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
   const rows = (s) => {
     for (const button of all("[data-player-song]")) {
@@ -300,9 +335,15 @@
         show("artist", (el) => { el.textContent = song.artist; });
         show("quality", (el) => { el.textContent = song.quality; el.hidden = !song.quality; });
         show("cover", (el) => { el.hidden = true; el.src = address(song, "cover"); });
+        show("feel", (el) => { el.hidden = true; });
+        const key = drawn;
+        P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
+          const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
+          if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
+        });
         upNext();
       }
-      show("from", (el) => { el.textContent = s.from ? `From ${s.from}` : ""; });
+      show("from", (el) => { el.textContent = note || (s.from ? `From ${s.from}` : ""); });
       for (const el of [document.getElementById("playbar"), stage]) {
         el?.classList.toggle("playing", !s.paused);
         el?.classList.toggle("muted-now", s.muted || s.level === 0);
@@ -355,6 +396,7 @@
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
     const button = e.target.closest?.("[data-player]"), act = button?.dataset.player;
+    if (!act && stage?.open && e.target.matches?.(".stage-ui, .stage-canvas")) return P.poke("tap");  // (a tap on the picture)
     if (!act || button.matches("input")) return;
     if (act === "toggle") P.toggle();
     else if (act === "prev") P.back();
@@ -392,6 +434,16 @@
     const busy = e.target.matches?.("button, a, summary, input, label") || !!document.querySelector("dialog[open]:not(.stage)");
     if (e.key === " " && !typing && (staged || !busy)) { e.preventDefault(); P.toggle(); }
     else if (staged && !e.target.matches?.("input") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) P.seek(P.state().time + (e.key === "ArrowLeft" ? -10 : 10));
+    else if (staged && !typing && e.key.length === 1) {
+      word = (word + e.key.toLowerCase()).slice(-5);
+      if (word === "cubes") P.poke("cubes");  // (the visualizer's first piece, back as a guest)
+      else if (e.key.toLowerCase() === "l") {  // L: the next piece in the middle, whatever the song
+        note = LOOKS[P.look()] || "";
+        clearTimeout(noted);
+        noted = setTimeout(() => { note = ""; paint(); }, 2500);
+        paint();
+      }
+    }
   });
   // another player of the page starts (a preview, a download in Review): the song pauses, and the other way round
   const play = HTMLMediaElement.prototype.play;

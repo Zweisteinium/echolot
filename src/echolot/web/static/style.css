@@ -1990,6 +1990,7 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-names p { margin: 0.15rem 0 0; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
 .stage-names p > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-quality { flex: none; background: var(--surface); color: var(--text); }
+.stage-feel { margin-top: 0.15rem; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-keys { gap: 0.5rem; }
 .stage-keys .player-toggle { width: 3rem; height: 3rem; margin: 0 0.35rem; }
 .stage .icon-button { color: var(--text); }

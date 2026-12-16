@@ -1,0 +1,445 @@
+// The song's feel, for the visualizer (static/visualizer.js): what kind of music it is and how it feels right
+// now, so that the picture fits it.
+//
+// - Where an audio model has heard the song (web/player.py: the feel file), its values lead: the moods second by
+//   second, the families of styles, the tempo and the beats, the places where the song changes.
+// - Without them the feel is worked out from the sound as it plays: simpler, a few seconds late, and without a
+//   look ahead.
+// Either way the same things come out of it (`now`): the moods (traits), the piece in the middle that fits (look),
+// the beat's clock, whether a drop is building (tension), has just come (drop) or the song has gone quiet (hush),
+// the colours (palette: the picture's own colours, picked and set right by the mood) and what the title asks
+// for (eggs).
+
+const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"];
+const DANCED = ["walk", "ymca", "rick", "gallop", "lean", "point", "windmill"];  // (title words that are danced)
+const LAG = 0.055;  // (seconds from a beat in the file to the listener hearing it: its window of sound, and a frame)
+const KINDS = ["hard", "rave", "psy", "techno", "dance", "disco", "hiphop", "rock", "metal", "bass", "calm", "chip"];
+// a hue (OKLCH, degrees) for what a song can be: red for aggressive, gold for happy, pink for a happy party,
+// teal for relaxed, indigo for sad, and one per family
+const MOOD_HUES = { aggressive: 22, happy: 72, glad: 342, relaxed: 190, sad: 262 };
+const KIND_HUES = { hard: 16, rave: 292, psy: 135, techno: 236, dance: 322, disco: 48, hiphop: 62, rock: 42, metal: 12, bass: 205, calm: 200, chip: 150 };
+const NAMED = [  // a colour in the title is the song's colour
+  [/\b(blue|blau|azul|bleu)\b/, 255], [/\b(red|rot|rojo|rouge|blood|blut)\b/, 26], [/\b(green|gr(ü|ue)n|verde)\b/, 146], [/\b(yellow|gelb|lemon)\b/, 102],
+  [/\b(gold|golden|sun|sonne|sunshine|sol)\b/, 82], [/\b(purple|violet|lila|lavender)\b/, 304], [/\b(pink|rosa|rose)\b/, 350], [/\b(orange|amber)\b/, 58],
+  [/\b(turquoise|teal|t(ü|ue)rkis|cyan|aqua)\b/, 195],
+];
+const WORDS = {  // what a title can ask for
+  rain: /\b(rain|rains|raining|rainy|regen|lluvia|pluie)\b/, snow: /\b(snow\w*|schnee\w*|winter|christmas|xmas|weihnacht\w*|frozen|frost)\b/,
+  embers: /\b(fire|feuer|burn\w*|flame\w*|flamme\w*|inferno|lava|hell|h(ö|oe)lle)\b/, stars: /\b(stars?|sterne?|space|galaxy|cosmic|kosmos|universe|moon|mond|orbit|astronaut|rocket|interstellar|starman)\b/,
+  storm: /\b(\w*storm|sturm|hurricane|tornado|typhoon|cyclone)\b/, whale: /\b(ocean|sea|meer|deep|water|wasser|waves?|wellen?|whale|underwater|atlantis|submarine)\b/,
+  heart: /\b(love|liebe|heart|herz|amor|amour)\b/, echo: /\b(echo|echoes|sonar|radar|echolot)\b/, bolt: /\b(thunder\w*|lightning|blitz|donner)\b/,
+  shark: /\b(shark|sharks|hai|jaws)\b/, robot: /\b(robot\w*|roboter|computer|machine|maschine|android|cyborg)\b/, black: /\b(black|schwarz|noir|dark|darkness)\b/,
+  rainbow: /\b(rainbow|regenbogen|colou?rs?|farben)\b/,
+  // and a few songs of their own
+  walk: /\baround the world\b/, ymca: /\by\.?m\.?c\.?a\b/, rick: /\bnever gonna give you up\b/, nosleep: /\binsomnia\b/, cubes: /\b(tetris|korobeiniki|minecraft)\b/,
+  gallop: /\bgangnam style\b/, lean: /\bsmooth criminal\b/, point: /\b(stayin'? alive|night fever|disco inferno)\b/, sketch: /\btake on me\b/, windmill: /\b(pinball wizard|my generation|won'?t get fooled again)\b/,
+};
+
+const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
+const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau));
+const wrap = (x) => x - Math.round(x);  // (into -0.5 … 0.5)
+const turn = (a, b) => ((b - a + 540) % 360) - 180;  // the short way from hue a to hue b
+
+// colours: OKLCH (even steps for the eye) to and from the screen's
+const lit = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055), unlit = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+export function colour(L, C, h) {  // (as much of the chroma as the screen can show)
+  const rad = (h * Math.PI) / 180;
+  for (let c = C; ; c *= 0.92) {
+    const a = c * Math.cos(rad), b = c * Math.sin(rad);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    if (c < 0.004 || rgb.every((v) => v > -0.002 && v < 1.002)) return rgb.map((v) => lit(clamp(v)));
+  }
+}
+function lch(r, g, b) {
+  r = unlit(r); g = unlit(g); b = unlit(b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
+}
+const sun = (h) => Math.max(0, 1 - Math.abs(turn(h, 100)) / 45);  // how yellow a hue is
+// a picture's own colours: up to three hues, each with its share of the picture's colourfulness
+function hues(image) {
+  const box = document.createElement("canvas"), side = 24;
+  box.width = box.height = side;
+  const g = box.getContext("2d", { willReadFrequently: true });
+  g.drawImage(image, 0, 0, side, side);
+  const px = g.getImageData(0, 0, side, side).data, bins = new Float32Array(36);
+  let vivid = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const [L, C, h] = lch(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
+    bins[Math.floor(h / 10) % 36] += C * C * (L > 0.22 && L < 0.96 ? 1 : 0.25);
+    vivid += C;
+  }
+  const all = bins.reduce((a, b) => a + b, 0), found = [];
+  for (let n = 0; n < 3 && all > 0; n++) {
+    let best = 0;
+    for (let i = 1; i < 36; i++) if (bins[i] + 0.5 * (bins[(i + 1) % 36] + bins[(i + 35) % 36]) > bins[best] + 0.5 * (bins[(best + 1) % 36] + bins[(best + 35) % 36])) best = i;
+    let w = 0, x = 0, y = 0;
+    for (let d = -2; d <= 2; d++) { const i = (best + d + 36) % 36, a = ((i * 10 + 5) * Math.PI) / 180; w += bins[i]; x += bins[i] * Math.cos(a); y += bins[i] * Math.sin(a); }
+    if (w / all >= 0.1) found.push({ h: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, w: w / all });
+    for (let d = -4; d <= 4; d++) bins[(best + d + 36) % 36] = 0;
+  }
+  return { found, vivid: vivid / (side * side) };
+}
+
+const hash = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
+const bytes = (text) => Uint8Array.from(atob(text || ""), (c) => c.charCodeAt(0));
+
+// what suits a song with these moods (0-1) of these families: a score per piece in the middle, and for lasers
+export function fits(m, k) {
+  const of = (name) => k[name] || 0;
+  const dancers = Math.max(
+    Math.max(of("dance"), of("disco")) * m.dance * (0.35 + 0.65 * m.party) * (1 - 0.45 * m.aggressive),
+    of("hiphop") * m.dance * (0.45 + 0.55 * m.party) * 0.9,
+    Math.max(of("rock"), of("metal")) * (0.5 + 0.5 * Math.max(m.party, m.aggressive)) * 0.95,
+  );
+  return {
+    dancers,
+    chains: of("hard") * (0.35 + 0.65 * m.aggressive) * (1 - 0.5 * m.happy),
+    mandala: of("psy") * (0.7 + 0.3 * (1 - m.happy)),
+    deep: Math.max(of("calm"), 0.5) * m.relaxed * (1 - 0.75 * m.party) + 0.25 * m.sad,
+    gyro: 0.34 + 0.3 * of("techno"),
+    cubes: of("chip") >= 0.5 ? 0.95 : 0,
+    lasers: Math.max(of("rave") * (0.45 + 0.55 * m.party) * (0.75 + 0.25 * m.happy), of("bass") * (0.4 + 0.5 * m.party) * 0.85),
+  };
+}
+const CENTRES = ["gyro", "dancers", "chains", "mandala", "deep", "cubes"];
+const best = (scores, held) => {  // (the piece that is there stays unless another fits clearly better)
+  let top = held || "gyro";
+  for (const name of CENTRES) if (scores[name] > scores[top] + (held ? 0.08 : 0)) top = name;
+  return top;
+};
+// how a dancer of this song moves
+const manner = (k, genre, eggs) => {
+  const of = (name) => k[name] || 0;
+  if (eggs.robot || /synth-pop|electro$|new wave|italo|kraut/i.test(genre || "")) return "robot";
+  if (of("metal") >= 0.6) return "metal";
+  if (of("rock") >= 0.6) return "rock";
+  if (of("hiphop") >= 0.6) return "hiphop";
+  if (of("disco") >= 0.6 || eggs.point) return "disco";
+  if (of("hard") >= 0.6 || of("rave") >= 0.6 || of("bass") >= 0.6) return "rave";
+  if (of("calm") >= 0.6) return "sway";
+  return "house";
+};
+
+export function create(heard, style) {
+  const own = (name, fallback) => {  // the theme's accent, where a song gives no colour
+    const m = /^#([0-9a-f]{6})$/i.exec(style.getPropertyValue(name).trim());
+    return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255) : fallback;
+  };
+  const BLUE = lch(...own("--accent", [0.42, 0.66, 0.95]))[2], TEAL = lch(...own("--accent-2", [0.25, 0.76, 0.79]))[2];
+  const traits = { energy: 0.5, hard: 0, trip: 0 };
+  for (const m of MOODS) traits[m] = 0.3;
+  const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false };
+  const now = {
+    traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
+    weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false,
+    palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
+  };
+  let asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
+  const SLOTS = 24, slots = new Float32Array(SLOTS), RATE = 100, SPAN = 8 * RATE, SHORT = Math.round(RATE / 3), LONG = Math.round(0.75 * RATE), FAR = 4 * LONG;
+  const flux = new Float32Array(SPAN), line = new Float32Array(SPAN), again = new Float32Array(FAR + 3);
+  let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, lastCount = null, decided = 0;
+  const live = { loud: 0, kicks: 0, sparks: 0 }, hue = { a: BLUE, b: TEAL, la: 0.74, ca: 0.14, lb: 0.8, cb: 0.12 };
+  const aimed = {};  // (the traits before smoothing)
+
+  const reset = () => {
+    Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
+    slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; armed = -1; lastCount = null; decided = 0; age = 0;
+    Object.assign(live, { loud: 0, kicks: 0, sparks: 0 });
+    Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0 });
+  };
+  // the saved values of the song, once they have come
+  const take = (feel) => {
+    saved = feel && feel.moods && feel.curves ? feel : null;
+    now.saved = !!saved;
+    curves = null; parts = []; looks = [];
+    now.kinds = saved ? saved.kinds || {} : {};
+    now.genre = saved ? saved.genre || "" : "";
+    if (!saved) return;
+    curves = {};
+    for (const name of [...MOODS, "energy"]) curves[name] = bytes(saved.curves[name]);
+    parts = saved.parts || [];
+    if (saved.bpm) {
+      Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
+      base = beat.period;
+      if (saved.beat != null) Object.assign(beat, { anchor: saved.beat + LAG, fixed: true, lock: 1, down: saved.down != null ? saved.down + LAG : null });
+    }
+    // each part's own piece: what fits its moods, where that is clearly another one than the whole song's
+    const whole = fits(saved.moods, now.kinds), main = best(whole, "");
+    looks = parts.map(([at], i) => {
+      const end = i + 1 < parts.length ? parts[i + 1][0] : saved.length, m = {};
+      const a = Math.max(Math.floor(at), 0), b = Math.max(Math.min(Math.ceil(end), curves.energy.length), a + 1);
+      for (const name of MOODS) { let sum = 0; for (let s = a; s < b; s++) sum += curves[name][s] || 0; m[name] = 0.3 * saved.moods[name] + (0.7 * sum) / (b - a) / 255; }
+      const scores = fits(m, now.kinds), here = best(scores, main);
+      return { look: end - at >= 12 ? here : main, lasers: scores.lasers };
+    });
+    now.style = manner(now.kinds, now.genre, now.eggs);
+    now.pair = saved.moods.party >= 0.85 && (saved.moods.happy >= 0.3 || (now.kinds.disco || 0) >= 0.6);
+  };
+
+  const at = (curve, t) => {  // a curve's value at this second (0-1)
+    if (!curve || !curve.length) return 0;
+    const i = clamp(t, 0, curve.length - 1), a = Math.floor(i), b = Math.min(a + 1, curve.length - 1);
+    return (curve[a] + (curve[b] - curve[a]) * (i - a)) / 255;
+  };
+
+  // the beat's clock: the tempo (saved, or heard) and where in the beat the sound jumps (the listener's `jump`). The
+  // jumps are gathered over the beat's 24 parts: the kicks pile up in one of them, whatever plays between them
+  const part = (i) => slots[((i % SLOTS) + SLOTS) % SLOTS], near = (i) => part(i - 1) + part(i) + part(i + 1);
+  const middle = (i) => (i + 0.5 + (part(i + 1) - part(i - 1)) / Math.max(near(i), 1e-6)) / SLOTS;  // (where around part i they pile up)
+  const retime = (t, period, anew) => {  // another tempo: the beat stays where it is right now
+    const place = (t - ref) / beat.period;
+    Object.assign(beat, { period, bpm: 60 / period });
+    ref = t - (place - Math.floor(place)) * period;
+    if (anew) { slots.fill(0); found = false; }
+  };
+  // the tempo by ear: the time after which the jumps of the last seconds best repeat, and repeat again after two, three
+  // and four times that time. Between 80 and 180 beats a minute, or close to the saved tempo (in hundredths of a second)
+  const tempo = (from, to) => {
+    let mean = 0, spread = 0;
+    for (let k = 0; k < SPAN; k++) { line[k] = flux[(fluxAt + 1 + k) % SPAN]; mean += line[k] / SPAN; }  // (the oldest first)
+    for (let k = 0; k < SPAN; k++) { line[k] -= mean; spread += line[k] * line[k]; }
+    if (spread < 1e-6) return 0;
+    for (let lag = Math.floor(from); lag <= FAR + 1; lag++) {
+      let sum = 0;
+      for (let k = lag; k < SPAN; k++) sum += line[k] * line[k - lag];
+      again[lag] = sum / (SPAN - lag);
+    }
+    const at = (x) => { const i = Math.floor(x); return again[i] + (again[i + 1] - again[i]) * (x - i); };
+    const fit = (period) => { let sum = 0, n = 0; for (let m = 1; m <= 4 && m * period <= FAR; m++) { sum += at(m * period); n += 1; } return sum / n; };
+    let best = 0, top = 0;
+    for (let period = from; period <= to; period += 0.25) {
+      const value = fit(period) * (1 - (0.1 * (period - from)) / (to - from));  // (of two that fit alike the faster one)
+      if (value > top) { top = value; best = period; }
+    }
+    if (top < (0.1 * spread) / SPAN) return 0;
+    let sum = 0, weight = 0;  // (the middle of that peak: its top is as rough as the frames are)
+    for (let period = Math.max(best - 1.5, from); period <= Math.min(best + 1.5, to); period += 0.25) { const w = Math.max(fit(period) - 0.7 * fit(best), 0); sum += w * period; weight += w; }
+    return sum / weight / RATE;
+  };
+  const tick = (t, dt, playing) => {
+    if (playing && !beat.fixed) {
+      const i = Math.floor(t * RATE);
+      if (i < fluxAt || i - fluxAt > SPAN) { flux.fill(0); fluxAt = i; filled = 0; }  // (another place in the song)
+      const from = fluxAt;
+      while (fluxAt < i) { fluxAt += 1; flux[fluxAt % SPAN] = 0; }
+      const over = Math.max(Math.min(i - from, 5), 1);  // (it jumped somewhere since the last frame)
+      for (let k = 0; k < over; k++) flux[(i - k) % SPAN] += (heard.jump || 0) / over;
+      filled += dt;
+      timed += dt;
+      if (timed > 0.5 && filled > 4) {
+        timed = 0;
+        const said = beat.known ? clamp(base * RATE, 0.26 * RATE, 0.97 * RATE) : 0;  // (a saved tempo is about right: the ear only sets it exactly)
+        const period = said ? tempo(0.97 * said, 1.03 * said) : tempo(SHORT, LONG);
+        if (period) {
+          const other = !beat.bpm || Math.abs(period / beat.period - 1) > 0.04;
+          agreed = other && Math.abs(period / (wanted || 1) - 1) < 0.03 ? agreed + 1 : 0;
+          wanted = period;
+          if (!other || agreed >= 2) retime(t, other ? period : beat.period + (period - beat.period) * 0.2, other);  // (another tempo only when it says so three times)
+        }
+      }
+    }
+    if (beat.bpm && playing) {
+      const fade = Math.exp(-dt / 5), place = (t - ref) / beat.period;
+      for (let i = 0; i < SLOTS; i++) slots[i] *= fade;
+      slots[Math.floor((place - Math.floor(place)) * SLOTS) % SLOTS] += heard.jump || 0;
+      fitted += dt;
+      if (fitted >= beat.period) {  // once a beat: where do they pile up, and how much of them there
+        fitted = 0;
+        let total = 0, top = 0;
+        for (let i = 0; i < SLOTS; i++) { total += slots[i]; if (near(i) > near(top)) top = i; }
+        if (beat.fixed) spot = (beat.anchor - ref) / beat.period - Math.floor((beat.anchor - ref) / beat.period);
+        let mine = Math.floor(spot * SLOTS) % SLOTS;
+        if (total > 0.5) {
+          const share = near(mine) / total, best = near(top) / total;
+          if (beat.fixed) {
+            // a saved beat is only nudged. Where the kicks keep falling well beside it, it is another file's, and the ear takes over
+            const off = wrap(middle(top) - spot), late = Math.abs(off) * beat.period;
+            astray = late > 0.08 && best > 0.6 && share < 0.2 ? astray + 1 : 0;
+            if (astray > 16) Object.assign(beat, { fixed: false, down: null, lock: 0 });
+            else if (late < 0.06 && best > 0.3) { beat.anchor += 0.06 * off * beat.period; if (beat.down != null) beat.down += 0.06 * off * beat.period; }
+          } else {
+            if (!found || near(top) > 1.35 * near(mine)) { spot = middle(top); mine = top; found = true; }  // (not to and fro between a kick and a bass off the beat)
+            else {
+              const off = wrap(middle(mine) - spot);
+              spot += 0.35 * off;
+            }
+            spot -= Math.floor(spot);
+            beat.lock = follow(beat.lock, clamp((near(Math.floor(spot * SLOTS) % SLOTS) / total - 0.125) / 0.5), 1, 2.5);
+          }
+        } else if (!beat.fixed) beat.lock = follow(beat.lock, 0, 1, 8);  // (no kicks for a while: it counts on, less and less sure)
+        if (!beat.fixed) {
+          const to = ref + spot * beat.period, by = wrap((to - beat.anchor) / beat.period) * beat.period;  // (the nearest beat to where it was)
+          beat.anchor += by;
+          if (beat.down != null) beat.down += by;
+        }
+      }
+    }
+    beat.pos = (t - beat.anchor) / beat.period;
+    beat.count = Math.floor(beat.pos);
+    beat.phase = beat.pos - beat.count;
+    const first = beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0;
+    beat.inBar = (((beat.count - first) % beat.bar) + beat.bar) % beat.bar;
+    beat.hit = playing && lastCount !== null && beat.count === lastCount + 1;
+    beat.barHit = beat.hit && beat.inBar === 0;
+    lastCount = beat.count;
+  };
+
+  // the colours: the hues the mood stands for, the picture's own hues, and which of them fit both
+  const tones = (dt) => {
+    const t = traits, k = now.kinds, wanted = [];
+    const add = (h, w) => {
+      if (w < 0.08) return;
+      const near = wanted.find((x) => Math.abs(turn(x.h, h)) < 40);
+      if (near) { near.h = (near.h + (turn(near.h, h) * w) / (near.w + w) + 360) % 360; near.w += w; } else wanted.push({ h, w });
+    };
+    add(MOOD_HUES.aggressive, 1.2 * Math.max(t.aggressive - 0.2, 0));
+    add(MOOD_HUES.happy, 1.2 * Math.max(t.happy - 0.2, 0));
+    add(MOOD_HUES.glad, 0.6 * t.party * t.happy);
+    add(MOOD_HUES.relaxed, 1.2 * Math.max(t.relaxed - 0.25, 0));
+    add(MOOD_HUES.sad, 1.5 * Math.max(t.sad - 0.1, 0));
+    for (const name of KINDS) add(KIND_HUES[name], 0.5 * (k[name] || 0));
+    wanted.sort((x, y) => y.w - x.w);
+    const mood = wanted[0], other = wanted[1];
+    let a = mood ? mood.h : BLUE, b = other ? other.h : mood ? mood.h + 40 : TEAL;
+    if (cover.vivid > 0.035 && cover.found.length) {
+      // of the picture's colours the one nearest the mood's leads. The second is the picture's next, or the mood's own
+      const near = (h) => Math.max(0, ...wanted.map((x) => Math.min(x.w, 1) * Math.max(0, 1 - Math.abs(turn(x.h, h)) / 70)));
+      const ranked = cover.found.map((c) => ({ ...c, fit: c.w * (0.5 + near(c.h)) })).sort((x, y) => y.fit - x.fit);
+      a = ranked[0].h;
+      const next = ranked.find((c) => Math.abs(turn(a, c.h)) >= 45 && c.w >= 0.15);
+      b = next ? next.h : mood && Math.abs(turn(a, mood.h)) >= 45 ? mood.h : a + (mood && turn(a, mood.h) < 0 ? -55 : 55);
+    } else if (!now.saved && !wanted.length) { a = BLUE; b = TEAL; }
+    if (named != null) { b = Math.abs(turn(named, a)) >= 45 ? a : named + 55; a = named; }
+    if (now.eggs.rainbow) { a += age * 14; b += age * 14; }
+    const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1;
+    const rate = age < 1.5 ? 0.05 : 2.5;  // (a new song has its colours at once, then they glide)
+    hue.a += turn(hue.a, a) * (1 - Math.exp(-dt / rate));
+    hue.b += turn(hue.b, b) * (1 - Math.exp(-dt / rate));
+    hue.la = follow(hue.la, 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, dt, rate);
+    hue.ca = follow(hue.ca, (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * pale, dt, rate);
+    hue.lb = follow(hue.lb, 0.8 + 0.06 * dark, dt, rate);
+    hue.cb = follow(hue.cb, (0.13 - 0.04 * t.sad - 0.08 * dark) * pale, dt, rate);  // (a hard song: its colour against steel)
+    // (yellow is a colour only where it is light, and a mud where it is dark: lighter there, the dark around it more of an amber)
+    const p = now.palette, sunA = sun(hue.a), sunB = sun(hue.b);
+    p.a = colour(hue.la + 0.12 * sunA, hue.ca, hue.a);
+    p.b = colour(hue.lb + 0.08 * sunB, hue.cb, hue.b);
+    p.hot = colour(0.95, 0.045 * pale, hue.b);
+    p.warm = colour(0.78, 0.15, now.weather === "storm" ? 75 : 50);
+    p.below = colour(0.11, 0.03 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
+    p.above = colour(0.185, 0.045 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
+  };
+
+  const step = (dt, clock) => {
+    const t = clock.time || 0, playing = !clock.paused, steady = playing && Math.abs(t - was - dt) < 0.4;
+    was = t;
+    now.fresh = age === 0 && !!song;
+    now.dropped = false;
+    if (playing) age += dt;
+    sinceKick = heard.beat ? 0 : sinceKick + (playing ? dt : 0);
+    const pace = 1 - Math.exp(-dt / clamp(age * 0.5, 1.5, 10));
+    live.loud += (heard.loud - live.loud) * pace;
+    live.kicks += ((heard.beat ? 1 / Math.max(dt, 0.004) : 0) - live.kicks) * pace;
+    live.sparks += ((heard.sparked ? 1 / Math.max(dt, 0.004) : 0) - live.sparks) * pace;
+    tick(t, dt, playing);
+
+    // the moods right now
+    let rise = 0, quiet = 0, ahead = 0;
+    if (saved) {
+      for (const name of MOODS) aimed[name] = 0.35 * saved.moods[name] + 0.65 * at(curves[name], t);
+      aimed.energy = 0.6 * at(curves.energy, t) + 0.4 * heard.loud;
+      let i = 0;
+      while (i + 1 < parts.length && parts[i + 1][0] <= t) i += 1;
+      now.part = i;
+      if (looks[i] && age > 0) { now.look = looks[i].look; now.lasers = follow(now.lasers, clamp((looks[i].lasers - 0.45) * 4), dt, 1.5); }
+      if (i + 1 < parts.length) {
+        const [next, energy] = parts[i + 1], lead = Math.min(8, 16 * beat.period, 0.6 * (next - parts[i][0]));
+        rise = energy - parts[i][1];
+        if (rise >= 0.2) { ahead = clamp(1 - (next - t) / lead); if (next - t < 0.4 && armed !== i) armed = i; }
+      }
+      if (armed >= 0 && armed + 1 < parts.length) {
+        const late = t - parts[armed + 1][0];
+        if (steady && late > -0.4 && ((heard.beat && heard.low > 0.4) || late > 0.7)) { now.dropped = true; armed = -1; }
+        else if (late > 2 || late < -1) armed = -1;
+      }
+      quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
+    } else {
+      // by ear: a steady beat and how full and loud the sound is stand in for the model's moods
+      const bpm = beat.bpm || 0, lock = beat.lock, full = heard.full, k = now.kinds;
+      aimed.relaxed = clamp(1.3 - 0.5 * live.kicks - 1.2 * Math.max(full - 0.2, 0) - Math.max(live.loud - 0.6, 0));
+      aimed.party = clamp(0.6 * lock + 0.25 * live.kicks) * clamp(1.3 * live.loud);
+      aimed.dance = clamp(0.7 * lock + 0.15 * live.kicks);
+      // (a steady beat's tempo says what kind of night it is: slow and nodding, a dance floor, a rave, or hard and fast)
+      const sure = clamp((lock - 0.3) / 0.3), band = (lo, hi) => clamp((bpm - lo) / 6) * clamp((hi - bpm) / 6) * sure;
+      k.hard = clamp((bpm - 148) / 6) * sure;
+      k.rave = band(132, 152);
+      k.dance = Math.max(band(98, 136), 0.65 * k.rave);
+      k.hiphop = bpm ? clamp((98 - bpm) / 6) * sure : 0;
+      aimed.aggressive = Math.max(clamp((full - 0.4) * 2.2) * clamp((bpm - 118) / 40) * lock + 0.3 * clamp((full - 0.5) * 3), 0.75 * k.hard);
+      aimed.happy = 0.35;
+      aimed.sad = 0.25 * aimed.relaxed;
+      aimed.voice = 0.5;
+      aimed.energy = clamp(0.55 * live.loud + 0.2 * live.kicks);
+      k.calm = aimed.relaxed;
+      decided += playing ? dt : 0;
+      if (age > 7 && decided > (now.look === "gyro" ? 1.5 : 12)) {  // (it listens a while before it decides, and stays with it)
+        const scores = fits(aimed, k), here = asked || best(scores, now.look);
+        if (here !== now.look) { now.look = here; decided = 0; }
+        now.lasers = follow(now.lasers, clamp((scores.lasers - 0.45) * 4), dt, 3);
+        now.style = manner(k, "", now.eggs);
+        now.pair = aimed.party > 0.85;
+      }
+    }
+    const pull = 1 - Math.exp(-dt / (age < 1.5 ? 0.1 : 2));
+    for (const name of [...MOODS, "energy"]) traits[name] += (aimed[name] - traits[name]) * pull;
+    traits.hard = (now.kinds.hard || 0) * (0.45 + 0.55 * traits.aggressive);
+    traits.trip = now.kinds.psy || 0;
+
+    // a quiet stretch, a drop building, the drop
+    const had = live.kicks > 0.7 || beat.known;
+    kickless = had && playing && heard.loud > 0.12 ? (sinceKick > Math.max(2.2, 4.5 * beat.period) ? kickless + dt : 0) : 0;
+    build = kickless > 0 ? clamp(build + dt * (0.05 + 0.03 * live.sparks)) : follow(build, 0, dt, 0.4);
+    if (kickless > 0 && heard.high > 0.5) build = clamp(build + dt * 0.08);
+    if (!now.dropped && steady && heard.beat && heard.low > 0.5 && build > 0.25 && t - fired > 5) now.dropped = true;
+    if (now.dropped) { fired = t; build = 0; kickless = 0; now.drop = 1; if (beat.down == null || !beat.fixed) beat.down = beat.anchor + Math.round((t - beat.anchor) / beat.period) * beat.period; }
+    now.drop *= Math.exp(-dt / 2.2);
+    now.tension = follow(now.tension, Math.max(ahead, 0.8 * build), dt, 0.5);
+    now.hush = follow(now.hush, Math.max(quiet, kickless > 0 ? 1 : 0, playing ? 0 : 0.7) * (1 - now.tension * 0.5), dt, 1.2);
+    tones(dt);
+  };
+
+  // a new song: `info` has its names, its picture's address and (a promise of) its saved feel
+  const next = (info) => {
+    if (song && info && song.key === info.key && song.v === info.v) return;
+    song = info;
+    reset();
+    take(null);
+    cover = { found: [], vivid: 0 };
+    if (!info) return;
+    const title = (info.title || "").toLowerCase(), eggs = {};
+    for (const [name, word] of Object.entries(WORDS)) if (word.test(title)) eggs[name] = true;
+    const day = new Date(), month = day.getMonth() + 1, date = day.getDate();
+    if (month === 12 && date <= 26) eggs.hat = true;
+    if (month === 12 && date >= 24 && date <= 26) eggs.snow = true;
+    now.fireworks = (month === 12 && date === 31 && day.getHours() >= 20) || (month === 1 && date === 1 && day.getHours() < 6);
+    now.eggs = eggs;
+    now.weather = ["storm", "rain", "snow", "embers", "stars"].find((w) => eggs[w]) || "";
+    named = null;
+    for (const [word, h] of NAMED) if (named == null && word.test(title)) named = h;
+    now.seed = hash(info.key || title);
+    asked = eggs.cubes ? "cubes" : DANCED.some((name) => eggs[name]) ? "dancers" : "";  // (a title that asks for a piece gets it)
+    now.look = asked || "gyro";
+    now.style = manner({}, "", eggs);
+    now.pair = false;
+    Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
+    if (info.cover) {
+      const image = new Image();
+      image.onload = () => { if (song === info) { try { cover = hues(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
+      image.src = info.cover;
+    }
+  };
+
+  return { now, song: next, step, live };
+}

@@ -1,0 +1,722 @@
+// The piece in the middle of the visualizer's picture (static/visualizer.js), one per kind of music, each drawn
+// with the pen as lines of light, like the rings around it:
+// - gyro (any music): three rings in each other, the lows, mids and highs each turning one, eight arcs around
+//   for the eight bands
+// - dancers (dance, disco, hip-hop, rock): one or two stick figures on the beat, their moves by the kind of music
+// - chains (hard techno and its kin): a weight on chains that drops with each kick
+// - mandala (psy, goa, acid): a flower of the bands, turning
+// - deep (ambient, classical, ballads): a jellyfish, its bell pulsing with the lows, a tentacle per band
+// - cubes (chiptune): the cubes the visualizer began with
+// Lasers come on top where the music is a rave's. Guests pass by where a title or the day asks for them.
+
+const TAU = 2 * Math.PI;
+const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
+const mix = (a, b, f) => a + (b - a) * f;
+const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau));
+const frac = (x) => x - Math.floor(x);
+const pick = (seed, n) => (Math.imul((seed ^ (seed >>> 15)) + 0x9e3779b9, 0x85ebca6b) >>> 8) % n;  // one of n, the same for the same seed
+const tint = [0, 0, 0];
+const blend = (a, b, f) => { tint[0] = mix(a[0], b[0], f); tint[1] = mix(a[1], b[1], f); tint[2] = mix(a[2], b[2], f); return tint; };
+const loop = (pen, cx, cy, cz, ux, uy, uz, vx, vy, vz, r, n) => {  // a ring around c in the plane of u and v
+  pen.at(cx + ux * r, cy + uy * r, cz + uz * r);
+  for (let i = 1; i <= n; i++) {
+    const a = (i / n) * TAU, c = Math.cos(a) * r, s = Math.sin(a) * r;
+    pen.to(cx + ux * c + vx * s, cy + uy * c + vy * s, cz + uz * c + vz * s);
+  }
+};
+
+function gyro() {
+  const a = [0.4, 0.2, 0];
+  let orbit = 0, knock = 0, push = 0;
+  return {
+    poke() { push = 5; },
+    draw(pen, s) {
+      const { heard, now, dt, view } = s, { low, mid, high, bands } = heard, p = now.palette, Y = 1.75;
+      knock = Math.max(knock * Math.exp(-dt / 0.16), s.beat ? 1 : 0);
+      push *= Math.exp(-dt / 0.8);
+      const hurry = 1 + 2.5 * now.tension + push, size = (1 - 0.2 * now.tension) * (1 + 0.25 * now.drop);
+      a[0] += dt * (0.25 + 1.6 * mid) * hurry;
+      a[1] += dt * (0.2 + 1.1 * low + 2 * knock) * hurry;
+      a[2] += dt * (0.5 + 3 * high) * hurry;
+      // the outer ring turns about the upright, the middle one tips in it, the inner one turns in that
+      let ux = Math.cos(a[0]), uy = 0, uz = -Math.sin(a[0]), vx = 0, vy = 1, vz = 0;
+      let wx = uy * vz - uz * vy, wy = uz * vx - ux * vz, wz = ux * vy - uy * vx;
+      pen.ink(p.b, 0.3 + 0.7 * low + 0.6 * knock, 3.4 + 1.2 * knock);
+      loop(pen, 0, Y, 0, ux, uy, uz, vx, vy, vz, 0.98 * size * (1 + 0.1 * low + 0.07 * knock), 64);
+      const c1 = Math.cos(a[1]), s1 = Math.sin(a[1]);
+      [vx, vy, vz] = [vx * c1 + wx * s1, vy * c1 + wy * s1, vz * c1 + wz * s1];
+      [wx, wy, wz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      pen.ink(blend(p.a, p.b, 0.5), 0.25 + 0.9 * mid + 0.3 * knock, 3);
+      loop(pen, 0, Y, 0, ux, uy, uz, vx, vy, vz, 0.76 * size * (1 + 0.08 * mid), 56);
+      const c2 = Math.cos(a[2]), s2 = Math.sin(a[2]);
+      [ux, uy, uz] = [ux * c2 + wx * s2, uy * c2 + wy * s2, uz * c2 + wz * s2];
+      pen.ink(p.a, 0.25 + 1.4 * high, 2.6);
+      loop(pen, 0, Y, 0, ux, uy, uz, vx, vy, vz, 0.54 * size * (1 + 0.2 * high), 48);
+      pen.ink(p.hot, 0.3 + 0.9 * low + knock, 2.4);  // the bead they turn about
+      loop(pen, 0, Y, 0, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.06 + 0.1 * low + 0.05 * knock, 10);
+      orbit += dt * (0.08 + 0.22 * heard.loud);
+      for (let b = 0; b < 8; b++) {  // eight arcs around, each as long and as bright as its band is loud
+        const level = bands[b], at = orbit + (b * TAU) / 8, half = 0.05 + 0.3 * level, y = Y - 0.25 + 0.4 * level;
+        pen.ink(blend(p.a, p.b, b / 7), 0.16 + 1.2 * level, 2.6);
+        pen.at(Math.sin(at - half) * 3.1, y, Math.cos(at - half) * 3.1);
+        for (let j = 1; j <= 6; j++) { const t = at + half * (j / 3 - 1); pen.to(Math.sin(t) * 3.1, y, Math.cos(t) * 3.1); }
+      }
+    },
+  };
+}
+
+// ---- the dancers. A pose is where the hips, feet and hands are and how the body leans. Knees and elbows follow
+// from them. A move sets a pose for a place in the beat (b counts beats, e is the song's energy).
+const STAND = { hx: 0, hy: 0.84, hz: 0, up: 0, lean: 0, tilt: 0, twist: 0, nod: 0, yaw: 0, flx: -0.13, fly: 0, flz: 0, frx: 0.13, fry: 0, frz: 0,
+  hlx: -0.24, hly: -0.5, hlz: 0.06, hrx: 0.24, hry: -0.5, hrz: 0.06, out: 0, guitar: 0 };
+const on = (b) => 0.5 + 0.5 * Math.cos(TAU * b);              // 1 on the beat, 0 between
+const struck = (b, fall) => Math.exp(-frac(b) * fall);        // 1 on the beat, then falling
+const arrive = (b, from = 0.4) => ease((frac(b) - from) / (1 - from));  // 0, then to 1 as the next beat comes
+const keyed = (b, keys, from) => { const i = Math.floor(b), n = keys.length; return mix(keys[((i % n) + n) % n], keys[(((i + 1) % n) + n) % n], arrive(b, from)); };  // keys[k] on beat k
+const stepped = (b, n, from) => (((Math.floor(b) + arrive(b, from)) % n) + n) % n;  // a pose's number, on to the next one just before each beat
+const share = (L, k, n) => clamp(1 - Math.abs(((L - k + 1.5 * n) % n) - 0.5 * n));  // how much of pose k that is
+const hands = (T, lx, ly, lz, rx, ry, rz) => { T.hlx = lx; T.hly = ly; T.hlz = lz; T.hrx = rx; T.hry = ry; T.hrz = rz; };
+const MOVES = {
+  house(T, b, e) {  // step and touch: out to one side, close, out to the other, close
+    T.frx = keyed(b, [0.22, 0.22, 0.22, -0.02]);
+    T.flx = keyed(b, [-0.22, 0.02, -0.22, -0.22]);
+    const lifted = 0.07 * Math.sin(Math.PI * arrive(b));
+    if (((Math.floor(b) % 4) + 4) % 4 < 2) T.fly = lifted; else T.fry = lifted;  // (the foot that moves leaves the floor)
+    T.hx = 0.55 * (T.frx + T.flx);
+    T.hy -= (0.05 + 0.07 * e) * on(b);
+    T.tilt = -0.9 * T.hx;
+    T.twist = 0.3 * Math.sin(Math.PI * b);
+    const sw = Math.sin(Math.PI * b);
+    hands(T, -0.22 + 0.05 * sw, -0.22 - 0.1 * sw, 0.22, 0.22 + 0.05 * sw, -0.22 + 0.1 * sw, 0.22);
+  },
+  clap(T, b, e) {  // the same steps, a clap on two and four
+    MOVES.house(T, b, e);
+    const w = Math.floor(b) & 1 ? struck(b, 6) : arrive(b, 0.6);  // (the hands meet on the beat and part again)
+    hands(T, mix(T.hlx, -0.03, w), mix(T.hly, -0.02, w), mix(T.hlz, 0.3, w), mix(T.hrx, 0.03, w), mix(T.hry, -0.02, w), mix(T.hrz, 0.3, w));
+  },
+  pump(T, b, e) {  // a fist up on every beat
+    T.flx = -0.22; T.frx = 0.22;
+    T.hy -= (0.07 + 0.08 * e) * on(b);
+    T.twist = 0.3 * Math.sin(Math.PI * b);
+    T.hx = 0.06 * Math.sin(Math.PI * b); T.tilt = -0.1 * Math.sin(Math.PI * b);
+    const up = struck(b, 3.2), both = e > 0.7 ? struck(b + 0.5, 3.2) : 0;
+    hands(T, mix(-0.2, -0.14, both), mix(-0.42, 0.66, both), 0.06, mix(0.2, 0.14, up), mix(-0.12, 0.7, up), mix(0.2, 0.05, up));
+  },
+  armsup(T, b, e) {  // both arms up, waving from side to side
+    T.flx = -0.2; T.frx = 0.2;
+    const sw = Math.sin(Math.PI * b);
+    T.hy -= (0.07 + 0.08 * e) * on(b);
+    T.hx = 0.1 * sw; T.tilt = 0.14 * sw;
+    T.fly = 0.05 * Math.max(sw, 0) * on(b + 0.5); T.fry = 0.05 * Math.max(-sw, 0) * on(b + 0.5);
+    hands(T, -0.26 + 0.3 * sw, 0.5 + 0.07 * on(b) - 0.1 * sw, 0.02, 0.26 + 0.3 * sw, 0.5 + 0.07 * on(b) + 0.1 * sw, 0.02);
+  },
+  jump(T, b, e) {  // off the ground between the beats, landing on them
+    const air = Math.sin(Math.PI * frac(b)) ** 0.8 * (0.16 + 0.2 * e);
+    T.up = air; T.fly = T.fry = 0.9 * air;
+    T.flx = -0.16; T.frx = 0.16;
+    T.hy -= 0.07 * on(b);
+    hands(T, -0.25, 0.52 + 0.9 * air, 0.05, 0.25, 0.52 + 0.9 * air, 0.05);
+  },
+  disco(T, b, e) {  // a point up to one side, then down across to the other
+    const w = keyed(b / 2, [1, 0], 0.7);
+    T.flx = -0.2; T.frx = 0.2;
+    T.hx = mix(0.07, -0.07, w); T.tilt = mix(-0.1, 0.12, w); T.twist = mix(-0.2, 0.15, w);
+    T.hy -= (0.03 + 0.04 * e) * on(b);
+    T.fry = 0.05 * w * on(b + 0.5);
+    hands(T, -0.2, -0.42, 0.08, mix(-0.3, 0.5, w), mix(-0.3, 0.72, w), mix(0.25, 0, w));
+    const bar = Math.floor(b / 4), last = ((bar % 8) + 8) % 8 === 7 && frac(b / 4) >= 0.5;
+    if (last) T.yaw = TAU * ease((frac(b / 4) - 0.5) * 2);  // (a turn on the spot as eight bars end)
+  },
+  hakken(T, b, e) {  // a kick forward with each beat, one foot and then the other
+    const left = Math.floor(b) & 1, k = Math.sin(Math.PI * frac(b));
+    T.flx = -0.14; T.frx = 0.14;
+    if (left) { T.flz = 0.34 * k; T.fly = 0.16 * k + 0.02; T.fry = 0.04 * k; } else { T.frz = 0.34 * k; T.fry = 0.16 * k + 0.02; T.fly = 0.04 * k; }
+    T.hy = 0.84 + 0.05 * k;
+    T.lean = -0.08;
+    const pump = (left ? k : -k) * (0.1 + 0.06 * e);
+    hands(T, -0.2, -0.12, 0.2 - pump, 0.2, -0.12, 0.2 + pump);
+  },
+  hiphop(T, b, e) {  // deep in the knees on two and four, the head nodding, an arm in the air
+    T.flx = -0.2; T.frx = 0.2;
+    T.hy -= (0.07 + 0.05 * e) * (0.5 + 0.5 * Math.cos(Math.PI * (b - 1)));
+    T.nod = 0.3 * struck(b, 3);
+    T.lean = 0.07;
+    T.hx = 0.05 * Math.sin(Math.PI * b);
+    hands(T, -0.22, -0.4, 0.1, 0.32, 0.5 + 0.14 * on(b), 0.12);
+  },
+  bounce(T, b, e) {  // both hands pushing the beat down
+    T.flx = -0.22; T.frx = 0.22;
+    T.hy -= (0.08 + 0.05 * e) * on(b);
+    T.nod = 0.25 * struck(b, 3);
+    const d = 0.1 * on(b);
+    hands(T, -0.3, -0.12 - d, 0.26, 0.3, -0.12 - d, 0.26);
+  },
+  rock(T, b, e) {  // an air guitar: one hand on the neck, one strumming
+    T.flx = -0.27; T.frx = 0.27;
+    T.guitar = 1;
+    T.lean = -0.12; T.twist = 0.25;
+    T.hy -= (0.04 + 0.04 * e) * on(b);
+    T.nod = 0.25 * struck(b, 3);
+    hands(T, -0.5 + 0.05 * Math.sin((TAU * b) / 4), 0.0, 0.18, 0.1 + 0.07 * Math.sin(2 * TAU * b), -0.3 + 0.09 * Math.cos(2 * TAU * b), 0.26);
+  },
+  windmill(T, b, e) {  // the strumming arm in great circles
+    MOVES.rock(T, b, e);
+    T.hrx = 0.17 + 0.5 * Math.sin(TAU * b); T.hry = 0.5 * Math.cos(TAU * b); T.hrz = 0.1;
+  },
+  metal(T, b, e) {  // the head banging, horns in the air
+    T.flx = -0.3; T.frx = 0.3;
+    const bang = on(b) ** 2;
+    T.lean = 0.15 + 0.45 * bang; T.nod = 0.5 * bang;
+    T.hy -= 0.05 * bang;
+    hands(T, -0.45, -0.05, 0.2, 0.3, 0.6 + 0.08 * struck(b, 3), 0.1);
+  },
+  robot(T, b) {  // from one stiff pose to the next, only just before the beat
+    const L = stepped(b, 4, 0.72), a = share(L, 0, 4), c = share(L, 1, 4), d = share(L, 2, 4), f = share(L, 3, 4);
+    hands(T, -0.3 * (a + c) - 0.45 * (d + f), 0.3 * a - 0.02 * c - 0.25 * d + 0.25 * f, 0.02 * a + 0.3 * c,
+      0.3 * (a + c) + 0.45 * (d + f), -0.02 * a + 0.3 * c + 0.25 * d - 0.25 * f, 0.3 * a + 0.02 * c);
+    T.twist = 0.2 * keyed(b / 2, [1, -1], 0.85);
+    T.tilt = 0.06 * keyed(b, [1, 0, -1, 0], 0.8);
+    T.hy = 0.88;
+  },
+  sway(T, b) {  // slowly from side to side
+    const sw = Math.sin((TAU * b) / 4);
+    T.hx = 0.1 * sw; T.tilt = -0.1 * sw;
+    T.hy = 0.87 - 0.02 * Math.abs(sw);
+    hands(T, -0.26, -0.42 - 0.04 * sw, 0.08, 0.26, -0.42 + 0.04 * sw, 0.08);
+  },
+  lighter(T, b) {  // and a light held up
+    MOVES.sway(T, b);
+    T.hrx = 0.2 + 0.16 * Math.sin((TAU * b) / 4); T.hry = 0.7; T.hrz = 0.02;
+  },
+  crouch(T, b, e, much) {  // down and tense, as a drop builds
+    T.flx = -0.22; T.frx = 0.22;
+    T.hy = 0.86 - 0.3 * much + 0.012 * Math.sin(b * 40) * much;
+    T.lean = 0.25 * much;
+    hands(T, -0.28, -0.3 + 0.25 * much, 0.2, 0.28, -0.3 + 0.25 * much, 0.2);
+  },
+  ymca(T, b, e) {  // four letters, a beat each
+    const L = stepped(b, 4, 0.6), y = share(L, 0, 4), m = share(L, 1, 4), c = share(L, 2, 4), a = share(L, 3, 4);
+    T.flx = -0.2; T.frx = 0.2;
+    T.hy -= (0.04 + 0.04 * e) * on(b);
+    T.out = m;
+    hands(T, -0.42 * y - 0.1 * m - 0.5 * c - 0.04 * a, 0.72 * y + 0.36 * m + 0.05 * c + 0.8 * a, 0.05 * m + 0.05 * c,
+      0.42 * y + 0.1 * m - 0.25 * c + 0.04 * a, 0.72 * y + 0.36 * m + 0.68 * c + 0.8 * a, 0.05 * m);
+    T.tilt = 0.12 * c;
+  },
+  rick(T, b, e) {  // the side step, the arms swinging low
+    MOVES.house(T, b, e);
+    const sw = Math.sin(Math.PI * b);
+    hands(T, -0.12 + 0.2 * sw, -0.3, 0.28, 0.12 + 0.2 * sw, -0.3, 0.28);
+    T.twist = 0.25 * sw;
+  },
+  gallop(T, b, e) {  // the reins held in front, hopping
+    const k = Math.sin(Math.PI * frac(b)), left = Math.floor(b) & 1;
+    T.flx = -0.28; T.frx = 0.28;
+    T.fly = left ? 0.1 * k : 0; T.fry = left ? 0 : 0.1 * k;
+    T.hy -= (0.06 + 0.03 * e) * on(b);
+    const d = 0.08 * on(2 * b);
+    hands(T, 0.05, -0.2 - d, 0.3, -0.05, -0.22 - d, 0.3);
+  },
+  walk(T, b) {  // walking, the arms stiff
+    const sw = Math.sin(Math.PI * b);
+    T.flx = -0.1; T.frx = 0.1;
+    T.flz = 0.22 * sw; T.frz = -0.22 * sw;
+    T.fly = 0.09 * Math.max(Math.cos(Math.PI * b), 0); T.fry = 0.09 * Math.max(-Math.cos(Math.PI * b), 0);
+    T.hy = 0.86 + 0.015 * Math.cos(TAU * b);
+    hands(T, -0.22, -0.25, 0.22 - 0.2 * sw, 0.22, -0.25, 0.22 + 0.2 * sw);
+  },
+  lean(T) {  // the whole body leaning forward, the feet where they are
+    T.lean = 0.7; T.hz = 0.36; T.hy = 0.7;
+    hands(T, -0.24, -0.5, 0.0, 0.24, -0.5, 0.0);
+  },
+  idle(T, b, e, t) {  // the song is paused: waiting, a foot tapping
+    T.hy += 0.008 * Math.sin(t * 1.5);
+    T.twist = 0.2 * Math.sin(t * 0.7);
+    T.fry = 0.05 * Math.max(Math.sin(t * 7), 0);
+  },
+  sit(T, b, e, t) {  // paused for a while: sitting down, leaning back on the hands
+    T.hy = 0.2; T.hz = -0.05; T.lean = -0.25;
+    T.flz = T.frz = 0.42;
+    hands(T, -0.3, -0.7, -0.25, 0.3, -0.7, -0.25);
+    T.nod = 0.05 * Math.sin(t * 0.9);
+  },
+  sleep(T, b, e, t) {  // and longer: asleep over the knees
+    T.hy = 0.2; T.hz = -0.05; T.lean = 0.3 + 0.02 * Math.sin(t * 1.2); T.nod = 0.8;
+    T.flz = T.frz = 0.42;
+    hands(T, -0.15, -0.28, 0.34, 0.15, -0.28, 0.34);
+  },
+  watch(T, b, e, t) {  // cannot sleep: sitting, looking at the wrist again and again
+    MOVES.sit(T, b, e, t);
+    const look = ease(Math.sin(t * 0.8) * 2);
+    T.hlx = mix(-0.3, -0.05, look); T.hly = mix(-0.7, -0.05, look); T.hlz = mix(-0.25, 0.3, look);
+    T.nod = 0.35 * look;
+    T.fry = 0.05 * Math.max(Math.sin(t * 9), 0);
+  },
+};
+const SETS = {  // a style's moves: one of them for eight bars, then the next
+  house: ["house", "clap", "pump", "house", "armsup"], disco: ["disco", "clap", "disco", "pump"], rave: ["armsup", "pump", "jump", "armsup"],
+  hard: ["hakken", "pump", "hakken", "jump"], hiphop: ["hiphop", "bounce", "hiphop", "house"], rock: ["rock", "rock", "pump", "windmill"],
+  metal: ["metal", "rock", "metal", "windmill"], robot: ["robot"], sway: ["sway"],
+};
+const bend = (out, ax, ay, az, tx, ty, tz, l1, l2, px, py, pz) => {  // a limb of two bones from a to t: where its joint is (it bends towards p)
+  let dx = tx - ax, dy = ty - ay, dz = tz - az;
+  const far = Math.hypot(dx, dy, dz) || 1e-6, d = Math.min(far, l1 + l2 - 0.002);
+  dx /= far; dy /= far; dz /= far;
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), off = Math.sqrt(Math.max(l1 * l1 - along * along, 0));
+  const dot = px * dx + py * dy + pz * dz;
+  let qx = px - dot * dx, qy = py - dot * dy, qz = pz - dot * dz;
+  const ql = Math.hypot(qx, qy, qz) || 1;
+  out[0] = ax + dx * along + (qx / ql) * off; out[1] = ay + dy * along + (qy / ql) * off; out[2] = az + dz * along + (qz / ql) * off;
+  out[3] = ax + dx * d; out[4] = ay + dy * d; out[5] = az + dz * d;
+};
+
+function dancers() {
+  const one = () => ({ P: { ...STAND }, T: { ...STAND }, was: [0, 0], hat: 0, facing: 0 });
+  const two = [one(), one()], joint = new Float32Array(6), ripples = [], zs = [];
+  let paused = 0, waved = 0, second = 0, sinceZ = 0, free = 0;
+  const figure = (pen, s, d, X, Z, facing, size, colour, bright) => {
+    const P = d.P, view = s.view, c = Math.cos(facing + P.yaw), sn = Math.sin(facing + P.yaw);
+    const W = (x, y, z) => { W.x = X + (x * c + z * sn) * size; W.y = (y + P.up) * size; W.z = Z + (-x * sn + z * c) * size; };  // the figure's own space into the picture's
+    const at = (x, y, z) => { W(x, y, z); pen.at(W.x, W.y, W.z); }, to = (x, y, z) => { W(x, y, z); pen.to(W.x, W.y, W.z); };
+    const tw = Math.cos(P.twist), ts = Math.sin(P.twist);
+    let dx = Math.sin(P.tilt), dy = Math.cos(P.tilt) * Math.cos(P.lean), dz = Math.sin(P.lean);
+    const dl = Math.hypot(dx, dy, dz);
+    dx /= dl; dy /= dl; dz /= dl;
+    const cx = P.hx + dx * 0.52, cy = P.hy + dy * 0.52, cz = P.hz + dz * 0.52;  // the chest, where the arms begin
+    pen.ink(colour, bright, 3.8);
+    at(P.hx, P.hy, P.hz); to(P.hx + dx * 0.26 - 0.35 * P.hx, P.hy + dy * 0.26, P.hz + dz * 0.26 - 0.03); to(cx, cy, cz);  // (the back gives where the hips go)
+    for (const side of [-1, 1]) {
+      const fx = side < 0 ? P.flx : P.frx, fy = side < 0 ? P.fly : P.fry, fz = side < 0 ? P.flz : P.frz;
+      bend(joint, P.hx + side * 0.04, P.hy, P.hz, fx, fy + 0.035 - P.up, fz, 0.45, 0.45, side * 0.4, 0, 1);  // (a foot's height counts from the floor, not from a jump's)
+      at(P.hx + side * 0.04, P.hy, P.hz); to(joint[0], joint[1], joint[2]); to(joint[3], joint[4], joint[5]);
+      to(joint[3] + side * 0.04, joint[4] - 0.03, joint[5] + 0.12);
+      const hx = side < 0 ? P.hlx : P.hrx, hy = side < 0 ? P.hly : P.hry, hz = side < 0 ? P.hlz : P.hrz;
+      const ox = cx + side * tw * 0.06, oy = cy - 0.02, oz = cz - side * ts * 0.06, up = P.out;  // (out: the elbows up and out, for an M)
+      bend(joint, ox, oy, oz, cx + hx, cy + hy, cz + hz, 0.29, 0.28, side * mix(0.7, 1, up), mix(-0.6, 0.5, up), mix(-0.45, 0, up));
+      at(ox, oy, oz); to(joint[0], joint[1], joint[2]); to(joint[3], joint[4], joint[5]);
+      d[side < 0 ? "handL" : "handR"] = [W.x, W.y, W.z];
+    }
+    if (P.guitar > 0.5) {  // an air guitar is drawn after all: its neck to the left hand, its body where the right one strums
+      W(cx + 0.1, cy - 0.3, cz + 0.2);
+      const bx = W.x, by = W.y, bz = W.z, [lx, ly, lz] = d.handL, far = Math.hypot(lx - bx, ly - by, lz - bz) || 1, ex = (lx - bx) / far, ey = (ly - by) / far, ez = (lz - bz) / far;
+      pen.ink(s.now.palette.warm, bright * (P.guitar - 0.5) * 2, 2.6);
+      pen.at(bx + ex * 0.1 * size, by + ey * 0.1 * size, bz + ez * 0.1 * size).to(lx + ex * 0.12 * size, ly + ey * 0.12 * size, lz + ez * 0.12 * size);
+      loop(pen, bx, by, bz, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.115 * size, 10);
+      loop(pen, bx - ex * 0.15 * size, by - ey * 0.15 * size, bz - ez * 0.15 * size, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.15 * size, 12);
+    }
+    // the head: a ring that faces the view
+    let nx = dx + 0.6 * Math.sin(P.tilt), ny = dy, nz = dz + Math.sin(P.nod);
+    const nl = Math.hypot(nx, ny, nz);
+    W(cx + (nx / nl) * 0.2, cy + (ny / nl) * 0.2, cz + (nz / nl) * 0.2);
+    const hx = W.x, hy = W.y, hz = W.z, r = 0.15 * size;
+    loop(pen, hx, hy, hz, view.rx, 0, view.rz, view.ux, view.uy, view.uz, r, 14);
+    d.head = [hx, hy, hz];
+    if (s.now.eggs.hat) {  // December: a cap with a bobble, its tip swinging after the head
+      d.hat = follow(d.hat, clamp(-P.hx * 3 - 1.5 * P.tilt + (X < 0 ? 0.5 : -0.5), -1, 1), s.dt, 0.3);
+      const H = (a, b) => { H.x = hx + (view.rx * a + view.ux * b) * r; H.y = hy + view.uy * b * r; H.z = hz + (view.rz * a + view.uz * b) * r; return H; };
+      const tipA = d.hat * 1.25, tipB = 1.55 - 0.45 * Math.abs(d.hat);
+      pen.ink(s.now.palette.warm, bright * 1.1, 3);
+      H(-0.9, 0.62); pen.at(H.x, H.y, H.z);
+      H(-0.45 + 0.3 * d.hat, 1.35); pen.to(H.x, H.y, H.z);
+      H(tipA, tipB); pen.to(H.x, H.y, H.z);
+      H(0.5 + 0.3 * d.hat, 1.15); pen.to(H.x, H.y, H.z);
+      H(0.9, 0.62); pen.to(H.x, H.y, H.z);
+      pen.ink(s.now.palette.hot, bright * 1.2, 4.4);
+      H(-1.05, 0.52); pen.at(H.x, H.y, H.z);
+      H(1.05, 0.52); pen.to(H.x, H.y, H.z);
+      H(tipA, tipB);
+      pen.ink(s.now.palette.hot, bright * 1.2, 2.6);
+      loop(pen, H.x, H.y, H.z, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.24 * r, 7);
+    }
+    // a step that lands rings out over the floor
+    const fl = [P.fly, P.fry];
+    for (let i = 0; i < 2; i++) {
+      if (d.was[i] > 0.035 && fl[i] <= 0.035 && ripples.length < 10) { W(i ? P.frx : P.flx, 0, i ? P.frz : P.flz); ripples.push({ x: W.x, z: W.z, age: 0 }); }
+      d.was[i] = fl[i];
+    }
+  };
+  return {
+    reset() { paused = 0; ripples.length = 0; zs.length = 0; },
+    poke() { waved = 1.8; },
+    draw(pen, s) {
+      const { now, dt, heard, clock, view } = s, beat = now.beat, p = now.palette, eggs = now.eggs;
+      paused = clock.paused ? paused + dt : 0;
+      waved = Math.max(waved - dt, 0);
+      free += dt * (0.6 + 1.6 * heard.loud);
+      const locked = beat.lock > 0.45, b = locked ? beat.pos : free, e = clamp(0.3 * now.traits.energy + 0.7 * heard.loud);  // (no steady beat: the dancer keeps a slow time of its own)
+      second = follow(second, now.pair || eggs.walk ? 1 : 0, dt, 0.6);
+      const style = now.style === "rave" && (beat.bpm >= 156 || now.traits.hard > 0.5) ? "hard" : now.style, set = SETS[style] || SETS.house;
+      const bar = Math.floor(b / 4), phrase = Math.floor(bar / 8);
+      let move = set[pick(now.seed + phrase * 7 + now.part * 13, set.length)];
+      if (eggs.ymca && ((bar % 4) + 4) % 4 >= 2) move = "ymca";
+      if (eggs.rick) move = "rick";
+      if (eggs.gallop) move = "gallop";
+      if (eggs.walk) move = "walk";
+      if (eggs.windmill && style === "rock") move = "windmill";
+      if (!locked) move = style === "metal" || style === "rock" ? "rock" : "sway";
+      if (now.hush > 0.6) move = ["rock", "metal", "sway", "house"].includes(style) && now.hush > 0.8 ? "lighter" : "sway";
+      if (eggs.lean && ((bar % 8) + 8) % 8 === 7) move = "lean";  // (every eighth bar, and on a drop)
+      if (now.drop > 0.35) move = eggs.lean ? "lean" : "jump";
+      if (paused > 0.4) move = paused > 26 ? (eggs.nosleep ? "watch" : "sleep") : paused > 7 ? "sit" : "idle";
+      const quiet = !clock.paused && (clock.muted || clock.level === 0);
+      for (let n = 0; n < 2; n++) {
+        const d = two[n], T = d.T, side = n ? -1 : 1, show = n ? second : 1;
+        if (show < 0.03) continue;
+        Object.assign(T, STAND);
+        const own = n && ["house", "clap", "rick"].includes(move) ? b + 2 : b;  // (two step towards each other, and apart)
+        MOVES[move](T, own, e, s.time + n * 1.7);
+        if (now.tension > 0.3 && paused < 0.4 && now.drop < 0.35) { const much = ease((now.tension - 0.3) / 0.6), C = { ...STAND }; MOVES.crouch(C, b, e, much); for (const k in T) T[k] = mix(T[k], C[k], much); }
+        if (waved > 0) { T.hrx = 0.42 + 0.12 * Math.sin(s.time * 14); T.hry = 0.66; T.hrz = 0.02; }
+        if (quiet) { T.hrx = 0.2; T.hry = 0.36; T.hrz = 0.03; T.tilt = -0.15; T.nod = 0; }  // (nothing to hear: a hand to the ear)
+        if (side < 0) { for (const k of ["hx", "tilt", "twist"]) T[k] = -T[k]; [T.flx, T.frx, T.hlx, T.hrx] = [-T.frx, -T.flx, -T.hrx, -T.hlx]; [T.fly, T.fry, T.flz, T.frz, T.hly, T.hry, T.hlz, T.hrz] = [T.fry, T.fly, T.frz, T.flz, T.hry, T.hly, T.hrz, T.hlz]; }
+        const quick = move === "sit" || move === "sleep" || move === "watch" ? 0.22 : 0.055;
+        for (const k in T) d.P[k] = k === "yaw" ? T[k] : follow(d.P[k], T[k], dt, quick);
+        const off = side * 0.62 * second, lit = (0.55 + 0.5 * heard.loud + 0.5 * heard.kick) * show;
+        let X = off * Math.cos(view.around), Z = -off * Math.sin(view.around), facing = view.around - side * 0.4 * second + 0.15 * Math.sin(s.time * 0.4 + n);  // side by side, towards the view and a little towards each other
+        if (eggs.walk) { const a = (b * TAU) / 16 + n * Math.PI; X = Math.sin(a) * 1.15; Z = Math.cos(a) * 1.15; facing = a + Math.PI / 2; }  // (or around the middle, one behind the other)
+        figure(pen, s, d, X, Z, facing, 1.25, n ? p.b : p.hot, lit);
+        if (move === "lighter" && d.handR) {  // the light in the hand
+          const [x, y, z] = d.handR, f = 0.07 + 0.03 * Math.sin(s.time * 23 + n);
+          pen.ink(p.warm, 1.3, 2.6).at(x - 0.02, y + 0.03, z).to(x, y + 0.03 + f, z).to(x + 0.02, y + 0.03, z);
+        }
+        if (move === "sleep" && n === 0) {
+          sinceZ += dt;
+          if (sinceZ > 2.2) { sinceZ = 0; zs.push({ x: d.head[0], y: d.head[1] + 0.2, z: d.head[2], age: 0 }); }
+        }
+      }
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.age += dt;
+        if (r.age > 0.7) { ripples.splice(i, 1); continue; }
+        pen.ink(p.b, 0.5 * (1 - r.age / 0.7), 2);
+        loop(pen, r.x, 0.03, r.z, 1, 0, 0, 0, 0, 1, 0.06 + 0.6 * r.age, 14);
+      }
+      for (let i = zs.length - 1; i >= 0; i--) {  // a sleeper's Zs
+        const z = zs[i];
+        z.age += dt;
+        if (z.age > 5) { zs.splice(i, 1); continue; }
+        const k = 0.05 + 0.02 * z.age, x = z.x + (0.12 * z.age + 0.05 * Math.sin(z.age * 2)) * view.rx, y = z.y + 0.16 * z.age, zz = z.z + 0.12 * z.age * view.rz;
+        pen.ink(p.b, 0.7 * Math.min(z.age, 1) * (1 - z.age / 5), 2);
+        pen.at(x - k * view.rx, y + k, zz - k * view.rz).to(x + k * view.rx, y + k, zz + k * view.rz).to(x - k * view.rx, y - k, zz - k * view.rz).to(x + k * view.rx, y - k, zz + k * view.rz);
+      }
+    },
+  };
+}
+
+function chains() {
+  let y = 1.3, v = 0, spin = 0, lift = 0, shake = 0, swing = 0, shove = 0;
+  const hung = [0, 1, 2].map((i) => ({ a: (i * TAU) / 3 + 0.3 }));
+  const loose = [0, 1, 2, 3].map((i) => ({ a: (i * TAU) / 4 + 1.1, r: 2.5 + 0.5 * (i & 1), sway: 0, speed: 0, len: 4.6 + 0.7 * (i & 1) }));
+  const link = (pen, ax, ay, az, bx, by, bz, flat, w) => {  // a link from a to b: a long six-sided loop, every second one turned a quarter
+    let dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz) || 1e-6, mx = 0.5 * (ax + bx), my = 0.5 * (ay + by), mz = 0.5 * (az + bz);
+    dx /= len; dy /= len; dz /= len;
+    let sx = dy * 0 - dz * 1, sy = dz * 0 - dx * 0, sz = dx * 1 - dy * 0;  // across it: d x (0, 1, 0) …
+    if (Math.hypot(sx, sy, sz) < 0.2) { sx = 1; sy = 0; sz = 0; }
+    const sl = Math.hypot(sx, sy, sz);
+    sx /= sl; sy /= sl; sz /= sl;
+    if (flat) [sx, sy, sz] = [dy * sz - dz * sy, dz * sx - dx * sz, dx * sy - dy * sx];  // … or across that
+    const h = 0.64 * len, k = 0.3 * len;
+    pen.at(mx + dx * h, my + dy * h, mz + dz * h);
+    pen.to(mx + dx * k + sx * w, my + dy * k + sy * w, mz + dz * k + sz * w).to(mx - dx * k + sx * w, my - dy * k + sy * w, mz - dz * k + sz * w).to(mx - dx * h, my - dy * h, mz - dz * h);
+    pen.to(mx - dx * k - sx * w, my - dy * k - sy * w, mz - dz * k - sz * w).to(mx + dx * k - sx * w, my + dy * k - sy * w, mz + dz * k - sz * w).to(mx + dx * h, my + dy * h, mz + dz * h);
+  };
+  return {
+    reset() { y = 1.3; v = 0; },
+    poke() { shove = 1; v += 2; },
+    draw(pen, s) {
+      const { heard, now, dt } = s, { low, mid, high } = heard, p = now.palette, kicked = s.beat && now.hush < 0.6;
+      // the weight: each kick drops it into its chains, a drop that builds winches it up and lets it fall
+      lift = follow(lift, 1.5 * now.tension, dt, 0.4);
+      if (kicked) { v -= 2.6 + 1.2 * low; shake = 1; }
+      if (now.dropped) { v -= 7; swing += 1.2; }
+      const rest = 1.3 + lift - 0.18 * low;
+      v += (-70 * (y - rest) - 7.5 * v) * dt;
+      y += v * dt;
+      shake *= Math.exp(-dt / 0.25);
+      shove *= Math.exp(-dt / 1.2);
+      swing = follow(swing, 0.25 + 0.5 * now.traits.energy, dt, 2);
+      spin += dt * (0.15 + 0.9 * mid + 2.5 * shake * 0.3 + 3 * shove);
+      const tremble = now.tension * 0.02 * Math.sin(s.time * 47), wy = y + tremble, R = 0.8, r = 0.44, T = 0.2;
+      pen.ink(p.a, 0.45 + 0.8 * low + 0.7 * shake + now.drop, 3.6 + shake);
+      for (const [rad, top] of [[R, T], [R, -T], [r, T], [r, -T]]) {  // a six-sided nut: two rims, above and below
+        pen.at(Math.sin(spin) * rad, wy + top, Math.cos(spin) * rad);
+        for (let i = 1; i <= 6; i++) pen.to(Math.sin(spin + (i * TAU) / 6) * rad, wy + top, Math.cos(spin + (i * TAU) / 6) * rad);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = spin + (i * TAU) / 6, x = Math.sin(a), z = Math.cos(a);
+        pen.at(x * R, wy + T, z * R).to(x * R, wy - T, z * R);
+        pen.at(x * r, wy + T, z * r).to(x * r, wy - T, z * r);
+      }
+      // three chains hold it: taut while it falls, slack and ringing as it comes back up
+      const slack = clamp(0.25 + v * 0.12 + (y - rest) * 0.9, 0, 0.6);
+      for (const c of hung) {
+        const top = [Math.sin(c.a) * 1.9, 7.4, Math.cos(c.a) * 1.9], a = spin + c.a, end = [Math.sin(a) * R, wy + T, Math.cos(a) * R], N = 20;
+        let px = end[0], py = end[1], pz = end[2];
+        for (let i = 1; i <= N; i++) {
+          const t = i / N, sag = Math.sin(Math.PI * t) * (slack * 0.5 + 0.05 * shake * Math.sin(t * 19 - s.time * 30));
+          const x = mix(end[0], top[0], t) * (1 + sag * 0.6), yy = mix(end[1], top[1], t) - sag * 0.9, z = mix(end[2], top[2], t) * (1 + sag * 0.6);
+          pen.ink(p.b, (0.2 + 0.5 * low + 0.6 * shake) * (1 - 0.5 * t), 2.2);
+          link(pen, px, py, pz, x, yy, z, i & 1, 0.075);
+          px = x; py = yy; pz = z;
+        }
+      }
+      // and loose ones hang around it, swinging: the highs make them glint
+      for (let n = 0; n < loose.length; n++) {
+        const c = loose[n];
+        if (kicked) c.speed += (0.5 + 0.5 * low) * (n & 1 ? 1 : -1) * 0.6;
+        if (now.dropped) c.speed += 2.5 * (n & 1 ? 1 : -1);
+        c.speed += (-6 * c.sway - 0.9 * c.speed) * dt;
+        c.sway += c.speed * dt;
+        const ax = Math.sin(c.a) * c.r, az = Math.cos(c.a) * c.r, tx = Math.cos(c.a), tz = -Math.sin(c.a), N = 15;
+        let px = ax, py = 7.2, pz = az;
+        for (let i = 1; i <= N; i++) {
+          const t = i / N, off = (c.sway * swing + 0.06 * Math.sin(s.time * 0.8 + n * 2)) * t ** 1.5 * Math.cos(t * 1.4 - 0.2) * 2.2;
+          const x = ax + tx * off, yy = 7.2 - c.len * t + 0.12 * Math.abs(off), z = az + tz * off;
+          const glint = high * (0.4 + 0.6 * Math.sin(i * 12.9898 + n * 78.233 + Math.floor(s.time * 9) * 3.7) ** 2);
+          pen.ink(p.b, (0.14 + 0.25 * low + 0.9 * glint) * (0.4 + 0.6 * t), 2);
+          link(pen, px, py, pz, x, yy, z, i & 1, 0.07);
+          px = x; py = yy; pz = z;
+        }
+      }
+    },
+  };
+}
+
+function mandala() {
+  let turn = 0, bloom = 0, pulse = 0;
+  return {
+    poke() { bloom = 1; },
+    draw(pen, s) {
+      const { heard, now, dt, view } = s, { low, mid, bands, wave } = heard, p = now.palette, Y = 1.75;
+      const petals = 3 + pick(now.seed + now.part * 5, 6), LAYERS = 5, N = 128;
+      pulse = Math.max(pulse * Math.exp(-dt / 0.2), s.beat ? 1 : 0);
+      if (now.dropped) bloom = 1;
+      bloom *= Math.exp(-dt / 1.1);
+      turn += dt * (0.12 + 0.7 * mid) * (1 + 2 * now.tension);
+      // a disc that faces the view, tipping a little this way and that
+      const tipX = 0.3 * Math.sin(s.time * 0.21), tipY = 0.25 * Math.cos(s.time * 0.17);
+      const nx = Math.sin(view.around), nz = Math.cos(view.around);  // (towards the view, along the floor)
+      const ux = view.rx + nx * tipX, uy = 0, uz = view.rz + nz * tipX, vx = view.ux + nx * tipY, vy = view.uy, vz = view.uz + nz * tipY;
+      const grow = (1 - 0.45 * now.tension) * (1 + 0.35 * bloom + 0.06 * pulse);
+      for (let l = 0; l < LAYERS; l++) {
+        const k = petals * (l < 2 ? 1 : l < 4 ? 2 : 3), level = bands[Math.min(l + 1, 7)], R = (0.32 + 0.31 * l) * grow, amp = 0.1 + 0.42 * level + 0.2 * bloom;
+        const spin = turn * (l & 1 ? -1 : 1) * (0.6 + 0.3 * l), deep = 0.22 * low * (l & 1 ? 1 : -1);
+        pen.ink(blend(l & 1 ? p.b : p.a, p.hot, 0.25 * pulse + 0.3 * bloom), 0.18 + 0.9 * level + 0.3 * pulse, 2.4);
+        for (let i = 0; i <= N; i++) {
+          const a = (i / N) * TAU, w = wave[2 * Math.floor((i / N) * 255) + (l & 1)] || 0, r = R * (1 + amp * Math.cos(k * (a + spin))) + 0.07 * w * (l + 1) * 0.4;
+          const c = Math.cos(a) * r, sn = Math.sin(a) * r, d = deep * Math.sin(k * (a + spin));
+          const x = ux * c + vx * sn + nx * d, y = Y + uy * c + vy * sn, z = uz * c + vz * sn + nz * d;
+          if (i) pen.to(x, y, z); else pen.at(x, y, z);
+        }
+      }
+      pen.ink(p.hot, 0.4 + 0.9 * low + pulse, 2.6);
+      loop(pen, 0, Y, 0, ux, uy, uz, vx, vy, vz, (0.07 + 0.08 * low) * grow, 12);
+    },
+  };
+}
+
+function deep() {
+  let phase = 0, drift = 0, squeeze = 0, glints = [];
+  return {
+    reset() { glints = []; },
+    poke() { squeeze = 1; },
+    draw(pen, s) {
+      const { heard, now, dt } = s, { low, bands, wave } = heard, p = now.palette, beat = now.beat;
+      // a pulse every two beats where there is a slow one, else every few seconds
+      const period = beat.lock > 0.5 ? beat.period * (beat.bpm > 100 ? 4 : 2) : 3.4;
+      phase = frac(phase + dt / period);
+      squeeze *= Math.exp(-dt / 0.5);
+      const c = clamp((phase < 0.22 ? ease(phase / 0.22) : 1 - ease((phase - 0.22) / 0.78)) * (0.45 + 0.55 * low) + squeeze);
+      drift += dt * 0.22;
+      const X = 0.35 * Math.sin(drift), Z = 0.35 * Math.cos(drift * 0.8), Y = 2.25 + 0.22 * Math.sin(drift * 1.3) + 0.12 * c;
+      const Rb = 1.05 * (1 - 0.24 * c), H = 0.72 + 0.18 * c, M = 14;
+      const rim = (a) => Rb * (1 + 0.07 * (wave[2 * (Math.floor((a / TAU) * 255) & 255)] || 0));
+      pen.ink(p.b, 0.4 + 0.6 * low + 0.3 * c, 2.6);
+      for (let m = 0; m < M; m++) {  // the bell's ribs, from its top to its rim
+        const a = (m / M) * TAU, sn = Math.sin(a), cs = Math.cos(a);
+        pen.at(X, Y + H, Z);
+        for (let j = 1; j <= 6; j++) { const u = j / 6, r = rim(a) * Math.sin((u * Math.PI) / 2) ** 0.8; pen.to(X + sn * r, Y + H * (1 - u * u), Z + cs * r); }
+      }
+      for (const u of [0.62, 1]) {  // and two rings around it: the lower one is the rim, which the wave ruffles
+        const y = Y + H * (1 - u * u);
+        for (let i = 0; i <= 36; i++) {
+          const a = (i / 36) * TAU, r = rim(a) * Math.sin((u * Math.PI) / 2) ** 0.8;
+          if (i) pen.to(X + Math.sin(a) * r, y, Z + Math.cos(a) * r); else pen.at(X + Math.sin(a) * r, y, Z + Math.cos(a) * r);
+        }
+      }
+      if (heard.sparked && glints.length < 6) glints.push({ t: Math.floor(Math.random() * 8), at: 0 });
+      for (let t = 0; t < 8; t++) {  // eight tentacles, one per band: each as bright and as lively as its band is loud
+        const a = ((t + 0.5) / 8) * TAU, level = bands[t], sn = Math.sin(a), cs = Math.cos(a);
+        let x = X + sn * Rb, y = Y, z = Z + cs * Rb;
+        pen.at(x, y, z);
+        for (let j = 1; j <= 11; j++) {
+          const sway = Math.sin(s.time * 1.3 - j * 0.55 + t) * 0.045 * j ** 0.9 * (1 + 2 * level), inwards = 1 - 0.035 * j - 0.02 * c * j;
+          x = X + sn * Rb * inwards + cs * sway; y = Y - 0.185 * j * (1 - 0.12 * c); z = Z + cs * Rb * inwards - sn * sway;
+          const glint = glints.reduce((sum, g) => sum + (g.t === t ? Math.exp(-((j - g.at) ** 2)) : 0), 0);
+          pen.ink(blend(p.a, p.hot, clamp(glint)), (0.3 + 1.1 * level) * (1 - j / 15) + 1.2 * glint, 2.2);
+          pen.to(x, y, z);
+        }
+      }
+      for (const g of glints) g.at += dt * 9;  // (a glint runs down its tentacle)
+      glints = glints.filter((g) => g.at < 12);
+      pen.ink(p.a, 0.35 + 0.5 * low, 2.2);
+      for (let t = 0; t < 4; t++) {  // the frilled arms under the bell
+        const a = (t / 4) * TAU + 0.4;
+        pen.at(X + Math.sin(a) * 0.1, Y + 0.1, Z + Math.cos(a) * 0.1);
+        for (let j = 1; j <= 7; j++) { const w = 0.1 + 0.05 * Math.sin(s.time * 2 - j * 0.9 + t * 2); pen.to(X + Math.sin(a + j * 0.5) * w, Y + 0.1 - 0.15 * j, Z + Math.cos(a + j * 0.5) * w); }
+      }
+    },
+  };
+}
+
+const EDGES = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+function cubes() {
+  const turn = [0.4, 0, 0.2], inner = [0, 0.7, 0], spot = new Float32Array(24);
+  let orbit = 0, knock = 0, pop = 0;
+  const box = (pen, x, y, z, rx, ry, rz, size) => {  // a cube: turned (y, then x, then z), sized, put there
+    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+    for (let i = 0; i < 8; i++) {
+      const px = (i & 1 ? 1 : -1) * size, py = (i & 2 ? 1 : -1) * size, pz = (i & 4 ? 1 : -1) * size;
+      spot[3 * i] = x + px * (cy * cz + sy * sx * sz) + py * (-cy * sz + sy * sx * cz) + pz * sy * cx;
+      spot[3 * i + 1] = y + px * cx * sz + py * cx * cz - pz * sx;
+      spot[3 * i + 2] = z + px * (-sy * cz + cy * sx * sz) + py * (sy * sz + cy * sx * cz) + pz * cy * cx;
+    }
+    for (const [a, b] of EDGES) pen.line(spot[3 * a], spot[3 * a + 1], spot[3 * a + 2], spot[3 * b], spot[3 * b + 1], spot[3 * b + 2]);
+  };
+  return {
+    poke() { pop = 1; },
+    draw(pen, s, small) {  // (small: only the eight around, as guests of another piece)
+      const { heard, dt } = s, { low, mid, high, bands } = heard, p = s.now.palette, Y = 1.75;
+      knock = Math.max(knock * Math.exp(-dt / 0.16), s.beat ? 1 : 0);
+      pop *= Math.exp(-dt / 0.4);
+      const spin = (0.16 + 1.5 * mid) * dt, whirl = (0.3 + 2.8 * high) * dt;
+      turn[0] += spin * 0.7; turn[1] += spin + 0.4 * low * dt; turn[2] += spin * 0.3;
+      inner[0] -= whirl * 0.8; inner[1] -= whirl * 1.1; inner[2] -= whirl * 0.5;
+      orbit += dt * (0.08 + 0.22 * heard.loud);
+      if (!small) {
+        pen.ink(blend(p.a, p.b, 0.8), 0.3 + 0.7 * low + 0.6 * knock, 3.4 + 1.2 * knock);
+        box(pen, 0, Y, 0, turn[0], turn[1], turn[2], 0.5 * (1 + 0.34 * low + 0.2 * knock + 0.4 * pop));
+        pen.ink(p.a, 0.25 + 1.4 * high, 2.8);
+        box(pen, 0, Y, 0, inner[0], inner[1], inner[2], 0.23 * (1 + 0.5 * high + 0.12 * low));
+      }
+      for (let b = 0; b < 8; b++) {
+        const a = orbit + (b * Math.PI) / 4, level = bands[b];
+        pen.ink(blend(p.a, p.b, b / 7), 0.16 + 1.2 * level, 2.6);
+        box(pen, Math.sin(a) * 3.1, Y + Math.cos(a) * 0.4 + 0.35 * level, Math.cos(a) * 3.1, s.time * (0.3 + 0.05 * b) + 2 * level, a + s.time * 0.2, b, 0.055 + 0.15 * level);
+      }
+    },
+  };
+}
+
+// lasers over a rave: beams from the middle, fanned, in a cone or crossing, each as bright as its band
+function lasers() {
+  let turn = 0, open = 0, flash = 0;
+  return (pen, s) => {
+    const { heard, now, dt } = s, much = now.lasers * (1 - 0.5 * now.hush);
+    if (much < 0.03) return;
+    const { low, mid, bands } = heard, p = now.palette, N = 10, bar = Math.floor(now.beat.pos / 4);
+    const pattern = now.hush > 0.6 ? 3 : pick(now.seed + Math.floor(bar / 4) * 3 + now.part, 3);
+    flash = Math.max(flash * Math.exp(-dt / 0.12), s.beat ? 1 : 0);
+    turn += dt * (0.25 + 1.3 * mid) * (1 + 2 * now.tension);
+    open = follow(open, (0.3 + 0.45 * low + 0.5 * now.drop) * (1 - 0.92 * now.tension), dt, 0.12);
+    for (let i = 0; i < N; i++) {
+      let dx, dy, dz;
+      if (pattern === 0) { const f = (i / (N - 1) - 0.5) * 2.4 * open; dx = Math.sin(f) * Math.cos(turn); dy = Math.cos(f); dz = Math.sin(f) * Math.sin(turn); }
+      else if (pattern === 1) { const a = turn + (i * TAU) / N, th = 0.12 + 0.9 * open; dx = Math.sin(th) * Math.cos(a); dy = Math.cos(th); dz = Math.sin(th) * Math.sin(a); }
+      else if (pattern === 2) { const f = (((i >> 1) / (N / 2 - 1)) - 0.5) * 2 * open + 0.35 * Math.sin(now.beat.pos * Math.PI * 0.5) * (i & 1 ? 1 : -1), pl = turn * 0.4 + (i & 1 ? Math.PI / 2 : 0); dx = Math.sin(f) * Math.cos(pl); dy = Math.cos(f); dz = Math.sin(f) * Math.sin(pl); }
+      else { const a = (i * TAU) / 4 + turn * 0.2, th = 0.1 + 0.12 * Math.sin(s.time * 0.5 + i); dx = Math.sin(th) * Math.cos(a); dy = Math.cos(th); dz = Math.sin(th) * Math.sin(a); if (i >= 4) continue; }
+      const level = bands[i % 8], lit = (0.1 + 0.55 * level + 0.35 * flash + 0.5 * now.drop + 0.5 * now.tension) * much;
+      pen.ink(blend(i & 1 ? p.a : p.b, p.hot, 0.4 * flash), lit, 1.5);
+      pen.at(dx * 0.4, 0.08 + dy * 0.4, dz * 0.4);
+      for (let j = 1; j <= 4; j++) pen.to(dx * (0.4 + 3.4 * j), 0.08 + dy * (0.4 + 3.4 * j), dz * (0.4 + 3.4 * j));  // (in pieces: one that passes the view goes dark alone)
+    }
+  };
+}
+
+// a whale's outline, from the tail's upper tip over the back to the nose and back under the belly
+const WHALE = [[-2.5, 0.28], [-2.12, 0.0], [-1.2, 0.28], [-0.2, 0.55], [0.8, 0.62], [1.7, 0.52], [2.3, 0.3], [2.5, 0.05], [2.35, -0.18], [1.6, -0.42], [0.6, -0.5], [-0.4, -0.38], [-1.3, -0.16], [-2.12, -0.03], [-2.5, -0.3], [-2.3, 0.0], [-2.5, 0.28]];
+const FLIPPER = [[0.9, -0.42], [0.45, -0.88], [0.3, -0.45]];
+function guests() {
+  const cube = cubes(), beams = lasers();
+  let whale = -1, since = 0, fin = 0, bolts = [], bolted = 0, star = null, starIn = 6, bursts = [], typed = false;
+  return {
+    reset() { whale = -1; since = 0; bolts = []; bursts = []; star = null; starIn = 6; },
+    poke(what) { if (what === "cubes") typed = !typed; if (what === "whale") whale = 0; return typed; },
+    draw(pen, s) {
+      const { now, dt, heard, look } = s, p = now.palette, eggs = now.eggs;
+      if (look === "gyro" || look === "dancers" || look === "cubes") beams(pen, s);
+      if (typed && look !== "cubes") cube.draw(pen, s, true);
+      // a whale passes far behind: in the deep now and then, or where the title is of the sea
+      since += s.clock.paused ? 0 : dt;
+      if (whale < 0 && since > (eggs.whale ? 14 : 75) && (eggs.whale || look === "deep")) { whale = 0; since = eggs.whale ? -40 : -140; }
+      if (whale >= 0) {
+        whale += dt;
+        const span = 26, f = whale / span, a = s.view.around + Math.PI + (f - 0.5) * 1.5, R = 13.5, tx = Math.cos(a), tz = -Math.sin(a);  // (across, on the far side)
+        const cx = Math.sin(a) * R, cz = Math.cos(a) * R, cy = 3.3 + 0.4 * Math.sin(whale * 0.4);
+        pen.ink(p.b, 0.2 * Math.sin(Math.PI * clamp(f)) ** 0.6, 2.2);
+        const point = ([x, y], first) => {
+          const wag = x < -1.2 ? Math.sin(whale * 1.5 + x) * 0.14 * (-x - 1.2) : 0, X = cx + tx * x * 1.25, Y = cy + (y + wag) * 1.25, Z = cz + tz * x * 1.25;
+          if (first) pen.at(X, Y, Z); else pen.to(X, Y, Z);
+        };
+        WHALE.forEach((q, i) => point(q, !i));
+        FLIPPER.forEach((q, i) => point(q, !i));
+        if (whale > span) whale = -1;
+      }
+      if (eggs.shark) {  // a fin circles in the rings
+        fin += dt * 0.35;
+        const x = Math.sin(fin) * 4.4, z = Math.cos(fin) * 4.4, tx = Math.cos(fin), tz = -Math.sin(fin);
+        pen.ink(p.hot, 0.6, 2.6).at(x - tx * 0.3, 0.05, z - tz * 0.3).to(x + tx * 0.05, 0.55, z + tz * 0.05).to(x + tx * 0.28, 0.05, z + tz * 0.28);
+        pen.ink(p.b, 0.3, 2).at(x - tx * 0.9, 0.04, z - tz * 0.9 + 0.25).to(x - tx * 0.3, 0.05, z - tz * 0.3).to(x - tx * 0.9, 0.04, z - tz * 0.9 - 0.25);
+      }
+      // lightning where the title has thunder in it: on a hard beat, not more than twice a second
+      bolted += dt;
+      if (eggs.bolt && bolted > 0.5 && (now.dropped || (s.beat && heard.low > 0.7 && Math.random() < 0.4))) {
+        bolted = 0;
+        const a = Math.random() * TAU, r = 2 + 3 * Math.random(), pts = [];
+        let x = Math.sin(a) * r, z = Math.cos(a) * r;
+        for (let i = 0; i <= 8; i++) { pts.push([x + (i ? (Math.random() - 0.5) * 0.7 : 0), 7.5 - i * 0.92, z + (i ? (Math.random() - 0.5) * 0.7 : 0)]); x = pts[i][0]; z = pts[i][2]; }
+        bolts.push({ pts, age: 0 });
+      }
+      bolts = bolts.filter((b) => (b.age += dt) < 0.22);
+      for (const b of bolts) {
+        pen.ink(p.hot, 1.6 * (1 - b.age / 0.22), 2.4).at(...b.pts[0]);
+        for (let i = 1; i < b.pts.length; i++) pen.to(...b.pts[i]);
+      }
+      // a shooting star now and then, under a sky of stars
+      if (now.weather === "stars" || look === "deep") {
+        starIn -= s.clock.paused ? 0 : dt;
+        if (starIn < 0 && !star) { const a = s.view.around + Math.PI + (Math.random() - 0.5) * 1.6; star = { x: Math.sin(a) * 12, y: 6 + 1.5 * Math.random(), z: Math.cos(a) * 12, dx: Math.cos(a) * (Math.random() < 0.5 ? 1 : -1), dz: -Math.sin(a), age: 0 }; starIn = 9 + 14 * Math.random(); }
+      }
+      if (star) {
+        star.age += dt;
+        const go = star.age * 9, x = star.x + star.dx * go, y = star.y - 0.35 * go, z = star.z + star.dz * go, lit = Math.sin(Math.PI * clamp(star.age / 0.7));
+        pen.ink(p.hot, 1.1 * lit, 2).at(x, y, z).to(x - star.dx * 0.5, y + 0.17, z - star.dz * 0.5);
+        pen.ink(p.b, 0.4 * lit, 1.6).to(x - star.dx * 1.6, y + 0.56, z - star.dz * 1.6);
+        if (star.age > 0.7) star = null;
+      }
+      // fireworks on a drop, around midnight as the year turns
+      if (now.fireworks && now.dropped && bursts.length < 3) { const a = s.view.around + Math.PI + (Math.random() - 0.5) * 1.4; bursts.push({ x: Math.sin(a) * 9, y: 5.2 + Math.random(), z: Math.cos(a) * 9, age: 0, seed: Math.random() * 99 }); }
+      bursts = bursts.filter((b) => (b.age += dt) < 1.4);
+      for (const b of bursts) {
+        const out = 2.6 * (1 - Math.exp(-b.age * 3)), fall = 0.5 * b.age * b.age;
+        for (let i = 0; i < 20; i++) {
+          const a = (i / 20) * TAU, t = Math.sin(i * 7.3 + b.seed), c = Math.cos(a) * Math.sqrt(1 - t * t), sn = Math.sin(a) * Math.sqrt(1 - t * t);
+          pen.ink(i & 1 ? p.a : p.warm, 1.2 * (1 - b.age / 1.4), 2).at(b.x + c * out * 0.75, b.y + t * out * 0.75 - fall, b.z + sn * out * 0.75).to(b.x + c * out, b.y + t * out - fall, b.z + sn * out);
+        }
+      }
+    },
+  };
+}
+
+export function create() {
+  const made = { gyro: gyro(), dancers: dancers(), chains: chains(), mandala: mandala(), deep: deep(), cubes: cubes() }, extra = guests();
+  let shown = "gyro";
+  return {
+    draw(look, pen, s) { shown = look in made ? look : "gyro"; made[shown].draw(pen, s); },
+    guests(pen, s) { extra.draw(pen, s); },
+    reset(look) { made[look]?.reset?.(); },
+    poke(what) { if (what === "tap") made[shown].poke?.(); else return extra.poke(what); return true; },
+  };
+}

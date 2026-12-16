@@ -1,5 +1,6 @@
 {# the player (static/player.js): the line at the window's bottom, and the stage it opens, where the visualizer
-   draws what plays (static/visualizer.js). One set of marks (data-player: an action, data-show: a value) for both -#}
+   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). One set of marks (data-player: an
+   action, data-show: a value) for both -#}
 {% from "_icons.html" import icon, echo -%}
 {% macro toggle(size) -%}
 <button type="button" class="player-toggle" data-player="toggle" aria-label="Play"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
@@ -26,7 +27,7 @@
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
-<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}">
+<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}">
   <canvas class="stage-canvas" aria-hidden="true"></canvas>
   <div class="stage-ui">
     <div class="stage-top">
@@ -38,7 +39,7 @@
     <div class="stage-foot">
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" hidden>{{ icon('songs', 28) }}</div>
-        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span><span class="pill stage-quality" data-show="quality" hidden></span></p></div>
+        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span><span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
       </div>
       <div class="stage-keys">
         <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', 20) }}</button>

@@ -87,6 +87,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/player/queue"),  # (the player: the songs of their own lists: web/player)
     ("GET", "/player/audio"),
     ("GET", "/player/cover"),
+    ("GET", "/player/feel"),
     ("GET", "/exports/estimate"),  # (a user's own downloads of their lists, an admin's of any: web/exports)
     ("POST", "/exports"),
     ("GET", "/exports/panel"),

@@ -3,24 +3,47 @@
 // Each part of the sound has a part of the picture of its own:
 // - the spectrum: the rings on the floor. Each ring is one moment of the song, its height the level along the
 //   frequencies (bass at the sides, treble in front and behind), and it travels outwards like an echo
-// - a beat: the ring of that moment is a brighter, wider one, a ping, and the big cube takes a knock
-// - lows: the big cube swells            - mids: the cubes turn faster, the view circles faster
-// - highs: the inner cube and the drifting specks light up and glitter
-// - eight bands, low to high: the eight small cubes around, each as big as its band is loud
-// - the wave itself: the ring around the cubes, the left side's on the left, the right side's on the right
+// - a beat: the ring of that moment is a brighter, wider one, a ping, and the piece in the middle answers it
+// - lows, mids, highs and the eight bands: the piece in the middle, each in its own way (static/figures.js)
+// - highs also: the drifting specks light up and glitter
+// - the wave itself: the ring around the middle, the left side's on the left, the right side's on the right
 // - loudness: the glow behind it all, how bright the rings are, how close the view is
-// - its colour (dull or bright sound): the rings and the glow go from blue to teal
+// - its colour (dull or bright sound): the rings and the glow go from the song's first colour to its second
+// What stands in the middle, the colours, the floor's shape and the weather follow the song's feel
+// (static/feel.js): its moods and kind as an audio model heard them, or as worked out from the sound.
 // Everything is lines and points whose light adds up, drawn by the graphics card from a few small textures:
-// a frame costs the browser a spectrum, two waves and six draw calls. The picture is drawn smaller when frames
+// a frame costs the browser a spectrum, two waves and seven draw calls. The picture is drawn smaller when frames
 // come late (QUALITY), and not at all while the stage is closed or the tab hidden.
 
-const COLS = 64, ROWS = 40, SEGS = 256, WAVE = 256, CUBES = 10, SPECKS = 900;
+const COLS = 64, ROWS = 40, SEGS = 256, WAVE = 256, SPECKS = 900, STROKES = 6000;
 const F_LOW = 36, F_HIGH = 15000;    // Hz: the spectrum's ends
 const FLOOR = -70, RANGE = 50;       // dB: a level's zero and its span
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
-const ROW_S = 1 / 24;                // a new ring this often
-const CUBE_Y = 1.75;                 // the cubes' height over the floor
 const QUALITY = { late: 22, fine: 17.5, least: 0.5, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
+// What the picture is made of, per piece in the middle (LOOKS: what differs from BASE). The song's feel moves
+// some of it further (scene()), and every value follows its aim over a second or two.
+const BASE = {
+  rate: 24, spread: 0.27, gain: 1, sharp: 0, sides: 6, poly: 0, twist: 0, bowl: 0, steps: 0, ringLit: 1,  // the rings: a second's count, their distance, height…
+  waveY: 1.75, waveR: 1.5, waveSwing: 0.5, waveLit: 1,                                         // the wave's ring
+  rise: 0.014, swirl: 0.04, wobble: 0, size: 1, streak: 0, hollow: 0, lit: 0.07, glitter: 1,   // the specks
+  camH: 4.1, camFar: 9.6, camSpeed: 0.04, aimY: 1.05,                                          // the view
+};
+const LOOKS = {
+  gyro: {},
+  dancers: { waveY: 0.06, waveR: 1.8, waveSwing: 0.2, camH: 3.1, camFar: 8.4, aimY: 0.95 },
+  chains: { poly: 0.85, sharp: 0.6, waveY: 0.06, waveR: 1.7, waveSwing: 0.2, camH: 3.3, camFar: 9.6, aimY: 1.55 },
+  mandala: { twist: 1, waveLit: 0.25, waveY: 0.06, waveR: 2.1, waveSwing: 0.25, camH: 3.5, camFar: 9.8, aimY: 1.6 },
+  deep: { rate: 13, gain: 0.8, spread: 0.3, ringLit: 2.2, waveY: 0.06, waveR: 2.4, waveSwing: 0.14, waveLit: 0.5, rise: 0.02, swirl: 0.02, hollow: 1, size: 1.7, lit: 0.2,
+    glitter: 0.5, camH: 3.0, camFar: 10.4, camSpeed: 0.025, aimY: 1.6 },
+  cubes: { steps: 7, sides: 4, poly: 0.6 },
+};
+const WEATHER = {  // what a title's words do to the specks
+  rain: { rise: -0.55, swirl: 0, wobble: 0, streak: 1, lit: 0.34, glitter: 0.15 },
+  snow: { rise: -0.05, swirl: 0.01, wobble: 0.5, size: 1.7, lit: 0.3, glitter: 0.15 },
+  embers: { rise: 0.13, wobble: 0.3, lit: 0.22, glitter: 1.6 },
+  stars: { rise: 0, swirl: 0.004, lit: 0.2, glitter: 1.2 },
+  storm: { rise: 0.03, swirl: 0.85, wobble: 0.35, lit: 0.3, glitter: 0.6 },
+};
 
 const LINES = `#version 300 es
 precision highp float;
@@ -53,30 +76,43 @@ void main() {  // a thin core and a soft glow around it
 }`;
 const RINGS = `${LINES}
 uniform sampler2D u_history;  // (COLS + 1) x ROWS: R the level, the last column R the ping and G the loudness
-uniform float u_head, u_scroll, u_bright;
-uniform vec3 u_blue, u_teal;
+uniform float u_head, u_scroll, u_bright, u_much;
+uniform vec4 u_form;          // a polygon's sides, how much of one the rings are, their twist, the floor's bowl
+uniform vec4 u_ring;          // the rings' distance, their height, steps in it (0: smooth), how sharp
+uniform vec3 u_sweep;         // a sonar's sweep: where it points, how bright, how narrow
+uniform vec3 u_a, u_b, u_hot;
 in vec2 a_place;              // x: the segment around the ring, y: the ring (0: the newest)
 const float COLS = ${COLS}.0, ROWS = ${ROWS}.0, SEGS = ${SEGS}.0;
 int row() { return int(mod(u_head - a_place.y + ROWS, ROWS)); }
+float sided(float turn) {     // a polygon's radius at this angle (1: its corners)
+  float part = 6.2831853 / max(u_form.x, 3.0), a = mod(turn, part) - 0.5 * part;
+  return mix(1.0, cos(0.5 * part) / cos(a), u_form.y);
+}
 vec3 point(float seg) {       // bass at the sides, treble in front and behind, turning smoothly from one to the other
   float t = seg / SEGS, col = (0.5 + 0.5 * cos(t * 12.5663706)) * (COLS - 1.0), age = (a_place.y + u_scroll) / ROWS;
   int c = int(col), r = row();
   float level = mix(texelFetch(u_history, ivec2(c, r), 0).r, texelFetch(u_history, ivec2(min(c + 1, ${COLS - 1}), r), 0).r, fract(col));
-  float rad = 1.3 + (a_place.y + u_scroll) * 0.27, turn = t * 6.2831853;
-  return vec3(sin(turn) * rad, level * 1.25 * smoothstep(0.0, 0.12, age) * (1.0 - 0.35 * age), cos(turn) * rad);
+  if (u_ring.z > 0.5) level = floor(level * u_ring.z + 0.5) / u_ring.z;
+  level = mix(level, min(pow(level, 0.6) * 1.2, 1.3) * step(0.04, level), u_ring.w);
+  float turn = t * 6.2831853, rad = (1.3 + (a_place.y + u_scroll) * u_ring.x) * sided(turn);
+  turn += u_form.z * age * 2.4;  // (a twist: the older a ring, the further it has turned)
+  float y = level * 1.25 * u_ring.y * smoothstep(0.0, 0.12, age) * (1.0 - 0.35 * age) + u_form.w * age * age * 2.6;
+  return vec3(sin(turn) * rad, y, cos(turn) * rad);
 }
 void main() {
   vec3 a = point(a_place.x), b = point(a_place.x + 1.0);
   vec2 was = texelFetch(u_history, ivec2(${COLS}, row()), 0).rg;  // (the ring's ping and loudness)
   float age = (a_place.y + u_scroll) / ROWS, fade = smoothstep(0.0, 0.07, age) * pow(1.0 - age, 1.4);
-  float lift = clamp((a.y + b.y) * 0.5, 0.0, 1.0);
-  vec3 tone = mix(u_blue, u_teal, clamp(u_bright + 0.6 * lift, 0.0, 1.0));
-  v_light = (tone * (0.07 + 0.3 * was.g) * (0.4 + 1.9 * lift * lift) + mix(u_teal, vec3(1.0), 0.4) * was.r * 0.5) * fade;
+  float lift = clamp((a.y + b.y) * 0.5 - u_form.w * age * age * 2.6, 0.0, 1.0);
+  vec3 tone = mix(u_a, u_b, clamp(u_bright + 0.6 * lift, 0.0, 1.0));
+  float off = atan(a.x, a.z) - u_sweep.x, swept = exp(-pow(atan(sin(off), cos(off)), 2.0) * u_sweep.z) * u_sweep.y;
+  v_light = (tone * (0.07 + 0.3 * was.g) * (0.4 + 1.9 * lift * lift) * u_much + u_hot * (was.r * 0.5 + swept * (0.25 + lift))) * fade;
   gl_Position = ribbon(a, b, 2.4 + 1.2 * was.r);
 }`;
 const WAVES = `${LINES}
 uniform sampler2D u_wave;     // WAVE x 1: R the left side's samples, G the right side's
-uniform float u_radius, u_swing;
+uniform vec4 u_ringed;        // the ring's radius, its swing, its height, how much of a heart it is
+uniform float u_face;         // where the view stands (the heart's tip points there)
 uniform vec3 u_tone;
 in float a_seg;
 const float N = ${WAVE}.0;
@@ -84,60 +120,100 @@ vec3 point(float seg) {       // the right half of the ring is the right side's 
   float t = seg / (2.0 * N), along = fract(t * 2.0);
   vec2 both = texelFetch(u_wave, ivec2(int(min(along * N, N - 1.0)), 0), 0).rg;
   float sample_ = (t < 0.5 ? both.g : both.r) * smoothstep(0.0, 0.1, along) * smoothstep(1.0, 0.9, along);
-  float turn = t * 6.2831853, rad = u_radius * (1.0 + 0.05 * sample_);
-  return vec3(sin(turn) * rad, ${CUBE_Y} + sample_ * u_swing, cos(turn) * rad);
+  float turn = t * 6.2831853, rad = u_ringed.x * (1.0 + 0.05 * sample_);
+  vec2 round_ = vec2(sin(turn), cos(turn));
+  float h = turn - u_face;
+  vec2 heart = vec2(16.0 * pow(sin(h), 3.0), -(13.0 * cos(h) - 5.0 * cos(2.0 * h) - 2.0 * cos(3.0 * h) - cos(4.0 * h))) / 15.0;
+  heart = vec2(heart.x * cos(u_face) + heart.y * sin(u_face), -heart.x * sin(u_face) + heart.y * cos(u_face));
+  vec2 at = mix(round_, heart, u_ringed.w) * rad;
+  return vec3(at.x, u_ringed.z + sample_ * u_ringed.y, at.y);
 }
 void main() {
   v_light = u_tone;
   gl_Position = ribbon(point(a_seg), point(mod(a_seg + 1.0, 2.0 * N)), 3.0);
 }`;
-const BOXES = `${LINES}
-uniform mat4 u_box[${CUBES}];
-uniform vec4 u_tint[${CUBES}];  // rgb: its light, a: its lines' width
+// the piece in the middle: lines the page works out each frame (static/figures.js), each with round ends
+const STROKE = `#version 300 es
+precision highp float;
+uniform mat4 u_view;
+uniform vec2 u_res;
+uniform float u_px;
+in vec2 a_corner;
 in vec3 a_from, a_to;
-in float a_box;
+in vec4 a_light;             // rgb: its light, a: its width
+out vec2 v_at;
+out float v_long, v_near;
+out vec3 v_light;
 void main() {
-  int i = int(a_box);
-  v_light = u_tint[i].rgb;
-  gl_Position = ribbon((u_box[i] * vec4(a_from, 1.0)).xyz, (u_box[i] * vec4(a_to, 1.0)).xyz, u_tint[i].a);
+  vec4 A = u_view * vec4(a_from, 1.0), B = u_view * vec4(a_to, 1.0);
+  if (A.w < 0.05 || B.w < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec2 d = (B.xy / B.w - A.xy / A.w) * u_res * 0.5;
+  float len = length(d);
+  vec2 t = len > 1e-4 ? d / len : vec2(1.0, 0.0), n = vec2(-t.y, t.x);
+  vec4 P = mix(A, B, a_corner.x);
+  float w = a_light.a * u_px * clamp(7.0 / P.w, 0.5, 2.2), end = a_corner.x * 2.0 - 1.0;
+  P.xy += (t * end + n * a_corner.y) * w * 2.0 / u_res * P.w;
+  v_at = vec2(a_corner.x * len / w + end, a_corner.y);
+  v_long = len / w;
+  v_near = smoothstep(0.8, 3.2, P.w);
+  v_light = a_light.rgb;
+  gl_Position = P;
+}`;
+const STROKE_LIGHT = `#version 300 es
+precision mediump float;
+in vec2 v_at;
+in float v_long, v_near;
+in vec3 v_light;
+out vec4 o;
+void main() {
+  float d = length(vec2(max(max(-v_at.x, v_at.x - v_long), 0.0), v_at.y));
+  o = vec4(v_light * v_near * (smoothstep(0.42, 0.16, d) + 0.22 * exp(-d * d * 6.0)), 1.0);
 }`;
 const SPECK = `#version 300 es
 precision highp float;
 uniform mat4 u_view;
-uniform float u_time, u_high, u_spark, u_px;
+uniform float u_time, u_px;
+uniform vec4 u_drift;        // how far each has risen, how far swirled, how far out they are, how much they wobble
+uniform vec4 u_kind;         // their size, how much of a streak each is, of a bubble, their own light
+uniform vec3 u_lit;          // the highs, a spark, how much they glitter
 in vec4 a_seed;
 out float v_lit;
-void main() {  // each drifts up around the middle; highs light them, each glittering at its own pace
-  float turn = a_seed.x * 6.2831853 + u_time * (0.015 + 0.05 * a_seed.z), rad = 2.2 + 9.5 * a_seed.y;
-  float y = fract(a_seed.z + u_time * (0.008 + 0.02 * a_seed.w));
-  vec4 P = u_view * vec4(sin(turn) * rad, 0.3 + y * 5.5, cos(turn) * rad, 1.0);
+void main() {  // each drifts around the middle; highs light them, each glittering at its own pace
+  float turn = a_seed.x * 6.2831853 + u_drift.y * (0.4 + 1.2 * a_seed.z), rad = (2.2 + 9.5 * a_seed.y) * u_drift.z;
+  float y = fract(a_seed.z + u_drift.x * (0.4 + a_seed.w));
+  vec3 at = vec3(sin(turn) * rad, 0.3 + y * 5.5, cos(turn) * rad);
+  at.xz += u_drift.w * vec2(sin(u_time * (0.7 + a_seed.w) + a_seed.x * 40.0), cos(u_time * (0.6 + a_seed.z) + a_seed.y * 40.0));
+  vec4 P = u_view * vec4(at, 1.0);
   float glitter = pow(0.5 + 0.5 * sin(u_time * (2.0 + 7.0 * a_seed.w) + a_seed.x * 50.0), 6.0);
-  float flash = u_spark * step(0.72, fract(a_seed.w * 7.31 + a_seed.y * 3.7));
-  v_lit = (0.07 + u_high * (0.2 + 1.3 * glitter) + 1.1 * flash) * smoothstep(0.0, 0.12, y) * smoothstep(1.0, 0.75, y);
+  float flash = u_lit.y * step(0.72, fract(a_seed.w * 7.31 + a_seed.y * 3.7));
+  v_lit = (u_kind.w * (1.0 + (glitter - 0.3) * min(u_lit.z, 1.0)) + u_lit.x * u_lit.z * (0.2 + 1.3 * glitter) + 1.1 * flash) * smoothstep(0.0, 0.12, y) * smoothstep(1.0, 0.75, y);
   gl_Position = P;
-  gl_PointSize = u_px * (1.6 + 4.0 * v_lit) * clamp(7.0 / P.w, 0.5, 3.0);
+  gl_PointSize = u_px * u_kind.x * (1.6 + 4.0 * min(v_lit, 1.5)) * (1.0 + 5.0 * u_kind.y) * clamp(7.0 / P.w, 0.5, 3.0);
 }`;
 const SPECK_LIGHT = `#version 300 es
-precision mediump float;
+precision highp float;
 uniform vec3 u_tone;
+uniform vec4 u_kind;
 in float v_lit;
 out vec4 o;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
-  o = vec4(u_tone * v_lit * exp(-dot(p, p) * 4.5), 1.0);
+  p.x *= 1.0 + 5.0 * u_kind.y;
+  float far = dot(p, p), ring = exp(-pow(sqrt(far) - 0.62, 2.0) * 34.0);
+  o = vec4(u_tone * v_lit * mix(exp(-far * 4.5), ring, u_kind.z), 1.0);
 }`;
 const WATER = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
 const WATER_LIGHT = `#version 300 es
 precision highp float;
 uniform vec2 u_res, u_middle;
-uniform vec3 u_tone;
+uniform vec3 u_tone, u_below, u_above;
 uniform float u_glow, u_time;
 out vec4 o;
 float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void main() {  // deep water: darker below, a glow behind the cubes, the corners dimmed
+void main() {  // deep water: darker below, a glow behind the middle, the corners dimmed
   vec2 uv = gl_FragCoord.xy / u_res, p = (gl_FragCoord.xy - u_middle) / u_res.y;
-  vec3 c = mix(vec3(0.010, 0.017, 0.034), vec3(0.016, 0.034, 0.068), uv.y);
+  vec3 c = mix(u_below, u_above, uv.y);
   c += u_tone * u_glow * (exp(-dot(p, p) * 4.5) + 0.25 * exp(-dot(p, p) * 0.9));
   c *= 1.0 - 0.55 * dot(uv - 0.5, uv - 0.5);
   o = vec4(c + (grain(gl_FragCoord.xy + fract(u_time)) - 0.5) / 255.0, 1.0);  // (the grain hides the gradient's steps)
@@ -152,7 +228,7 @@ out vec4 o;
 void main() {  // four taps between texels: a mean of 4 x 4 of them, less what is too dim to glow
   vec2 uv = gl_FragCoord.xy / u_size, d = 1.0 / u_size * 0.25;
   vec3 c = texture(u_src, uv + d * vec2(-1.0, -1.0)).rgb + texture(u_src, uv + d * vec2(1.0, -1.0)).rgb + texture(u_src, uv + d * vec2(-1.0, 1.0)).rgb + texture(u_src, uv + d).rgb;
-  o = vec4(max(c * 0.25 - 0.16, 0.0), 1.0);
+  o = vec4(clamp(c * 0.25 - 0.16, 0.0, 2.5), 1.0);
 }`;
 const BLUR = `#version 300 es
 precision mediump float;
@@ -170,18 +246,16 @@ uniform sampler2D u_src, u_glow;
 uniform vec2 u_size;
 uniform float u_much;
 out vec4 o;
-void main() {
+void main() {  // light that adds up past full keeps its colour: only the brightest spots go white
   vec2 uv = gl_FragCoord.xy / u_size;
-  o = vec4(texture(u_src, uv).rgb + texture(u_glow, uv).rgb * u_much, 1.0);
+  vec3 c = texture(u_src, uv).rgb + texture(u_glow, uv).rgb * u_much;
+  float most = max(c.r, max(c.g, c.b)), kept = most > 0.55 ? 0.55 + 0.45 * (1.0 - exp(-(most - 0.55) * 2.0)) : most;
+  c *= kept / max(most, 1e-4);
+  o = vec4(c + (1.0 - c) * 0.5 * smoothstep(1.3, 5.0, most), 1.0);
 }`;
 
-const EDGES = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
-const corner = (i) => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1];
 const follow = (now, to, dt, rise, fall) => now + (to - now) * (1 - Math.exp(-dt / (to > now ? rise : fall)));
-const hex = (text, fallback) => {
-  const m = /^#([0-9a-f]{6})$/i.exec(text.trim());
-  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255) : fallback;
-};
+const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 
 // what the song is doing right now, from the engine's analysers: read once a frame into the same arrays
 function listener(ears) {
@@ -198,7 +272,7 @@ function listener(ears) {
   const mean = (a, b) => { let sum = 0, top = 0; for (let c = a; c < b; c++) { sum += raw[c]; top = Math.max(top, raw[c]); } return (0.5 * top + (0.5 * sum) / (b - a)) / ceiling; };
   const heard = {
     levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw,
-    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, lean: 0, kick: 0, spark: 0, beat: false,
+    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, beat: false, sparked: false,
   };
   // a band's level between its own recent quiet and loud: each band uses its whole range, whatever the mix
   const quiet = new Float32Array(11), most = new Float32Array(11).fill(0.4), fresh = new Float32Array(2 * WAVE);
@@ -210,6 +284,18 @@ function listener(ears) {
     return Math.min(x / 0.4, 1) * Math.min(Math.max((x - top + reach) / reach, 0), 1) ** 1.6;  // (and a band far below the loudest stays small)
   };
   let ceiling = 0.3, lowWas = 0, highWas = 0, lowFlux = 0, highFlux = 0, sinceKick = 1, sinceSpark = 1;
+  // for the beat's clock (static/feel.js): how much louder the lows just got, by amplitude. There a kick stands far
+  // above the bass around it, which it does not in decibels
+  const THUMP = [Math.max(1, Math.round(30 / hz)), Math.round(150 / hz) + 1];
+  let thumpWas = 0, thumpTop = 0.002;
+  const onset = (dt) => {
+    let power = 0;
+    for (let i = THUMP[0]; i < THUMP[1]; i++) power += 10 ** (dB[i] / 10);
+    const thump = Math.sqrt(power);
+    thumpTop = Math.max(thumpTop * Math.exp(-dt / 8), thump, 0.002);
+    heard.jump = Math.max(thump - thumpWas, 0) / thumpTop;
+    thumpWas = thump;
+  };
   const start = (side) => {  // a rising crossing of zero to draw from, so the wave stands still
     for (let i = 1; i < side.length - 3 * WAVE; i++) if (side[i - 1] < 0 && side[i] >= 0) return i;
     return 0;
@@ -240,13 +326,16 @@ function listener(ears) {
     heard.mid = follow(heard.mid, mid, dt, 0.05, 0.3);
     heard.high = follow(heard.high, high, dt, 0.01, 0.1);
     if (weight > 0.5) heard.bright = follow(heard.bright, centre / weight / COLS, dt, 0.4, 0.4);
+    heard.full = follow(heard.full, top > 0.05 ? weight / COLS : 0, dt, 0.6, 0.6);  // (how much of the spectrum is filled: a dense, harsh sound)
     // a beat: the lows jump well above what they just were (and above their usual jumps)
     const jump = Math.max(low - lowWas, 0), hiss = Math.max(high - highWas, 0);
     sinceKick += dt;
     sinceSpark += dt;
+    onset(dt);
     heard.beat = jump > 0.14 + 1.5 * lowFlux && sinceKick > 0.18;
+    heard.sparked = hiss > 0.14 + 1.5 * highFlux && sinceSpark > 0.08;
     if (heard.beat) { heard.kick = 1; sinceKick = 0; }
-    if (hiss > 0.14 + 1.5 * highFlux && sinceSpark > 0.08) { heard.spark = 1; sinceSpark = 0; }
+    if (heard.sparked) { heard.spark = 1; sinceSpark = 0; }
     lowFlux = follow(lowFlux, jump, dt, 1.2, 1.2);
     highFlux = follow(highFlux, hiss, dt, 1.2, 1.2);
     lowWas = follow(lowWas, low, dt, 0.1, 0.1);
@@ -293,31 +382,34 @@ const lookAt = (out, e, c) => {  // (up is +y)
 const multiply = (out, a, b) => {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) out[4 * c + r] = a[r] * b[4 * c] + a[4 + r] * b[4 * c + 1] + a[8 + r] * b[4 * c + 2] + a[12 + r] * b[4 * c + 3];
 };
-const place = (out, at, x, y, z, rx, ry, rz, size) => {  // a cube's matrix: turned (y, then x, then z), sized, put there
-  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
-  out.set([
-    size * (cy * cz + sy * sx * sz), size * cx * sz, size * (-sy * cz + cy * sx * sz), 0,
-    size * (-cy * sz + sy * sx * cz), size * cx * cz, size * (sy * sz + cy * sx * cz), 0,
-    size * sy * cx, size * -sx, size * cy * cx, 0, x, y, z, 1,
-  ], 16 * at);
-};
 
-export function create(canvas, ears) {
+// `ears`: the engine's analysers and its clock. `parts`: the modules beside this one (feel, figures), which the
+// page loads by their own addresses (templates/_player.html).
+export function create(canvas, ears, parts) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!gl) return null;
   const heard = listener(ears), calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const style = getComputedStyle(canvas), BLUE = hex(style.getPropertyValue("--accent"), [0.42, 0.66, 0.95]), TEAL = hex(style.getPropertyValue("--accent-2"), [0.25, 0.76, 0.79]);
-  const tone = (f, by = 1) => BLUE.map((v, i) => (v + (TEAL[i] - v) * f) * by);
-  const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), boxes = new Float32Array(16 * CUBES), tints = new Float32Array(4 * CUBES);
-  const ring = new Float32Array(2 * (COLS + 1));
-  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16;
-  let orbit = 0, around = 0.6, knock = 0, speed = 0, close = 0;
-  const turn = [0.4, 0, 0.2], inner = [0, 0.7, 0], eye = [0, 0, 0], AIM = [0, 1.05, 0], shade = [0, 0, 0];
-  const light = (box, f, by, white, width) => {  // a cube's light: blue (f 0) to teal (1), `by` bright, whitened, its lines' width
-    for (let i = 0; i < 3; i++) tints[4 * box + i] = (BLUE[i] + (TEAL[i] - BLUE[i]) * f) * by + white;
-    tints[4 * box + 3] = width;
+  const feel = parts.feel.create(heard, getComputedStyle(canvas)), now = feel.now, figures = parts.figures.create();
+  const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(2 * (COLS + 1));
+  const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
+  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
+  let around = 0.6, speed = 0, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
+  // the pen the figures draw with: lines from point to point in the song's colours
+  const pen = {
+    fade: 1, shake: 0,
+    ink(colour, by = 1, width = 3) { ink[0] = colour[0] * by; ink[1] = colour[1] * by; ink[2] = colour[2] * by; ink[3] = width; return pen; },
+    line(ax, ay, az, bx, by, bz) {
+      if (strokes >= STROKES || pen.fade <= 0.004) return;
+      const j = pen.shake, o = 10 * strokes++;
+      lines[o] = ax + j * (Math.random() - 0.5); lines[o + 1] = ay + j * (Math.random() - 0.5); lines[o + 2] = az;
+      lines[o + 3] = bx + j * (Math.random() - 0.5); lines[o + 4] = by + j * (Math.random() - 0.5); lines[o + 5] = bz;
+      lines[o + 6] = ink[0] * pen.fade; lines[o + 7] = ink[1] * pen.fade; lines[o + 8] = ink[2] * pen.fade; lines[o + 9] = ink[3];
+    },
+    at(x, y, z) { pen.x = x; pen.y = y; pen.z = z; return pen; },
+    to(x, y, z) { pen.line(pen.x, pen.y, pen.z, x, y, z); pen.x = x; pen.y = y; pen.z = z; return pen; },
+    x: 0, y: 0, z: 0,
   };
-  const mixed = (f, by, white) => { for (let i = 0; i < 3; i++) shade[i] = (BLUE[i] + (TEAL[i] - BLUE[i]) * f) * by + white; return shade; };
 
   const build = () => {
     const program = (vertex, light) => {
@@ -335,9 +427,9 @@ export function create(canvas, ears) {
       for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); at[name] = gl.getUniformLocation(p, name); }
       return { p, at };
     };
-    const buffer = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+    const buffer = (data, usage = gl.STATIC_DRAW) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage); return b; };
     const strip = buffer(new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]));
-    const shape = (prog, fields, data, each) => {  // a vertex array: the strip's corners, and `data` once per segment
+    const shape = (prog, fields, data, each, usage) => {  // a vertex array: the strip's corners, and `data` once per segment
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
       const feed = (name, size, stride, offset, divisor) => {
@@ -348,7 +440,7 @@ export function create(canvas, ears) {
         gl.vertexAttribDivisor(loc, divisor);
       };
       if (each) { gl.bindBuffer(gl.ARRAY_BUFFER, strip); feed("a_corner", 2, 0, 0, 0); }
-      buffer(data);
+      vao.data = buffer(data, usage);
       const stride = 4 * fields.reduce((sum, [, size]) => sum + size, 0);
       let offset = 0;
       for (const [name, size] of fields) { feed(name, size, stride, offset, each); offset += 4 * size; }
@@ -363,18 +455,18 @@ export function create(canvas, ears) {
       for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
       return t;
     };
-    const rings = program(RINGS, LINE_LIGHT), waves = program(WAVES, LINE_LIGHT), cubes = program(BOXES, LINE_LIGHT);
+    wide = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");  // (sheets that hold light past full)
+    const rings = program(RINGS, LINE_LIGHT), waves = program(WAVES, LINE_LIGHT), stroke = program(STROKE, STROKE_LIGHT);
     const specks = program(SPECK, SPECK_LIGHT), water = program(WATER, WATER_LIGHT);
     const sheet = () => ({ texture: gl.createTexture(), buffer: gl.createFramebuffer(), w: 0, h: 0 });
     const places = new Float32Array(2 * ROWS * SEGS), segments = Float32Array.from({ length: 2 * WAVE }, (_, i) => i);
     for (let r = 0; r < ROWS; r++) for (let s = 0; s < SEGS; s++) places.set([s, r], 2 * (r * SEGS + s));
-    const edges = new Float32Array(7 * 12 * CUBES), seeds = Float32Array.from({ length: 4 * SPECKS }, Math.random);
-    for (let b = 0; b < CUBES; b++) EDGES.forEach(([i, j], e) => edges.set([...corner(i), ...corner(j), b], 7 * (12 * b + e)));
+    const seeds = Float32Array.from({ length: 4 * SPECKS }, Math.random);
     draws = {
-      rings, waves, cubes, specks, water, shrink: program(WATER, SHRINK), blur: program(WATER, BLUR), show: program(WATER, SHOW),
+      rings, waves, stroke, specks, water, shrink: program(WATER, SHRINK), blur: program(WATER, BLUR), show: program(WATER, SHOW),
       whole: sheet(), small: sheet(), other: sheet(),
       ringShape: shape(rings, [["a_place", 2]], places, 1), waveShape: shape(waves, [["a_seg", 1]], segments, 1),
-      cubeShape: shape(cubes, [["a_from", 3], ["a_to", 3], ["a_box", 1]], edges, 1), speckShape: shape(specks, [["a_seed", 4]], seeds, 0),
+      strokeShape: shape(stroke, [["a_from", 3], ["a_to", 3], ["a_light", 4]], lines, 1, gl.DYNAMIC_DRAW), speckShape: shape(specks, [["a_seed", 4]], seeds, 0),
       history: texture(COLS + 1, ROWS, 0), wave: texture(WAVE, 1, 1),
     };
     gl.disable(gl.DEPTH_TEST);
@@ -391,7 +483,8 @@ export function create(canvas, ears) {
       Object.assign(sheet, { w: width, h: height });
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, sheet.texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      if (wide) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
       gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.buffer);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet.texture, 0);
@@ -422,19 +515,44 @@ export function create(canvas, ears) {
     else if (quick > 600 && scale < 1 && !hold) { scale = Math.min(1, scale / QUALITY.step); quick = 0; }
   };
 
-  const draw = (now) => {
+  // what the picture should be right now: the look's own values, moved by the song's feel
+  const scene = (dt) => {
+    const t = now.traits, wants = forced || now.look;
+    if (wants !== look) { shown = follow(shown, 0, dt, 0.25, 0.25); if (shown < 0.02) { look = wants; figures.reset(look); } }  // (the old piece goes, then the new one comes)
+    else shown = follow(shown, 1, dt, 0.5, 0.5);
+    Object.assign(aim, BASE, LOOKS[look], WEATHER[now.weather]);
+    const hush = now.hush, lift = 1 - 0.45 * hush;
+    aim.rate *= (0.78 + 0.5 * t.energy) * lift;
+    aim.gain *= (0.85 + 0.35 * t.energy) * (1 + 0.3 * now.drop);
+    aim.sharp = clamp(aim.sharp + 0.7 * t.aggressive - 0.3 * t.relaxed);
+    aim.poly = clamp(aim.poly + 0.5 * Math.max(t.hard - 0.5, 0));
+    aim.twist += 0.5 * t.trip;
+    aim.bowl += 0.3 * now.tension + 0.12 * t.energy - 0.06;
+    aim.spread *= 1 - 0.22 * now.tension;
+    aim.camFar += 0.9 * hush - 1.3 * now.tension + 0.9 * now.drop;
+    aim.camH += 0.5 * hush - 0.6 * now.tension;
+    aim.camSpeed *= 0.7 + 0.9 * t.energy;
+    if (!now.weather) { aim.rise *= (0.5 + 1.4 * t.energy) * lift; aim.wobble += 0.25 * t.relaxed; aim.lit += 0.1 * hush; }
+    for (const key in set) set[key] = key === "sides" || key === "steps" ? aim[key] : follow(set[key], aim[key], dt, 1.4, 1.4);
+  };
+
+  const draw = (at) => {
     frame = requestAnimationFrame(draw);
-    const ms = last ? now - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
-    last = now;
+    const ms = last ? at - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
+    last = at;
     time += dt;
     pace(ms);
     fit();
     heard.listen(dt);
-    const { low, mid, high, loud, kick, spark, bands } = heard, W = canvas.width, H = canvas.height, aspect = W / H;
+    const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
+    feel.step(dt, clock);
+    scene(dt);
+    const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
+    const beat = now.beat.hit && now.beat.lock > 0.5 ? !now.hush || heard.kick > 0.5 : heard.beat;
 
-    // the floor's newest ring, ROW_S apart: the levels, and whether a beat fell into it
-    ping = Math.max(ping, heard.beat ? 1 : 0);
-    scroll += dt / ROW_S;
+    // the floor's newest ring: the levels, and whether a beat fell into it
+    ping = Math.max(ping, heard.beat || now.dropped ? 1 : 0);
+    scroll += dt * set.rate;
     gl.activeTexture(gl.TEXTURE0);
     while (scroll >= 1) {
       scroll -= 1;
@@ -449,32 +567,36 @@ export function create(canvas, ears) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RG, gl.FLOAT, heard.wave);
 
     // the view: circling slowly (faster with the mids), nearer when it is loud, further back on a tall screen
-    speed = follow(speed, 0.04 + 0.11 * mid, dt, 0.6, 0.6);
+    speed = follow(speed, set.camSpeed * (1 + 2.6 * mid), dt, 0.6, 0.6);
     around += dt * speed * still;
     close = follow(close, loud, dt, 0.8, 1.6);
-    const tall = 1 + 0.6 * Math.max(1 / aspect - 1, 0), far = (9.6 - 1.1 * close) * tall;
-    eye[0] = Math.sin(around) * far; eye[1] = (4.1 + 0.3 * Math.sin(time * 0.13)) * tall; eye[2] = Math.cos(around) * far;
+    const tall = 1 + 0.6 * Math.max(1 / aspect - 1, 0), far = (set.camFar - 1.1 * close) * tall;
+    eye[0] = Math.sin(around) * far; eye[1] = (set.camH + 0.3 * Math.sin(time * 0.13)) * tall; eye[2] = Math.cos(around) * far;
+    AIM[1] = set.aimY;
     perspective(proj, 0.8, aspect, 0.1, 80);
     lookAt(cam, eye, AIM);
     multiply(view, proj, cam);
-    const middle = (0.5 + (0.5 * (view[5] * CUBE_Y + view[13])) / (view[7] * CUBE_Y + view[15])) * H;  // (the cubes' height on the screen)
+    const middle = (0.5 + (0.5 * (view[5] * set.aimY + view[13])) / (view[7] * set.aimY + view[15])) * H;  // (the middle's height on the screen)
 
-    // the cubes: the big one swells with the lows and takes each beat's knock, the inner one and the eight
-    // around turn and light up with their bands
-    knock = Math.max(knock * Math.exp(-dt / 0.16), heard.beat ? 1 : 0);
-    const spin = (0.16 + 1.5 * mid) * dt * still, whirl = (0.3 + 2.8 * high) * dt * still;
-    turn[0] += spin * 0.7; turn[1] += spin + 0.4 * low * dt * still; turn[2] += spin * 0.3;
-    inner[0] -= whirl * 0.8; inner[1] -= whirl * 1.1; inner[2] -= whirl * 0.5;
-    orbit += dt * (0.08 + 0.22 * loud) * still;
-    place(boxes, 0, 0, CUBE_Y, 0, turn[0], turn[1], turn[2], 0.5 * (1 + 0.34 * low + 0.2 * knock * still));
-    place(boxes, 1, 0, CUBE_Y, 0, inner[0], inner[1], inner[2], 0.23 * (1 + 0.5 * high + 0.12 * low));
-    light(0, 0.8, 0.3 + 0.7 * low + 0.6 * knock, 0.3 * knock, 3.4 + 1.2 * knock);
-    light(1, 0.05, 0.25 + 1.4 * high, 0.15 * high, 2.8);
-    for (let b = 0; b < 8; b++) {
-      const a = orbit + (b * Math.PI) / 4, level = bands[b], size = 0.055 + 0.15 * level;
-      place(boxes, 2 + b, Math.sin(a) * 3.1, CUBE_Y + Math.cos(a) * 0.4 + 0.35 * level, Math.cos(a) * 3.1, time * (0.3 + 0.05 * b) + 2 * level, a + time * 0.2, b, size);
-      light(2 + b, b / 7, 0.16 + 1.2 * level, 0, 2.6);
-    }
+    // the specks: how far they have drifted, drawn in to the middle before a drop and thrown out by it
+    risen += dt * set.rise * still;
+    swirled += dt * set.swirl * (1 + 2 * mid) * still;
+    pull = follow(pull, 1 - 0.35 * now.tension + 0.5 * now.drop, dt, 0.12, 0.7);
+    // a sonar's sweep: once around as a song begins, and searching while nothing sounds
+    silent = !clock.paused && loud < 0.01 ? silent + dt : 0;
+    if (now.fresh) { sweep = 1; swept = around + Math.PI; }
+    const searching = silent > 2.5 || now.eggs.echo;
+    if (sweep > 0 || searching) swept += dt * 2.6 * still;
+    sweep = Math.max(sweep - dt / 2.4, 0);
+
+    // the piece in the middle
+    strokes = 0;
+    pen.fade = shown;
+    pen.shake = now.eggs.sketch ? 0.035 : 0;
+    const told = { dt: dt * still, time, heard, now, clock, beat, look, view: { eye, around, rx: cam[0], rz: cam[8], ux: cam[1], uy: cam[5], uz: cam[9] }, still, set };
+    figures.draw(look, pen, told);
+    pen.fade = 1;
+    figures.guests(pen, told);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer);
     gl.viewport(0, 0, W, H);
@@ -486,11 +608,14 @@ export function create(canvas, ears) {
       if (prog.at.u_px) gl.uniform1f(prog.at.u_px, W / Math.max(canvas.clientWidth, 1));
       return prog.at;
     };
+    const lean = clamp((heard.bright - 0.25) * 2.2), toned = (f, by, white) => tones.a.map((v, i) => (v + (tones.b[i] - v) * f) * by + white * tones.hot[i]);
     gl.disable(gl.BLEND);
     let u = use(draws.water, null);
     gl.uniform2f(u.u_middle, W / 2, middle);
-    gl.uniform3fv(u.u_tone, mixed(Math.min(Math.max((heard.bright - 0.25) * 2.2, 0), 1), 1, 0));
-    gl.uniform1f(u.u_glow, 0.03 + 0.09 * close + 0.07 * low);
+    gl.uniform3fv(u.u_tone, toned(lean, 1, 0));
+    gl.uniform3fv(u.u_below, tones.below);
+    gl.uniform3fv(u.u_above, tones.above);
+    gl.uniform1f(u.u_glow, 0.03 + 0.09 * close + 0.07 * low + 0.1 * now.drop);
     gl.uniform1f(u.u_time, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
@@ -498,26 +623,34 @@ export function create(canvas, ears) {
     gl.uniform1i(u.u_history, 0);
     gl.uniform1f(u.u_head, head);
     gl.uniform1f(u.u_scroll, scroll);
-    gl.uniform1f(u.u_bright, Math.min(Math.max((heard.bright - 0.3) * 2.5, 0), 0.6));
-    gl.uniform3fv(u.u_blue, BLUE);
-    gl.uniform3fv(u.u_teal, TEAL);
+    gl.uniform1f(u.u_bright, clamp((heard.bright - 0.3) * 2.5, 0, 0.6));
+    gl.uniform4f(u.u_form, set.sides, set.poly, set.twist * still, set.bowl);
+    gl.uniform4f(u.u_ring, set.spread, set.gain, set.steps, set.sharp);
+    gl.uniform1f(u.u_much, set.ringLit);
+    gl.uniform3f(u.u_sweep, swept, Math.max(sweep, searching ? 0.35 : 0), 7);
+    gl.uniform3fv(u.u_a, tones.a);
+    gl.uniform3fv(u.u_b, tones.b);
+    gl.uniform3fv(u.u_hot, tones.hot);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, ROWS * SEGS);
     u = use(draws.specks, draws.speckShape);
     gl.uniform1f(u.u_time, time * still);
-    gl.uniform1f(u.u_high, high);
-    gl.uniform1f(u.u_spark, spark * still);
-    gl.uniform3fv(u.u_tone, mixed(0.6, 0.9, 0.1));
+    gl.uniform4f(u.u_drift, risen, swirled, pull, set.wobble);
+    gl.uniform4f(u.u_kind, set.size, set.streak, set.hollow, set.lit);
+    gl.uniform3f(u.u_lit, high, spark * still, set.glitter);
+    gl.uniform3fv(u.u_tone, now.weather === "embers" || now.weather === "storm" ? tones.warm : toned(0.6, 0.9, 0.1));
     gl.drawArrays(gl.POINTS, 0, SPECKS);
     u = use(draws.waves, draws.waveShape);
     gl.uniform1i(u.u_wave, 1);
-    gl.uniform1f(u.u_radius, 1.5 + 0.14 * close);
-    gl.uniform1f(u.u_swing, 0.5 * (0.2 + 0.8 * Math.min(heard.peak * 1.6, 1)));
-    gl.uniform3fv(u.u_tone, mixed(0.9, 0.25 + 0.6 * heard.peak, 0.3 * heard.peak));
+    gl.uniform4f(u.u_ringed, set.waveR + 0.14 * close, set.waveSwing * (0.2 + 0.8 * Math.min(heard.peak * 1.6, 1)), set.waveY, now.eggs.heart ? 0.85 * (0.6 + 0.4 * heard.kick) : 0);
+    gl.uniform1f(u.u_face, around);
+    gl.uniform3fv(u.u_tone, toned(0.9, (0.25 + 0.6 * heard.peak) * set.waveLit, 0.3 * heard.peak * set.waveLit));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 2 * WAVE);
-    u = use(draws.cubes, draws.cubeShape);
-    gl.uniformMatrix4fv(u.u_box, false, boxes);
-    gl.uniform4fv(u.u_tint, tints);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 12 * CUBES);
+    if (strokes) {
+      u = use(draws.stroke, draws.strokeShape);
+      gl.bindBuffer(gl.ARRAY_BUFFER, draws.strokeShape.data);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, 10 * strokes);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, strokes);
+    }
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
     pass(draws.shrink, draws.small, draws.whole);
@@ -544,6 +677,10 @@ export function create(canvas, ears) {
   canvas.addEventListener("webglcontextrestored", start);
   return {
     start, stop,
-    stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard }),
+    song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
+    looks: () => ["", ...Object.keys(LOOKS)],
+    force: (name) => { forced = name in LOOKS ? name : ""; return forced; },  // one piece whatever the song ("": the song's own)
+    poke: (what) => figures.poke(what),                     // a click on the picture, a word typed
+    stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
   };
 }

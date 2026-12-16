@@ -1,8 +1,10 @@
 """The player: the library's songs in the browser. A list's songs in its order, or one song, as a queue for
-static/player.js (it builds the addresses), with each song's file (Range requests seek in it) and its embedded picture."""
+static/player.js (it builds the addresses), with each song's file (Range requests seek in it), its embedded picture
+and, where an audio model has heard the song, what it heard (the feel file)."""
 
 import sqlite3
 import zlib
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,6 +20,7 @@ MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opu
 PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
+FEEL = "feel.db"  # in the data folder, optional: a table `feel` (key, data), a song's values as JSON
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -72,3 +75,20 @@ def cover(request: Request, con: DB, song: str) -> Response:
         raise HTTPException(404, "No picture in the file.")
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
     return Response(data, media_type=kind, headers=KEPT)
+
+
+@router.get("/player/feel")
+def feel(request: Request, con: DB, song: str) -> Response:
+    """What an audio model heard in the song, for the visualizer (static/feel.js reads it): its genre, tempo and
+    beats, its moods second by second and where it changes. An analysis outside Echolot writes the file. Without
+    it, or without the song in it, the answer is {} and the visualizer works the feel out from the sound."""
+    _file(request, con, song)
+    path, data = request.app.state.settings.data_dir / FEEL, None
+    if path.is_file():
+        try:
+            with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as store:
+                row = store.execute("SELECT data FROM feel WHERE key = ?", (song,)).fetchone()
+                data = row[0] if row else None
+        except sqlite3.Error:
+            data = None
+    return Response(data or "{}", media_type="application/json", headers={"Cache-Control": "private, max-age=600"})
