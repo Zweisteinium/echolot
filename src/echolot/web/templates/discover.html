@@ -135,6 +135,12 @@
       audio.pause();  // (a failed load leaves it "playing")
       render();
     });
+    document.addEventListener("keydown", (e) => {  // space: the preview plays or pauses, while the library's player has no song
+      if (e.key !== " " || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !now || window.EcholotPlayer?.state().song) return;
+      if (e.target.closest?.("input, textarea, select, button, a, summary, [contenteditable]")) return;
+      e.preventDefault();
+      toggle();
+    });
     document.addEventListener("echolot:playing", () => sc?.pause());  // the library's player starts: SoundCloud gives way
     document.addEventListener("htmx:afterSettle", render); // new results keep the playing mark
   })();
