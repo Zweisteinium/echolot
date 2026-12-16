@@ -20,7 +20,7 @@ from echolot.config import Settings
 from echolot.jobs import genres as job
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
-from echolot.library import sense
+from echolot.library import genres, sense
 from echolot.services import sense as container
 from echolot.services import spotify
 from echolot.settings import options
@@ -371,6 +371,32 @@ def test_another_setting_judges_again_without_listening_again(
     switch(settings, mode="off", bpm=True)
     job.run(start(settings))
     assert judged(settings)["spotify:s1"][0] is None and judged(settings)["spotify:s1"][1] is not None
+
+
+def test_the_full_mode_judges_a_song_once_all_it_asks_for_is_heard(settings: Settings) -> None:
+    class Pipeline:
+        version = "test"
+
+        def decide(self, song: Any, others: Any) -> genres.Decision:
+            return genres.Decision("Trance" if song.heard.maest is not None else "Guess", "audio")
+
+        def bands(self, genre: str | None) -> list[tuple[float, float]]:
+            return []
+
+    full, mdl = options.Genres(mode="full"), Pipeline()
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        sense.set_labels(side, NAMES)
+        keep(side, FIRST, answer())  # (heard in the standard mode: no MAEST yet)
+        assert sense.judge(con, side, options.Genres(mode="standard"), None) == 1
+        assert sense.judge(con, side, full, mdl) == 0  # type: ignore[arg-type]
+        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == ("Trance", "standard::")
+        sense.store(side, sense.Waiting(FIRST, True, False, fresh=False), answer(maest=True), (None, False))
+        assert sense.judge(con, side, full, mdl) == 0  # type: ignore[arg-type]
+        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == ("Trance", "full:test:")
+        keep(side, SECOND, answer())
+        sense.fail(side, SECOND, "The worker stopped on this file.")  # (MAEST will not come: judged as it is)
+        sense.judge(con, side, full, mdl)  # type: ignore[arg-type]
+        assert con.execute("SELECT genre FROM song_genres WHERE key = 'spotify:s2'").fetchone()[0] == "Guess"
 
 
 def test_the_full_mode_waits_for_its_model(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:

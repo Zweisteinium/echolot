@@ -325,6 +325,8 @@ def judge(
                 with con:
                     con.execute("DELETE FROM song_genres WHERE key = ?", (r["key"],))
             continue
+        if full and h["maest"] is None and not h["error"]:  # (the job asks for MAEST: judged when it is there)
+            continue
         said = genres.Decision(None, "-")
         if full:
             said = mdl.decide(_song(r, heard), others)
