@@ -1,8 +1,8 @@
 # Sockseek (github.com/fiso64/sockseek) from a tested commit, with run.sh, which restarts the daemon when
 # Echolot writes a new login. CI publishes it as lordlayer/echolot-sockseek:<TAG> and never replaces a
 # published tag, so a change here or in run.sh needs a new TAG.
-ARG SOCKSEEK_COMMIT=baaf223f6a95545640558531ca1ef835b5918374
-ARG TAG=baaf223-1
+ARG SOCKSEEK_COMMIT=febfba1fe6125a768c99dd883e477863cee07fbf
+ARG TAG=febfba1-2
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 ARG SOCKSEEK_COMMIT
@@ -14,7 +14,7 @@ RUN git init -q && git fetch -q --depth 1 https://github.com/fiso64/sockseek.git
 RUN rid=linux-musl-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
     && dotnet restore Sockseek.HelpGenerator/Sockseek.HelpGenerator.csproj \
     && dotnet publish Sockseek.Cli/Sockseek.Cli.csproj -c Release -r "$rid" -p:PublishSingleFile=true \
-       -p:PublishTrimmed=false -p:OpenApiGenerateDocuments=false --self-contained=true -o /out \
+       -p:PublishTrimmed=true -p:OpenApiGenerateDocuments=false --self-contained=true -o /out \
     && rm -f /out/*.pdb
 
 FROM alpine:3.22
