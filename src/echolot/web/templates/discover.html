@@ -59,7 +59,7 @@
           $(".player-sc").append(scFrame);
           sc = SC.Widget(scFrame);
           const E = SC.Widget.Events;
-          sc.bind(E.PLAY, () => { scState.playing = true; sc.getDuration((d) => { scState.of = d / 1000; render(); }); });
+          sc.bind(E.PLAY, () => { scState.playing = true; window.EcholotPlayer?.pause(); sc.getDuration((d) => { scState.of = d / 1000; render(); }); });
           sc.bind(E.PAUSE, () => { scState.playing = false; render(); });
           sc.bind(E.FINISH, () => { scState.playing = false; render(); });
           sc.bind(E.PLAY_PROGRESS, (e) => { scState.at = e.currentPosition / 1000; render(); });
@@ -71,8 +71,15 @@
       const js = document.createElement("script");
       js.src = "https://w.soundcloud.com/player/api.js";
       js.onload = load;
+      js.onerror = () => { js.remove(); window.toast?.("SoundCloud’s player did not load. Try it again later.", "error"); };
       document.head.append(js);
     }
+    const level = () => {  // the volume the library's player uses, remembered in this browser (static/player.js)
+      try {
+        const saved = JSON.parse(localStorage.getItem("echolot:volume") || "null");
+        if (saved) { audio.volume = Math.min(Math.max(Number(saved.level) || 0, 0), 1); audio.muted = !!saved.muted; }
+      } catch (e) {}
+    };
 
     function start(b) {
       audio.pause();
@@ -89,21 +96,30 @@
       $(".player-source").href = now.page;
       $(".player-source").title = now.kind === "soundcloud" ? "On SoundCloud" : `Preview from ${now.source === "apple" ? "Apple Music" : "Deezer"}`;
       if (now.kind === "soundcloud") { window.EcholotPlayer?.pause(); soundcloud(now.src); }  // (the library's player gives way)
-      else { audio.src = now.src; audio.play(); }
+      else { level(); audio.src = now.src; audio.play().catch(() => {}); }  // (a preview that cannot play says so: "error" below)
       render();
     }
 
     function toggle() {
       if (!now) return;
       if (now.kind === "soundcloud") sc?.toggle();
-      else if (audio.paused) audio.play(); else audio.pause();
+      else if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+    }
+    function stop() {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      sc?.pause();
+      now = null;
+      bar.hidden = true;
+      render();
     }
 
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".discover-play");
       if (b) return b.dataset.src === now?.src ? toggle() : start(b);
       if (e.target.closest(".player-toggle")) return toggle();
-      if (e.target.closest(".player-close")) { audio.pause(); sc?.pause(); now = null; bar.hidden = true; return render(); }
+      if (e.target.closest(".player-close")) return stop();
       const seek = e.target.closest(".player-bar");
       if (seek && now) {
         const box = seek.getBoundingClientRect(), share = (e.clientX - box.left) / box.width, [, of] = position();
@@ -111,6 +127,15 @@
       }
     });
     for (const ev of ["play", "pause", "ended", "timeupdate", "loadedmetadata"]) audio.addEventListener(ev, render);
+    audio.addEventListener("error", () => {  // Deezer's addresses expire: once, a fresh one (web/discover.fresh_preview)
+      if (!audio.getAttribute("src") || !now || now.kind === "soundcloud") return;
+      const track = now.source === "deezer" && !now.fresh && /\/track\/(\d+)/.exec(now.page || "");
+      if (track) { now.fresh = true; audio.src = `/discover/preview?track=${track[1]}`; return audio.play().catch(() => {}); }
+      window.toast?.("This preview did not play. Try it again later.", "error");
+      audio.pause();  // (a failed load leaves it "playing")
+      render();
+    });
+    document.addEventListener("echolot:playing", () => sc?.pause());  // the library's player starts: SoundCloud gives way
     document.addEventListener("htmx:afterSettle", render); // new results keep the playing mark
   })();
 </script>
