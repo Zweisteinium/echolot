@@ -395,6 +395,14 @@ export function create(canvas, ears, parts) {
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
+  // a colour between the song's two, brighter and whiter: into one of a few arrays in turn (a frame uses three)
+  const shades = Array.from({ length: 4 }, () => new Float32Array(3));
+  let shade = 0;
+  const tone = (tones, f, by, white) => {
+    const out = shades[(shade = (shade + 1) % shades.length)];
+    for (let i = 0; i < 3; i++) out[i] = (tones.a[i] + (tones.b[i] - tones.a[i]) * f) * by + white * tones.hot[i];
+    return out;
+  };
   // the pen the figures draw with: lines from point to point in the song's colours
   const pen = {
     fade: 1, shake: 0,
@@ -608,7 +616,7 @@ export function create(canvas, ears, parts) {
       if (prog.at.u_px) gl.uniform1f(prog.at.u_px, W / Math.max(canvas.clientWidth, 1));
       return prog.at;
     };
-    const lean = clamp((heard.bright - 0.25) * 2.2), toned = (f, by, white) => tones.a.map((v, i) => (v + (tones.b[i] - v) * f) * by + white * tones.hot[i]);
+    const lean = clamp((heard.bright - 0.25) * 2.2), toned = (f, by, white) => tone(tones, f, by, white);
     gl.disable(gl.BLEND);
     let u = use(draws.water, null);
     gl.uniform2f(u.u_middle, W / 2, middle);
@@ -666,15 +674,17 @@ export function create(canvas, ears, parts) {
     pass(draws.show, null, draws.whole);
   };
 
+  let wanted = false;  // (the stage is open: a lost drawing comes back by itself, but only then)
   const start = () => {
-    if (frame) return;
+    wanted = true;
+    if (frame || gl.isContextLost()) return;
     try { if (!draws) build(); } catch (e) { console.error(e); draws = null; return; }
     last = 0;
     frame = requestAnimationFrame(draw);
   };
-  const stop = () => { cancelAnimationFrame(frame); frame = 0; };
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); stop(); draws = null; });
-  canvas.addEventListener("webglcontextrestored", start);
+  const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; });
+  canvas.addEventListener("webglcontextrestored", () => { if (wanted) start(); });
   return {
     start, stop,
     song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
