@@ -109,8 +109,22 @@ def _ids(track: dict[str, Any]) -> set[str]:
 
 def _artist(a: dict[str, Any]) -> dict[str, Any]:
     out = {"id": a["id"], "name": a.get("name") or "", "followers": (a.get("followers") or {}).get("total")}
-    out |= {"genres": list(a.get("genres") or []), "popularity": a.get("popularity")}
+    out |= {
+        "genres": list(a.get("genres") or []),
+        "popularity": a.get("popularity"),
+        "picture": picture(a.get("images")),
+    }
     return out | {"url": (a.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/artist/{a['id']}"}
+
+
+PICTURE = 300  # px: an artist's picture as shown, the smallest one this wide (Spotify has 640, 320 and 160 px)
+
+
+def picture(images: list[dict[str, Any]] | None) -> str | None:
+    """Of Spotify's images of an artist, the smallest at least PICTURE px wide, else the largest; None without."""
+    sized = sorted((i for i in images or [] if i.get("url")), key=lambda i: i.get("width") or 0)
+    wide = [i["url"] for i in sized if (i.get("width") or 0) >= PICTURE]
+    return wide[0] if wide else sized[-1]["url"] if sized else None
 
 
 class SpotifyError(RuntimeError):

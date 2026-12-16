@@ -114,3 +114,11 @@ def test_a_playlist_is_read_from_its_embed(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(spotify.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(page.encode()))
     with pytest.raises(spotify.SpotifyNotFound, match="deleted or made private"):
         spotify.embedded("47Tl")
+
+
+def test_an_artists_picture_is_the_smallest_wide_enough() -> None:
+    """Of Spotify's images of an artist, the smallest at least PICTURE px wide is shown, else the largest."""
+    images = [{"url": f"https://i.scdn.co/{w}", "width": w, "height": w} for w in (640, 160, 320)]
+    assert spotify.picture(images) == "https://i.scdn.co/320"
+    assert spotify.picture(images[1:2]) == "https://i.scdn.co/160" and spotify.picture([]) is None
+    assert spotify._artist({"id": "a", "images": images})["picture"] == "https://i.scdn.co/320"

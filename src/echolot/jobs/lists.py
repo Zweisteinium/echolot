@@ -494,11 +494,12 @@ def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
         complete = _read_releases(run, con, aid, name) and _read_appearances(run, con, aid, name)
     sp, looked = _artist_spotify(run, con, aid, name, full)  # (after their songs: which of them it vouches for)
     sc, read = _artist_uploads(run, con, aid, name, full)  # (after that: whose profile shares their songs)
+    picture = followed.settings(con, aid)["sp_picture"] or facts["picture"]  # (Deezer's may be a namesake's)
     if not full and sc == uploads and sp == checked and not read and not looked:
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
             sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
-            con.execute(sql, (now, s.title or name, facts["picture"], s.key))
+            con.execute(sql, (now, s.title or name, picture, s.key))
         return False
     chosen = _artist_songs(con, aid)
     with con:
@@ -511,7 +512,7 @@ def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
             _song(con, followed.song_key(x), service, artist=names[0], title=x["title"], url=url, **meta)
     snapshot = " ".join(filter(None, [str(facts["releases"]), today.isoformat() if full else day, sc, sp]))
     added = {followed.song_key(x): x["released"] for x in chosen}
-    _store(con, s, list(added), name, facts["picture"], snapshot if complete else None, added=added)
+    _store(con, s, list(added), name, picture, snapshot if complete else None, added=added)
     if any(x.get("service") == "soundcloud" for x in chosen):
         run.after.add("soundcloud")  # (an upload comes from SoundCloud itself)
     return True
@@ -600,7 +601,8 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
     """Their artist on Spotify, whose releases vouch for Deezer's (artists.checks): the one known, else looked for
     (_find_artist; again at a full read if none was found). Their releases there are read again when Spotify's
     count changed, at a full read or after FULL_READ (and their songs there Deezer's search missed looked for:
-    _read_named), and then the recordings no release vouches for are looked up (artists.to_look_up). Returns the
+    _read_named), and then the recordings no release vouches for are looked up (artists.to_look_up). Their
+    picture there is theirs here (sp_picture), asked again after FULL_READ. Returns the
     snapshot's part (sp:<artist>:<count>; sp: none found; '' without a Spotify app) and whether anything changed.
     When Spotify fails or rests, what was read stays."""
     cfg, today = followed.settings(con, aid), datetime.date.today()
@@ -616,17 +618,20 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
         if not cfg["sp_id"] and (cfg["sp_how"] in (None, "off") or full):
             found = _find_artist(con, sp, aid, name)
             facts = {"sp_id": found["id"], "sp_name": found["name"], "sp_how": "found"} if found else {"sp_how": "none"}
+            facts |= {"sp_picture": found["picture"] or ""} if found else {}
             with con:
                 followed.save_settings(con, aid, **(dict.fromkeys(followed.SPOTIFY) | facts))
             changed |= cfg["sp_id"] != (found and found["id"]) or cfg["sp_how"] != facts["sp_how"]
             cfg = followed.settings(con, aid)
         if not cfg["sp_id"]:
             return "sp", changed
-        if not cfg["sp_name"]:  # (followed by a link)
-            with con:
-                followed.save_settings(con, aid, sp_name=sp.artist(cfg["sp_id"])["name"])
-        count = sp.release_total(cfg["sp_id"])
         stale = not cfg["sp_read"] or today - datetime.date.fromisoformat(cfg["sp_read"]) >= FULL_READ
+        if not cfg["sp_name"] or cfg["sp_picture"] is None or stale:  # (a link's name, their picture as it is now)
+            about = sp.artist(cfg["sp_id"])
+            facts = {"sp_name": cfg["sp_name"] or about["name"], "sp_picture": about["picture"] or ""}
+            with con:
+                followed.save_settings(con, aid, **facts)
+        count = sp.release_total(cfg["sp_id"])
         if cfg["sp_releases"] is None or full or stale or count != cfg["sp_count"]:
             listed = json.dumps(sp.artist_releases(cfg["sp_id"]))
             changed |= listed != cfg["sp_releases"]

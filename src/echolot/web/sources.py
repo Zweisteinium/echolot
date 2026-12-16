@@ -330,8 +330,8 @@ def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) 
     """Name and cover of a list before its first read: Spotify's or Deezer's API, else oEmbed."""
     if service == artists.SERVICE:
         try:
-            facts = deezer.artist(deezer.artist_id(url) or "")
-            return facts["name"], facts["picture"]
+            facts = deezer.artist(aid := deezer.artist_id(url) or "")
+            return facts["name"], artists.pictures(con, [aid]).get(aid) or facts["picture"]
         except deezer.DeezerError:
             return url, None
     if service == "deezer":

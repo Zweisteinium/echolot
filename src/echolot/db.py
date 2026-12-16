@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 62
+VERSION = 63
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -214,7 +214,8 @@ CREATE TABLE artist_settings (      -- a followed artist's SoundCloud profile an
                                     -- (no artist of their name on Spotify shares them), off (no Spotify app)
     sp_releases TEXT,               -- JSON: their releases there, others' with them on too (spotify.artist_releases)
     sp_count INTEGER,               -- how many Spotify listed (a new count reads them again)
-    sp_read TEXT                    -- when they were read (YYYY-MM-DD)
+    sp_read TEXT,                   -- when they were read (YYYY-MM-DD)
+    sp_picture TEXT                 -- their picture there, shown for them ('' none; NULL not asked yet)
 );
 CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist's Spotify artist on a recording
     artist TEXT NOT NULL,           -- Deezer's artist id
@@ -806,6 +807,7 @@ MIGRATIONS = {
         "(SELECT 1 FROM artist_suggestions WHERE deezer_id = artist AND choice = 'follow')",
         "DELETE FROM artist_suggestions WHERE choice IS NULL",  # (matched to Deezer by name: by releases at the next read)
     ],
+    63: ["ALTER TABLE artist_settings ADD COLUMN sp_picture TEXT"],  # a followed artist's picture is Spotify's
 }
 
 

@@ -358,7 +358,8 @@ def settings(con: sqlite3.Connection, artist_id: str) -> dict[str, Any]:
 
 
 SETTINGS = ("name", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read")  # artist_settings' columns
-SPOTIFY = ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read")  # their artist on Spotify
+# their artist on Spotify
+SPOTIFY = ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read", "sp_picture")
 SETTINGS += SPOTIFY
 
 
@@ -369,6 +370,17 @@ def save_settings(con: sqlite3.Connection, artist_id: str, **changes: Any) -> No
         if column != "soundcloud" and column not in SETTINGS:
             raise ValueError(column)
         con.execute(f"UPDATE artist_settings SET {column} = ? WHERE artist = ?", (value, artist_id))
+
+
+def pictures(con: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]:
+    """Spotify's pictures of Deezer's artists (their ids), where Echolot knows them there: their artist on Spotify
+    if followed (artist_settings), else the one a user follows there (artist_suggestions). Deezer's picture of
+    an artist holding namesakes may be another's."""
+    wanted = json.dumps(list(ids))
+    offered = "SELECT deezer_id, picture, 0 FROM artist_suggestions WHERE deezer_id IN (SELECT value FROM json_each(?))"
+    checked = "SELECT artist, sp_picture, 1 FROM artist_settings WHERE artist IN (SELECT value FROM json_each(?))"
+    rows = con.execute(f"{offered} UNION ALL {checked} ORDER BY 3", (wanted, wanted)).fetchall()
+    return {r[0]: r[1] for r in rows if r[1]}  # (their artist's last: it wins)
 
 
 def name_of(con: sqlite3.Connection, artist_id: str) -> str:

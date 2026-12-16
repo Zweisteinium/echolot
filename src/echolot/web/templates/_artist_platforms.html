@@ -1,5 +1,7 @@
-{# the artist on each platform (web/artists.platforms): releases or uploads, followers, a link #}
+{# the artist on each platform (web/artists.platforms): releases or uploads, followers, a link; their picture on
+   Spotify in place of Deezer's (which may be a namesake's) #}
 {% from "_icons.html" import icon %}
+{% if spotify and spotify.picture %}<div class="artist-photo" id="artist-photo" hx-swap-oob="true"><img src="{{ spotify.picture }}" alt="" referrerpolicy="no-referrer"></div>{% endif %}
 <div class="platforms">
   <div class="platform">
     <h3>{{ icon('deezer', 16) }} Deezer</h3>

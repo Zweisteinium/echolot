@@ -555,6 +555,8 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     assert held_now == {"deezer:2": "skip", "deezer:4": "doubt", "deezer:5": "doubt"}
     assert sorted(asked) == ["SE20", "SE3", "SE4"] and sorted(api["asked"]) == ["20", "21"]
     assert takes.asks(con, 1, artists=True) == 2 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
+    cover = con.execute("SELECT cover_url FROM lists WHERE key = ?", (KEY,)).fetchone()[0]
+    assert cover == artists.settings(con, AID)["sp_picture"] == f"https://i.scdn.co/image/{SPOTIFY_ID}"
     page = client.get(f"/lists/{KEY}").text
     assert "These may be by another artist of the same name." in page and "True · 2013" in page
     assert "Early · 2008" in page
@@ -714,6 +716,7 @@ class AppSpotify:
             "genres": ["edm"],
             "popularity": 1,
             "url": url,
+            "picture": f"https://i.scdn.co/image/{artist_id}",
         }
 
     def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
@@ -759,6 +762,8 @@ def test_an_artists_page(
     assert 'name="mode" value="songs"' in page and 'id="artist-settings"' not in page
     assert client.get("/artists/x1").status_code == 404
     panel = client.get(f"/artists/{AID}/platforms").text
+    spotify_picture = f'id="artist-photo" hx-swap-oob="true"><img src="https://i.scdn.co/image/{SPOTIFY_ID}"'
+    assert spotify_picture in panel and "https://img/avicii" in page  # (Deezer's until Spotify's is known)
     assert "1 album · 2 singles" in panel and "On 3 releases of others" in panel and "needs a login" in panel
     assert "Open on Deezer" in panel and "Open on Apple Music" in panel and "On 2 releases of others" in panel
     assert f"https://open.spotify.com/artist/{SPOTIFY_ID}" in panel and "music.apple.com/us/artist/avicii/1" in panel
@@ -767,6 +772,7 @@ def test_an_artists_page(
     assert client.post("/sources/follow", data=data, headers=htmx).headers["HX-Redirect"] == f"/artists/{AID}"
     run_artists(settings)
     page = client.get(f"/artists/{AID}").text
+    assert f'id="artist-photo"><img src="https://i.scdn.co/image/{SPOTIFY_ID}"' in page
     assert "You follow them." in page and "3 songs from their releases" in page and "Remixes too" in page
     assert "1 waits for you" in page  # (First: on Early, which Spotify does not list for them)
     assert (

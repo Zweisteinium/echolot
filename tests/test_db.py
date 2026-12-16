@@ -24,9 +24,14 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V61 = "DROP TABLE artist_isrcs; ALTER TABLE artist_releases DROP COLUMN upc; " + "".join(
-    f"ALTER TABLE artist_settings DROP COLUMN {c}; "
-    for c in ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read")
+V62 = "ALTER TABLE artist_settings DROP COLUMN sp_picture; "  # schema 62
+V61 = (
+    V62
+    + "DROP TABLE artist_isrcs; ALTER TABLE artist_releases DROP COLUMN upc; "
+    + "".join(
+        f"ALTER TABLE artist_settings DROP COLUMN {c}; "
+        for c in ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read")
+    )
 )  # schema 61
 V60 = V61 + "DROP TABLE artist_songs; DROP TABLE artist_settings; "  # schema 60
 V59 = V60 + "DROP TABLE artist_releases; DROP TABLE artist_suggestions; "  # schema 59
@@ -284,7 +289,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V61} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V62} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -365,7 +370,7 @@ def test_followed_artists_get_their_artist_on_spotify(tmp_path: Path) -> None:
     con.execute(suggest, ("sp7", "MIXED FEELINGS", "7", "follow"))
     con.execute(suggest, ("sp8", "Odymel", "8", None))
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V61} PRAGMA user_version = 61;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -373,6 +378,21 @@ def test_followed_artists_get_their_artist_on_spotify(tmp_path: Path) -> None:
     assert {"artist", "isrc", "theirs", "checked"} == columns(con, "artist_isrcs")
     got = {r[0]: tuple(r[1:]) for r in con.execute("SELECT artist, sp_id, sp_name, sp_how FROM artist_settings")}
     assert got == {"7": ("sp7", "MIXED FEELINGS", "follow"), "8": (None, None, None)}
+    con.close()
+
+
+def test_followed_artists_get_their_picture_on_spotify(tmp_path: Path) -> None:
+    """Schema 63: a followed artist's picture is their artist's on Spotify, asked with the next run."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO artist_settings (artist, name, sp_id) VALUES ('7', 'Odymel', 'sp7')")
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert tuple(con.execute("SELECT sp_id, sp_picture FROM artist_settings").fetchone()) == ("sp7", None)
     con.close()
 
 

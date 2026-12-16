@@ -108,7 +108,8 @@ def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
     except (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError) as e:
         return {"q": q, "found": [], "found_error": str(e)}
     state = sources_page._state(con, uid)
-    found = [sources_page._card(discover._artist_card(a), state) for a in named]
+    pictures = artists.pictures(con, [a["id"] for a in named])
+    found = [sources_page._card(discover._artist_card(a, pictures), state) for a in named]
     return {"q": q, "found": [c for c in found if c["mode"] == "off"], "found_all": len(found)}
 
 
@@ -141,6 +142,7 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     except deezer.DeezerError as e:
         raise HTTPException(404, f"Echolot can't find this artist. {e}") from e
     about, albums = facts
+    about = about | {"picture": artists.pictures(con, [aid]).get(aid) or about["picture"]}  # (Spotify's, if known)
     crumb = came_from(request, "/artists")
     out = {"aid": aid, "about": about, "newest": albums[:NEWEST], "crumb": crumb, "nav": crumb.nav}
     out["kinds"] = _kinds([a["kind"] for a in albums])

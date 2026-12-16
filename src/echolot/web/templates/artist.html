@@ -10,7 +10,7 @@
     <p class="lead">{% if not followers %}Nobody follows them yet.{% elif mine %}{{ 'You follow them.' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow' if followers == 2 else ' others follow') ~ ' them.' }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them.{% endif %}</p></div>
 </div>
 <section class="card artist-hero">
-  <div class="artist-photo">{% if about.picture %}<img src="{{ about.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 40) }}{% endif %}</div>
+  <div class="artist-photo" id="artist-photo">{% if about.picture %}<img src="{{ about.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 40) }}{% endif %}</div>
   <div class="artist-about">
     {% set on = c.mode != 'off' %}
     {% if on and c.in_library %}<p><a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} songs in the library</a>{% if c.asks %} · <a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endif %}</p>

@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as done
 from datetime import datetime
@@ -145,7 +145,8 @@ def _answer(request: Request, con: DB, q: str) -> dict:
         except (TimeoutError, deezer.DeezerError):
             found = []
         state = sources_page._state(con, user.id)
-        out["artists"] = [sources_page._card(_artist_card(a), state) for a in found]
+        pictures = followed.pictures(con, [a["id"] for a in found])
+        out["artists"] = [sources_page._card(_artist_card(a, pictures), state) for a in found]
     results = discover.rank(discover.merge(hits), q, library, keys)[:40]
     cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
     for n, r in enumerate(results):
@@ -219,10 +220,12 @@ def _duet_of(name: str, key: str) -> bool:
     return rules.artist_key(name) != key and rules.artist_key(rules.first_artist(name)) == key
 
 
-def _artist_card(a: dict[str, Any]) -> dict[str, Any]:
-    """An artist as Search shows them (sources._card adds whether the user follows them)."""
+def _artist_card(a: dict[str, Any], pictures: Mapping[str, str]) -> dict[str, Any]:
+    """An artist as Search shows them, with Spotify's picture of them if known (`pictures`: artists.pictures);
+    sources._card adds whether the user follows them."""
     card = {"key": followed.key_of(a["id"]), "service": followed.SERVICE, "url": a["url"], "name": a["name"]}
-    card |= {"image": a["picture"], "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
+    image = pictures.get(a["id"]) or a["picture"]
+    card |= {"image": image, "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
     return card | {"spotify": a.get("spotify")}  # (a Spotify link's artist: their releases are checked against it)
 
 
@@ -237,7 +240,8 @@ def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]
     try:
         url = deezer.full_link(url)
         if artist := artist_of_link(request, con, url):
-            return {"artist": sources_page._card(_artist_card(artist), state)}
+            pictures = followed.pictures(con, [artist["id"]])
+            return {"artist": sources_page._card(_artist_card(artist, pictures), state)}
         service, canonical = sources.parse_url(url)
         name, image = sources_page._preview(con, request, service, canonical)
         card = {"key": sources.list_key(service, canonical), "service": service, "url": canonical, "name": name}
