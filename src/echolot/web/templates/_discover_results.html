@@ -4,7 +4,7 @@
 {% if artists %}<div class="discover-artists">{% for c in artists %}{% include "_discover_artist.html" %}{% endfor %}</div>{% endif %}
 {% if link and link.artist %}
 {% set c = link.artist %}{% include "_discover_artist.html" %}
-<p class="muted small">Follow gets their songs, and new ones as they come out. Manage them under <a href="/playlists#artists">Playlists</a>.</p>
+<p class="muted small">Follow gets their songs, and new ones as they come out. Manage them under <a href="/artists">Artists</a>.</p>
 {% elif follow %}
 {% set c = follow %}{% include "_discover_link.html" %}
 <p class="muted small">Sync fetches its songs and keeps them up to date. Manage it under <a href="/playlists">Playlists</a>.</p>

@@ -973,6 +973,11 @@ ol.steps form { margin-top: 0.5rem; }
 /* the artists' section: those followed, then those followed on Spotify, offered */
 .artist-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
 .artist-cards > p { margin: 0; }
+/* Artists: the field above the followed ones, what it finds between them */
+.artist-tools { display: flex; }
+.artist-found:empty { display: none; }  /* (no gap of main's for it) */
+.artist-cards .pl-grid[hidden] { display: none; }
+.artist-found > p, .artist-found .discover-artists { margin: 0; }
 .pl-sub { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0.6rem 0 0; font-size: var(--fs-md); }
 .pl-aside { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .pl-actions .as-playlist[aria-pressed="true"] { color: var(--accent-text); border-color: transparent; background: var(--brand); }
@@ -1482,6 +1487,7 @@ a.chip:hover { text-decoration: none; }
 .artist-about { flex: 1 1 15rem; min-width: 0; display: grid; gap: 0.35rem; }
 .artist-about p { margin: 0; }
 .artist-follow .pl-actions { max-width: 22rem; margin: 0; padding-top: 0.3rem; }
+.artist-follow .pl-actions .follow { flex: 0 1 auto; min-width: 9.5rem; }  /* (as on Search's card, not across the panel) */
 .artist-settings .setting { display: grid; gap: 0.1rem; padding: 0.65rem 0; border-top: 1px solid var(--rule); }
 .artist-settings .setting .hint { margin: 0 0 0 2.8rem; }  /* (under the label, past the switch) */
 .artist-settings .setting-more { margin: 0 0 0.65rem 2.8rem; font-size: var(--fs-sm); }

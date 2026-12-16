@@ -1,7 +1,8 @@
-"""An artist's page (library/artists): who they are on Deezer, Spotify and SoundCloud, their newest releases, and
-for a followed artist where their songs come from and what their list takes: remixes too, and their songs only on
-SoundCloud. Those two are shared by everyone who follows them; a follower (or an admin) changes them here or on
-the artist's card."""
+"""Artists page and an artist's page (library/artists). The Artists page: the artists the user follows, those
+they follow on Spotify offered one by one, and the artists a name or a link finds. An artist's page: who they are
+on Deezer, Spotify, SoundCloud and Apple Music, their newest releases, and for a followed artist where their songs
+come from and what their list takes: remixes too, and their songs only on SoundCloud. Those two are shared by
+everyone who follows them; a follower (or an admin) changes them there or on the artist's card."""
 
 import logging
 import sqlite3
@@ -12,11 +13,14 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from echolot import db
 from echolot.jobs import lists
 from echolot.library import artists, rules, takes
-from echolot.services import deezer, spotify
+from echolot.services import catalogs, deezer, spotify
 from echolot.services import soundcloud as sc_api
-from echolot.web import held
+from echolot.settings import options, sources
+from echolot.settings.sources import ConfigError
+from echolot.web import discover, held
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, back, came_from, page
 
@@ -27,6 +31,7 @@ NEWEST = 12  # releases shown with their covers
 KIND_NAMES = {"album": ("album", "albums"), "ep": ("EP", "EPs"), "single": ("single", "singles")}
 KIND_NAMES["compile"] = ("compilation", "compilations")
 SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
+NO_ARTIST = "That link leads to no artist. Lists sync under Playlists."
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, artist) -> (when, facts)
 _lock = threading.Lock()
 
@@ -48,6 +53,82 @@ def _forget(aid: str) -> None:
         _kept.pop(("soundcloud", aid), None)
 
 
+@router.get("/artists", response_class=HTMLResponse)
+def artists_page(request: Request, con: DB, q: str = "") -> HTMLResponse:
+    """The artists the user follows, those they follow on Spotify, and those the field finds (without script)."""
+    return page(request, "artists.html", nav="artists", **_cards(request, con), **_found(request, con, q))
+
+
+@router.get("/artists/find", response_class=HTMLResponse)
+def find(request: Request, con: DB, q: str = "") -> HTMLResponse:
+    """The artists a name finds or a link points to, not followed yet (the Artists page's field)."""
+    return page(request, "_artists_found.html", **_found(request, con, q))
+
+
+@router.get("/artists/cards", response_class=HTMLResponse)
+def cards(request: Request, con: DB) -> HTMLResponse:
+    """The followed artists and the offers again, after one was followed from the field."""
+    return page(request, "_artists.html", oob=True, **_cards(request, con))
+
+
+def _cards(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
+    """The artists the user follows as cards, those they follow on Spotify offered one by one (offered), how many
+    of those Echolot can't find (unmatched) or the user turned down, and whether Spotify needs a new login."""
+    uid, state = request.state.user.id, _state(request, con)
+    followed = [s for s in sources.user_lists(con, uid) if s.service == artists.SERVICE]
+    shown = [sources_page._card(sources_page._db_card(con, s.key, s.service, s.url), state) for s in followed]
+    offered = [sources_page._card(_offer(r), state) for r in artists.suggestions(con, uid)]
+    spotify_note = db.get_meta(con, f"{lists.FOLLOWS}{uid}") == lists.NO_PERMISSION
+    turned_down = "SELECT count(*) FROM artist_suggestions WHERE user_id = ? AND choice = 'skip'"
+    out = {"cards": shown, "offered": offered, "unmatched": artists.unmatched(con, uid), "spotify_note": spotify_note}
+    return out | {"turned_down": con.execute(turned_down, (uid,)).fetchone()[0]}
+
+
+def _offer(row: sqlite3.Row) -> dict[str, Any]:
+    """An artist the user follows on Spotify as a card: Follow, or No thanks (offer: their Spotify id)."""
+    aid = row["deezer_id"]
+    card = {"key": artists.key_of(aid), "service": artists.SERVICE, "url": deezer.artist_url(aid), "owner": ""}
+    return card | {"name": row["name"], "image": row["picture"], "songs": None, "offer": row["spotify_id"]}
+
+
+def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
+    """The artists a name finds (as Search does) or an artist link points to, as Search's cards: those the user
+    follows not again (found_all: how many there were), or found_error."""
+    q, uid = q.strip(), request.state.user.id
+    if len(q) < discover.MIN_LENGTH:
+        return {"q": q, "found": None}
+    try:
+        if discover.LINK.match(q):
+            if (linked := discover.artist_of_link(request, con, deezer.full_link(q))) is None:
+                return {"q": q, "found": [], "found_error": NO_ARTIST}
+            named = [linked]
+        else:
+            named = discover._find_artists(q)
+    except (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError) as e:
+        return {"q": q, "found": [], "found_error": str(e)}
+    state = sources_page._state(con, uid)
+    found = [sources_page._card(discover._artist_card(a), state) for a in named]
+    return {"q": q, "found": [c for c in found if c["mode"] == "off"], "found_all": len(found)}
+
+
+@router.post("/artists/offer")
+def offer(
+    request: Request, con: DB, choice: Annotated[str, Form()], spotify_id: Annotated[str, Form()] = ""
+) -> Response:
+    """An artist the user follows on Spotify: not wanted here (skip), or every one turned down offered again."""
+    uid = request.state.user.id
+    with con:
+        if choice == "skip" and spotify_id:
+            artists.decide(con, uid, spotify_id, "skip")
+        elif choice == "again":
+            con.execute("UPDATE artist_suggestions SET choice = NULL WHERE user_id = ? AND choice = 'skip'", (uid,))
+        else:
+            raise HTTPException(400, "Unknown choice.")
+    if request.headers.get("hx-request"):
+        return page(request, "_artists.html", **_cards(request, con))
+    return back("/artists", ok="Saved.")
+
+
 @router.get("/artists/{aid}", response_class=HTMLResponse)
 def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     """An artist: Follow, their facts on Deezer and newest releases; followed: their list's settings and where
@@ -57,9 +138,9 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     try:
         facts = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
     except deezer.DeezerError as e:
-        raise HTTPException(404, f"Deezer does not know this artist. {e}") from e
+        raise HTTPException(404, f"Echolot can't find this artist. {e}") from e
     about, albums = facts
-    crumb = came_from(request, "/playlists")
+    crumb = came_from(request, "/artists")
     out = {"aid": aid, "about": about, "newest": albums[:NEWEST], "crumb": crumb, "nav": crumb.nav}
     out["kinds"] = _kinds([a["kind"] for a in albums])
     return page(request, "artist.html", **out, **_followed(request, con, aid, about))
@@ -95,8 +176,8 @@ def _kinds(kinds: list[str]) -> list[str]:
 
 @router.get("/artists/{aid}/platforms", response_class=HTMLResponse)
 def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
-    """The artist on Spotify (the app's access) and on SoundCloud (a login's): followers, releases or uploads; a
-    followed artist's songs only on SoundCloud, counted whether or not they count."""
+    """The artist on Spotify (the app's access), on SoundCloud (a login's) and on Apple Music: followers, releases
+    or uploads; a followed artist's songs only on SoundCloud, counted whether or not they count."""
     if not aid.isdigit():
         raise HTTPException(404, "No such artist.")
     about, albums = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
@@ -109,6 +190,13 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
         log.info("artist %s on Spotify: %s", aid, e)
         out |= {"spotify": None, "spotify_failed": True}
     out["soundcloud"] = _soundcloud(request, con, aid, about["name"], followed)
+    country = options.get(con, options.Spotify).market
+    try:
+        apple = _cached("apple", aid, lambda: catalogs.apple_artist(about["name"], country))
+        out |= {"apple": apple and apple | {"kinds": _kinds(apple["kinds"])}, "apple_failed": False}
+    except catalogs.CatalogError as e:
+        log.info("artist %s on Apple Music: %s", aid, e)
+        out |= {"apple": None, "apple_failed": True}
     return page(request, "_artist_platforms.html", **out)
 
 
@@ -179,7 +267,7 @@ def settings(
 ) -> Response:
     """A followed artist's settings, for everyone who follows them: remixes (their list takes all their songs, or
     their own), soundcloud (their songs only on SoundCloud count), profile (their SoundCloud profile: a link, or
-    none to look again). at: card (Playlists), artist (Search), else the artist page."""
+    none to look again). at: card (Artists), artist (Search), else the artist page."""
     key, user = artists.key_of(aid), request.state.user
     mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
     anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()

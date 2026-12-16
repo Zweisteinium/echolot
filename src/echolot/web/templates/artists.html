@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, sprite, use %}
+{% block title %}Artists · Echolot{% endblock %}
+{% block content %}
+{% from "_macros.html" import how %}
+<div class="page-head">
+  <div class="page-title"><h1>Artists <span class="count" id="artist-count">{{ cards|length|num }}</span></h1>
+    {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Follow</b> takes their own releases and their songs on releases of others. Echolot checks each song before it comes in. <b>Remixes too</b> adds others' remixes and live versions. {{ use('playlist', 13) }} also makes them a playlist in the music server. Everyone who follows an artist shares their settings. Echolot lists the releases with Deezer, which needs no account. Stopping deletes nothing.{% endcall %}</div>
+</div>
+{{ sprite(['playlist', 'check', 'add', 'close']) }}
+{# the field finds artists by name or by a link to them (without script: the page again with ?q=); it also narrows
+   the followed ones to those whose name holds it #}
+<form method="get" action="/artists" class="artist-tools" role="search" autocomplete="off">
+  <div class="omni">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Find an artist, or paste a link to them" aria-label="Find an artist, or paste a link to them" enterkeyhint="search"
+    hx-get="/artists/find" hx-trigger="input changed delay:400ms, search" hx-target="#artist-found" hx-swap="outerHTML" hx-sync="this:replace"></div>
+</form>
+{% include "_artists_found.html" %}
+{% include "_artists.html" %}
+<script>
+  // Artists: the field narrows the followed artists to those whose name holds it (not for a link)
+  (() => {
+    const field = document.querySelector(".artist-tools input[name=q]");
+    function narrow() {
+      const words = /^(https?:\/\/|spotify:)|\.com\//i.test(field.value.trim()) ? "" : field.value.trim().toLowerCase();
+      const grid = document.querySelector("#following .pl-grid");
+      let shown = 0;
+      for (const card of grid ? grid.querySelectorAll(":scope > .pl") : []) {
+        card.hidden = !!words && !card.dataset.name.includes(words);
+        shown += !card.hidden;
+      }
+      if (grid) grid.hidden = shown === 0;
+      const empty = document.querySelector("#following .pl-empty");
+      if (empty) {
+        empty.textContent = `No artist you follow matches “${field.value.trim()}”.`;
+        empty.hidden = !grid || shown > 0;
+      }
+    }
+    field.addEventListener("input", narrow);
+    document.addEventListener("htmx:load", (e) => { if (e.detail.elt.closest("#artist-cards")) narrow(); });
+    narrow();
+  })();
+</script>
+{% endblock %}

@@ -7,11 +7,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from echolot.library import artists as followed
 from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
 from echolot.services import bandcamp, short_links
 from echolot.settings import options
 from echolot.web import cache, charts, discogs, exports, held, stats
-from echolot.web.common import DB, back, came_from, page
+from echolot.web.common import DB, Back, back, came_from, page
 from echolot.web.format import num, size
 
 router = APIRouter(include_in_schema=False)
@@ -326,7 +327,9 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     others = [r for r in unreleased.lists(con, request.state.user.id) if r["key"] != key] if mine else []
     have = sum(1 for s in songs if s["file"])
     extra = {"total": len(songs), "have": have, "tiers": tiers, "others": others, "drop": unreleased.DROP}
-    crumb = came_from(request)  # (Library lists every list, Unreleased ones too)
+    artist = followed.artist_of(key) if lst["service"] == followed.SERVICE else None
+    home = Back(lst["title"], f"/artists/{artist}", "artists") if artist else "/library"
+    crumb = came_from(request, home)  # (Library lists every list, Unreleased ones too; an artist's: their page)
     held_songs = held.context(request, con, lst) if lst["service"] != "local" else {}
     downloads = exports.context(request, con, lst)
     return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra, **held_songs, **downloads)

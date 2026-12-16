@@ -52,7 +52,7 @@ def page(request: Request, template: str, status_code: int = 200, **context: Any
 def sidebar(request: Request, user: Any) -> dict[str, Any]:
     """The sidebar's parts, rendered with the page so they stay put from page to page: the counts, shared by all
     pages (web/cache), Missing, Buy, Discogs (None while it is off), the songs waiting in Review and the songs of the
-    user's lists waiting for their choice (Playlists); the jobs line;
+    user's lists waiting for their choice (Playlists, Artists); the jobs line;
     the services' last line (accounts.connection_line renews it once the page has loaded)."""
     if user is None:
         return {}
@@ -65,6 +65,7 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
         uid = stats.scope(user)
         counts: dict[str, int | None] = dict(cache.get(con, pages.library_tabs, uid))
         counts["asks"] = cache.get(con, takes.asks, user.id)  # (their lists' songs waiting for their choice)
+        counts["artist_asks"] = cache.get(con, takes.asks, user.id, True)
         if library is not None and user.can("review"):
             waiting = cache.get(con, review.waiting_count, library.parent, uid)
             counts["review"] = waiting
@@ -103,6 +104,7 @@ class Back(NamedTuple):
 PLACES = {  # the pages a back link leads to (came_from): name, menu item
     "/": ("Search", "search"),
     "/playlists": ("Playlists", "playlists"),
+    "/artists": ("Artists", "artists"),
     "/library": ("Library", "library"),
     "/lyrics": ("Lyrics", "library"),
     "/review": ("Review", "review"),
@@ -116,11 +118,14 @@ PLACES = {  # the pages a back link leads to (came_from): name, menu item
 }
 
 
-def came_from(request: Request, home: str = "/library") -> Back:
+def came_from(request: Request, home: str | Back = "/library") -> Back:
     """The back link of a page opened from another (a list, a song): the page it came from (the Referer, on this
-    site), with its query, when that is one of PLACES; else `home`. The menu goes on showing that page."""
+    site), with its query, when that is one of PLACES; else `home` (one of PLACES, or any page as a Back). The menu
+    goes on showing that page."""
     ref = urllib.parse.urlsplit(request.headers.get("referer", ""))
     if ref.netloc != request.url.netloc or ref.path not in PLACES:
+        if isinstance(home, Back):
+            return home
         ref = urllib.parse.urlsplit(home)
     name, nav = PLACES[ref.path]
     return Back(name, ref.path + (f"?{ref.query}" if ref.query else ""), nav)

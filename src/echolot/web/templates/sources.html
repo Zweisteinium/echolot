@@ -8,7 +8,7 @@
 {% set SERVICES = (('spotify', 'Spotify', 'your playlists and likes'), ('soundcloud', 'SoundCloud', 'your likes and sets'), ('youtube', 'YouTube Music', 'your playlists and likes'), ('deezer', 'Deezer', 'your public playlists and likes')) %}
 <div class="page-head">
   <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ count|num }}</span></h1>
-    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing. Artists you follow are at the end.{% endcall %}</div>
+    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing. Artists you follow have a page of their own.{% endcall %}</div>
   <div class="actions">
     {% if can_upload %}{{ add_music(record, user.everyone) }}{% endif %}
   </div>
@@ -27,7 +27,6 @@
   <nav class="pl-jump" aria-label="Jump to">
     {% for service, label, _ in SERVICES %}<a href="#{{ service }}">{{ icon(service, 15) }} {{ label }} <span class="n"></span></a>{% endfor %}
     <a href="#link">{{ icon('link', 15) }} By link <span class="n"></span></a>
-    <a href="#artists">{{ icon('artist', 15) }} Artists <span class="n"></span></a>
   </nav>
 </form>
 
@@ -54,11 +53,6 @@
 <section class="pl-section" id="link">
   <header class="pl-head"><h2>{{ icon('link', 20) }} By link</h2><span class="end"><span class="pill" data-followed></span></span></header>
   <div hx-get="/sources/other" hx-trigger="load" hx-swap="outerHTML">{{ loading(2) }}</div>
-</section>
-
-<section class="pl-section" id="artists" data-noun="artist">
-  <header class="pl-head"><h2>{{ icon('artist', 20) }} Artists</h2><span class="end"><span class="pill" data-followed data-word="followed"></span></span></header>
-  <div hx-get="/sources/artists" hx-trigger="load" hx-swap="outerHTML">{{ loading(2) }}</div>
 </section>
 
 {% for service, label, _ in SERVICES %}
@@ -208,7 +202,7 @@
         const total = $("#followed-count");
         const change = elt.classList.contains("on") - was.get(elt.id);
         was.delete(elt.id);
-        if (!elt.closest("#artists")) total.textContent = (parseInt(total.textContent.replace(/\D/g, "")) || 0) + change;
+        total.textContent = (parseInt(total.textContent.replace(/\D/g, "")) || 0) + change;
       }
       if (elt.closest(".pl-section, .kind-filter") || elt.matches("[id^=kinds-]")) refresh();
       if (pinned && elt.matches(".pl-grid")) jump(pinned, "auto");  // (lists above it arrived later)

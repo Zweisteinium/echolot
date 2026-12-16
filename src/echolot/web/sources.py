@@ -1,6 +1,6 @@
-"""Playlists page: the lists of the user's accounts as cards (off, songs, or songs and a playlist), lists by link,
-and the artists they follow (library/artists) with those they follow on Spotify offered one by one. A list two
-users follow is fetched once; unfollowing deletes nothing."""
+"""Playlists page: the lists of the user's accounts as cards (off, songs, or songs and a playlist) and lists by link.
+Following an artist (web/artists) goes through the same cards. A list two users follow is fetched once; unfollowing
+deletes nothing."""
 
 import collections
 import contextlib
@@ -240,16 +240,20 @@ def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[
 
 
 def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: str = "", at: str = "") -> Response:
-    """The list's card again (at=link: Search's link card, at=artist: its artist), or without script the Playlists
-    page; at=page: the artist's page again."""
+    """The list's card again (at=link: Search's link card, at=artist: an artist found by Search or on the Artists
+    page), or without script the Playlists or Artists page; at=page: the artist's page again."""
     if at == "page" and (aid := artists.artist_of(card["key"])):
         target = f"/artists/{aid}" + (f"?{urllib.parse.urlencode({'error': error})}" if error else "")
         return Response(headers={"HX-Redirect": target}) if request.headers.get("hx-request") else back(target)
     if request.headers.get("hx-request"):
         c = _card(card, _state(con, request.state.user.id))
         template = {"link": "_discover_link.html", "artist": "_discover_artist.html"}.get(at, "_card.html")
-        return page(request, template, c=c, error=error, fresh=True)
-    return back("/playlists", **({"error": error} if error else {"ok": "Saved."}))
+        answer = page(request, template, c=c, error=error, fresh=True)
+        if at == "artist":  # (the Artists page shows the followed ones again)
+            answer.headers["HX-Trigger"] = "artists-changed"
+        return answer
+    home = "/artists" if card["service"] == artists.SERVICE else "/playlists"
+    return back(home, **({"error": error} if error else {"ok": "Saved."}))
 
 
 @router.post("/sources/follow")
@@ -369,46 +373,5 @@ def add(
     request.app.state.worker.trigger(JOB[service])
     if service == artists.SERVICE:
         _followed(con, request.state.user.id, key, artists.DEFAULT)
-        return back("/playlists#artists", ok=f"Following {name}. Their songs are fetched now.")
+        return back("/artists", ok=f"Following {name}. Their songs are fetched now.")
     return back("/playlists", ok=f"Syncing {name}. Its songs are fetched now.")
-
-
-@router.get("/sources/artists", response_class=HTMLResponse)
-def artist_cards(request: Request, con: DB) -> HTMLResponse:
-    """The artists the user follows as cards, and those they follow on Spotify, offered one by one."""
-    uid, state = request.state.user.id, _state(con, request.state.user.id)
-    cards = []
-    for s in sources.user_lists(con, uid):
-        if s.service == artists.SERVICE:
-            cards.append(_card(_db_card(con, s.key, s.service, s.url), state))
-    offered = [_card(_offer(r), state) for r in artists.suggestions(con, uid)]
-    spotify_note = db.get_meta(con, f"{lists.FOLLOWS}{uid}") == lists.NO_PERMISSION
-    extra = {"offered": offered, "unmatched": artists.unmatched(con, uid), "spotify_note": spotify_note}
-    turned_down = "SELECT count(*) FROM artist_suggestions WHERE user_id = ? AND choice = 'skip'"
-    extra["turned_down"] = con.execute(turned_down, (uid,)).fetchone()[0]
-    return page(request, "_artists.html", cards=cards, **extra)
-
-
-def _offer(row: sqlite3.Row) -> dict[str, Any]:
-    """An artist the user follows on Spotify as a card: Follow, or No thanks (offer: their Spotify id)."""
-    aid = row["deezer_id"]
-    card = {"key": artists.key_of(aid), "service": artists.SERVICE, "url": deezer.artist_url(aid), "owner": ""}
-    return card | {"name": row["name"], "image": row["picture"], "songs": None, "offer": row["spotify_id"]}
-
-
-@router.post("/sources/artists/offer")
-def offer(
-    request: Request, con: DB, choice: Annotated[str, Form()], spotify_id: Annotated[str, Form()] = ""
-) -> Response:
-    """An artist the user follows on Spotify: not wanted here (skip), or every one turned down offered again."""
-    uid = request.state.user.id
-    with con:
-        if choice == "skip" and spotify_id:
-            artists.decide(con, uid, spotify_id, "skip")
-        elif choice == "again":
-            con.execute("UPDATE artist_suggestions SET choice = NULL WHERE user_id = ? AND choice = 'skip'", (uid,))
-        else:
-            raise HTTPException(400, "Unknown choice.")
-    if request.headers.get("hx-request"):
-        return artist_cards(request, con)
-    return back("/playlists#artists", ok="Saved.")

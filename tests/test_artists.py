@@ -1,6 +1,6 @@
 """Followed artists (library/artists, jobs/lists.artists): a release's songs of the artist, one song per recording,
 their own songs or all, Deezer's answers, the job reading only what changed, the artists followed on Spotify
-offered one by one, the search order, and the pages: Search, Playlists, the list's rule."""
+offered one by one, the search order, and the pages: Search, Artists, an artist's page, the list's rule."""
 
 import json
 import threading
@@ -16,7 +16,7 @@ from echolot.jobs import acquire, lists
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import artists, spotify_links, takes
-from echolot.services import deezer, spotify
+from echolot.services import catalogs, deezer, spotify
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.settings.vault import Vault
@@ -464,7 +464,8 @@ def test_follow_an_artist_from_search(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Search shows the artists it names with Follow and the choice of their songs; following one sets the rule
-    for everyone, starts the job, and the card says so; a Deezer or Spotify artist link shows their card."""
+    for everyone, starts the job, and the card says so (and asks the Artists page to show them); a link to them on
+    Deezer, Spotify or Apple Music shows their card."""
     found = [{"id": AID, "name": "Avicii", "picture": "p", "fans": 9, "releases": 3, "url": URL}]
     found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     found += [{"id": "3", "name": "Someone Else", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
@@ -477,44 +478,66 @@ def test_follow_an_artist_from_search(
     assert "Avicii Tribute Band" in page and "Someone" not in page and "Remixes too" in page  # (nor their duet)
     assert "9 fans · 3 releases" in page and "Nothing found" not in page
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "artist", "takes": "all"}
-    card = client.post("/sources/follow", data=data, headers={"HX-Request": "true"}).text
+    answer = client.post("/sources/follow", data=data, headers={"HX-Request": "true"})
+    card = answer.text
     assert "Following" in card and 'value="1" checked' in card and 'name="takes"' not in card  # (Remixes too: on)
+    assert answer.headers["HX-Trigger"] == "artists-changed"
     assert takes.rule_of(db.connect(settings.db_path), KEY).takes == "all"
     assert "artists" in client.app.state.worker.requested
     again = client.post("/sources/follow", data=data | {"mode": "songs"}, headers={"HX-Request": "true"}).text
     assert "Following" in again  # (followed already: the playlist switch, no error)
     page = client.get("/discover/results", params={"q": f"https://www.deezer.com/en/artist/{AID}"}).text
-    assert "Artist on" in page and "Following" in page and "Manage them under" in page
+    assert "Deezer" not in page and "Following" in page and 'Manage them under <a href="/artists">' in page
+    monkeypatch.setattr(catalogs, "apple_artist_name", lambda aid: "Avicii" if aid == "298496035" else "")
+    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found if q == "Avicii" else [])
+    page = client.get("/discover/results", params={"q": "https://music.apple.com/se/artist/avicii/298496035"}).text
+    assert f'href="/artists/{AID}"' in page and "Following" in page
+    page = client.get("/discover/results", params={"q": "music.apple.com/us/artist/nobody/1"}).text
+    assert "Echolot finds no releases of that artist, so it can&#39;t follow them." in page
     con = db.connect(settings.db_path)
     assert [s.key for s in sources.user_lists(con, 1) if s.service == "artist"] == [KEY]
     con.close()
 
 
-def test_artists_on_the_playlists_page(
+def test_the_artists_page(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Playlists page has an Artists section: those followed as cards, those followed on Spotify offered
-    with Follow and No thanks; one turned down can be offered again; a pasted artist link follows them."""
+    """The Artists page, in the menu: those followed as cards, those followed on Spotify offered with Follow and
+    No thanks (one turned down can be offered again), and the field: it finds the artists a name or a link leads
+    to, those followed not again. A pasted artist link on Playlists follows them; Playlists lists no artists."""
     client = login(app := create_app(settings))
-    assert 'id="artists"' in client.get("/playlists").text
-    assert login(app, "timon", admin=False).get("/sources/artists").status_code == 200  # (every user's)
+    page = client.get("/artists").text
+    assert 'href="/artists" aria-current="page"' in page and "Artists you follow show up here" in page
+    assert 'id="artists"' not in client.get("/playlists").text
+    assert login(app, "timon", admin=False).get("/artists").status_code == 200  # (every user's)
     con = db.connect(settings.db_path)
     with con:
         follows = [{"id": "s1", "name": "Kygo", "picture": None}, {"id": "s2", "name": "Nobody"}]
         artists.remember_follows(con, 1, follows, lambda name: "4768753" if name == "Kygo" else None)
-    section = client.get("/sources/artists").text
-    assert "Artists you follow show up here" in section and "You follow on Spotify" in section
-    assert "Kygo" in section and "1 of them is not on Deezer." in section and 'value="skip"' in section
+    page = client.get("/artists").text
+    assert "Followed on Spotify" in page and "Kygo" in page and 'value="skip"' in page
+    assert "Echolot can't find 1 of them." in page
     htmx = {"HX-Request": "true"}
-    section = client.post("/sources/artists/offer", data={"choice": "skip", "spotify_id": "s1"}, headers=htmx).text
+    section = client.post("/artists/offer", data={"choice": "skip", "spotify_id": "s1"}, headers=htmx).text
     assert "Kygo" not in section and "You turned down 1." in section
-    section = client.post("/sources/artists/offer", data={"choice": "again"}, headers=htmx).text
+    section = client.post("/artists/offer", data={"choice": "again"}, headers=htmx).text
     assert "Kygo" in section
     r = client.post("/sources/add", data={"url": f"https://www.deezer.com/fr/artist/{AID}"}, follow_redirects=False)
-    assert "Following+Avicii" in r.headers["location"]
+    assert r.headers["location"].startswith("/artists?ok=Following+Avicii")
     assert takes.rule_of(con, KEY).takes == "own"
-    section = client.get("/sources/artists").text
-    assert "Avicii" in section and f'href="/artists/{AID}"' in section and 'value="1" checked' not in section
+    page = client.get("/artists").text
+    assert f'href="/artists/{AID}"' in page and 'value="1" checked' not in page and 'id="artist-count">1<' in page
+    assert 'id="artist-count" hx-swap-oob="true">1<' in client.get("/artists/cards").text
+    found = [{"id": AID, "name": "Avicii", "picture": None, "fans": 9, "releases": 3, "url": URL}]
+    found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
+    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
+    discover_page._artist_cache.clear()
+    answer = client.get("/artists/find", params={"q": "avicii"}).text
+    assert "Avicii Tribute Band" in answer and f'href="/artists/{AID}"' not in answer  # (followed: not again)
+    assert "You follow them already." in client.get("/artists/find", params={"q": URL}).text
+    assert "Avicii Tribute Band" in client.get("/artists", params={"q": "tribute"}).text  # (without script)
+    answer = client.get("/artists/find", params={"q": "https://www.deezer.com/playlist/1"}).text
+    assert artist_page.NO_ARTIST in answer and client.get("/artists/find", params={"q": "a"}).text.count("<p") == 0
     con.close()
 
 
@@ -529,7 +552,8 @@ def test_an_artists_rule_on_their_list(
     run_artists(settings)
     client = login(create_app(settings))
     page = client.get(f"/lists/{KEY}").text
-    assert "Artist page" in page and "Open on Deezer" in page and 'id="rule-dialog"' not in page
+    assert "Artist page" in page and "Open on Deezer" not in page and 'id="rule-dialog"' not in page
+    assert f'class="crumb" href="/artists/{AID}" data-back>Avicii<' in page  # (their page: whence it came)
     assert "another version of their song" in page and '<details class="held-left">' in page
     assert 'data-remember="lists-artist"' in client.get("/library").text  # (the Library's group of them)
     monkeypatch.setattr(held, "LEFT_SHOWN", 0)
@@ -569,14 +593,18 @@ def test_an_artists_page(
     monkeypatch.setattr(deezer, "albums", lambda aid: newest)
     monkeypatch.setattr(artist_page.spotify, "Spotify", AppSpotify)
     monkeypatch.setattr(artist_page.sc_api, "any_token", lambda con, vault: None)
+    apple = {"url": "https://music.apple.com/us/artist/avicii/1", "kinds": ["album", "single", "single"], "appears": 2}
+    monkeypatch.setattr(catalogs, "apple_artist", lambda name, country: apple)
     artist_page._kept.clear()
     client = login(app := create_app(settings))
     page = client.get(f"/artists/{AID}").text
     assert "<h1>Avicii</h1>" in page and "Nobody follows them yet." in page and "Single · 2011" in page
+    assert 'class="crumb" href="/artists"' in page and "Open on Deezer" not in page  # (the panel has every link)
     assert 'name="mode" value="songs"' in page and 'id="artist-settings"' not in page
     assert client.get("/artists/x1").status_code == 404
     panel = client.get(f"/artists/{AID}/platforms").text
     assert "1 album · 2 singles" in panel and "On 3 releases of others" in panel and "needs a login" in panel
+    assert "Open on Deezer" in panel and "Open on Apple Music" in panel and "On 2 releases of others" in panel
     htmx = {"HX-Request": "true"}
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "page"}
     assert client.post("/sources/follow", data=data, headers=htmx).headers["HX-Redirect"] == f"/artists/{AID}"

@@ -60,8 +60,10 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/sources/other"),
     ("POST", "/sources/follow"),
     ("POST", "/sources/add"),
-    ("GET", "/sources/artists"),
-    ("POST", "/sources/artists/offer"),
+    ("GET", "/artists"),
+    ("GET", "/artists/find"),
+    ("GET", "/artists/cards"),
+    ("POST", "/artists/offer"),
     ("GET", "/artists/{aid}"),  # (an artist's page; their settings: their followers, an admin: web/artists)
     ("GET", "/artists/{aid}/platforms"),
     ("POST", "/artists/{aid}/settings"),

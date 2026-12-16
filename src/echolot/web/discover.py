@@ -159,7 +159,8 @@ def _answer(request: Request, con: DB, q: str) -> dict:
 
 
 LINK = re.compile(
-    r"(?:https?://|spotify:|(?:www\.|m\.)?(?:open\.spotify|soundcloud|youtube|deezer)\.com/|youtu\.be/|link\.deezer\.com/)",
+    r"(?:https?://|spotify:|(?:www\.|m\.)?(?:open\.spotify|soundcloud|youtube|deezer)\.com/|youtu\.be/|link\.deezer\.com/"
+    r"|music\.apple\.com/)",
     re.I,
 )
 SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)(\w+)")
@@ -199,6 +200,7 @@ def _artist_card(a: dict[str, Any]) -> dict[str, Any]:
     return card | {"image": a["picture"], "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
 
 
+APPLE_ARTIST = re.compile(r"(?:music|itunes)\.apple\.com/(?:[a-z]{2}/)?artist/(?:[^/?#]+/)?(?:id)?(\d+)")
 SPOTIFY_ARTIST = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?artist/|spotify:artist:)(\w+)")
 
 
@@ -207,28 +209,35 @@ def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]
     or {error}. A Spotify artist is found on Deezer by their name."""
     state = sources_page._state(con, request.state.user.id)
     try:
-        if m := SPOTIFY_ARTIST.search(url):
-            return {"artist": sources_page._card(_artist_card(_from_spotify(request, con, m.group(1))), state)}
-        service, canonical = sources.parse_url(deezer.full_link(url))
-        if service == followed.SERVICE:
-            facts = deezer.artist(deezer.artist_id(canonical) or "")
-            return {"artist": sources_page._card(_artist_card(facts), state)}
+        url = deezer.full_link(url)
+        if artist := artist_of_link(request, con, url):
+            return {"artist": sources_page._card(_artist_card(artist), state)}
+        service, canonical = sources.parse_url(url)
         name, image = sources_page._preview(con, request, service, canonical)
         card = {"key": sources.list_key(service, canonical), "service": service, "url": canonical, "name": name}
         return {"follow": sources_page._card(card | {"image": image}, state)}  # (Sync, or Synced if it is)
-    except (ConfigError, deezer.DeezerError, spotify.SpotifyError) as e:
+    except (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError) as e:
         why = str(e)
     if song := _track(request, con, url):
         return {"song": song}
     return {"error": why}
 
 
-def _from_spotify(request: Request, con: sqlite3.Connection, spotify_id: str) -> dict[str, Any]:
-    """The Deezer artist of a Spotify artist (artists.match on their name); ConfigError if Deezer lacks them."""
-    name = spotify.Spotify(con, request.app.state.vault).get(f"/artists/{spotify_id}").get("name") or ""
+def artist_of_link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any] | None:
+    """The Deezer artist an artist link leads to (a full one: deezer.full_link): Deezer's own, or Spotify's or Apple
+    Music's found by their name (artists.match); None for a link to anything else. ConfigError if Deezer lacks
+    them."""
+    if m := SPOTIFY_ARTIST.search(url):
+        name = spotify.Spotify(con, request.app.state.vault).get(f"/artists/{m.group(1)}").get("name") or ""
+    elif m := APPLE_ARTIST.search(url):
+        name = catalogs.apple_artist_name(m.group(1))
+    elif aid := deezer.artist_id(url):
+        return deezer.artist(aid)
+    else:
+        return None
     found = followed.match(name, deezer.search_artists(name)) if name else None
     if not found:
-        raise ConfigError(f"Deezer does not know {name or 'that artist'}, so Echolot can't follow them.")
+        raise ConfigError(f"Echolot finds no releases of {name or 'that artist'}, so it can't follow them.")
     return found
 
 

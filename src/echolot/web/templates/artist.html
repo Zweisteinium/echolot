@@ -8,7 +8,6 @@
 <div class="page-head">
   <div class="page-title"><h1>{{ about.name }}</h1>
     <p class="lead">{% if not followers %}Nobody follows them yet.{% elif mine %}{{ 'You follow them.' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow' if followers == 2 else ' others follow') ~ ' them.' }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them.{% endif %}</p></div>
-  <div class="actions"><a class="button" href="{{ about.url }}" target="_blank" rel="noopener" title="Open the artist on Deezer">{{ icon('deezer', 14) }} Open on Deezer ↗</a></div>
 </div>
 <section class="card artist-hero">
   <div class="artist-photo">{% if about.picture %}<img src="{{ about.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 40) }}{% endif %}</div>

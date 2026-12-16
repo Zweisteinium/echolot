@@ -1,4 +1,4 @@
-{# the artist on Spotify and SoundCloud (web/artists.platforms), beside Deezer: releases, uploads, followers #}
+{# the artist on each platform (web/artists.platforms): releases or uploads, followers, a link #}
 {% from "_icons.html" import icon %}
 <div class="platforms">
   <div class="platform">
@@ -24,9 +24,18 @@
     {% if s.state == 'found' %}
     <p class="platform-main">{{ s.uploads|num }} {{ 'upload' if s.uploads == 1 else 'uploads' }}{% if s.only is not none %} · {{ s.only|num }} only there{% endif %}</p>
     <p>{{ s.followers|num }} {{ 'follower' if s.followers == 1 else 'followers' }}</p>
-    <p><a href="{{ s.page }}" target="_blank" rel="noopener">Open {{ s.name }} ↗</a></p>
+    <p><a href="{{ s.page }}" target="_blank" rel="noopener" title="Their profile: {{ s.name }}">Open on SoundCloud ↗</a></p>
     {% elif s.state == 'none' %}<p>No profile of theirs found by their name.</p>
     {% elif s.state == 'login' %}<p>SoundCloud needs a login. Connect one under <a href="/accounts">Accounts</a>.</p>
     {% else %}<p>SoundCloud did not answer. Try again later.</p>{% endif %}
+  </div>
+  <div class="platform">
+    <h3>{{ icon('apple', 16) }} Apple Music</h3>
+    {% if apple %}
+    <p class="platform-main">{{ apple.kinds|join(' · ') if apple.kinds else 'No releases' }}</p>
+    {% if apple.appears %}<p>On {{ apple.appears|num }} {{ 'release' if apple.appears == 1 else 'releases' }} of others</p>{% endif %}
+    <p><a href="{{ apple.url }}" target="_blank" rel="noopener">Open on Apple Music ↗</a></p>
+    {% elif apple_failed %}<p>Apple Music did not answer. Try again later.</p>
+    {% else %}<p>No artist of this name on Apple Music.</p>{% endif %}
   </div>
 </div>

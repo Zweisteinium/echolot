@@ -18,8 +18,7 @@
       {% if lst.service == 'artist' %}<a class="button" href="/artists/{{ lst.key.rsplit(':', 1)[-1] }}" title="Their releases on each platform, and which of their songs come in">{{ icon('artist', 14) }} Artist page</a>
       {% elif has_rule %}<button type="button" data-open="rule-dialog" title="Which of its songs come into the library">Which songs</button>{% endif %}
       {% if have %}<button type="button" data-export-open title="Download the list's songs as a zip">{{ icon('download', 14) }} Download</button>{% endif %}
-      {% set at = 'deezer' if lst.service == 'artist' else lst.service %}
-      {% if not local %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(at, 14) }} Open on {{ at|source }} ↗</a>{% endif %}
+      {% if not local and lst.service != 'artist' %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(lst.service, 14) }} Open on {{ lst.service|source }} ↗</a>{% endif %}
     </div>
 </div>
 <section class="card">

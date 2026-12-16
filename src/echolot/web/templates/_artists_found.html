@@ -1,0 +1,8 @@
+{# the artists the Artists page's field finds by name or link (web/artists.find), not followed yet, as Search's
+   cards; following one shows the followed ones again (artists-changed) #}
+<div id="artist-found" class="artist-found">
+{%- if found_error %}<p class="warn-text">{{ found_error }}</p>
+{%- elif found %}<div class="discover-artists">{% for c in found %}{% include "_discover_artist.html" %}{% endfor %}</div>
+{%- elif found is not none %}<p class="muted">{{ 'You follow them already.' if found_all else 'No artist found for “' ~ q ~ '”.' }}</p>
+{%- endif -%}
+</div>

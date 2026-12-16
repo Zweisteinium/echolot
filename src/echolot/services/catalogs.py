@@ -1,6 +1,6 @@
 """Song search in catalogues that need no account: Deezer (api.deezer.com, about 50 requests per 5 s) and
 Apple Music (the iTunes Search API, about 20 per minute: callers cache). Each returns discover.Hit, best first;
-CatalogError when it can't answer."""
+CatalogError when it can't answer. An artist's releases on Apple Music too (artist pages)."""
 
 import json
 import urllib.error
@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from echolot.library import rules
 from echolot.library.discover import Hit
 
 TIMEOUT = 6  # s: a search waits no longer for one catalogue
@@ -60,3 +61,36 @@ def apple(query: str, country: str = "US", limit: int = 20) -> list[Hit]:
         hit.year = (t.get("releaseDate") or "")[:4]
         out.append(hit)
     return out
+
+
+def apple_artist_name(artist_id: str) -> str:
+    """The name of an Apple Music artist ('' if Apple Music does not know the id)."""
+    found = _get(f"https://itunes.apple.com/lookup?id={urllib.parse.quote(artist_id)}").get("results") or [{}]
+    return found[0].get("artistName") or ""
+
+
+def apple_artist(name: str, country: str = "US") -> dict[str, Any] | None:
+    """The artist of exactly this name on Apple Music, with their releases by kind (single, ep, album, compile) and
+    how many releases of others credit them (appears); None if Apple Music has none of that name."""
+    q = urllib.parse.urlencode({"term": name, "entity": "musicArtist", "limit": 10, "country": country})
+    key = rules.artist_key(name)
+    found = [a for a in _get(f"https://itunes.apple.com/search?{q}").get("results") or [] if a.get("artistId")]
+    found = [a for a in found if rules.artist_key(a.get("artistName") or "") == key]
+    if not found:
+        return None
+    aid = found[0]["artistId"]
+    q = urllib.parse.urlencode({"id": aid, "entity": "album", "limit": 200, "country": country})
+    releases = [r for r in _get(f"https://itunes.apple.com/lookup?{q}").get("results") or [] if r.get("collectionId")]
+    own = [r for r in releases if r.get("artistId") == aid]
+    url = (found[0].get("artistLinkUrl") or "").split("?uo=")[0]
+    return {"url": url, "kinds": [_kind(r) for r in own], "appears": len(releases) - len(own)}
+
+
+def _kind(release: dict[str, Any]) -> str:
+    """An Apple Music release's kind, which its name ends in (" - Single", " - EP")."""
+    name = release.get("collectionName") or ""
+    if name.endswith(" - Single"):
+        return "single"
+    if name.endswith(" - EP"):
+        return "ep"
+    return "compile" if release.get("collectionType") == "Compilation" else "album"

@@ -167,11 +167,11 @@ def same_song(con: sqlite3.Connection, key: str, song: str, target: str, uid: in
     return True
 
 
-def asks(con: sqlite3.Connection, uid: int) -> int:
-    """The songs of the user's lists that wait for their choice."""
-    mine = "SELECT key FROM sources WHERE user_id = ? AND enabled"
+def asks(con: sqlite3.Connection, uid: int, artists: bool = False) -> int:
+    """The songs of the user's lists (artists: of the artists they follow) that wait for their choice."""
+    mine = f"SELECT key FROM sources WHERE user_id = ? AND enabled AND (service = ?) = {int(artists)}"
     sql = f"SELECT count(*) FROM list_held WHERE why IN {ASKED} AND list_key IN ({mine})"
-    return con.execute(sql, (uid,)).fetchone()[0]
+    return con.execute(sql, (uid, followed.SERVICE)).fetchone()[0]
 
 
 def held(con: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
