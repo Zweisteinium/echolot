@@ -549,7 +549,7 @@ export function create(canvas, ears, parts) {
     const ms = last ? at - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
     last = at;
     time += dt;
-    pace(ms);
+    if (ms < 250) pace(ms);  // (a longer gap is a hidden tab or a stall, not a slow drawing)
     fit();
     heard.listen(dt);
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
