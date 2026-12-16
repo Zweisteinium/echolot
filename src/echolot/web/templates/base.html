@@ -546,6 +546,11 @@
       player.src = row.querySelector("[data-play]").dataset.play;
     };
     for (const e of ["play", "pause", "timeupdate", "loadedmetadata", "ended"]) player.addEventListener(e, paint);
+    player.addEventListener("error", () => {  // (a failed load leaves it "playing")
+      if (!player.getAttribute("src")) return;
+      toast("That did not play. Try it again later.", "error");
+      player.pause();
+    });
     // volume and mute, remembered in this browser
     const volume = document.querySelector("[data-volume]");
     if (volume) {
