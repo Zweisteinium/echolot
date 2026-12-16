@@ -230,6 +230,24 @@ about the rest on the list's page: memes, talks, DJ sets over 12 minutes. SoundC
 ## Setups
 
 <details>
+<summary><b>Genres and BPM from the audio</b></summary>
+
+Optional and off by default. An extra container hears each file with audio models and Echolot stores what it
+heard: the genre, the tempo, and how the song feels second by second, which the player's visualizer draws from.
+Add `sense.yaml` to `COMPOSE_FILE` in `.env` (`COMPOSE_FILE=compose.yaml:sense.yaml`), create `data/sense`, and
+start as usual. Then switch it on under Server settings, Genres and BPM:
+
+- **Standard** gives each song the style the model hears most, one of the 400 that Discogs names.
+- **Full** runs Echolot's pipeline on top. It needs its model file `genres.npz` in Echolot's data folder.
+- **BPM** counts each song's tempo.
+
+The models are [Essentia's](https://essentia.upf.edu/models.html), from the Music Technology Group in Barcelona.
+Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 360 MB,
+once you accept that licence in the settings. A file takes about 40 s of one CPU core and 1.7 GB of memory while
+it is heard, and each file is heard once. The container runs on 64-bit Intel and AMD machines only.
+</details>
+
+<details>
 <summary><b>With a Navidrome you already run</b></summary>
 
 Set `NAVIDROME_URL` in `.env`, and turn off the bundled Navidrome in a `compose.override.yaml` next to
