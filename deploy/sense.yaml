@@ -1,0 +1,19 @@
+# Optional: genres and BPM from the audio. The analysis container hears each file with Essentia's audio models,
+# Echolot asks it as sense:8492. Turn it on in .env with COMPOSE_FILE=compose.yaml:sense.yaml, then switch it on
+# in Echolot's Server settings and accept the models' licence there (CC BY-NC-SA 4.0: not for commercial use).
+# The container downloads them itself, about 360 MB. It needs a 64-bit Intel or AMD machine.
+#
+# A file takes about 40 s of one CPU core and 1.7 GB of memory while it is heard. SENSE_WORKERS is how many it
+# hears at once.
+services:
+  sense:
+    build: ./sense
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpu_shares: 256                       # gives way to the other containers when the machine is busy
+    environment:
+      SENSE_WORKERS: ${SENSE_WORKERS:-2}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${MUSIC}:/music:ro                # it only reads
+      - ./data/sense:/models              # the models it downloads
+    restart: unless-stopped
