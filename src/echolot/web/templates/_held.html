@@ -1,16 +1,16 @@
-{# a list's songs it does not take (web/held.context): those waiting for a choice by why, those left out; a choice
-   swaps the whole section -#}
+{# a list's songs it does not take (web/held.context): those waiting for a choice by why (an artist's doubted ones
+   by release), those left out; a choice swaps the whole section -#}
 <section class="card held" id="held"{% if not (held_groups or left_total or checking) %} hidden{% endif %}>
   {% if held_groups %}
   <h2>Waiting for you <span class="count">{{ asked|num }}</span></h2>
-  <p class="lead">These may be no songs. What you keep comes into the library and the playlist.</p>
+  <p class="lead">{{ 'These may be by another artist of the same name.' if lst.service == 'artist' else 'These may be no songs.' }} What you keep comes into the library and the playlist.</p>
   {% for why, label, rows in held_groups %}
   <div class="held-group">
     <div class="held-head"><h3>{{ label }} <span class="count">{{ rows|length|num }}</span></h3>
-      <form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
+      {% if rows|length > 1 %}<form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
         <input type="hidden" name="key" value="{{ lst.key }}">{% for r in rows %}<input type="hidden" name="song" value="{{ r.key }}">{% endfor %}
         <button name="choice" value="keep">Keep all</button><button name="choice" value="out">Leave out all</button>
-      </form></div>
+      </form>{% endif %}</div>
     <ul class="held-rows">{% for r in rows %}{% include "_held_row.html" %}{% endfor %}</ul>
   </div>
   {% endfor %}

@@ -24,7 +24,11 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V60 = "DROP TABLE artist_songs; DROP TABLE artist_settings; "  # schema 60
+V61 = "DROP TABLE artist_isrcs; ALTER TABLE artist_releases DROP COLUMN upc; " + "".join(
+    f"ALTER TABLE artist_settings DROP COLUMN {c}; "
+    for c in ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read")
+)  # schema 61
+V60 = V61 + "DROP TABLE artist_songs; DROP TABLE artist_settings; "  # schema 60
 V59 = V60 + "DROP TABLE artist_releases; DROP TABLE artist_suggestions; "  # schema 59
 V58 = V59 + "DROP TABLE apple_refs; "  # schema 58
 V57 = V58  # schema 57 (58 changed data only)
@@ -280,7 +284,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V60} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V61} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -327,7 +331,7 @@ def test_followed_artists_get_their_tables(tmp_path: Path) -> None:
     con.close()
     db.init(path)
     con = db.connect(path)
-    assert {"artist", "release", "title", "kind", "released", "songs"} == columns(con, "artist_releases")
+    assert {"artist", "release", "title", "kind", "released", "songs"} <= columns(con, "artist_releases")
     assert {"user_id", "spotify_id", "name", "picture", "deezer_id", "choice", "seen"} == columns(
         con, "artist_suggestions"
     )
@@ -339,13 +343,36 @@ def test_followed_artists_get_their_other_songs_and_settings(tmp_path: Path) -> 
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V60} PRAGMA user_version = 60;")
     con.close()
     db.init(path)
     con = db.connect(path)
     assert {"artist", "source", "id", "theirs", "song"} == columns(con, "artist_songs")
     settings = {"artist", "name", "soundcloud", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read"}
-    assert settings == columns(con, "artist_settings")
+    assert settings <= columns(con, "artist_settings")
+    con.close()
+
+
+def test_followed_artists_get_their_artist_on_spotify(tmp_path: Path) -> None:
+    """Schema 62: each followed artist's artist on Spotify (theirs as followed there, where a user did), their
+    releases there, the recordings Spotify credits them on, and each Deezer release's barcode."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO users (id, name, created) VALUES (1, 'a', 'd')")
+    con.execute("INSERT INTO artist_settings (artist, name) VALUES ('7', 'Mixed Feelings'), ('8', 'Odymel')")
+    suggest = "INSERT INTO artist_suggestions (user_id, spotify_id, name, deezer_id, choice, seen) VALUES (1, ?, ?, ?, ?, 'd')"
+    con.execute(suggest, ("sp7", "MIXED FEELINGS", "7", "follow"))
+    con.execute(suggest, ("sp8", "Odymel", "8", None))
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert {"upc"} <= columns(con, "artist_releases")
+    assert {"artist", "isrc", "theirs", "checked"} == columns(con, "artist_isrcs")
+    got = {r[0]: tuple(r[1:]) for r in con.execute("SELECT artist, sp_id, sp_name, sp_how FROM artist_settings")}
+    assert got == {"7": ("sp7", "MIXED FEELINGS", "follow"), "8": (None, None, None)}
     con.close()
 
 

@@ -5,6 +5,7 @@ offered one by one, the search order, and the pages: Search, Artists, an artist'
 import json
 import threading
 from collections.abc import Callable
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -160,10 +161,51 @@ def test_their_soundcloud_profile() -> None:
     assert artists.same_profile(["Levels"], ["Levels (Original Mix)"]) and not artists.same_profile([], ["Levels"])
 
 
-def test_an_artist_found_by_name() -> None:
+def test_an_artist_found_by_name_and_releases() -> None:
+    """Of the artists of a name, the one sharing the most releases is theirs; none if none shares one, or two share
+    as many (namesakes Echolot can't tell apart)."""
     found = [{"id": "1", "name": "Avicii Tribute", "fans": 9}, {"id": "2", "name": "AVICII", "fans": 5}]
-    assert artists.match("Avicii", [*found, {"id": "3", "name": "avicii", "fans": 50}])["id"] == "3"
-    assert artists.match("Tiësto", found) is None
+    same = artists.namesakes("Avicii", [*found, {"id": "3", "name": "avicii", "fans": 50}])
+    assert [a["id"] for a in same] == ["2", "3"] and artists.namesakes("Tiësto", found) == []
+    assert artists.best(same, [1, 4])["id"] == "3" and artists.best(same, [2, 2]) is None
+    assert artists.best(same, [0, 0]) is None and artists.best([], []) is None
+
+
+def test_spotify_vouches_for_deezers_releases() -> None:
+    """A release on Deezer is theirs on Spotify by its barcode, else (one lacks it) by its title out at most a
+    year apart. A song of a release Spotify does not list for them waits for its recording's check (ISRC), then
+    is theirs if Spotify credits them on it, or of the ISRC of a song it vouches for; else it is doubted. Without
+    an artist on Spotify every song is."""
+    theirs = [
+        {"title": "Levels", "released": "2011-10-28", "upc": "0602527000001"},
+        {"title": "True", "released": "2013"},
+    ]
+    assert artists.listed({"title": "Levels (Remixes)", "released": "2019-01-01", "upc": "602527000001"}, theirs)
+    assert not artists.listed({"title": "Levels", "released": "2011-10-28", "upc": "5000"}, theirs)  # (another's)
+    assert artists.listed({"title": "True (Bonus Edition)", "released": "2013-09-13", "upc": None}, theirs)
+    assert not artists.listed({"title": "True", "released": "2016-01-01", "upc": None}, theirs)
+    assert not artists.listed({"title": "True", "released": None, "upc": ""}, theirs)
+    assert (
+        artists.shared([{"title": "True", "released": "2013-09-13"}, {"title": "Hide", "released": None}], theirs) == 1
+    )
+    levels = release("10", "Levels", "single", "2011-10-28", [song("1", "Levels", 199, "SE1")])
+    levels["upc"] = "602527000001"
+    sha = release("11", "Sha-La-La", "ep", "1976-06-05", [song("2", "Sha-La-La", 208, "US1"), song("3", "Love", 250)])
+    sha["upc"] = "894232917928"
+    hit = release("12", "Hits", "compile", "2020-01-01", [song("4", "Levels", 199, "SE1"), song("5", "Hey", 1, "SE5")])
+    hit["upc"] = "1"
+    appears = [{"id": "6", "title": "Remix", "length": 200, "isrc": "SE6", "album": "Hers", "released": "2022-07-22"}]
+    got = artists.doubts([levels, sha, hit], appears, theirs, {"US1": False})
+    assert got == {"deezer:2": "doubt", "deezer:3": "doubt", "deezer:5": "wait", "deezer:6": "wait"}
+    assert artists.doubts([levels, sha, hit], appears, theirs, {"US1": False, "SE5": True, "SE6": False}) == {
+        "deezer:2": "doubt", "deezer:3": "doubt", "deezer:6": "doubt"}  # fmt: skip
+    assert set(artists.doubts([levels], [], None, {}).values()) == {"doubt"}  # (no artist on Spotify)
+    songs = [
+        {"key": "deezer:1", "title": "Hide", "length": 200},
+        {"key": "deezer:2", "title": "Hide (Radio Edit)", "length": 180},
+    ]
+    assert artists.whys("own", songs, [None, None], "Avicii", {"deezer:1": "doubt"}) == ["doubt", None]
+    assert artists.whys("own", songs, ["keep", None], "Avicii", {"deezer:1": "doubt"}) == [None, "skip"]
 
 
 def test_spotify_follows_are_offered_one_by_one(settings: Settings) -> None:
@@ -172,7 +214,8 @@ def test_spotify_follows_are_offered_one_by_one(settings: Settings) -> None:
     con = db.connect(settings.db_path)
     asked: list[str] = []
 
-    def find(name: str) -> str | None:
+    def find(artist: dict) -> str | None:
+        name = artist["name"]
         asked.append(name)
         if name == "Busy":
             raise LookupError("no answer")
@@ -213,8 +256,8 @@ def test_deezers_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     pages[f"{api}/search/album?q=artist%3A%22Avicii%22&{page}"] = [{"data": found}]
     answers(monkeypatch, pages | {f"{api}/album/11/tracks?{page}": [{"data": tracks}]})
     assert deezer.artist(AID) == {"id": AID, "name": "Avicii", "picture": "p", "fans": 7, "releases": 2, "url": URL}
-    old = {"id": "12", "title": "Old", "kind": "ep", "released": None}
-    levels = {"id": "11", "title": "Levels", "kind": "single", "released": "2011-10-28"}
+    old = {"id": "12", "title": "Old", "kind": "ep", "released": None, "upc": None}
+    levels = {"id": "11", "title": "Levels", "kind": "single", "released": "2011-10-28", "upc": None}
     assert deezer.releases(AID, "Avicii") == [levels, old]
     got = deezer.release_songs("11")
     first = {"id": "5", "title": "Levels (Radio Edit)", "artist": "Avicii", "artist_id": AID, "length": 199}
@@ -265,7 +308,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     monkeypatch.setattr(deezer, "artist", artist)
     monkeypatch.setattr(deezer, "releases", releases)
-    monkeypatch.setattr(deezer, "release", lambda rid: {"released": "2008-05-01"})
+    monkeypatch.setattr(deezer, "release", lambda rid: {"released": "2008-05-01", "upc": f"U{rid}"})
     monkeypatch.setattr(deezer, "release_songs", release_songs)
     monkeypatch.setattr(deezer, "search_tracks", lambda q: list(state["found"]))
     monkeypatch.setattr(deezer, "top", lambda aid: list(state["top"]))
@@ -401,7 +444,7 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
     assert run_artists(settings)[0].startswith("1 lists, 1 changed")
     keys = {r[0] for r in con.execute(listed, (KEY,))}
     assert "soundcloud:66" in keys and "soundcloud:61" not in keys
-    assert artists.counts(con, AID, "own", "Avicii") == {"own": 4, "appears": 1, "only_sc": 1, "held": 3}
+    assert artists.counts(con, AID, "own", "Avicii") == {"own": 4, "appears": 1, "only_sc": 1, "held": 3, "doubt": 0}
     with con:
         artists.save_settings(con, AID, soundcloud=0)
     run_artists(settings)
@@ -432,8 +475,8 @@ def test_the_search_takes_the_lists_songs_first(settings: Settings, api: dict) -
 
 
 def test_artists_followed_on_spotify(settings: Settings, api: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The job keeps each connected user's Spotify follows as suggestions, found on Deezer by name; a login
-    without the permission is noted for the page."""
+    """The job keeps each connected user's Spotify follows as suggestions, found on Deezer by their name and
+    releases (not the namesake with more fans); a login without the permission is noted for the page."""
     follows = [{"id": "s1", "name": "Avicii", "picture": None}]
     state = {"scope": False}
 
@@ -441,13 +484,20 @@ def test_artists_followed_on_spotify(settings: Settings, api: dict, monkeypatch:
         def __init__(self, con, vault, uid) -> None:
             pass
 
+        def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
+            return [{"title": "Levels", "released": "2011-10-28", "kind": "single", "upc": ""}]
+
         def followed_artists(self) -> list[dict]:
             if state["scope"]:
                 raise spotify.SpotifyScope("Connect Spotify again to see the artists you follow there.")
             return follows
 
     monkeypatch.setattr(lists.spotify, "Spotify", Fake)
-    monkeypatch.setattr(deezer, "search_artists", lambda q: [{"id": AID, "name": "Avicii", "fans": 9}])
+    found = [{"id": AID, "name": "Avicii", "fans": 9}, {"id": "2", "name": "AVICII", "fans": 90}]
+    monkeypatch.setattr(deezer, "search_artists", lambda q: found)
+    monkeypatch.setattr(
+        deezer, "albums", lambda aid: [{"title": "Levels", "released": "2011-10-28"}] if aid == AID else []
+    )
     con = db.connect(settings.db_path)
     assert run_artists(settings)[0] == "no followed artists; 1 artists followed on Spotify to look at"
     assert [r["deezer_id"] for r in artists.suggestions(con, 1)] == [AID]
@@ -455,6 +505,59 @@ def test_artists_followed_on_spotify(settings: Settings, api: dict, monkeypatch:
     run_artists(settings)
     assert db.get_meta(con, f"{lists.FOLLOWS}1") == lists.NO_PERMISSION
     con.close()
+
+
+def test_their_artist_on_spotify_vouches_for_their_songs(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An artist followed from Spotify is checked against the artist followed there: a release of the same
+    barcode is theirs, a song Spotify credits them on too; the rest waits for the user, by release. A recording
+    found not theirs is looked up again a week on; nothing is looked up twice before."""
+    credits: dict[str, set[str]] = {"SE3": {SPOTIFY_ID}, "SE4": {"someone"}}
+    asked: list[str] = []
+
+    class Catalog(AppSpotify):
+        def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
+            levels = {"title": "Levels", "released": "2011-10-28", "kind": "single", "upc": "U10"}
+            return [levels, {"title": "True", "released": "2013-09-13", "kind": "album", "upc": "999"}]
+
+        def credited(self, isrc: str) -> set[str]:
+            asked.append(isrc)
+            return credits.get(isrc, set())
+
+    monkeypatch.setattr(lists.spotify, "Spotify", Catalog)
+    con = db.connect(settings.db_path)
+    with con:
+        artists.remember_follows(con, 1, [{"id": SPOTIFY_ID, "name": "AVICII", "picture": None}], lambda a: AID)
+    client = login(create_app(settings))
+    data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "spotify_id": SPOTIFY_ID}
+    client.post("/sources/follow", data=data)
+    cfg = artists.settings(con, AID)
+    assert (cfg["sp_id"], cfg["sp_name"], cfg["sp_how"]) == (SPOTIFY_ID, "AVICII", "follow")
+    assert run_artists(settings)[0].startswith("1 lists, 1 changed")
+    listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
+    assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:3", "deezer:1"]  # (True's by its credit)
+    held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
+    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt", "deezer:5": "doubt"} and sorted(asked) == [
+        "SE3",
+        "SE4",
+    ]
+    assert takes.asks(con, 1, artists=True) == 2 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
+    page = client.get(f"/lists/{KEY}").text
+    assert (
+        "These may be by another artist of the same name." in page and "True · 2013" in page and "Early · 2008" in page
+    )
+    assert run_artists(settings)[0] == "1 lists, 0 changed" and len(asked) == 2
+    credits["SE4"] = {SPOTIFY_ID}  # (Spotify credits them now)
+    with con:
+        con.execute("UPDATE artist_isrcs SET checked = '2020-01-01' WHERE NOT theirs")
+    assert run_artists(settings)[0].startswith("1 lists, 1 changed") and asked[2:] == ["SE4"]
+    assert "deezer:4" in [r[0] for r in con.execute(listed, (KEY,))]
+    con.close()
+
+
+def lists_snapshot(con) -> str:
+    return con.execute("SELECT snapshot FROM lists WHERE key = ?", (KEY,)).fetchone()[0]
 
 
 # ---------------------------------------------------------------- the pages
@@ -488,12 +591,17 @@ def test_follow_an_artist_from_search(
     assert "Following" in again  # (followed already: the playlist switch, no error)
     page = client.get("/discover/results", params={"q": f"https://www.deezer.com/en/artist/{AID}"}).text
     assert "Deezer" not in page and "Following" in page and 'Manage them under <a href="/artists">' in page
-    monkeypatch.setattr(catalogs, "apple_artist_name", lambda aid: "Avicii" if aid == "298496035" else "")
-    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found if q == "Avicii" else [])
+    levels = [{"title": "Levels", "released": "2011-10-28", "kind": "single", "own": True, "upc": ""}]
+    monkeypatch.setattr(catalogs, "apple_releases", lambda aid: ("Avicii", levels) if aid == "298496035" else ("", []))
+    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found if q.casefold() == "avicii" else [])
+    monkeypatch.setattr(deezer, "albums", lambda aid: levels if aid == AID else [])
     page = client.get("/discover/results", params={"q": "https://music.apple.com/se/artist/avicii/298496035"}).text
     assert f'href="/artists/{AID}"' in page and "Following" in page
     page = client.get("/discover/results", params={"q": "music.apple.com/us/artist/nobody/1"}).text
     assert "Echolot finds no releases of that artist, so it can&#39;t follow them." in page
+    monkeypatch.setattr(discover_page.spotify, "Spotify", AppSpotify)
+    page = client.get("/discover/results", params={"q": f"https://open.spotify.com/artist/{SPOTIFY_ID}"}).text
+    assert f'href="/artists/{AID}"' in page and f'name="spotify_id" value="{SPOTIFY_ID}"' in page
     con = db.connect(settings.db_path)
     assert [s.key for s in sources.user_lists(con, 1) if s.service == "artist"] == [KEY]
     con.close()
@@ -513,7 +621,7 @@ def test_the_artists_page(
     con = db.connect(settings.db_path)
     with con:
         follows = [{"id": "s1", "name": "Kygo", "picture": None}, {"id": "s2", "name": "Nobody"}]
-        artists.remember_follows(con, 1, follows, lambda name: "4768753" if name == "Kygo" else None)
+        artists.remember_follows(con, 1, follows, lambda a: "4768753" if a["name"] == "Kygo" else None)
     page = client.get("/artists").text
     assert "Followed on Spotify" in page and "Kygo" in page and 'value="skip"' in page
     assert "Echolot can't find 1 of them." in page
@@ -566,8 +674,14 @@ def test_an_artists_rule_on_their_list(
     con.close()
 
 
+SPOTIFY_ID = "1vCWHaC5f2uS3yhpwWbIA6"  # Avicii's on Spotify
+
+
 class AppSpotify:
-    """Spotify with the app's access: one artist of the name (a user's: no follows)."""
+    """Spotify with the app's access: two artists of the name, Avicii's with 1 album, 2 singles and 3 releases of
+    others, a namesake's with one release Deezer has not (a user's: no follows)."""
+
+    named: ClassVar[dict[str, str]] = {SPOTIFY_ID: "AVICII", "s2": "Avicii"}
 
     def __init__(self, con, vault, uid=None) -> None:
         pass
@@ -575,11 +689,38 @@ class AppSpotify:
     def followed_artists(self) -> list[dict]:
         return []
 
-    def search_artists(self, name: str) -> list[dict]:
-        return [{"id": "s1", "name": "AVICII", "followers": 5, "genres": ["edm"], "popularity": 1, "url": "u"}]
+    def search_artists(self, name: str, limit: int = 5) -> list[dict]:
+        return [self.artist(aid) for aid in self.named]
 
-    def release_counts(self, artist_id: str) -> dict:
-        return {"album": 1, "single": 2, "compilation": 0, "appears_on": 3}
+    def artist(self, artist_id: str) -> dict:
+        if artist_id not in self.named:
+            raise spotify.SpotifyNotFound("not found")
+        url = f"https://open.spotify.com/artist/{artist_id}"
+        return {
+            "id": artist_id,
+            "name": self.named[artist_id],
+            "followers": 5,
+            "genres": ["edm"],
+            "popularity": 1,
+            "url": url,
+        }
+
+    def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
+        if artist_id != SPOTIFY_ID:
+            return [{"title": "Sha-La-La", "released": "1976-06-05", "kind": "single", "upc": ""}]
+        out = [{"title": "Levels", "released": "2011-10-28", "kind": "single", "upc": "U10" if upcs else ""}]
+        out += [{"title": "True", "released": "2013-09-13", "kind": "album", "upc": "U11" if upcs else ""}]
+        out += [{"title": "Hey", "released": "2014-01-01", "kind": "single", "upc": ""}]
+        return out + [{"title": f"Theirs {n}", "released": "2015", "kind": "appears_on", "upc": ""} for n in range(3)]
+
+    def release_total(self, artist_id: str) -> int:
+        return len(self.artist_releases(artist_id))
+
+    def credited(self, isrc: str) -> set[str]:
+        return set()
+
+
+APPLE = [("True", "2013-09-13", "album"), ("Levels", "2011-10-28", "single"), ("Hey", "2014-01-01", "single")]
 
 
 def test_an_artists_page(
@@ -593,8 +734,12 @@ def test_an_artists_page(
     monkeypatch.setattr(deezer, "albums", lambda aid: newest)
     monkeypatch.setattr(artist_page.spotify, "Spotify", AppSpotify)
     monkeypatch.setattr(artist_page.sc_api, "any_token", lambda con, vault: None)
-    apple = {"url": "https://music.apple.com/us/artist/avicii/1", "kinds": ["album", "single", "single"], "appears": 2}
-    monkeypatch.setattr(catalogs, "apple_artist", lambda name, country: apple)
+    apple = [{"id": "1", "name": "Avicii", "url": "https://music.apple.com/us/artist/avicii/1"}]
+    apple += [{"id": "2", "name": "AVICII", "url": "https://music.apple.com/us/artist/avicii/2"}]  # (a namesake)
+    theirs = [{"title": t, "released": d, "kind": k, "own": True} for t, d, k in APPLE]
+    theirs += [{"title": "Duet", "released": "2015-01-01", "kind": "single", "own": False}] * 2
+    monkeypatch.setattr(catalogs, "apple_namesakes", lambda name, country: apple)
+    monkeypatch.setattr(catalogs, "apple_releases", lambda aid, country: ("Avicii", theirs if aid == "1" else []))
     artist_page._kept.clear()
     client = login(app := create_app(settings))
     page = client.get(f"/artists/{AID}").text
@@ -605,18 +750,24 @@ def test_an_artists_page(
     panel = client.get(f"/artists/{AID}/platforms").text
     assert "1 album · 2 singles" in panel and "On 3 releases of others" in panel and "needs a login" in panel
     assert "Open on Deezer" in panel and "Open on Apple Music" in panel and "On 2 releases of others" in panel
+    assert f"https://open.spotify.com/artist/{SPOTIFY_ID}" in panel and "music.apple.com/us/artist/avicii/1" in panel
     htmx = {"HX-Request": "true"}
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "page"}
     assert client.post("/sources/follow", data=data, headers=htmx).headers["HX-Redirect"] == f"/artists/{AID}"
     run_artists(settings)
     page = client.get(f"/artists/{AID}").text
-    assert "You follow them." in page and "4 songs from their releases" in page and "Remixes too" in page
+    assert "You follow them." in page and "3 songs from their releases" in page and "Remixes too" in page
+    assert "1 waits for you" in page  # (First: on Early, which Spotify does not list for them)
+    assert (
+        f'Spotify lists for <a href="https://open.spotify.com/artist/{SPOTIFY_ID}"' in page
+        and "AVICII</a> come in." in page
+    )
     other = login(app, "timon", admin=False)
     assert other.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}).status_code == 403
     assert 'disabled><span class="switch-track"' in other.get(f"/artists/{AID}").text  # (theirs to see)
     answer = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}, headers=htmx).text
     con = db.connect(settings.db_path)
-    assert 'id="artist-settings"' in answer and "5 songs from their releases" in answer
+    assert 'id="artist-settings"' in answer and "4 songs from their releases" in answer
     assert takes.rule_of(con, KEY).takes == "all"
     card = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "at": "card"}, headers=htmx).text
     assert '<article class="pl on"' in card
@@ -637,6 +788,22 @@ def test_an_artists_page(
     assert ", as pasted" in client.get(f"/artists/{AID}").text
     client.post(f"/artists/{AID}/settings", data={"set": "profile"})
     assert artists.settings(con, AID)["sc_id"] is None  # (looked for again)
+    answer = client.post(f"/artists/{AID}/settings", data={"set": "spotify", "link": "x"}, headers=htmx).text
+    assert "That is no link to an artist on Spotify." in answer and artists.settings(con, AID)["sp_id"] == SPOTIFY_ID
+    link = {"set": "spotify", "link": "https://open.spotify.com/artist/s2"}
+    answer = client.post(f"/artists/{AID}/settings", data=link, headers=htmx).text
+    assert ", as pasted. The rest waits for you." in answer and (artists.settings(con, AID)["sp_how"]) == "link"
+    assert (
+        "artists" in app.state.worker.requested
+        and not con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (KEY,)).fetchone()
+    )
+    run_artists(settings)  # (s2 lists none of Deezer's releases: all wait for the user)
+    assert (
+        "0 songs from their releases · <a" in (page := client.get(f"/artists/{AID}").text) and "5 wait for you" in page
+    )
+    client.post(f"/artists/{AID}/settings", data={"set": "spotify"})
+    run_artists(settings)  # (looked for again: Avicii's)
+    assert artists.settings(con, AID)["sp_id"] == SPOTIFY_ID and "1 waits for you" in client.get(f"/artists/{AID}").text
     assert client.post(f"/artists/{AID}/settings", data={"set": "x"}).status_code == 400
     list_page = client.get(f"/lists/{KEY}").text
     assert f'href="/artists/{AID}"' in list_page

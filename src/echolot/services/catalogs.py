@@ -3,6 +3,7 @@ Apple Music (the iTunes Search API, about 20 per minute: callers cache). Each re
 CatalogError when it can't answer. An artist's releases on Apple Music too (artist pages)."""
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,27 +64,30 @@ def apple(query: str, country: str = "US", limit: int = 20) -> list[Hit]:
     return out
 
 
-def apple_artist_name(artist_id: str) -> str:
-    """The name of an Apple Music artist ('' if Apple Music does not know the id)."""
-    found = _get(f"https://itunes.apple.com/lookup?id={urllib.parse.quote(artist_id)}").get("results") or [{}]
-    return found[0].get("artistName") or ""
-
-
-def apple_artist(name: str, country: str = "US") -> dict[str, Any] | None:
-    """The artist of exactly this name on Apple Music, with their releases by kind (single, ep, album, compile) and
-    how many releases of others credit them (appears); None if Apple Music has none of that name."""
+def apple_namesakes(name: str, country: str = "US") -> list[dict[str, Any]]:
+    """The artists of exactly this name on Apple Music, the best found first: id, name, url."""
     q = urllib.parse.urlencode({"term": name, "entity": "musicArtist", "limit": 10, "country": country})
-    key = rules.artist_key(name)
     found = [a for a in _get(f"https://itunes.apple.com/search?{q}").get("results") or [] if a.get("artistId")]
-    found = [a for a in found if rules.artist_key(a.get("artistName") or "") == key]
-    if not found:
-        return None
-    aid = found[0]["artistId"]
-    q = urllib.parse.urlencode({"id": aid, "entity": "album", "limit": 200, "country": country})
-    releases = [r for r in _get(f"https://itunes.apple.com/lookup?{q}").get("results") or [] if r.get("collectionId")]
-    own = [r for r in releases if r.get("artistId") == aid]
-    url = (found[0].get("artistLinkUrl") or "").split("?uo=")[0]
-    return {"url": url, "kinds": [_kind(r) for r in own], "appears": len(releases) - len(own)}
+    same = [a for a in found if rules.artist_key(a.get("artistName") or "") == rules.artist_key(name)]
+    return [{"id": str(a["artistId"]), "name": a["artistName"], "url": _url(a.get("artistLinkUrl"))} for a in same]
+
+
+def apple_releases(artist_id: str, country: str = "US") -> tuple[str, list[dict[str, Any]]]:
+    """An Apple Music artist's name and releases, others' with them on too: title (without " - Single"),
+    released, kind (single, ep, album, compile), own (theirs as its main artist); ('', []) for an unknown id."""
+    q = urllib.parse.urlencode({"id": artist_id, "entity": "album", "limit": 200, "country": country})
+    found = _get(f"https://itunes.apple.com/lookup?{q}").get("results") or []
+    name = next((r.get("artistName") or "" for r in found if r.get("wrapperType") == "artist"), "")
+    out = []
+    for r in (r for r in found if r.get("collectionId")):
+        title = re.sub(r" - (Single|EP)$", "", r.get("collectionName") or "")
+        facts = {"title": title, "released": (r.get("releaseDate") or "")[:10] or None, "kind": _kind(r)}
+        out.append(facts | {"own": str(r.get("artistId")) == str(artist_id)})
+    return name, out
+
+
+def _url(link: str | None) -> str:
+    return (link or "").split("?uo=")[0]
 
 
 def _kind(release: dict[str, Any]) -> str:

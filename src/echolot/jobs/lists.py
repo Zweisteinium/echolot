@@ -9,6 +9,7 @@ changes (availability.record_list).
 """
 
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -460,7 +461,7 @@ def artists(run: "Run") -> str:
         sync_table(con)
         with con:  # (what is kept of artists nobody follows any more)
             followed_now = "SELECT substr(key, ?) FROM sources WHERE service = ?"
-            for table in ("artist_releases", "artist_songs", "artist_settings"):
+            for table in ("artist_releases", "artist_songs", "artist_settings", "artist_isrcs"):
                 sql = f"DELETE FROM {table} WHERE artist NOT IN ({followed_now})"
                 con.execute(sql, (len(followed.KEY) + 1, followed.SERVICE))
         none = not any(s.service == followed.SERVICE for s in sources.followed(con))
@@ -472,23 +473,28 @@ def artists(run: "Run") -> str:
 
 
 def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
-    """One artist's songs, if anything changed (their count of releases, FULL_READ passed, their SoundCloud
-    uploads or whether those count, a read by an older version): True if read. A full read lists their releases
-    (each new one's songs kept as they come: a run that stops goes on from there) and their songs on others'
-    releases; its snapshot ("<count> <day> [sc:<profile>:<uploads>]") is stored once all were read."""
+    """One artist's songs, if anything changed (their count of releases, FULL_READ passed, their artist on
+    Spotify or what was checked there, their SoundCloud uploads or whether those count, a read by an older
+    version, a release without its UPC): True if read. A full read lists their releases (each new one's songs kept as they come: a run that
+    stops goes on from there) and their songs on others' releases; its snapshot ("<count> <day> [sc:<profile>:
+    <uploads>] [sp:<artist>:<count>]") is stored once all were read."""
     aid = followed.artist_of(s.key) or ""
     facts = deezer_api.artist(aid)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
-    count, day, uploads = [*(row["snapshot"] or "" if row else "").split(), "", "", ""][:3]
+    parts = (row["snapshot"] or "" if row else "").split()
+    count, day = [*parts, "", ""][:2]
+    uploads, checked = (next((p for p in parts[2:] if p.startswith(k)), "") for k in ("sc", "sp"))
     today = datetime.date.today()
     since = (today - datetime.date.fromisoformat(day)) if day else FULL_READ
     known = followed.settings(con, aid)["name"] is not None  # (else read by an older version: not beyond releases)
-    full = not (row and row["fetched"] and known and count == str(facts["releases"]) and since < FULL_READ)
+    upcs = not con.execute("SELECT 1 FROM artist_releases WHERE artist = ? AND upc IS NULL", (aid,)).fetchone()
+    full = not (row and row["fetched"] and known and upcs and count == str(facts["releases"]) and since < FULL_READ)
     name, complete = facts["name"], True
     if full:  # (their songs on others' releases after their releases: those it skips)
         complete = _read_releases(run, con, aid, name) and _read_appearances(run, con, aid, name)
-    sc, read = _artist_uploads(run, con, aid, name, full)  # (after their releases: whose profile shares their songs)
-    if not full and sc == uploads and not read:
+    sp, looked = _artist_spotify(run, con, aid, name, full)  # (after their songs: which of them it vouches for)
+    sc, read = _artist_uploads(run, con, aid, name, full)  # (after that: whose profile shares their songs)
+    if not full and sc == uploads and sp == checked and not read and not looked:
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
             sql = "UPDATE lists SET fetched_at = ?, title = ?, cover_url = coalesce(?, cover_url) WHERE key = ?"
@@ -503,7 +509,7 @@ def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
             meta |= {"track": x["position"], "tracks": x["tracks"], "disc": x["disc"], "artists": json.dumps(names)}
             url, service = x.get("url") or TRACK + x["id"], x.get("service") or "deezer"
             _song(con, followed.song_key(x), service, artist=names[0], title=x["title"], url=url, **meta)
-    snapshot = " ".join(filter(None, [str(facts["releases"]), today.isoformat() if full else day, sc]))
+    snapshot = " ".join(filter(None, [str(facts["releases"]), today.isoformat() if full else day, sc, sp]))
     added = {followed.song_key(x): x["released"] for x in chosen}
     _store(con, s, list(added), name, facts["picture"], snapshot if complete else None, added=added)
     if any(x.get("service") == "soundcloud" for x in chosen):
@@ -555,6 +561,79 @@ def _read_appearances(run: "Run", con: sqlite3.Connection, aid: str, name: str) 
         with con:
             con.execute("INSERT OR REPLACE INTO artist_songs VALUES (?, ?, ?, ?, ?)", row)
     return not failed
+
+
+ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at most (the rest wait for the next)
+
+
+def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
+    """Their artist on Spotify, whose releases vouch for Deezer's (artists.checks): the one known, else looked for
+    (_find_artist; again at a full read if none was found). Their releases there are read again when Spotify's
+    count changed, at a full read or after FULL_READ, and then the recordings no release vouches for are looked up
+    (artists.to_look_up). Returns the snapshot's part (sp:<artist>:<count>; sp: none found; '' without a Spotify
+    app) and whether anything changed. When Spotify fails or rests, what was read stays."""
+    cfg, today = followed.settings(con, aid), datetime.date.today()
+    try:
+        sp = spotify.Spotify(con, run.vault)
+    except spotify.SpotifyError:  # (no Spotify app: nothing is checked)
+        with con:
+            followed.save_settings(con, aid, sp_how="off")
+        return "", cfg["sp_how"] != "off"
+    kept = f"sp:{cfg['sp_id']}:{cfg['sp_count']}" if cfg["sp_id"] else "sp" if cfg["sp_how"] == "none" else ""
+    changed = cfg["sp_how"] == "off"
+    try:
+        if not cfg["sp_id"] and (cfg["sp_how"] in (None, "off") or full):
+            found = _find_artist(con, sp, aid, name)
+            facts = {"sp_id": found["id"], "sp_name": found["name"], "sp_how": "found"} if found else {"sp_how": "none"}
+            with con:
+                followed.save_settings(con, aid, **(dict.fromkeys(followed.SPOTIFY) | facts))
+            changed |= cfg["sp_id"] != (found and found["id"]) or cfg["sp_how"] != facts["sp_how"]
+            cfg = followed.settings(con, aid)
+        if not cfg["sp_id"]:
+            return "sp", changed
+        if not cfg["sp_name"]:  # (followed by a link)
+            with con:
+                followed.save_settings(con, aid, sp_name=sp.artist(cfg["sp_id"])["name"])
+        count = sp.release_total(cfg["sp_id"])
+        stale = not cfg["sp_read"] or today - datetime.date.fromisoformat(cfg["sp_read"]) >= FULL_READ
+        if cfg["sp_releases"] is None or full or stale or count != cfg["sp_count"]:
+            listed = json.dumps(sp.artist_releases(cfg["sp_id"]))
+            changed |= listed != cfg["sp_releases"]
+            with con:
+                followed.save_settings(con, aid, sp_releases=listed, sp_count=count, sp_read=today.isoformat())
+        changed |= _look_up(run, con, sp, aid, name, cfg["sp_id"])
+    except spotify.SpotifyError as e:
+        log.info("artist %s, Spotify: %s", aid, e)
+        return kept, changed
+    return f"sp:{cfg['sp_id']}:{count}", changed
+
+
+def _find_artist(con: sqlite3.Connection, sp: spotify.Spotify, aid: str, name: str) -> dict[str, Any] | None:
+    """Their artist on Spotify: of those of their name, the one sharing the most releases with Deezer's
+    (artists.best)."""
+    releases = [
+        dict(r) for r in con.execute("SELECT title, released, upc FROM artist_releases WHERE artist = ?", (aid,))
+    ]
+    candidates = followed.namesakes(name, sp.search_artists(name, limit=10))
+    shared = [followed.shared(releases, sp.artist_releases(c["id"], upcs=False)) for c in candidates]
+    return followed.best(candidates, shared)
+
+
+def _look_up(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify, aid: str, name: str, artist: str) -> bool:
+    """Look up on Spotify whether it credits their `artist` on the recordings no release vouches for, ISRCS_PER_RUN
+    at most (artist_isrcs; one found not theirs again after FULL_READ). True if any was."""
+    today = datetime.date.today()
+    todo = followed.to_look_up(con, aid, (today - FULL_READ).isoformat())[:ISRCS_PER_RUN]
+    for n, isrc in enumerate(todo):
+        if run.stop.is_set():
+            break
+        if len(todo) > 1:
+            run.say(f"{name}: songs checked on Spotify, {n + 1} of {len(todo)}")
+        theirs = artist in sp.credited(isrc)
+        with con:
+            row = (aid, isrc, int(theirs), today.isoformat())
+            con.execute("INSERT OR REPLACE INTO artist_isrcs (artist, isrc, theirs, checked) VALUES (?, ?, ?, ?)", row)
+    return bool(todo)
 
 
 def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
@@ -645,29 +724,36 @@ def _read_releases(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> 
     """List an artist's releases, forget those gone, read each new one's songs of theirs into artist_releases.
     True if every release was read."""
     listed = deezer_api.releases(aid, name)
-    have = {r[0] for r in con.execute("SELECT release FROM artist_releases WHERE artist = ?", (aid,))}
-    gone = have - {r["id"] for r in listed}
+    have = dict(con.execute("SELECT release, upc FROM artist_releases WHERE artist = ?", (aid,)).fetchall())
+    gone = have.keys() - {r["id"] for r in listed}
     with con:
         con.executemany("DELETE FROM artist_releases WHERE artist = ? AND release = ?", [(aid, r) for r in gone])
-    new, failed = [r for r in listed if r["id"] not in have], 0
+    new, failed = [r for r in listed if r["id"] not in have or have[r["id"]] is None], 0  # (or read without its UPC)
     for n, r in enumerate(new):
         if run.stop.is_set():
             return False
         if len(new) > 1:
             run.say(f"{name}: release {n + 1} of {len(new)}")
         try:
-            r = r | (deezer_api.release(r["id"]) if r["released"] is None else {})
+            facts = deezer_api.release(r["id"])  # (its UPC, and its day where only the search found it)
+            r = r | {"upc": facts["upc"]} | ({"released": facts["released"]} if r["released"] is None else {})
+            if r["id"] in have:
+                with con:
+                    con.execute(UPC, (r["upc"], aid, r["id"]))
+                continue
             songs = followed.of_release(aid, name, r["kind"], deezer_api.release_songs(r["id"]))
         except deezer_api.DeezerError as e:
             log.info("artist %s, release %s: %s", aid, r["id"], e)
             failed += 1
             continue
-        row = (aid, r["id"], r["title"], r["kind"], r["released"], json.dumps(songs))
+        row = (aid, r["id"], r["title"], r["kind"], r["released"], json.dumps(songs), r["upc"])
         with con:
-            con.execute("INSERT OR REPLACE INTO artist_releases VALUES (?, ?, ?, ?, ?, ?)", row)
+            sql = "INSERT OR REPLACE INTO artist_releases (artist, release, title, kind, released, songs, upc) VALUES "
+            con.execute(sql + "(?, ?, ?, ?, ?, ?, ?)", row)
     return not failed
 
 
+UPC = "UPDATE artist_releases SET upc = ? WHERE artist = ? AND release = ?"
 FOLLOWS = "artist_follows:"  # meta + user id: when the artists they follow on Spotify were read, or NO_PERMISSION
 NO_PERMISSION = "no permission"  # their Spotify login is from before Echolot asked for their follows
 
@@ -682,7 +768,8 @@ def _spotify_follows(run: "Run") -> str:
             if run.stop.is_set():
                 break
             try:
-                follows = spotify.Spotify(con, run.vault, uid).followed_artists()
+                sp = spotify.Spotify(con, run.vault, uid)
+                follows = sp.followed_artists()
             except spotify.SpotifyResting:
                 break
             except spotify.SpotifyScope:
@@ -692,22 +779,26 @@ def _spotify_follows(run: "Run") -> str:
             except spotify.SpotifyError as e:  # (not connected)
                 log.info("spotify follows of user %s: %s", uid, e)
                 continue
+            find = functools.partial(_deezer_artist, run, sp)
             with con:
-                new += followed.remember_follows(con, uid, follows, lambda name: _deezer_artist(run, name))
+                new += followed.remember_follows(con, uid, follows, find)
                 db.set_meta(con, f"{FOLLOWS}{uid}", datetime.datetime.now().isoformat(timespec="seconds"))
     finally:
         con.close()
     return f"; {new} artists followed on Spotify to look at" if new else ""
 
 
-def _deezer_artist(run: "Run", name: str) -> str | None:
-    """The Deezer id of an artist by name (artists.match); LookupError when Deezer did not answer, or the run
-    stops (looked up next time)."""
+def _deezer_artist(run: "Run", sp: spotify.Spotify, artist: dict[str, Any]) -> str | None:
+    """The Deezer id of an artist followed on Spotify (id, name): of Deezer's artists of their name, the one
+    sharing the most releases with them (artists.best); LookupError when Deezer or Spotify did not answer, or
+    the run stops (looked up next time)."""
     if run.stop.is_set():
         raise LookupError("stopped")
     try:
-        found = followed.match(name, deezer_api.search_artists(name))
-    except deezer_api.DeezerError as e:
+        candidates = followed.namesakes(artist["name"], deezer_api.search_artists(artist["name"]))
+        theirs = sp.artist_releases(artist["id"], upcs=False) if candidates else []
+        found = followed.best(candidates, [followed.shared(deezer_api.albums(c["id"]), theirs) for c in candidates])
+    except (deezer_api.DeezerError, spotify.SpotifyError) as e:
         raise LookupError(str(e)) from e
     return found["id"] if found else None
 

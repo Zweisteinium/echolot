@@ -25,8 +25,16 @@ else an edit such as the radio edit); all, every recording, others' remixes and 
 longer than LONG_UPLOAD (a DJ set) is held either way. What the rule leaves out is held ('skip'), and a choice
 keeps it like any list's song.
 
-The artists a user follows on Spotify are offered one by one (artist_suggestions), matched to Deezer by name.
-Songs only followed artists have are searched after the lists' songs (only_artists)."""
+Deezer files artists of one name as one (its "Mixed Feelings" holds a 1976 soul band, an indie band, an Italian
+singer and two dance acts, 2026-12), so the same artist on Spotify vouches for its songs (checks): a release
+Spotify lists for them (the same barcode), or a recording Spotify credits them on (its ISRC). The rest waits for
+the user's choice ('doubt'). Their artist on Spotify is the one a user follows there, one pasted, or the one of
+their name sharing the most releases with Deezer's (best). Spotify keeps namesakes apart where Deezer and Apple
+Music do not. Without a Spotify app nothing is checked.
+
+The artists a user follows on Spotify are offered one by one (artist_suggestions), each matched to the Deezer
+artist of their name sharing the most releases with them. Songs only followed artists have are searched after
+the lists' songs (only_artists)."""
 
 import json
 import re
@@ -60,6 +68,8 @@ SNIPPETS = {"preview", "snippet", "teaser", "trailer"}  # an upload of a part of
 SOURCES = ("deezer", "soundcloud")  # artist_songs.source
 PROFILE_NAMES = ("", "official", "music")  # a SoundCloud profile named "<artist>", "<artist> Official", ...
 PROFILES = 3  # SoundCloud profiles named so that are looked at, the most followed first
+NAMESAKES = 5  # artists of their name on Spotify (or Deezer) whose releases are compared, the best found first
+SAME_DAYS = 365  # days: releases of one title out this far apart at most are the same (where one lacks a barcode)
 
 
 def key_of(artist_id: str) -> str:
@@ -229,19 +239,27 @@ def maker(title: str, name: str) -> str:
 
 
 def whys(
-    takes: str, songs: Sequence[Mapping[str, Any]], choices: Sequence[str | None], name: str = ""
+    takes: str,
+    songs: Sequence[Mapping[str, Any]],
+    choices: Sequence[str | None],
+    name: str = "",
+    doubts: Mapping[str, str] | None = None,
 ) -> list[str | None]:
     """Where each of an artist's songs (title, length, service; in the list's order) goes: None in, else why held
-    (takes.place). `own` takes per song (core_of) what the artist `name` made: its originals, else their own
-    version of it (another's song: their remix, edit or rework, one; one naming nobody counts as theirs), else
-    one edit; the rest is held ('skip'). A long upload (a DJ set) is held either way; a choice wins."""
-    out: list[str | None] = [None] * len(songs)
+    (takes.place). One their artist on Spotify does not vouch for is held as `doubts` says (song key -> doubt,
+    wait: checks) unless kept. Of the rest, `own` takes per song (core_of) what the artist `name` made: its originals, else
+    their own version of it (another's song: their remix, edit or rework, one; one naming nobody counts as
+    theirs), else one edit; the rest is held ('skip'). A long upload (a DJ set) is held either way; a choice
+    wins."""
+    out = [None if c == "keep" else doubts.get(_key(s)) for s, c in zip(songs, choices, strict=True)] if doubts else []
+    out = out or [None] * len(songs)
     if takes != "all":
         kinds = [kind_of(s["title"]) for s in songs]
         makers = [maker(s["title"], name) for s in songs]
         cores: dict[str, list[int]] = {}
         for n, s in enumerate(songs):
-            cores.setdefault(core_of(s["title"]), []).append(n)
+            if out[n] is None:
+                cores.setdefault(core_of(s["title"]), []).append(n)
         for members in cores.values():
             keep = [n for n in members if kinds[n] == "original"]
             theirs = [n for n in members if kinds[n] != "original" and makers[n] == "them"]
@@ -262,6 +280,14 @@ def whys(
         elif choice == "out":
             out[n] = "out"
     return out
+
+
+def _key(s: Mapping[str, Any]) -> str:
+    """The song key of an artist's song or a songs row."""
+    try:
+        return s["key"]
+    except (KeyError, IndexError):
+        return song_key(s)
 
 
 def _extended(s: Mapping[str, Any]) -> bool:
@@ -332,6 +358,8 @@ def settings(con: sqlite3.Connection, artist_id: str) -> dict[str, Any]:
 
 
 SETTINGS = ("name", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read")  # artist_settings' columns
+SPOTIFY = ("sp_id", "sp_name", "sp_how", "sp_releases", "sp_count", "sp_read")  # their artist on Spotify
+SETTINGS += SPOTIFY
 
 
 def save_settings(con: sqlite3.Connection, artist_id: str, **changes: Any) -> None:
@@ -364,41 +392,157 @@ def counts(
     rows += releases_of({"source": "soundcloud", "song": json.dumps(u)} for u in uploads)
     found = songs_of(rows)
     out, origin = {"own": 0, "appears": 0, "only_sc": 0, "held": 0}, {"appears": "appears", "upload": "only_sc"}
-    for s, why in zip(found, whys(takes, found, [None] * len(found), name), strict=True):
-        out["held" if why else origin.get(s["kind"], "own")] += 1
+    out["doubt"] = 0
+    for s, why in zip(found, whys(takes, found, [None] * len(found), name, checks(con, artist_id)), strict=True):
+        out["doubt" if why in ("doubt", "wait") else "held" if why else origin.get(s["kind"], "own")] += 1
     return out
 
 
 def titles(con: sqlite3.Connection, artist_id: str) -> list[str]:
-    """The titles of a followed artist's songs from Deezer (their releases, others' with them on)."""
-    rows = [r[0] for r in con.execute("SELECT songs FROM artist_releases WHERE artist = ?", (artist_id,))]
-    out = [s["title"] for songs in rows for s in json.loads(songs)]
+    """The titles of a followed artist's songs from Deezer (their releases, others' with them on) that their
+    artist on Spotify vouches for (checks)."""
+    releases, appearances = _deezer_songs(con, artist_id)
+    doubted = checks(con, artist_id)
+    songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
+    return [x["title"] for x in songs if song_key(x) not in doubted]
+
+
+# ---------------------------------------------------------------- their artist on Spotify vouches for Deezer's
+
+
+def _deezer_songs(con: sqlite3.Connection, artist_id: str) -> tuple[list[sqlite3.Row], list[dict[str, Any]]]:
+    """A followed artist's releases on Deezer (artist_releases rows) and their songs on others' (artist_songs)."""
+    releases = con.execute("SELECT * FROM artist_releases WHERE artist = ?", (artist_id,)).fetchall()
     sql = "SELECT song FROM artist_songs WHERE artist = ? AND source = 'deezer' AND theirs"
-    return out + [json.loads(r[0])["title"] for r in con.execute(sql, (artist_id,))]
+    return releases, [json.loads(r[0]) for r in con.execute(sql, (artist_id,))]
+
+
+def upc_key(upc: str | None) -> str:
+    """A barcode as compared: without leading zeros (a release's UPC-A is its EAN-13 without the first 0)."""
+    return (upc or "").strip().lstrip("0")
+
+
+def listed(release: Mapping[str, Any], theirs: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether a release on Deezer (title, released, upc) is one of `theirs` (spotify.artist_releases): the same
+    barcode, or where either lacks one the same title (core_of) out at most SAME_DAYS apart."""
+    upc = upc_key(release.get("upc"))
+    for r in theirs:
+        if upc and (other := upc_key(r.get("upc"))):
+            if upc == other:
+                return True
+        elif _same_title(release, r):
+            return True
+    return False
+
+
+def _same_title(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    title, apart = core_of(a["title"]), _days_apart(a.get("released"), b.get("released"))
+    return bool(title) and core_of(b["title"]) == title and apart <= SAME_DAYS
+
+
+def _days_apart(a: str | None, b: str | None) -> float:
+    """Days between two release dates (YYYY-MM-DD, or YYYY-MM or YYYY: from its first day); inf if one is unknown."""
+    try:
+        first, second = (datetime.strptime((d + "-01-01")[:10], "%Y-%m-%d") for d in (a or "", b or ""))
+    except ValueError:
+        return float("inf")
+    return abs((first - second).days)
+
+
+def shared(releases: Iterable[Mapping[str, Any]], theirs: Sequence[Mapping[str, Any]]) -> int:
+    """How many of the releases (title, released, upc) `theirs` lists too (listed)."""
+    return sum(listed(r, theirs) for r in releases)
+
+
+def namesakes(name: str, candidates: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The artists a search found (spotify or deezer.search_artists) of the same name, NAMESAKES at most."""
+    return [dict(c) for c in candidates if rules.artist_key(c["name"]) == rules.artist_key(name)][:NAMESAKES]
+
+
+def best(candidates: Sequence[Mapping[str, Any]], counts: Sequence[int]) -> dict[str, Any] | None:
+    """Of the artists of a name, the one sharing the most releases (`counts`, in order), when it shares one and
+    no other as many; None otherwise (none of theirs, or namesakes Echolot can't tell apart)."""
+    top = max(counts, default=0)
+    picked = [c for c, n in zip(candidates, counts, strict=True) if n == top]
+    return dict(picked[0]) if top and len(picked) == 1 else None
+
+
+def doubts(
+    releases: Iterable[Mapping[str, Any]],
+    appearances: Iterable[Mapping[str, Any]],
+    theirs: Sequence[Mapping[str, Any]] | None,
+    isrcs: Mapping[str, bool],
+) -> dict[str, str]:
+    """The songs on Deezer of a followed artist that their artist on Spotify does not vouch for, by song key:
+    doubt (maybe a namesake's), or wait (its recording not looked up on Spotify yet). It vouches for the songs of
+    a release `theirs` lists (their releases there, artist_releases rows; None: no artist there, all doubted),
+    for those of a recording Spotify credits them on (`isrcs`: ISRC -> whether, as looked up) and for those of
+    the same ISRC as a song it vouches for."""
+    sure, unsure = set(), []
+    appearing = [{"title": x["album"], "released": x["released"], "upc": None, "songs": [x]} for x in appearances]
+    for r in [*map(dict, releases), *appearing]:
+        songs = json.loads(r["songs"]) if isinstance(r["songs"], str) else r["songs"]
+        if theirs is not None and listed(r, theirs):
+            sure |= {recordings.isrc_key(x["isrc"]) for x in songs}
+        else:
+            unsure += songs
+    out = {}
+    for x in unsure:
+        isrc = recordings.isrc_key(x["isrc"])
+        if not (isrc and (isrc in sure or isrcs.get(isrc))):
+            out[song_key(x)] = "wait" if theirs is not None and isrc and isrc not in isrcs else "doubt"
+    return out
+
+
+def checks(con: sqlite3.Connection, artist_id: str) -> dict[str, str]:
+    """A followed artist's songs on Deezer their artist on Spotify does not vouch for (doubts), by song key: all
+    wait before it was looked for (or its releases read); none without a Spotify app."""
+    cfg = settings(con, artist_id)
+    if cfg["sp_how"] == "off":
+        return {}
+    releases, appearances = _deezer_songs(con, artist_id)
+    if cfg["sp_how"] is None or (cfg["sp_id"] and cfg["sp_releases"] is None):
+        songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
+        return dict.fromkeys(map(song_key, songs), "wait")
+    theirs = json.loads(cfg["sp_releases"]) if cfg["sp_id"] else None
+    rows = con.execute("SELECT isrc, theirs FROM artist_isrcs WHERE artist = ?", (artist_id,))
+    return doubts(releases, appearances, theirs, {r[0]: bool(r[1]) for r in rows})
+
+
+def to_look_up(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]:
+    """The ISRCs of a followed artist's songs to look up on Spotify (Spotify.credited): those no release of
+    theirs there vouches for, never looked up, or found not theirs before `stale` (a date: Spotify may have
+    them now)."""
+    cfg = settings(con, artist_id)
+    if not cfg["sp_id"] or cfg["sp_releases"] is None:
+        return []
+    releases, appearances = _deezer_songs(con, artist_id)
+    sql = "SELECT isrc, theirs FROM artist_isrcs WHERE artist = ? AND (theirs OR checked >= ?)"
+    isrcs = {r[0]: bool(r[1]) for r in con.execute(sql, (artist_id, stale))}
+    waiting = doubts(releases, appearances, json.loads(cfg["sp_releases"]), isrcs)
+    songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
+    return list(dict.fromkeys(recordings.isrc_key(x["isrc"]) for x in songs if waiting.get(song_key(x)) == "wait"))
 
 
 # ---------------------------------------------------------------- Spotify's follows, offered one by one
 
 
-def match(name: str, candidates: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """The Deezer artist (deezer.search_artists) of a name: the same name, the one with the most fans."""
-    same = [dict(c) for c in candidates if rules.artist_key(c["name"]) == rules.artist_key(name)]
-    return max(same, key=lambda c: c["fans"] or 0) if same else None
-
-
 def remember_follows(
-    con: sqlite3.Connection, user_id: int, followed: Sequence[Mapping[str, Any]], find: Callable[[str], str | None]
+    con: sqlite3.Connection,
+    user_id: int,
+    followed: Sequence[Mapping[str, Any]],
+    find: Callable[[Mapping[str, Any]], str | None],
 ) -> int:
     """Keep the artists a user follows on Spotify (id, name, picture) as suggestions; a new one is looked up on
-    Deezer (`find`: its id, None if Deezer lacks it, LookupError if Deezer did not answer: then it is new again
-    next time). Those no longer followed there go. No commit; returns how many are new."""
+    Deezer (`find`: its id, None if Deezer lacks it, LookupError if Deezer or Spotify did not answer: then it is
+    new again next time). Those no longer followed there go. No commit; returns how many are new."""
     rows = con.execute("SELECT spotify_id, deezer_id FROM artist_suggestions WHERE user_id = ?", (user_id,))
     old = {r["spotify_id"]: r["deezer_id"] for r in rows}
     found = dict(old)
     for a in followed:  # (all lookups before the first write: no lock held while Deezer answers)
         if a["id"] not in found:
             try:
-                found[a["id"]] = find(a["name"])
+                found[a["id"]] = find(a)
             except LookupError:
                 continue
     now = datetime.now().isoformat(timespec="seconds")

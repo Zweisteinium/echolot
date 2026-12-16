@@ -108,12 +108,12 @@
 {% macro sync_form(c, csrf_input, fresh=false, at='', choose=false) -%}
 {#- an artist (library/artists) is followed, without a playlist unless asked; choose: their own songs or all
     (Remixes too), only before anyone follows them: the choice is shared. c.offer: one the user follows on
-    Spotify, with No thanks #}
+    Spotify, with No thanks; it, or c.spotify (a Spotify link's), is whom their releases are checked against #}
 {%- set artist = c.service == 'artist' -%}
 <form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="closest article" hx-swap="outerHTML" class="pl-actions">{{ csrf_input }}
   {% for k in ('key', 'service', 'url') %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
   {% if at %}<input type="hidden" name="at" value="{{ at }}">{% endif %}
-  {% if c.offer %}<input type="hidden" name="spotify_id" value="{{ c.offer }}">{% endif %}
+  {% if c.offer or c.spotify %}<input type="hidden" name="spotify_id" value="{{ c.offer or c.spotify }}">{% endif %}
   {% if c.mode == 'off' and artist and choose and not c.takes %}<label class="takes-choice" title="Remixes, edits and live versions of their songs too. Without it: one of each song, the original."><input type="checkbox" name="takes" value="all"> Remixes too</label>{% endif %}
   {% if c.mode == 'off' and artist %}<button name="mode" value="songs" class="follow" aria-pressed="false" aria-label="Follow {{ c.name }}" title="All their songs come into the library, new ones as they come out">{{ use('add', 14) }} Follow</button>
   {%- if c.offer %}<button name="choice" value="skip" class="dismiss" formaction="/artists/offer" hx-post="/artists/offer" hx-target="#artist-cards" hx-swap="outerHTML" aria-label="No thanks: {{ c.name }}" title="No thanks. It is not offered again.">{{ use('close', 15) }}</button>{% endif %}

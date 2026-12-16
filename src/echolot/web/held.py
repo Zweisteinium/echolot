@@ -38,6 +38,10 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     long = "Long videos" if lst["service"] == "youtube" else "Long uploads"
     labels = {"long": long, "unreleased": "No release found"}
     groups = [(why, label, [r for r in asked if r["why"] == why]) for why, label in labels.items()]
+    releases: dict[tuple[str, str], list[sqlite3.Row]] = {}  # (an artist's songs Spotify does not vouch for)
+    for r in (r for r in asked if r["why"] == "doubt"):
+        releases.setdefault((r["album"] or "", (r["released"] or "")[:4]), []).append(r)
+    groups += [("doubt", " · ".join(filter(None, name)) or "Other", rows) for name, rows in releases.items()]
     index = cache.get(con, takes.title_index) if any(r["service"] == "youtube" for r in asked) else {}
     out = {"held_groups": [g for g in groups if g[2]], "asked": len(asked), "rule": takes.rule_of(con, lst["key"])}
     out["maybe"] = {r["key"]: takes.maybe_same(index, r) for r in asked if r["service"] == "youtube"}

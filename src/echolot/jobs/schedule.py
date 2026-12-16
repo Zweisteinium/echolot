@@ -72,9 +72,11 @@ JOBS = [
     JobInfo("artists", "Followed artists", "web", 180,
             "Checks the artists you follow for new releases. New songs start the search.",
             "Asks Deezer how many releases each artist has and reads their releases again only when that changed, "
-            "and once a week. A new release's songs come in like a list's. Your own lists' songs are searched "
-            "first, then the artists' songs, a batch at a time. It also looks at the artists you follow on "
-            "Spotify, offered to you under Playlists.", priority=3, beside=True),
+            "and once a week. Deezer files artists of one name together, so each release must also be the "
+            "artist's on Spotify, by barcode or by a song's ISRC. The rest waits for you. A new release's songs "
+            "come in like a list's. Your own lists' songs are searched first, then the artists' songs, a batch at "
+            "a time. It also looks at the artists you follow on Spotify, offered to you under Artists.",
+            priority=3, beside=True),
     JobInfo("fallback", "YouTube & SoundCloud search", "web", 120,
             "Searches YouTube and SoundCloud for songs Soulseek lacks.",
             "Tries the song's own video, the release's audio on YouTube, a YouTube search, then SoundCloud. The "

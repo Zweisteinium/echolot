@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 UPLOADS = ("youtube", "soundcloud")  # services whose lists hold uploads
 TAKES = ("songs", "strict", "all")  # songs, asking about the rest; songs only; everything
 LONGEST = 12  # minutes: the longest song, by default
-ASKED = ("long", "unreleased")  # list_held.why of the songs waiting for a choice
+ASKED = ("long", "unreleased", "doubt")  # list_held.why of the songs waiting for a choice (doubt: artists.checks)
 LEFT_OUT = ("out", "skip")  # left out by a choice, by the list's rule
 WAIT = "wait"  # not judged yet (Deezer did not answer): at the list's next read
 KINDS = ("release", "official", "version", "known", "upload")  # song_uploads.kind; upload: none of the others
@@ -103,8 +103,8 @@ def split(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str | Non
     choices = dict(con.execute("SELECT song_key, choice FROM list_choices WHERE list_key = ?", (key,)).fetchall())
     facts = {r["key"]: r for r in con.execute(FACTS, (json.dumps(songs),))}
     if (aid := followed.artist_of(key)) is not None:  # (their name: what is theirs)
-        name = followed.name_of(con, aid)
-        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs], name)
+        name, doubts = followed.name_of(con, aid), followed.checks(con, aid)
+        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs], name, doubts)
     return [place(rule, facts[k]["service"], facts[k]["upload"], facts[k]["length"], choices.get(k)) for k in songs]
 
 
@@ -177,8 +177,8 @@ def asks(con: sqlite3.Connection, uid: int, artists: bool = False) -> int:
 def held(con: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
     """A list's held songs in its order, with what the page shows of each."""
     return con.execute(
-        "SELECT h.position, h.why, s.key, s.service, s.artist, s.title, s.length, s.url, s.file, u.video_title, "
-        "u.kind AS upload FROM list_held h JOIN songs s ON s.key = h.song_key "
+        "SELECT h.position, h.why, s.key, s.service, s.artist, s.title, s.album, s.released, s.length, s.url, s.file, "
+        "u.video_title, u.kind AS upload FROM list_held h JOIN songs s ON s.key = h.song_key "
         "LEFT JOIN song_uploads u ON u.song_key = s.key WHERE h.list_key = ? ORDER BY h.position",
         (key,),
     ).fetchall()

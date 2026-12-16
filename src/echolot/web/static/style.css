@@ -1490,6 +1490,8 @@ a.chip:hover { text-decoration: none; }
 .artist-follow .pl-actions .follow { flex: 0 1 auto; min-width: 9.5rem; }  /* (as on Search's card, not across the panel) */
 .artist-settings .setting { display: grid; gap: 0.1rem; padding: 0.65rem 0; border-top: 1px solid var(--rule); }
 .artist-settings .setting .hint { margin: 0 0 0 2.8rem; }  /* (under the label, past the switch) */
+.artist-settings .setting-name { display: inline-flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); font-weight: 500; }
+.artist-settings .setting-icon { display: inline-flex; justify-content: center; width: 2.3rem; color: var(--muted); }  /* (a switch's width) */
 .artist-settings .setting-more { margin: 0 0 0.65rem 2.8rem; font-size: var(--fs-sm); }
 .artist-settings .setting-more form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 .artist-settings .setting-more input[type="url"] { flex: 1 1 14rem; min-width: 0; }
@@ -1834,7 +1836,7 @@ label.check input { flex: none; }
 
 /* a list's held songs (_held.html): those waiting for a choice by why, then the left out */
 .held .held-group + .held-group { margin-top: 1rem; }
-.held-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; }
+.held-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; min-height: var(--h); }
 .held-head h3 { margin: 0; }
 .held-head h3 .count { color: var(--muted); font-weight: 400; margin-left: 0.25rem; }
 .held-actions { display: flex; gap: 0.5rem; flex: none; }

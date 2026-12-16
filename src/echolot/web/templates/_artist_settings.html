@@ -1,12 +1,14 @@
 {# a followed artist's list: where its songs come from, and what it takes (web/artists.settings): remixes too,
-   their songs only on SoundCloud. Shared by everyone who follows them; a follower or an admin changes them #}
+   their songs only on SoundCloud, their artist on Spotify. Shared by everyone who follows them; a follower or an
+   admin changes them #}
+{% from "_icons.html" import icon %}
 {% set sc = settings.soundcloud %}
 <section class="card artist-settings" id="artist-settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Their songs</h2>
   {% set found = [counts.own|num ~ (' song' if counts.own == 1 else ' songs') ~ ' from their releases'] %}
   {% if counts.appears %}{% set found = found + [counts.appears|num ~ ' from releases of others'] %}{% endif %}
   {% if sc and counts.only_sc %}{% set found = found + [counts.only_sc|num ~ ' only on SoundCloud'] %}{% endif %}
-  <p class="lead">{% if c.fetched or counts.own %}{{ found|join(' · ') }}{% else %}Their songs are being fetched.{% endif %}</p>
+  <p class="lead">{% if c.fetched or counts.own %}{{ found|join(' · ') }}{% if counts.doubt %} · <a href="/lists/{{ c.key }}#held">{{ counts.doubt|num }} {{ 'waits' if counts.doubt == 1 else 'wait' }} for you</a>{% endif %}{% else %}Their songs are being fetched.{% endif %}</p>
   {% if error %}<p class="bad-text">{{ error }}</p>{% endif %}
   {% set action = '/artists/' ~ aid ~ '/settings' %}
   <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
@@ -32,6 +34,23 @@
       <button>Use it</button>
     </form>
     {% if settings.sc_how == 'link' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="profile"><button class="link-button">Look for it by their name again</button></form>{% endif %}
+  </details>{% endif %}
+  {% set sp = settings.sp_how %}
+  <div class="setting">
+    <span class="setting-name"><span class="setting-icon" aria-hidden="true">{{ icon('spotify', 18) }}</span>Checked on Spotify</span>
+    <span class="hint">{% if settings.sp_id %}Only releases that Spotify lists for <a href="https://open.spotify.com/artist/{{ settings.sp_id }}" target="_blank" rel="noopener">{{ settings.sp_name or 'their artist' }}</a> come in{{ {'follow': ', the artist followed there', 'link': ', as pasted'}.get(sp, '') }}. The rest waits for you.
+      {%- elif sp == 'none' %}No Spotify artist of their name shares their releases, so each one waits for you.
+      {%- elif sp == 'off' %}Echolot takes their releases as Deezer lists them. A Spotify app under Accounts lets it check them.
+      {%- else %}Their releases are checked on Spotify with the next run.{% endif %}</span>
+  </div>
+  {% if may and sp != 'off' %}<details class="setting-more"{% if sp == 'none' %} open{% endif %}>
+    <summary>{{ 'Paste their Spotify link' if sp == 'none' else 'Another Spotify artist?' }}</summary>
+    <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML" class="inline-form">{{ csrf_input }}
+      <input type="hidden" name="set" value="spotify">
+      <input type="url" name="link" placeholder="https://open.spotify.com/artist/…" aria-label="Link to their artist on Spotify" required>
+      <button>Use it</button>
+    </form>
+    {% if sp == 'link' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="spotify"><button class="link-button">Look for it by their name again</button></form>{% endif %}
   </details>{% endif %}
   <p class="muted small">{% if may %}Everyone who follows {{ about.name }} shares these settings.{% else %}Those who follow {{ about.name }} change these settings.{% endif %}</p>
 </section>

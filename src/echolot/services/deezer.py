@@ -182,8 +182,9 @@ def search_artists(query: str, limit: int = 10) -> list[dict[str, Any]]:
 
 
 def _release(a: dict[str, Any]) -> dict[str, Any]:
-    kind = a.get("record_type") or "album"
-    return {"id": str(a["id"]), "title": a.get("title") or "", "kind": kind, "released": a.get("release_date") or None}
+    kind, upc = a.get("record_type") or "album", None if "upc" not in a else str(a["upc"] or "")
+    out = {"id": str(a["id"]), "title": a.get("title") or "", "kind": kind, "released": a.get("release_date") or None}
+    return out | {"upc": upc}
 
 
 def releases(aid: str, name: str) -> list[dict[str, Any]]:
@@ -199,7 +200,7 @@ def releases(aid: str, name: str) -> list[dict[str, Any]]:
 
 
 def release(rid: str) -> dict[str, Any]:
-    """A release's facts, as releases gives them."""
+    """A release's facts, as releases gives them, with its upc ('': none; releases: None, not listed)."""
     return _release(_get(f"{API}/album/{rid}"))
 
 

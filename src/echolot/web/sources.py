@@ -266,9 +266,11 @@ def follow(
     mode: Annotated[str, Form()],
     at: Annotated[str, Form()] = "",
     which: Annotated[str, Form(alias="takes")] = "",
+    spotify_id: Annotated[str, Form()] = "",
 ) -> Response:
     """Sync a list (songs or playlist) or stop (off: nothing is deleted). at=link: Search's link card; at=artist:
-    Search's artist. An artist followed takes `takes` (own, all) unless another follower chose already."""
+    Search's artist. An artist followed takes `takes` (own, all) unless another follower chose already, and is
+    checked against `spotify_id` (the artist followed there, or a link's) unless they have one."""
     uid = request.state.user.id
     account_card = _account_card(key, uid)
     card = account_card or _db_card(con, key, service, url)
@@ -295,7 +297,7 @@ def follow(
         return _card_answer(request, con, card, str(e), at)
     lists.sync_table(con)
     if added and service == artists.SERVICE:
-        _followed(con, uid, key, which)
+        _followed(con, uid, key, which, spotify_id)
     if added and not account_card:  # a list by its link: named by its preview
         name, image = _preview(con, request, service, url)
         card |= {"name": name, "image": image}
@@ -308,14 +310,20 @@ def follow(
     return _card_answer(request, con, card, at=at)
 
 
-def _followed(con: sqlite3.Connection, uid: int, key: str, which: str) -> None:
-    """An artist just followed: their rule, if they are new here (`which`, else the default), and the user's
+def _followed(con: sqlite3.Connection, uid: int, key: str, which: str, spotify_id: str) -> None:
+    """An artist just followed: their rule, if they are new here (`which`, else the default), their artist on
+    Spotify if they have none (`spotify_id`: the one the user follows there, or a link's), and the user's
     suggestion of them decided."""
     if not con.execute("SELECT 1 FROM list_rules WHERE list_key = ?", (key,)).fetchone():
         takes.set_rule(con, key, which if which in artists.TAKES else artists.DEFAULT, None)
-    sql = "UPDATE artist_suggestions SET choice = 'follow' WHERE user_id = ? AND deezer_id = ?"
+    aid = artists.artist_of(key) or ""
+    sql = "SELECT name FROM artist_suggestions WHERE user_id = ? AND deezer_id = ? AND spotify_id = ?"
+    offered = con.execute(sql, (uid, aid, spotify_id)).fetchone()
     with con:
-        con.execute(sql, (uid, artists.artist_of(key)))
+        if spotify.ARTIST_ID.fullmatch(spotify_id) and not artists.settings(con, aid)["sp_id"]:
+            how = {"sp_how": "follow", "sp_name": offered["name"]} if offered else {"sp_how": "link"}
+            artists.save_settings(con, aid, **dict.fromkeys(artists.SPOTIFY) | {"sp_id": spotify_id} | how)
+        con.execute("UPDATE artist_suggestions SET choice = 'follow' WHERE user_id = ? AND deezer_id = ?", (uid, aid))
 
 
 def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) -> tuple[str, str | None]:
@@ -372,6 +380,6 @@ def add(
         con.execute("UPDATE lists SET title = ?, cover_url = ? WHERE key = ? AND NOT fetched", (name, image, key))
     request.app.state.worker.trigger(JOB[service])
     if service == artists.SERVICE:
-        _followed(con, request.state.user.id, key, artists.DEFAULT)
+        _followed(con, request.state.user.id, key, artists.DEFAULT, "")
         return back("/artists", ok=f"Following {name}. Their songs are fetched now.")
     return back("/playlists", ok=f"Syncing {name}. Its songs are fetched now.")

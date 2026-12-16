@@ -197,7 +197,8 @@ def _duet_of(name: str, key: str) -> bool:
 def _artist_card(a: dict[str, Any]) -> dict[str, Any]:
     """An artist as Search shows them (sources._card adds whether the user follows them)."""
     card = {"key": followed.key_of(a["id"]), "service": followed.SERVICE, "url": a["url"], "name": a["name"]}
-    return card | {"image": a["picture"], "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
+    card |= {"image": a["picture"], "owner": "", "songs": None, "fans": a["fans"], "releases": a["releases"]}
+    return card | {"spotify": a.get("spotify")}  # (a Spotify link's artist: their releases are checked against it)
 
 
 APPLE_ARTIST = re.compile(r"(?:music|itunes)\.apple\.com/(?:[a-z]{2}/)?artist/(?:[^/?#]+/)?(?:id)?(\d+)")
@@ -224,21 +225,24 @@ def _link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any]
 
 
 def artist_of_link(request: Request, con: sqlite3.Connection, url: str) -> dict[str, Any] | None:
-    """The Deezer artist an artist link leads to (a full one: deezer.full_link): Deezer's own, or Spotify's or Apple
-    Music's found by their name (artists.match); None for a link to anything else. ConfigError if Deezer lacks
-    them."""
+    """The Deezer artist an artist link leads to (a full one: deezer.full_link): Deezer's own, or of Spotify's or
+    Apple Music's the one of their name sharing the most releases with them (artists.best; a Spotify one with its
+    id as spotify, to check their releases against); None for a link to anything else. ConfigError if Deezer
+    lacks them."""
     if m := SPOTIFY_ARTIST.search(url):
-        name = spotify.Spotify(con, request.app.state.vault).get(f"/artists/{m.group(1)}").get("name") or ""
+        sp, spotify_id = spotify.Spotify(con, request.app.state.vault), m.group(1)
+        name, theirs = sp.artist(spotify_id)["name"], sp.artist_releases(spotify_id, upcs=False)
     elif m := APPLE_ARTIST.search(url):
-        name = catalogs.apple_artist_name(m.group(1))
+        (name, theirs), spotify_id = catalogs.apple_releases(m.group(1)), None
     elif aid := deezer.artist_id(url):
         return deezer.artist(aid)
     else:
         return None
-    found = followed.match(name, deezer.search_artists(name)) if name else None
+    candidates = followed.namesakes(name, deezer.search_artists(name)) if name else []
+    found = followed.best(candidates, [followed.shared(deezer.albums(c["id"]), theirs) for c in candidates])
     if not found:
         raise ConfigError(f"Echolot finds no releases of {name or 'that artist'}, so it can't follow them.")
-    return found
+    return found | ({"spotify": spotify_id} if spotify_id else {})
 
 
 def _track(request: Request, con: sqlite3.Connection, url: str) -> tuple[str, str] | None:

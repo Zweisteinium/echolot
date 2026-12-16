@@ -91,6 +91,15 @@ def release_facts(t: dict[str, Any]) -> dict[str, Any]:
 
 
 RELEASE_KINDS = ("album", "single", "compilation", "appears_on")
+GROUPS = ",".join(RELEASE_KINDS)
+ARTIST_ID = re.compile(r"[0-9A-Za-z]{22}")  # a Spotify artist's id
+ALBUMS = 20  # releases one request for their barcodes asks for at most (Spotify's limit)
+
+
+def _release(a: dict[str, Any], upc: str) -> dict[str, Any]:
+    """A release as artist_releases gives it."""
+    out = {"title": a.get("name") or "", "released": a.get("release_date") or None}
+    return out | {"kind": a.get("album_group") or "", "upc": upc}
 
 
 def _artist(a: dict[str, Any]) -> dict[str, Any]:
@@ -442,14 +451,27 @@ class Spotify:
         """An artist, as search_artists gives them."""
         return _artist(self.get(f"/artists/{artist_id}"))
 
-    def release_counts(self, artist_id: str) -> dict[str, int]:
-        """How many releases an artist has of each kind (RELEASE_KINDS; appears_on: others' with them on it)."""
-        out = {}
-        for kind in RELEASE_KINDS:
-            d = self.get(f"/artists/{artist_id}/albums?include_groups={kind}&limit=50")
-            items = d.get("items") or []
-            out[kind] = (d.get("total") or 0) if d.get("next") else len(items)  # (total counts some twice)
-        return out
+    def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict[str, Any]]:
+        """An artist's releases, others' with them on too (RELEASE_KINDS): title, released (as precise as Spotify
+        knows), kind and upc ('' unknown; `upcs`: one more request per ALBUMS releases)."""
+        found = [a for a in self.pages(f"/artists/{artist_id}/albums?include_groups={GROUPS}&limit=50") if a.get("id")]
+        codes: dict[str, str] = {}
+        for n in range(0, len(found) if upcs else 0, ALBUMS):
+            for a in self.get(f"/albums?ids={','.join(a['id'] for a in found[n : n + ALBUMS])}").get("albums") or []:
+                codes |= {a["id"]: (a.get("external_ids") or {}).get("upc") or ""} if a else {}
+        return [_release(a, codes.get(a["id"], "")) for a in found]
+
+    def release_total(self, artist_id: str) -> int:
+        """How many releases artist_releases would list (one request)."""
+        return int(self.get(f"/artists/{artist_id}/albums?include_groups={GROUPS}&limit=1").get("total") or 0)
+
+    def credited(self, isrc: str) -> set[str]:
+        """The ids of the artists Spotify credits on the recording `isrc`, on any of its releases (none: it has no
+        such recording)."""
+        url = f"/search?q={urllib.parse.quote(f'isrc:{isrc}')}&type=track&limit=10"
+        items = (self.get(url).get("tracks") or {}).get("items") or []
+        same = [t for t in items if ((t.get("external_ids") or {}).get("isrc") or "").upper() == isrc.upper()]
+        return {a["id"] for t in same for a in t.get("artists") or [] if a.get("id")}
 
     def artist_image(self, artist_id: str) -> str | None:
         return ((self.get(f"/artists/{artist_id}").get("images") or [{}])[0] or {}).get("url")

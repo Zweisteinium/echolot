@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 61
+VERSION = 62
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -187,6 +187,7 @@ CREATE TABLE artist_releases (      -- the releases of the followed artists on D
     kind TEXT NOT NULL,             -- album, ep, single, compile
     released TEXT,                  -- YYYY-MM-DD
     songs TEXT NOT NULL,            -- JSON: the release's songs of the artist (library/artists.of_release)
+    upc TEXT,                       -- its barcode, as Deezer gives it ('': none); NULL: not read yet
     PRIMARY KEY (artist, release)
 );
 CREATE TABLE artist_songs (         -- a followed artist's songs beyond their own releases (library/artists)
@@ -206,7 +207,21 @@ CREATE TABLE artist_settings (      -- a followed artist's SoundCloud profile an
     sc_name TEXT,
     sc_how TEXT,                    -- found (by their name and songs), link (a user pasted it), none (looked, not found)
     sc_uploads INTEGER,             -- its count of uploads when last read
-    sc_read TEXT                    -- when its uploads were last read (YYYY-MM-DD)
+    sc_read TEXT,                   -- when its uploads were last read (YYYY-MM-DD)
+    sp_id TEXT,                     -- the same artist on Spotify, whose releases vouch for Deezer's (artists.checks)
+    sp_name TEXT,
+    sp_how TEXT,                    -- follow (followed there), link (pasted), found (shares their releases), none
+                                    -- (no artist of their name on Spotify shares them), off (no Spotify app)
+    sp_releases TEXT,               -- JSON: their releases there, others' with them on too (spotify.artist_releases)
+    sp_count INTEGER,               -- how many Spotify listed (a new count reads them again)
+    sp_read TEXT                    -- when they were read (YYYY-MM-DD)
+);
+CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist's Spotify artist on a recording
+    artist TEXT NOT NULL,           -- Deezer's artist id
+    isrc TEXT NOT NULL,             -- as recordings.isrc_key
+    theirs INTEGER NOT NULL,        -- 1: Spotify credits them on it; 0: it doesn't, or has no such recording
+    checked TEXT NOT NULL,          -- YYYY-MM-DD
+    PRIMARY KEY (artist, isrc)
 );
 CREATE TABLE artist_suggestions (   -- artists a user follows on Spotify, offered to follow here one by one
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -778,6 +793,18 @@ MIGRATIONS = {
         "theirs INTEGER NOT NULL, song TEXT, PRIMARY KEY (artist, source, id))",
         "CREATE TABLE IF NOT EXISTS artist_settings (artist TEXT PRIMARY KEY, name TEXT, soundcloud INTEGER NOT NULL "
         "DEFAULT 0, sc_id TEXT, sc_page TEXT, sc_name TEXT, sc_how TEXT, sc_uploads INTEGER, sc_read TEXT)",
+    ],
+    62: [  # followed artists: their artist on Spotify vouches for Deezer's releases (Deezer files namesakes as one)
+        "ALTER TABLE artist_releases ADD COLUMN upc TEXT",
+        *(f"ALTER TABLE artist_settings ADD COLUMN {c} TEXT" for c in ("sp_id", "sp_name", "sp_how", "sp_releases")),
+        "ALTER TABLE artist_settings ADD COLUMN sp_count INTEGER",
+        "ALTER TABLE artist_settings ADD COLUMN sp_read TEXT",
+        "CREATE TABLE IF NOT EXISTS artist_isrcs (artist TEXT NOT NULL, isrc TEXT NOT NULL, theirs INTEGER NOT NULL, "
+        "checked TEXT NOT NULL, PRIMARY KEY (artist, isrc))",
+        "UPDATE artist_settings SET (sp_id, sp_name, sp_how) = (SELECT spotify_id, name, 'follow' FROM "
+        "artist_suggestions WHERE deezer_id = artist AND choice = 'follow' ORDER BY seen DESC LIMIT 1) WHERE EXISTS "
+        "(SELECT 1 FROM artist_suggestions WHERE deezer_id = artist AND choice = 'follow')",
+        "DELETE FROM artist_suggestions WHERE choice IS NULL",  # (matched to Deezer by name: by releases at the next read)
     ],
 }
 

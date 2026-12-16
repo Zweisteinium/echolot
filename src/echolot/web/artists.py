@@ -4,6 +4,7 @@ on Deezer, Spotify, SoundCloud and Apple Music, their newest releases, and for a
 come from and what their list takes: remixes too, and their songs only on SoundCloud. Those two are shared by
 everyone who follows them; a follower (or an admin) changes them there or on the artist's card."""
 
+import json
 import logging
 import sqlite3
 import threading
@@ -15,7 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
-from echolot.library import artists, rules, takes
+from echolot.library import artists, takes
 from echolot.services import catalogs, deezer, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
@@ -185,14 +186,14 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
     followed = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone() is not None
     out = {"aid": aid, "about": about, "kinds": _kinds([a["kind"] for a in albums])}
     try:
-        out |= {"spotify": _spotify(request, con, aid, about["name"]), "spotify_failed": False}
+        out |= {"spotify": _spotify(request, con, aid, about["name"], albums), "spotify_failed": False}
     except spotify.SpotifyError as e:
         log.info("artist %s on Spotify: %s", aid, e)
         out |= {"spotify": None, "spotify_failed": True}
     out["soundcloud"] = _soundcloud(request, con, aid, about["name"], followed)
-    country = options.get(con, options.Spotify).market
+    country, mine = options.get(con, options.Spotify).market, _releases(con, aid, albums, followed)
     try:
-        apple = _cached("apple", aid, lambda: catalogs.apple_artist(about["name"], country))
+        apple = _cached("apple", aid, lambda: _apple(about["name"], country, mine))
         out |= {"apple": apple and apple | {"kinds": _kinds(apple["kinds"])}, "apple_failed": False}
     except catalogs.CatalogError as e:
         log.info("artist %s on Apple Music: %s", aid, e)
@@ -200,25 +201,52 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
     return page(request, "_artist_platforms.html", **out)
 
 
-def _spotify(request: Request, con: sqlite3.Connection, aid: str, name: str) -> dict[str, Any] | None:
-    """The artist on Spotify: the one a user follows there for this Deezer artist, else the most followed of that
-    name (None: Spotify has none); SpotifyError if it does not answer."""
+def _spotify(
+    request: Request, con: sqlite3.Connection, aid: str, name: str, albums: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The artist on Spotify: the one their releases are checked against (artist_settings), else the one a user
+    follows there, else the one of their name sharing the most releases with Deezer's `albums` (artists.best;
+    None: none). checks: theirs is checked against it. SpotifyError if Spotify does not answer."""
     sp = spotify.Spotify(con, request.app.state.vault)
-    known = con.execute("SELECT spotify_id FROM artist_suggestions WHERE deezer_id = ? LIMIT 1", (aid,)).fetchone()
+    known = artists.settings(con, aid)["sp_id"]
+    offered = con.execute("SELECT spotify_id FROM artist_suggestions WHERE deezer_id = ? LIMIT 1", (aid,)).fetchone()
 
     def fetch() -> dict[str, Any] | None:
-        if known:
-            found = sp.artist(known[0])
+        if known or offered:
+            found = sp.artist(known or offered[0])
+            listed = sp.artist_releases(found["id"], upcs=False)
         else:
-            same = [a for a in sp.search_artists(name) if rules.artist_key(a["name"]) == rules.artist_key(name)]
-            if not same:
+            candidates = artists.namesakes(name, sp.search_artists(name, limit=10))
+            found_releases = [sp.artist_releases(c["id"], upcs=False) for c in candidates]
+            found = artists.best(candidates, [artists.shared(albums, r) for r in found_releases])
+            if found is None:
                 return None
-            found = max(same, key=lambda a: a["followers"] or 0)
-        counts = sp.release_counts(found["id"])
-        own = [SPOTIFY_KINDS[k] for k, n in counts.items() if k in SPOTIFY_KINDS for _ in range(n)]
-        return found | {"kinds": _kinds(own), "appears": counts.get("appears_on", 0)}
+            listed = found_releases[[c["id"] for c in candidates].index(found["id"])]
+        own = [SPOTIFY_KINDS[r["kind"]] for r in listed if r["kind"] in SPOTIFY_KINDS]
+        appears = sum(r["kind"] == "appears_on" for r in listed)
+        return found | {"kinds": _kinds(own), "appears": appears, "checks": found["id"] == known}
 
     return _cached("spotify", aid, fetch)
+
+
+def _releases(con: sqlite3.Connection, aid: str, albums: list[dict[str, Any]], followed: bool) -> list[dict[str, Any]]:
+    """Their releases to find them elsewhere by: those on Spotify of a followed artist checked there, else Deezer's
+    newest (`albums`)."""
+    cfg = artists.settings(con, aid) if followed else {"sp_releases": None}
+    return json.loads(cfg["sp_releases"]) if cfg["sp_releases"] else albums
+
+
+def _apple(name: str, country: str, mine: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The artist on Apple Music: of those of their name, the one sharing the most of `mine` (their releases:
+    _releases); with their releases by kind and how many of others credit them. None: none of theirs."""
+    candidates = catalogs.apple_namesakes(name, country)[: artists.NAMESAKES]
+    listed = [catalogs.apple_releases(c["id"], country)[1] for c in candidates]
+    found = artists.best(candidates, [artists.shared(mine, r) for r in listed])
+    if found is None:
+        return None
+    releases = listed[[c["id"] for c in candidates].index(found["id"])]
+    own = [r["kind"] for r in releases if r["own"]]
+    return {"url": found["url"], "kinds": own, "appears": len(releases) - len(own)}
 
 
 def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, followed: bool) -> dict[str, Any]:
@@ -267,7 +295,8 @@ def settings(
 ) -> Response:
     """A followed artist's settings, for everyone who follows them: remixes (their list takes all their songs, or
     their own), soundcloud (their songs only on SoundCloud count), profile (their SoundCloud profile: a link, or
-    none to look again). at: card (Artists), artist (Search), else the artist page."""
+    none to look again), spotify (their artist on Spotify, whose releases vouch for Deezer's: a link, or none to
+    look again). at: card (Artists), artist (Search), else the artist page."""
     key, user = artists.key_of(aid), request.state.user
     mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
     anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()
@@ -285,6 +314,12 @@ def settings(
     elif change == "profile":
         error = _profile(request, con, aid, link.strip())
         if not error:
+            worker.trigger("artists")
+    elif change == "spotify":
+        error = _spotify_artist(request, con, aid, link.strip())
+        if not error:
+            taken, kept_out = takes.apply(con, key)  # (all wait for the check, which the job does now)
+            held._after(request, con, key, taken, kept_out)
             worker.trigger("artists")
     else:
         raise HTTPException(400, "Unknown choice.")
@@ -310,6 +345,24 @@ def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> 
     with con:
         con.execute("DELETE FROM artist_songs WHERE artist = ? AND source = 'soundcloud'", (aid,))
         artists.save_settings(con, aid, **found, sc_uploads=None, sc_read=None)
+    return ""
+
+
+def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: str) -> str:
+    """Their artist on Spotify from a link (their releases are checked against it from now on), or none: looked
+    for again. An error message, or ''."""
+    found: dict[str, Any] = dict.fromkeys(artists.SPOTIFY)
+    if link:
+        if not (m := discover.SPOTIFY_ARTIST.search(link)):
+            return "That is no link to an artist on Spotify. It looks like open.spotify.com/artist/…"
+        try:
+            artist = spotify.Spotify(con, request.app.state.vault).artist(m.group(1))
+        except spotify.SpotifyError as e:
+            return f"Spotify doesn't know that artist. {e}" if isinstance(e, spotify.SpotifyNotFound) else str(e)
+        found |= {"sp_id": artist["id"], "sp_name": artist["name"], "sp_how": "link"}
+    with con:
+        con.execute("DELETE FROM artist_isrcs WHERE artist = ?", (aid,))
+        artists.save_settings(con, aid, **found)
     return ""
 
 
