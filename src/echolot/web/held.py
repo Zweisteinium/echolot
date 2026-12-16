@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
-from echolot.library import takes
+from echolot.library import artists, takes
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
 
@@ -45,6 +45,8 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     shown = len(left) if request.query_params.get("left") == "all" else LEFT_SHOWN
     out["left_out"], out["left_total"] = left[:shown], len(left)
     out["checking"] = sum(1 for r in rows if r["why"] == takes.WAIT)
+    asked_for = request.query_params.get("left") == "all" or request.method == "POST"  # (Show all, or a choice in it)
+    out["left_open"] = not out["held_groups"] and (lst["service"] != artists.SERVICE or asked_for)  # theirs first
     out["has_rule"], out["default_rule"] = takes.sorted_by_rule(lst["key"]), takes.default(lst["key"])
     return out
 
@@ -139,7 +141,7 @@ def rule(
 
 @router.get("/held/match", response_class=HTMLResponse)
 def match(request: Request, con: DB, key: str, song: str, q: str = "") -> HTMLResponse:
-    """Library songs a held upload may be, by the words typed (the Search page's "On your lists")."""
+    """Library songs a held upload may be, by the words typed (stats.find)."""
     lst = _list(request, con, key)
     found = stats.find(con, q, stats.scope(request.state.user), 8) if q.strip() else []
     found = [r for r in found if r["file"] and r["key"] != song]

@@ -70,7 +70,7 @@ def _song_words(con: Connection, uid: int | None) -> list[tuple[str, str]]:
 
 def find(con: Connection, query: str, uid: int | None = None, limit: int = 8) -> list[dict[str, Any]]:
     """The songs of the (user's) lists whose artists and title hold every word of `query` (any case and
-    accents), those in the library first: the Search page's "On your lists", with a list of each."""
+    accents), those in the library first, with a list of each (a held upload's "the same as" search)."""
     words = rules.words(query).split()
     if not words:
         return []

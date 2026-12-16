@@ -90,6 +90,15 @@ def release_facts(t: dict[str, Any]) -> dict[str, Any]:
     return {k: v or None for k, v in facts.items()}
 
 
+RELEASE_KINDS = ("album", "single", "compilation", "appears_on")
+
+
+def _artist(a: dict[str, Any]) -> dict[str, Any]:
+    out = {"id": a["id"], "name": a.get("name") or "", "followers": (a.get("followers") or {}).get("total")}
+    out |= {"genres": list(a.get("genres") or []), "popularity": a.get("popularity")}
+    return out | {"url": (a.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/artist/{a['id']}"}
+
+
 class SpotifyError(RuntimeError):
     """Spotify is not connected or refused (message for the user)."""
 
@@ -422,6 +431,24 @@ class Spotify:
                 images = sorted(a.get("images") or [], key=lambda i: abs((i.get("width") or 0) - 250))
                 out.append({"id": a["id"], "name": a.get("name") or "", "picture": (images or [{}])[0].get("url")})
             url = d.get("next")
+        return out
+
+    def search_artists(self, name: str, limit: int = 5) -> list[dict[str, Any]]:
+        """The artists a search by name finds, the best first: id, name, followers, genres, popularity, url."""
+        found = self.get(f"/search?q={urllib.parse.quote(name)}&type=artist&limit={limit}").get("artists") or {}
+        return [_artist(a) for a in found.get("items") or [] if a.get("id")]
+
+    def artist(self, artist_id: str) -> dict[str, Any]:
+        """An artist, as search_artists gives them."""
+        return _artist(self.get(f"/artists/{artist_id}"))
+
+    def release_counts(self, artist_id: str) -> dict[str, int]:
+        """How many releases an artist has of each kind (RELEASE_KINDS; appears_on: others' with them on it)."""
+        out = {}
+        for kind in RELEASE_KINDS:
+            d = self.get(f"/artists/{artist_id}/albums?include_groups={kind}&limit=50")
+            items = d.get("items") or []
+            out[kind] = (d.get("total") or 0) if d.get("next") else len(items)  # (total counts some twice)
         return out
 
     def artist_image(self, artist_id: str) -> str | None:

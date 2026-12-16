@@ -29,7 +29,7 @@ from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
 from echolot.web import sources as sources_page
-from echolot.web import stats, wishes
+from echolot.web import wishes
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -108,8 +108,7 @@ def discover_redirect(request: Request) -> RedirectResponse:
 
 @router.get("/", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    wished, own = _wished(request, con), _own(request, con, q)
-    return page(request, "discover.html", nav="search", q=q, own=own, **{**wished, **_answer(request, con, q)})
+    return page(request, "discover.html", nav="search", q=q, **{**_wished(request, con), **_answer(request, con, q)})
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
@@ -118,17 +117,6 @@ def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "")
     response = page(request, "_discover_results.html", q=q, **_answer(request, con, q))
     response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
     return response
-
-
-@router.get("/discover/own", response_class=HTMLResponse)
-def discover_own(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    """The songs of the user's lists the search names, at once (the catalogues take seconds)."""
-    return page(request, "_discover_own.html", q=q, own=_own(request, con, q))
-
-
-def _own(request: Request, con: DB, q: str) -> list[dict]:
-    q = q.strip()
-    return [] if len(q) < MIN_LENGTH or LINK.match(q) else stats.find(con, q, stats.scope(request.state.user))
 
 
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
@@ -189,11 +177,20 @@ def _find_artists(query: str) -> list[dict[str, Any]]:
         name = rules.words(a["name"])
         if name.strip() and (name in asked or asked in name):
             found.append(a)
+    exact = rules.artist_key(query)
+    if any(rules.artist_key(a["name"]) == exact for a in found):  # (then not their duets, which Deezer lists apart)
+        found = [a for a in found if not _duet_of(a["name"], exact)]
     with _lock:
         if len(_artist_cache) > 256:
             _artist_cache.pop(next(iter(_artist_cache)))
         _artist_cache[key] = (time.monotonic(), found[:ARTISTS])
     return found[:ARTISTS]
+
+
+def _duet_of(name: str, key: str) -> bool:
+    """Whether an artist's name credits the artist of `key` first and someone with them ("Martin Garrix & Justin
+    Mylo"): Deezer has an artist for many such pairs, with few fans."""
+    return rules.artist_key(name) != key and rules.artist_key(rules.first_artist(name)) == key
 
 
 def _artist_card(a: dict[str, Any]) -> dict[str, Any]:

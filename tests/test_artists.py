@@ -20,6 +20,7 @@ from echolot.services import deezer, spotify
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.settings.vault import Vault
+from echolot.web import artists as artist_page
 from echolot.web import create_app, held
 from echolot.web import discover as discover_page
 
@@ -100,6 +101,63 @@ def test_their_own_songs_or_all() -> None:
     assert artists.whys("own", songs, none) == [None, "skip", "skip", "skip", None]
     assert artists.whys("all", songs, none) == none
     assert artists.whys("own", songs, [None, None, "keep", None, "out"]) == [None, "skip", None, "skip", "out"]
+
+
+def test_what_they_made_stands_for_anothers_song() -> None:
+    """A title part naming them is their version, one naming someone else or a cover another's. own takes, for a
+    song they have no original of, their own version (the catalogue's before an upload, the shorter first), else
+    one naming nobody, else an edit; another's remix of it stays out. A long upload (a set) is held either way."""
+    name = "Durdenhauer"
+    makers = {"Walk It (DURDENHAUER Edit)": "them", "Praise (Durdenhauer Edit) [Extended Mix]": "them"}
+    makers |= {"Dive (Franck Remix)": "other", "Dive (Durdenhauer Remix) [Cover]": "other", "Dive (Remix)": ""}
+    makers |= {"Dive": "", "Song (Odymel Vs. Durdenhauer Remix)": "them", "Song (Durdenhauerr Remix)": "other"}
+    assert {title: artists.maker(title, name) for title in makers} == makers
+    songs = [{"title": "Free (Franck Remix)"}, {"title": "Free (Durdenhauer Remix)"}]  # (another's song)
+    songs += [{"title": "Walk It (Durdenhauer Edit)", "service": "soundcloud", "length": 200}]
+    songs += [{"title": "Walk It (Durdenhauer Edit) [Extended Mix]", "length": 300}]
+    songs += [{"title": "Rework (Remix)"}, {"title": "Set (Live)", "service": "soundcloud", "length": 3600}]
+    songs = [{"service": "deezer", "length": 200} | s for s in songs]
+    none = [None] * len(songs)
+    assert artists.whys("own", songs, none, name) == ["skip", None, "skip", None, None, "skip"]
+    assert artists.whys("all", songs, none, name) == [None] * 5 + ["skip"]
+    assert artists.whys("all", songs, [*none[:5], "keep"], name)[5] is None  # (a choice wins)
+    assert artists.whys("own", songs[:1], none[:1], name) == ["skip"]  # (another's remix alone: not theirs)
+
+
+def test_their_songs_beyond_their_releases() -> None:
+    """A song on another's release is theirs only if Deezer credits them; an upload SoundCloud only previews is
+    not; an upload of a release's title is that song (at any length), others come after the releases'."""
+    track = {"id": "7", "title": "Free (Durdenhauer Remix)", "artist": "Other", "credits": ["9", AID], "length": 200}
+    track |= {"isrc": "X1", "position": 2, "disc": 1, "release": "70", "album": "Free", "released": "2025-01-01"}
+    got = artists.appearance(AID, track)
+    assert got["release"] == "70" and got["album"] == "Free" and got["artist"] == "Other"
+    assert artists.appearance(AID, track | {"credits": ["9"]}) is None  # (the title alone: maybe a cover)
+    assert artists.appearance(AID, track | {"album": "ASOT 1179 - A State of Trance Episode 1179"}) is None
+    assert got["main"] is False and artists.appearance(AID, track | {"artist_id": AID})["main"] is True
+    up = {"id": "5", "title": "Levels", "url": "https://soundcloud.com/a/b", "length": 300.5, "isrc": None}
+    up["released"] = "2026-01-01"
+    assert artists.upload(up | {"policy": "SNIP"}, "Avicii", "Levels") is None
+    mine = artists.upload(up | {"policy": "ALLOW"}, "Avicii", "Levels")
+    other = artists.upload(up | {"id": "6", "policy": "ALLOW"}, "Avicii", "Only Here")
+    rows = [{"source": "soundcloud", "song": json.dumps(s)} for s in (mine, other)]
+    rows.append({"source": "deezer", "song": json.dumps(got)})
+    single = release("10", "Levels", "single", "2011-10-28", [song("1", "Levels", 199, "SE1")])
+    found = artists.songs_of([single, *artists.releases_of(rows)])
+    picked = [(artists.song_key(s), s["kind"]) for s in found]  # (the newest first)
+    assert picked == [("soundcloud:6", "upload"), ("deezer:7", "appears"), ("deezer:1", "single")]
+    assert found[2]["id"] == "1"  # (the upload of Levels, 100 s longer, is that song: the release's stands)
+
+
+def test_their_soundcloud_profile() -> None:
+    """Of the profiles named as them, the most followed come first; one is theirs if two of its uploads are songs
+    of theirs (or the one song they have)."""
+    users = [{"id": "1", "name": "Avicii Fan", "page_name": "aviciifan", "followers": 900}]
+    users += [{"id": "2", "name": "AVICII", "page_name": "avicii", "followers": 50}]
+    users += [{"id": "3", "name": "Avicii Official", "page_name": "avicii-official", "followers": 70}]
+    assert [u["id"] for u in artists.profiles("Avicii", users)] == ["3", "2"]
+    assert artists.same_profile(["Levels", "Wake Me Up (Radio Edit)"], ["Wake Me Up", "Levels", "New"])
+    assert not artists.same_profile(["Levels", "Wake Me Up"], ["Levels", "Other"])
+    assert artists.same_profile(["Levels"], ["Levels (Original Mix)"]) and not artists.same_profile([], ["Levels"])
 
 
 def test_an_artist_found_by_name() -> None:
@@ -187,6 +245,11 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
     songs["11"] = [song("3", "Wake Me Up", 247, "SE3"), song("4", "Hey Brother", 255, "SE4", position=2)]
     songs["12"] = [song("5", "First", 300)]
     state: dict = {"read": [], "listed": 0, "releases": [levels, true, early], "songs": songs}
+    state |= {"found": [], "top": [], "tracks": {}, "asked": []}  # Deezer's search by name, their top; credits
+
+    def track(tid: str) -> dict:
+        state["asked"].append(tid)
+        return state["tracks"][tid]
 
     def artist(aid: str) -> dict:
         n = len(state["releases"])
@@ -204,7 +267,11 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(deezer, "releases", releases)
     monkeypatch.setattr(deezer, "release", lambda rid: {"released": "2008-05-01"})
     monkeypatch.setattr(deezer, "release_songs", release_songs)
+    monkeypatch.setattr(deezer, "search_tracks", lambda q: list(state["found"]))
+    monkeypatch.setattr(deezer, "top", lambda aid: list(state["top"]))
+    monkeypatch.setattr(deezer, "track", track)
     monkeypatch.setattr(lists.spotify, "Spotify", NoSpotify)
+    monkeypatch.setattr(lists.sc_api, "any_token", lambda con, vault: None)
     return state
 
 
@@ -254,6 +321,91 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     lists.sync_table(con)
     run_artists(settings)
     assert con.execute("SELECT count(*) FROM artist_releases").fetchone()[0] == 0
+    con.close()
+
+
+def upload(tid: str, title: str, length: float = 200, policy: str = "ALLOW") -> dict:
+    """A track of a SoundCloud profile, as soundcloud.uploads gives it."""
+    out = {"id": tid, "title": title, "artist": "", "uploader": "Avicii", "length": length, "isrc": None}
+    return out | {"url": f"https://soundcloud.com/avicii/{tid}", "released": "2026-11-01", "policy": policy}
+
+
+def test_their_songs_on_others_releases_and_on_soundcloud(
+    settings: Settings, api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full read looks once at each song Deezer's search finds by their name, not on a release of theirs: one
+    crediting them comes in (their remix of another's song), one only naming them stays out. Their SoundCloud
+    uploads, once on: their profile found by its name and the songs it shares, an upload of a release's song is
+    that song, one only there comes in (for the soundcloud job), a set is held, a preview left; off, they go."""
+    api["found"] = [{"id": "1", "title": "Levels", "artist_id": AID, "release": "10"}]  # (their own release's)
+    api["found"] += [{"id": n, "title": "X (Avicii Remix)", "artist_id": "9", "release": f"{n}0"} for n in "78"]
+    base = {"artist": "Other", "length": 210, "isrc": None, "position": 1, "disc": 1, "released": "2025-01-01"}
+    api["tracks"]["7"] = base | {"id": "7", "title": "Free (Avicii Remix)", "credits": ["9", AID], "release": "70"}
+    api["tracks"]["8"] = base | {"id": "8", "title": "Hey (Avicii Remix)", "credits": ["9"], "release": "80"}
+    for n in "78":
+        api["tracks"][n]["album"] = api["tracks"][n]["title"].split(" (")[0]
+    con = db.connect(settings.db_path)
+    sources.add_list(con, 1, URL, playlist=False)
+    lists.sync_table(con)
+    run_artists(settings)
+    listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
+    assert [r[0] for r in con.execute(listed, (KEY,))][:2] == ["deezer:7", "deezer:3"] and api["asked"] == ["7", "8"]
+    theirs = "SELECT id, theirs FROM artist_songs WHERE artist = ? ORDER BY id"
+    assert [tuple(r) for r in con.execute(theirs, (AID,))] == [("7", 1), ("8", 0)]
+    with con:  # (a week on: a full read, nothing asked twice)
+        con.execute("UPDATE lists SET snapshot = '3 2026-01-01' WHERE key = ?", (KEY,))
+    run_artists(settings)
+    assert api["asked"] == ["7", "8"]
+    api["found"].append({"id": "9", "title": "Y (Avicii Remix)", "artist_id": "9", "release": "90"})
+    api["tracks"]["9"] = base | {
+        "id": "9",
+        "title": "Y (Avicii Remix)",
+        "credits": ["9"],
+        "release": "90",
+        "album": "Y",
+    }
+    with con:  # (read today by an older version, which kept no settings: a full read all the same)
+        con.execute("DELETE FROM artist_settings WHERE artist = ?", (AID,))
+    run_artists(settings)
+    assert api["asked"] == ["7", "8", "9"]
+    profile = {"id": "50", "name": "AVICII", "page_name": "avicii", "page": "https://soundcloud.com/avicii"}
+    profile |= {"followers": 9, "uploads": 4}
+    tracks = [upload("60", "Levels", 300), upload("61", "Only Here"), upload("62", "Set", 4000)]
+    tracks += [upload("63", "Wake Me Up (Extended Mix)"), upload("64", "Hey", policy="SNIP")]
+    tracks.append(upload("65", "PREVIEW #2 Avicii - New Song", 90))  # (a snippet)
+    fan = profile | {"id": "48", "name": "Avicii Fan", "page_name": "aviciifan", "followers": 900}
+    namesake = profile | {"id": "49", "page_name": "avicii-music", "followers": 90}  # (another Avicii: other songs)
+    monkeypatch.setattr(lists.sc_api, "any_token", lambda con, vault: "token")
+    monkeypatch.setattr(lists.sc_api, "find_users", lambda token, q: [fan, namesake, profile])
+    monkeypatch.setattr(lists.sc_api, "user", lambda token, uid: profile)
+    monkeypatch.setattr(lists.sc_api, "uploads", lambda token, uid: tracks if uid == "50" else [upload("90", "Ha")])
+    assert run_artists(settings)[0] == "1 lists, 0 changed"  # (off: SoundCloud is not asked)
+    with con:
+        artists.save_settings(con, AID, soundcloud=1)
+    _, run = run_artists(settings)
+    keys = [r[0] for r in con.execute(listed, (KEY,))]
+    left = {"soundcloud:60", "soundcloud:62", "soundcloud:64", "soundcloud:65"}  # (a release's, a set, previews)
+    assert "soundcloud:61" in keys and not left & set(keys)
+    held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
+    assert held_now["soundcloud:62"] == "skip" and held_now["soundcloud:63"] == "skip"  # (a set; another cut)
+    assert "soundcloud" in run.after and [tuple(r) for r in con.execute(lists.ARTIST_UPLOADS)] == [
+        ("61", "https://soundcloud.com/avicii/61")
+    ]
+    cfg = artists.settings(con, AID)
+    assert (cfg["sc_id"], cfg["sc_how"], cfg["sc_uploads"]) == ("50", "found", 4)
+    assert con.execute("SELECT snapshot FROM lists WHERE key = ?", (KEY,)).fetchone()[0].endswith(" sc:50:4")
+    assert run_artists(settings)[0] == "1 lists, 0 changed"  # (the same uploads)
+    tracks[1] = upload("66", "Brand New")  # (a week on: one gone, another come, the same count)
+    with con:
+        artists.save_settings(con, AID, sc_read="2026-01-01")
+    assert run_artists(settings)[0].startswith("1 lists, 1 changed")
+    keys = {r[0] for r in con.execute(listed, (KEY,))}
+    assert "soundcloud:66" in keys and "soundcloud:61" not in keys
+    assert artists.counts(con, AID, "own", "Avicii") == {"own": 4, "appears": 1, "only_sc": 1, "held": 3}
+    with con:
+        artists.save_settings(con, AID, soundcloud=0)
+    run_artists(settings)
+    assert not [k for k in (r[0] for r in con.execute(listed, (KEY,))) if k.startswith("soundcloud:")]
     con.close()
 
 
@@ -316,16 +468,17 @@ def test_follow_an_artist_from_search(
     found = [{"id": AID, "name": "Avicii", "picture": "p", "fans": 9, "releases": 3, "url": URL}]
     found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     found += [{"id": "3", "name": "Someone Else", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
+    found += [{"id": "4", "name": "Avicii & Someone", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
     monkeypatch.setattr(discover_page, "search", lambda *a, **k: ([], {}))
     discover_page._artist_cache.clear()
     client = login(create_app(settings))
     page = client.get("/discover/results", params={"q": "avicii"}).text
-    assert "Avicii Tribute Band" in page and "Someone Else" not in page and "Remixes too" in page
+    assert "Avicii Tribute Band" in page and "Someone" not in page and "Remixes too" in page  # (nor their duet)
     assert "9 fans · 3 releases" in page and "Nothing found" not in page
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "artist", "takes": "all"}
     card = client.post("/sources/follow", data=data, headers={"HX-Request": "true"}).text
-    assert "Following" in card and "All their songs" in card and 'name="takes"' not in card
+    assert "Following" in card and 'value="1" checked' in card and 'name="takes"' not in card  # (Remixes too: on)
     assert takes.rule_of(db.connect(settings.db_path), KEY).takes == "all"
     assert "artists" in client.app.state.worker.requested
     again = client.post("/sources/follow", data=data | {"mode": "songs"}, headers={"HX-Request": "true"}).text
@@ -361,7 +514,7 @@ def test_artists_on_the_playlists_page(
     assert "Following+Avicii" in r.headers["location"]
     assert takes.rule_of(con, KEY).takes == "own"
     section = client.get("/sources/artists").text
-    assert "Avicii" in section and "Their own songs" in section
+    assert "Avicii" in section and f'href="/artists/{AID}"' in section and 'value="1" checked' not in section
     con.close()
 
 
@@ -369,21 +522,94 @@ def test_an_artists_rule_on_their_list(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The list page asks own songs or all; saving it sorts the list again. Of many songs left out it lists the
-    first LEFT_SHOWN, all on request."""
+    first LEFT_SHOWN, all on request, folded until then (their songs first)."""
     con = db.connect(settings.db_path)
     sources.add_list(con, 1, URL, playlist=False)
     lists.sync_table(con)
     run_artists(settings)
     client = login(create_app(settings))
     page = client.get(f"/lists/{KEY}").text
-    assert "Their own songs" in page and "Open on Deezer" in page and 'name="longest"' not in page
-    assert "another version of their song" in page
+    assert "Artist page" in page and "Open on Deezer" in page and 'id="rule-dialog"' not in page
+    assert "another version of their song" in page and '<details class="held-left">' in page
     assert 'data-remember="lists-artist"' in client.get("/library").text  # (the Library's group of them)
     monkeypatch.setattr(held, "LEFT_SHOWN", 0)
     assert "Show all 1</a>" in client.get(f"/lists/{KEY}").text
-    assert "Skrillex Remix" in client.get(f"/lists/{KEY}?left=all").text
+    assert "Skrillex Remix" in (page := client.get(f"/lists/{KEY}?left=all").text) and 'held-left" open' in page
     assert client.post("/held/rule", data={"key": KEY, "takes": "songs"}).status_code == 400
     r = client.post("/held/rule", data={"key": KEY, "takes": "all"}, follow_redirects=False)
     assert r.status_code == 303 and takes.rule_of(con, KEY).takes == "all"
     assert con.execute("SELECT count(*) FROM list_held WHERE list_key = ?", (KEY,)).fetchone()[0] == 0
+    con.close()
+
+
+class AppSpotify:
+    """Spotify with the app's access: one artist of the name (a user's: no follows)."""
+
+    def __init__(self, con, vault, uid=None) -> None:
+        pass
+
+    def followed_artists(self) -> list[dict]:
+        return []
+
+    def search_artists(self, name: str) -> list[dict]:
+        return [{"id": "s1", "name": "AVICII", "followers": 5, "genres": ["edm"], "popularity": 1, "url": "u"}]
+
+    def release_counts(self, artist_id: str) -> dict:
+        return {"album": 1, "single": 2, "compilation": 0, "appears_on": 3}
+
+
+def test_an_artists_page(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An artist's page: Follow, their newest releases, then Spotify and SoundCloud (which needs a login).
+    Followed: where the songs their list takes come from, and the settings everyone who follows them shares,
+    changed by a follower or an admin only. Remixes too takes the remixes at once, from the page or a card;
+    SoundCloud-only songs asks the job; a pasted profile is theirs from then on."""
+    newest = [{"id": "10", "title": "Levels", "kind": "single", "released": "2011-10-28", "cover": None, "url": "d"}]
+    monkeypatch.setattr(deezer, "albums", lambda aid: newest)
+    monkeypatch.setattr(artist_page.spotify, "Spotify", AppSpotify)
+    monkeypatch.setattr(artist_page.sc_api, "any_token", lambda con, vault: None)
+    artist_page._kept.clear()
+    client = login(app := create_app(settings))
+    page = client.get(f"/artists/{AID}").text
+    assert "<h1>Avicii</h1>" in page and "Nobody follows them yet." in page and "Single · 2011" in page
+    assert 'name="mode" value="songs"' in page and 'id="artist-settings"' not in page
+    assert client.get("/artists/x1").status_code == 404
+    panel = client.get(f"/artists/{AID}/platforms").text
+    assert "1 album · 2 singles" in panel and "On 3 releases of others" in panel and "needs a login" in panel
+    htmx = {"HX-Request": "true"}
+    data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "page"}
+    assert client.post("/sources/follow", data=data, headers=htmx).headers["HX-Redirect"] == f"/artists/{AID}"
+    run_artists(settings)
+    page = client.get(f"/artists/{AID}").text
+    assert "You follow them." in page and "4 songs from their releases" in page and "Remixes too" in page
+    other = login(app, "timon", admin=False)
+    assert other.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}).status_code == 403
+    assert 'disabled><span class="switch-track"' in other.get(f"/artists/{AID}").text  # (theirs to see)
+    answer = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}, headers=htmx).text
+    con = db.connect(settings.db_path)
+    assert 'id="artist-settings"' in answer and "5 songs from their releases" in answer
+    assert takes.rule_of(con, KEY).takes == "all"
+    card = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "at": "card"}, headers=htmx).text
+    assert '<article class="pl on"' in card
+    assert takes.rule_of(con, KEY).takes == "own" and 'value="1" checked' not in card
+    r = client.post(f"/artists/{AID}/settings", data={"set": "soundcloud", "on": "1"}, follow_redirects=False)
+    assert r.headers["location"] == f"/artists/{AID}?ok=Saved." and artists.settings(con, AID)["soundcloud"] == 1
+    assert "artists" in app.state.worker.requested
+    page = client.get(f"/artists/{AID}").text
+    assert "Their profile is looked for with the next run." in page
+    answer = client.post(f"/artists/{AID}/settings", data={"set": "profile", "link": "x"}, headers=htmx).text
+    assert "SoundCloud needs a login first." in answer
+    monkeypatch.setattr(artist_page.sc_api, "any_token", lambda con, vault: "token")
+    found = {"id": "50", "name": "AVICII", "page_name": "avicii", "page": "https://soundcloud.com/avicii"}
+    monkeypatch.setattr(artist_page.sc_api, "profile", lambda token, link: found | {"followers": 1, "uploads": 2})
+    answer = client.post(f"/artists/{AID}/settings", data={"set": "profile", "link": "soundcloud.com/avicii"})
+    cfg = artists.settings(con, AID)
+    assert (cfg["sc_id"], cfg["sc_how"], cfg["sc_page"]) == ("50", "link", "https://soundcloud.com/avicii")
+    assert ", as pasted" in client.get(f"/artists/{AID}").text
+    client.post(f"/artists/{AID}/settings", data={"set": "profile"})
+    assert artists.settings(con, AID)["sc_id"] is None  # (looked for again)
+    assert client.post(f"/artists/{AID}/settings", data={"set": "x"}).status_code == 400
+    list_page = client.get(f"/lists/{KEY}").text
+    assert f'href="/artists/{AID}"' in list_page
     con.close()

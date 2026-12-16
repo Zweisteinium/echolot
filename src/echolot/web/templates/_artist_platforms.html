@@ -1,0 +1,32 @@
+{# the artist on Spotify and SoundCloud (web/artists.platforms), beside Deezer: releases, uploads, followers #}
+{% from "_icons.html" import icon %}
+<div class="platforms">
+  <div class="platform">
+    <h3>{{ icon('deezer', 16) }} Deezer</h3>
+    <p class="platform-main">{{ kinds|join(' · ') if kinds else 'No releases' }}</p>
+    {% if about.fans %}<p>{{ about.fans|num }} {{ 'fan' if about.fans == 1 else 'fans' }}</p>{% endif %}
+    <p><a href="{{ about.url }}" target="_blank" rel="noopener">Open on Deezer ↗</a></p>
+  </div>
+  <div class="platform">
+    <h3>{{ icon('spotify', 16) }} Spotify</h3>
+    {% if spotify %}
+    <p class="platform-main">{{ spotify.kinds|join(' · ') if spotify.kinds else 'No releases' }}</p>
+    {% if spotify.appears %}<p>On {{ spotify.appears|num }} {{ 'release' if spotify.appears == 1 else 'releases' }} of others</p>{% endif %}
+    {% if spotify.followers is not none %}<p>{{ spotify.followers|num }} {{ 'follower' if spotify.followers == 1 else 'followers' }}</p>{% endif %}
+    {% if spotify.genres %}<p>{{ spotify.genres[:3]|join(', ') }}</p>{% endif %}
+    <p><a href="{{ spotify.url }}" target="_blank" rel="noopener">Open on Spotify ↗</a></p>
+    {% elif spotify_failed %}<p>Spotify did not answer. Try again later.</p>
+    {% else %}<p>No artist of this name on Spotify.</p>{% endif %}
+  </div>
+  <div class="platform">
+    <h3>{{ icon('soundcloud', 16) }} SoundCloud</h3>
+    {% set s = soundcloud %}
+    {% if s.state == 'found' %}
+    <p class="platform-main">{{ s.uploads|num }} {{ 'upload' if s.uploads == 1 else 'uploads' }}{% if s.only is not none %} · {{ s.only|num }} only there{% endif %}</p>
+    <p>{{ s.followers|num }} {{ 'follower' if s.followers == 1 else 'followers' }}</p>
+    <p><a href="{{ s.page }}" target="_blank" rel="noopener">Open {{ s.name }} ↗</a></p>
+    {% elif s.state == 'none' %}<p>No profile of theirs found by their name.</p>
+    {% elif s.state == 'login' %}<p>SoundCloud needs a login. Connect one under <a href="/accounts">Accounts</a>.</p>
+    {% else %}<p>SoundCloud did not answer. Try again later.</p>{% endif %}
+  </div>
+</div>

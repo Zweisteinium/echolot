@@ -203,6 +203,59 @@ def release(rid: str) -> dict[str, Any]:
     return _release(_get(f"{API}/album/{rid}"))
 
 
+SEARCHED = 300  # songs a search lists at most (Deezer's own limit)
+
+
+def search_tracks(query: str) -> list[dict[str, Any]]:
+    """The songs a search finds (by title, artist or credit), the best first, SEARCHED at most: id, title,
+    artist_id, release (its album's id)."""
+    out, url = [], f"{API}/search/track?limit=100&q={urllib.parse.quote(query)}"
+    while url and len(out) < SEARCHED:
+        page = _get(url)
+        out += [_hit(t) for t in page.get("data") or []]
+        url = page.get("next")
+    return out[:SEARCHED]
+
+
+def top(aid: str) -> list[dict[str, Any]]:
+    """An artist's most played songs (100 at most, one request), as search_tracks gives them: also songs on
+    releases their list of releases leaves out (Armin van Buuren's "Freedom", 2026-12)."""
+    return [_hit(t) for t in _get(f"{API}/artist/{aid}/top?limit=100").get("data") or []]
+
+
+def _hit(t: dict[str, Any]) -> dict[str, Any]:
+    by, album = t.get("artist") or {}, t.get("album") or {}
+    song = {"id": str(t["id"]), "title": t.get("title") or "", "artist_id": str(by.get("id", ""))}
+    return song | {"release": str(album.get("id", ""))}
+
+
+def track(tid: str) -> dict[str, Any]:
+    """A song with whom Deezer credits on it: id, title (with its version), artist and artist_id (its main
+    artist's), credits (the ids of all its artists, featured ones too), length, isrc, position, disc, and its
+    release: release (id), album, released (YYYY-MM-DD)."""
+    t = _get(f"{API}/track/{tid}")
+    title, version = t.get("title") or "", " ".join((t.get("title_version") or "").split())
+    if version and version.casefold() not in title.casefold():
+        title = f"{title} {version}"
+    album, by = t.get("album") or {}, t.get("artist") or {}
+    song = {"id": str(t["id"]), "title": title, "artist": by.get("name") or "", "artist_id": str(by.get("id", ""))}
+    song["credits"] = [str(c.get("id")) for c in t.get("contributors") or []]
+    song |= {"length": t.get("duration") or 0, "isrc": t.get("isrc") or None, "position": t.get("track_position")}
+    song |= {"disc": t.get("disk_number"), "release": str(album.get("id", "")), "album": album.get("title") or ""}
+    return song | {"released": t.get("release_date") or album.get("release_date") or None}
+
+
+def albums(aid: str) -> list[dict[str, Any]]:
+    """An artist's releases as a main artist, the newest first, PAGE at most (one request; the artist page): as
+    releases gives them, with cover and url."""
+    found = _get(f"{API}/artist/{aid}/albums?limit={PAGE}").get("data") or []
+    newest = sorted(found, key=lambda a: a.get("release_date") or "", reverse=True)
+    return [_release(a) | {"cover": a.get("cover_medium") or None, "url": f"{ALBUM}{a['id']}"} for a in newest]
+
+
+ALBUM = "https://www.deezer.com/album/"
+
+
 def release_songs(rid: str) -> list[dict[str, Any]]:
     """A release's songs in order: id, title (with its version: "Levels (Radio Edit)"), artist (its main
     artist's name) and artist_id, length (s), isrc, position, disc, readable (it plays on Deezer)."""

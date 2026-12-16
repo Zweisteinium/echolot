@@ -182,6 +182,57 @@ def artwork(token: str, track_id: str) -> str | None:
     return url.replace("-large.", "-t500x500.") if url else None
 
 
+def _user(d: dict[str, Any]) -> dict[str, Any]:
+    out = {"id": str(d["id"]), "name": d.get("username") or "", "page_name": d.get("permalink") or ""}
+    out |= {"page": d.get("permalink_url") or f"https://soundcloud.com/{d.get('permalink') or ''}"}
+    return out | {"followers": d.get("followers_count") or 0, "uploads": d.get("track_count") or 0}
+
+
+def find_users(token: str, query: str, limit: int = 10) -> list[dict[str, Any]]:
+    """The profiles a search by name finds, the best first: id, name, page_name (its address's name), page,
+    followers, uploads (how many tracks)."""
+    found = _get(token, f"/search/users?limit={limit}&q={urllib.parse.quote(query)}").get("collection") or []
+    return [_user(d) for d in found if d.get("id")]
+
+
+def user(token: str, user_id: str) -> dict[str, Any]:
+    """A profile, as find_users gives it (its count of uploads tells whether any came or went)."""
+    return _user(_get(token, f"/users/{user_id}"))
+
+
+def profile(token: str, page: str) -> dict[str, Any]:
+    """The profile of a link to it (or to one of its pages: soundcloud.com/<name>/tracks), as user gives it;
+    SoundCloudError if the link is no profile's."""
+    name = urllib.parse.urlparse(page if "://" in page else f"https://{page}").path.strip("/").split("/")[0]
+    if not name:
+        raise SoundCloudError("That is no SoundCloud profile's link.")
+    d = _get(token, f"/resolve?url={urllib.parse.quote(f'https://soundcloud.com/{name}', safe='')}")
+    if d.get("kind") != "user":
+        raise SoundCloudError("That is no SoundCloud profile's link.")
+    return _user(d)
+
+
+UPLOADS_PAGE = 200  # tracks a request lists
+
+
+def uploads(token: str, user_id: str) -> list[dict[str, Any]]:
+    """A profile's own tracks, the newest first (no reposts): id, title and artist (as uploaded), length (s:
+    the whole track, also of one SoundCloud only previews), url (its page), released (YYYY-MM-DD), isrc, policy
+    (ALLOW; SNIP: previews only, a label's release; BLOCK)."""
+    out, path = [], f"/users/{user_id}/tracks?limit={UPLOADS_PAGE}&linked_partitioning=1"
+    while path:
+        page = _get(token, path)
+        for t in page.get("collection") or []:
+            meta, length = t.get("publisher_metadata") or {}, t.get("full_duration") or t.get("duration") or 0
+            day = (t.get("release_date") or t.get("display_date") or t.get("created_at") or "")[:10] or None
+            track = {"id": str(t["id"]), "title": t.get("title") or "", "artist": meta.get("artist") or ""}
+            track |= {"uploader": (t.get("user") or {}).get("username") or "", "length": length / 1000}
+            track |= {"url": t.get("permalink_url") or "", "released": day, "isrc": meta.get("isrc") or None}
+            out.append(track | {"policy": t.get("policy") or "ALLOW"})
+        path = (page.get("next_href") or "").removeprefix(API) or None
+    return out
+
+
 def tracks(token: str, ids: list[str]) -> list[dict[str, Any]]:
     """Up to 50 tracks at once (id, policy, snipped, ...); one deleted or private is left out."""
     return list(_get(token, f"/tracks?ids={','.join(ids)}") or [])

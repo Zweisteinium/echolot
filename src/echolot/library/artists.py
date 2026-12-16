@@ -10,16 +10,26 @@ or EP or other short release (shared with another main artist). A long release m
 release whose songs mostly share a title part naming no variant (a radio show's episode: "Song (ASOT 1307)")
 gives none.
 
+Beyond their releases (artist_songs): songs Deezer credits them on in others' releases (their remix on another's
+single, a label's compilation), found by Deezer's search by their name and each checked once by its credits; a
+title naming them alone is not enough (a cover of their edit names them too). And, if the artist's settings say
+so (artist_settings, shared like the rule), the uploads of their SoundCloud profile that no release has: edits
+and remixes no store sells. Their profile is found by their name and the songs it shares with their releases,
+or pasted.
+
 The list holds one song per recording (songs_of): the same ISRC at the same length, or the same title within
-LENGTH s (a re-release). Its release is the earliest, its place by that release, the newest first. The list's rule
-(list_rules.takes) decides what it takes (whys): own, the artist's songs one each (the original, else an edit such
-as the radio edit); all, every recording, remixes and live versions too. What `own` leaves out is held ('skip'),
-and a choice keeps it like any list's song.
+LENGTH s (a re-release); an upload of a release's title is that release's song. Its release is the earliest, its
+place by that release, the newest first. The list's rule (list_rules.takes) decides what it takes (whys): own,
+what the artist made, one each (the original, else their own version of another's song: their remix or edit,
+else an edit such as the radio edit); all, every recording, others' remixes and live versions too. An upload
+longer than LONG_UPLOAD (a DJ set) is held either way. What the rule leaves out is held ('skip'), and a choice
+keeps it like any list's song.
 
 The artists a user follows on Spotify are offered one by one (artist_suggestions), matched to Deezer by name.
 Songs only followed artists have are searched after the lists' songs (only_artists)."""
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
@@ -43,6 +53,13 @@ EDITS = {"radio", "edit", "edited", "single", "album", "extended", "club", "mix"
 EDITS |= {"length", "original", "clean", "explicit", "mono", "stereo", "remaster", "remastered", "vocal", "main"}
 EDITS |= {"uk", "us", "intro", "outro", "dj"}
 EDIT_FIRST = {"radio", "single", "edit"}  # an edit standing for its song when there is no original
+COVERS = {"cover", "tribute", "karaoke"}  # a version by others, whoever its title names
+LONG_UPLOAD = 12 * 60  # s: an upload this long is a DJ set or a live recording (takes.LONGEST)
+EPISODE = re.compile(r"\bepisode\s+\d+", re.I)  # a radio show's release ("A State of Trance Episode 1179")
+SNIPPETS = {"preview", "snippet", "teaser", "trailer"}  # an upload of a part of a song (Avicii's "PREVIEW #2 ...")
+SOURCES = ("deezer", "soundcloud")  # artist_songs.source
+PROFILE_NAMES = ("", "official", "music")  # a SoundCloud profile named "<artist>", "<artist> Official", ...
+PROFILES = 3  # SoundCloud profiles named so that are looked at, the most followed first
 
 
 def key_of(artist_id: str) -> str:
@@ -52,6 +69,11 @@ def key_of(artist_id: str) -> str:
 def artist_of(key: str) -> str | None:
     """The Deezer id of an artist's list key; None for another list."""
     return key.removeprefix(KEY) if key.startswith(KEY) else None
+
+
+def song_key(s: Mapping[str, Any]) -> str:
+    """The songs.key of an artist's song: a Deezer track's, or an upload's (service soundcloud)."""
+    return f"{s.get('service') or 'deezer'}:{s['id']}"
 
 
 def only_artists(songs: str = "s") -> str:
@@ -118,15 +140,15 @@ def songs_of(
         songs = json.loads(r["songs"]) if isinstance(r["songs"], str) else list(r["songs"])
         facts = {"album": r["title"], "released": r["released"], "kind": r["kind"], "release": r["release"]}
         found += [s | facts | {"tracks": len(songs)} for s in songs]
-    found.sort(key=lambda s: (s["released"] or "9999", KINDS.get(s["kind"], 9), s["release"], *_place(s)))
+    found.sort(key=_found_order)  # (uploads last: an upload of a release's title is that song, at any length)
     groups: list[list[dict[str, Any]]] = []
     by_isrc: dict[str, list[int]] = {}
     by_title: dict[str, list[int]] = {}
     for s in found:
         isrc, name = recordings.isrc_key(s["isrc"]), rules.title_key(rules.release_title(s["title"]))
         same_isrc = (n for n in by_isrc.get(isrc, []) if rules.same_length(groups[n][0]["length"], s["length"]))
-        length = s["length"] or 0
-        same_title = (n for n in by_title.get(name, []) if abs((groups[n][0]["length"] or 0) - length) <= LENGTH)
+        up = _uploaded(s)
+        same_title = (n for n in by_title.get(name, []) if up or _close(groups[n][0]["length"], s["length"]))
         n = next(same_isrc, None) if isrc else None
         n = next(same_title, None) if n is None else n
         if n is None:
@@ -139,16 +161,32 @@ def songs_of(
     order = {id(s): n for n, s in enumerate(found)}
 
     def stands(s: dict[str, Any]) -> tuple:
-        plain = kind_of(s["title"]) == "original"
-        return f"deezer:{s['id']}" not in known, recordings.isrc_key(s["isrc"]) not in isrcs, not plain, order[id(s)]
+        plain, isrc = kind_of(s["title"]) == "original", recordings.isrc_key(s["isrc"])
+        return _uploaded(s), song_key(s) not in known, isrc not in isrcs, not plain, order[id(s)]
 
     picked = [(g[0], min(g, key=stands)) for g in groups]  # (the earliest, the one standing for it)
     picked.sort(key=lambda p: (p[0]["released"] or "", p[0]["release"], *(-n for n in _place(p[0]))), reverse=True)
     return [s for _, s in picked]
 
 
+def _close(a: float | None, b: float | None) -> bool:
+    return abs((a or 0) - (b or 0)) <= LENGTH
+
+
+def _found_order(s: Mapping[str, Any]) -> tuple:
+    return _uploaded(s), s["released"] or "9999", KINDS.get(s["kind"], 9), s["release"], *_place(s)
+
+
 def _place(s: Mapping[str, Any]) -> tuple[int, int]:
     return s.get("disc") or 1, s.get("position") or 0
+
+
+def _uploaded(s: Mapping[str, Any]) -> bool:
+    """An upload (SoundCloud), not a release's song; s: an artist's song or a songs row."""
+    try:
+        return s["service"] == "soundcloud"
+    except (KeyError, IndexError):  # (a song without its service: a release's)
+        return False
 
 
 # ---------------------------------------------------------------- the rule: own songs or all
@@ -171,28 +209,172 @@ def core_of(title: str) -> str:
     return rules.title_key(rules.segments(title)[0])
 
 
-def whys(takes: str, songs: Sequence[Mapping[str, Any]], choices: Sequence[str | None]) -> list[str | None]:
-    """Where each of an artist's songs (title, in the list's order) goes: None in, else why held (takes.place):
-    `own` takes per song its originals, else one edit, and holds the rest ('skip'); a choice wins."""
+def maker(title: str, name: str) -> str:
+    """Who made a song's version, by the title part naming it: them (the artist `name`: "Song (Durdenhauer
+    Edit)", "Wake Me Up (Avicii By Avicii)"), other (someone else: "(Franck Remix)", "(Live at AB)", a cover of
+    theirs), or '' (nobody named: "(Remix)", "(Extended Mix)"; no version)."""
+    who, found, parts = rules.words(name), "", rules.segments(title)[1]
+    if any(set(rules.words(p).split()) & COVERS for p in parts):
+        return "other"
+    for part in parts:
+        said = rules.words(part)
+        named = set(said.split())
+        if not named & MARKERS:
+            continue
+        if who.strip() and who in said:
+            return "them"
+        if {w for w in named - MARKERS - EDITS if not w.isdigit()}:
+            found = "other"
+    return found
+
+
+def whys(
+    takes: str, songs: Sequence[Mapping[str, Any]], choices: Sequence[str | None], name: str = ""
+) -> list[str | None]:
+    """Where each of an artist's songs (title, length, service; in the list's order) goes: None in, else why held
+    (takes.place). `own` takes per song (core_of) what the artist `name` made: its originals, else their own
+    version of it (another's song: their remix, edit or rework, one; one naming nobody counts as theirs), else
+    one edit; the rest is held ('skip'). A long upload (a DJ set) is held either way; a choice wins."""
     out: list[str | None] = [None] * len(songs)
     if takes != "all":
         kinds = [kind_of(s["title"]) for s in songs]
+        makers = [maker(s["title"], name) for s in songs]
         cores: dict[str, list[int]] = {}
         for n, s in enumerate(songs):
             cores.setdefault(core_of(s["title"]), []).append(n)
         for members in cores.values():
             keep = [n for n in members if kinds[n] == "original"]
+            theirs = [n for n in members if kinds[n] != "original" and makers[n] == "them"]
+            theirs = theirs or [n for n in members if kinds[n] == "version" and makers[n] == ""]
+            if not keep and theirs:
+                keep = [min(theirs, key=lambda n: (_uploaded(songs[n]), _extended(songs[n]), n))]
             edits = [n for n in members if kinds[n] == "edit"]
             if not keep and edits:
                 keep = [min(edits, key=lambda n: (not set(rules.words(songs[n]["title"]).split()) & EDIT_FIRST, n))]
             for n in set(members) - set(keep):
                 out[n] = "skip"
+    for n, s in enumerate(songs):
+        if _uploaded(s) and (s["length"] or 0) > LONG_UPLOAD:
+            out[n] = "skip"
     for n, choice in enumerate(choices):
         if choice == "keep":
             out[n] = None
         elif choice == "out":
             out[n] = "out"
     return out
+
+
+def _extended(s: Mapping[str, Any]) -> bool:
+    return " extended " in rules.words(s["title"])
+
+
+# ---------------------------------------------------------------- songs beyond their releases
+
+
+def appearance(artist_id: str, track: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A song on a release their list of releases lacks (deezer.track: mostly another's) as an artist song with
+    its release (artist_songs.song; main: theirs as its main artist): one Deezer credits the artist on; None for
+    another's (a title naming them is not enough: a cover of their edit names them too), a DJ mix's cut and a
+    radio show's ("In And Out Of Love (ASOT 1179)" on "A State of Trance Episode 1179")."""
+    if artist_id not in track["credits"] or rules.mix_cut(track["title"]) or EPISODE.search(track["album"] or ""):
+        return None
+    fields = ("id", "title", "artist", "length", "isrc", "position", "disc")
+    song = {f: track[f] for f in fields} | {"main": track.get("artist_id") == artist_id}
+    return song | {"release": track["release"], "album": track["album"], "released": track["released"]}
+
+
+def upload(track: Mapping[str, Any], artist: str, title: str) -> dict[str, Any] | None:
+    """An upload of the artist's SoundCloud profile (soundcloud.uploads) as an artist song (artist_songs.song),
+    named `artist` and `title` (as lists.upload_names reads them); None for one SoundCloud only previews (SNIP: a
+    label's release, which a store sells; BLOCK) and for a snippet ("PREVIEW: Song", "Song (Teaser)")."""
+    if track["policy"] in ("SNIP", "BLOCK") or set(rules.words(track["title"]).split()) & SNIPPETS:
+        return None
+    song = {"id": track["id"], "service": "soundcloud", "url": track["url"], "title": title, "artist": artist}
+    song |= {"length": track["length"], "isrc": track["isrc"], "position": 1, "disc": 1}
+    return song | {"release": f"sc:{track['id']}", "album": "", "released": track["released"]}
+
+
+def releases_of(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """artist_songs rows of theirs as releases for songs_of (as artist_releases rows): the songs on others'
+    releases by release (kind appears; found: one of theirs their list of releases lacks), each upload a release
+    of its own (kind upload)."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        song = json.loads(r["song"])
+        kind = "upload" if r["source"] == "soundcloud" else "found" if song.get("main") else "appears"
+        rel = out.setdefault(song["release"], {"release": song["release"], "title": song["album"], "kind": kind})
+        rel["released"] = song["released"]
+        rel.setdefault("songs", []).append({k: v for k, v in song.items() if k not in ("release", "album", "released")})
+    return list(out.values())
+
+
+def profiles(name: str, users: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The SoundCloud profiles (soundcloud.find_users) named as the artist ("<artist>", "<artist> Official"), the
+    most followed first, PROFILES at most: whose uploads to compare with their songs (same_profile)."""
+    names = {rules.artist_key(name) + w for w in PROFILE_NAMES} - {""}
+    named = [dict(u) for u in users if names & {rules.artist_key(u["name"]), rules.artist_key(u["page_name"])}]
+    return sorted(named, key=lambda u: -(u["followers"] or 0))[:PROFILES]
+
+
+def same_profile(titles: Iterable[str], uploads: Iterable[str]) -> bool:
+    """Whether a profile's uploads (their titles as named) are the artist's: two of them are songs of theirs
+    (`titles`: their songs' titles; any version: their profile has the extended mix, a store the radio edit), or
+    the one song they have."""
+    have = {core_of(t) for t in titles} - {""}
+    shared = have & {core_of(t) for t in uploads}
+    return bool(have) and len(shared) >= min(2, len(have))
+
+
+def settings(con: sqlite3.Connection, artist_id: str) -> dict[str, Any]:
+    """A followed artist's settings (artist_settings), the defaults if none: SoundCloud off, no profile."""
+    row = con.execute("SELECT * FROM artist_settings WHERE artist = ?", (artist_id,)).fetchone()
+    return dict(row) if row else {"artist": artist_id, "soundcloud": 0} | dict.fromkeys(SETTINGS)
+
+
+SETTINGS = ("name", "sc_id", "sc_page", "sc_name", "sc_how", "sc_uploads", "sc_read")  # artist_settings' columns
+
+
+def save_settings(con: sqlite3.Connection, artist_id: str, **changes: Any) -> None:
+    """Change a followed artist's settings (soundcloud, the SETTINGS: their name too); no commit."""
+    con.execute("INSERT INTO artist_settings (artist) VALUES (?) ON CONFLICT (artist) DO NOTHING", (artist_id,))
+    for column, value in changes.items():
+        if column != "soundcloud" and column not in SETTINGS:
+            raise ValueError(column)
+        con.execute(f"UPDATE artist_settings SET {column} = ? WHERE artist = ?", (value, artist_id))
+
+
+def name_of(con: sqlite3.Connection, artist_id: str) -> str:
+    """A followed artist's name as Deezer gives it (stored by their read), else their list's title."""
+    named = con.execute("SELECT name FROM artist_settings WHERE artist = ?", (artist_id,)).fetchone()
+    titled = con.execute("SELECT title FROM lists WHERE key = ?", (key_of(artist_id),)).fetchone()
+    return (named and named[0]) or (titled and titled[0]) or ""
+
+
+def counts(
+    con: sqlite3.Connection, artist_id: str, takes: str, name: str, uploads: Sequence[Mapping] | None = None
+) -> dict[str, int]:
+    """How many of a followed artist's songs their list takes by the rule `takes` (whys, without choices), by
+    where they come from: own (their releases), appears (others' releases), only_sc (uploads no release has: those
+    read, or `uploads` as upload gives them), and how many the rule holds."""
+    rows = [dict(r) for r in con.execute("SELECT * FROM artist_releases WHERE artist = ?", (artist_id,))]
+    sql = "SELECT source, song FROM artist_songs WHERE artist = ? AND theirs AND source = ?"
+    rows += releases_of(con.execute(sql, (artist_id, "deezer")))
+    if uploads is None:
+        uploads = [json.loads(r["song"]) for r in con.execute(sql, (artist_id, "soundcloud"))]
+    rows += releases_of({"source": "soundcloud", "song": json.dumps(u)} for u in uploads)
+    found = songs_of(rows)
+    out, origin = {"own": 0, "appears": 0, "only_sc": 0, "held": 0}, {"appears": "appears", "upload": "only_sc"}
+    for s, why in zip(found, whys(takes, found, [None] * len(found), name), strict=True):
+        out["held" if why else origin.get(s["kind"], "own")] += 1
+    return out
+
+
+def titles(con: sqlite3.Connection, artist_id: str) -> list[str]:
+    """The titles of a followed artist's songs from Deezer (their releases, others' with them on)."""
+    rows = [r[0] for r in con.execute("SELECT songs FROM artist_releases WHERE artist = ?", (artist_id,))]
+    out = [s["title"] for songs in rows for s in json.loads(songs)]
+    sql = "SELECT song FROM artist_songs WHERE artist = ? AND source = 'deezer' AND theirs"
+    return out + [json.loads(r[0])["title"] for r in con.execute(sql, (artist_id,))]
 
 
 # ---------------------------------------------------------------- Spotify's follows, offered one by one

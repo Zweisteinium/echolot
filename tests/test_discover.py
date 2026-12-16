@@ -369,21 +369,11 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     assert 'id="soulseek-client"' in client.get("/settings").text
 
 
-def test_search_names_the_songs_of_your_lists_at_once(settings, login) -> None:
-    """Search shows the songs of the user's lists it names first, without asking the catalogues: any case
-    and accents, every word at a word's start, the library's first; a missing one is marked, each links its
-    list."""
+def test_search_shows_the_catalogues_results_only(settings, login) -> None:
+    """Search has no box of the songs on your lists any more: its results say which are in the library."""
     from echolot.web import create_app
 
     client = login(create_app(settings))
-    html = client.get("/discover/own", params={"q": "artist a FIRST"}).text
-    assert "On your lists" in html and "<b>First Song</b>" in html and "FLAC" not in html  # (a fake file: mp3)
-    assert 'href="/lists/spotify%3Alikes%3A1">Liked Songs</a>' in html
-    gone = client.get("/discover/own", params={"q": "gone"}).text
-    assert "<b>Gone Song</b>" in gone and "missing</a>" in gone
-    assert "On your lists" not in client.get("/discover/own", params={"q": "irst"}).text  # not inside a word
-    assert "On your lists" not in client.get("/discover/own", params={"q": "https://open.spotify.com/x"}).text
-    other = login(create_app(settings), "tim", admin=False)
-    assert "On your lists" not in other.get("/discover/own", params={"q": "first"}).text  # not tim's lists
+    assert client.get("/discover/own", params={"q": "first"}).status_code == 404
     page = client.get("/", params={"q": "first song"}).text
-    assert page.index("On your lists") < page.index('id="discover-results"')
+    assert "On your lists" not in page and 'id="discover-results"' in page

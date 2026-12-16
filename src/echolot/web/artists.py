@@ -1,0 +1,239 @@
+"""An artist's page (library/artists): who they are on Deezer, Spotify and SoundCloud, their newest releases, and
+for a followed artist where their songs come from and what their list takes: remixes too, and their songs only on
+SoundCloud. Those two are shared by everyone who follows them; a follower (or an admin) changes them here or on
+the artist's card."""
+
+import logging
+import sqlite3
+import threading
+import time
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response
+
+from echolot.jobs import lists
+from echolot.library import artists, rules, takes
+from echolot.services import deezer, spotify
+from echolot.services import soundcloud as sc_api
+from echolot.web import held
+from echolot.web import sources as sources_page
+from echolot.web.common import DB, back, came_from, page
+
+router = APIRouter(include_in_schema=False)
+log = logging.getLogger(__name__)
+FRESH = 3600  # s a page's facts from the services are kept
+NEWEST = 12  # releases shown with their covers
+KIND_NAMES = {"album": ("album", "albums"), "ep": ("EP", "EPs"), "single": ("single", "singles")}
+KIND_NAMES["compile"] = ("compilation", "compilations")
+SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
+_kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, artist) -> (when, facts)
+_lock = threading.Lock()
+
+
+def _cached(what: str, aid: str, fetch: Any) -> Any:
+    with _lock:
+        hit = _kept.get((what, aid))
+    if hit and time.time() - hit[0] < FRESH:
+        return hit[1]
+    value = fetch()
+    with _lock:
+        _kept[(what, aid)] = (time.time(), value)
+    return value
+
+
+def _forget(aid: str) -> None:
+    """What the page shows of an artist after a change of their settings: read again."""
+    with _lock:
+        _kept.pop(("soundcloud", aid), None)
+
+
+@router.get("/artists/{aid}", response_class=HTMLResponse)
+def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
+    """An artist: Follow, their facts on Deezer and newest releases; followed: their list's settings and where
+    its songs come from. Spotify and SoundCloud come after (platforms)."""
+    if not aid.isdigit():
+        raise HTTPException(404, "No such artist.")
+    try:
+        facts = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
+    except deezer.DeezerError as e:
+        raise HTTPException(404, f"Deezer does not know this artist. {e}") from e
+    about, albums = facts
+    crumb = came_from(request, "/playlists")
+    out = {"aid": aid, "about": about, "newest": albums[:NEWEST], "crumb": crumb, "nav": crumb.nav}
+    out["kinds"] = _kinds([a["kind"] for a in albums])
+    return page(request, "artist.html", **out, **_followed(request, con, aid, about))
+
+
+def _followed(request: Request, con: sqlite3.Connection, aid: str, about: dict[str, Any]) -> dict[str, Any]:
+    """The card to follow them with, and if anyone follows them: the list, its rule and settings, where its songs
+    come from, how many follow them, whether the user may change it."""
+    key, user = artists.key_of(aid), request.state.user
+    card = {"key": key, "service": artists.SERVICE, "url": deezer.artist_url(aid), "name": about["name"]}
+    card = sources_page._card(card | {"image": about["picture"], "owner": "", "songs": None}, _state(request, con))
+    followers = [r[0] for r in con.execute("SELECT user_id FROM sources WHERE key = ?", (key,))]
+    out: dict[str, Any] = {"c": card, "followers": len(followers), "mine": user.id in followers}
+    if not followers:
+        return out | {"may": False}
+    rule, cfg = takes.rule_of(con, key).takes, artists.settings(con, aid)
+    counted = artists.counts(con, aid, rule, about["name"], None if cfg["soundcloud"] else [])
+    return out | {"may": out["mine"] or user.admin, "takes": rule, "settings": cfg, "counts": counted}
+
+
+def _state(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    return sources_page._state(con, request.state.user.id)
+
+
+def _kinds(kinds: list[str]) -> list[str]:
+    """Counts of releases by kind as words ("3 albums", "1 EP"), albums first."""
+    out = []
+    for kind, (one, more) in KIND_NAMES.items():
+        if n := kinds.count(kind):
+            out.append(f"{n} {one if n == 1 else more}")
+    return out
+
+
+@router.get("/artists/{aid}/platforms", response_class=HTMLResponse)
+def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
+    """The artist on Spotify (the app's access) and on SoundCloud (a login's): followers, releases or uploads; a
+    followed artist's songs only on SoundCloud, counted whether or not they count."""
+    if not aid.isdigit():
+        raise HTTPException(404, "No such artist.")
+    about, albums = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
+    key = artists.key_of(aid)
+    followed = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone() is not None
+    out = {"aid": aid, "about": about, "kinds": _kinds([a["kind"] for a in albums])}
+    try:
+        out |= {"spotify": _spotify(request, con, aid, about["name"]), "spotify_failed": False}
+    except spotify.SpotifyError as e:
+        log.info("artist %s on Spotify: %s", aid, e)
+        out |= {"spotify": None, "spotify_failed": True}
+    out["soundcloud"] = _soundcloud(request, con, aid, about["name"], followed)
+    return page(request, "_artist_platforms.html", **out)
+
+
+def _spotify(request: Request, con: sqlite3.Connection, aid: str, name: str) -> dict[str, Any] | None:
+    """The artist on Spotify: the one a user follows there for this Deezer artist, else the most followed of that
+    name (None: Spotify has none); SpotifyError if it does not answer."""
+    sp = spotify.Spotify(con, request.app.state.vault)
+    known = con.execute("SELECT spotify_id FROM artist_suggestions WHERE deezer_id = ? LIMIT 1", (aid,)).fetchone()
+
+    def fetch() -> dict[str, Any] | None:
+        if known:
+            found = sp.artist(known[0])
+        else:
+            same = [a for a in sp.search_artists(name) if rules.artist_key(a["name"]) == rules.artist_key(name)]
+            if not same:
+                return None
+            found = max(same, key=lambda a: a["followers"] or 0)
+        counts = sp.release_counts(found["id"])
+        own = [SPOTIFY_KINDS[k] for k, n in counts.items() if k in SPOTIFY_KINDS for _ in range(n)]
+        return found | {"kinds": _kinds(own), "appears": counts.get("appears_on", 0)}
+
+    return _cached("spotify", aid, fetch)
+
+
+def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, followed: bool) -> dict[str, Any]:
+    """The artist's SoundCloud profile: theirs as found (artists.profiles, same_profile) or pasted, with followers,
+    uploads and, for a followed artist, the songs only there (artists.only_uploads). state: found, none (no
+    profile of theirs), login (no SoundCloud login), failed."""
+    token = sc_api.any_token(con, request.app.state.vault)
+    if not token:
+        return {"state": "login"}
+    cfg = artists.settings(con, aid) if followed else {"sc_id": None}
+    rule = takes.rule_of(con, artists.key_of(aid)).takes
+
+    def fetch() -> dict[str, Any]:
+        mine = artists.titles(con, aid) if followed else [h["title"] for h in deezer.top(aid)]
+        if cfg["sc_id"]:
+            profile = sc_api.user(token, cfg["sc_id"])
+            listed = sc_api.uploads(token, profile["id"])
+        else:
+            for profile in artists.profiles(name, sc_api.find_users(token, name)):
+                listed = sc_api.uploads(token, profile["id"])
+                if artists.same_profile(mine, [title for _, title in lists.upload_names(con, listed, name)]):
+                    break
+            else:
+                return {"state": "none"}
+        named = zip(listed, lists.upload_names(con, listed, name), strict=True)
+        songs = [s for t, (artist, title) in named if (s := artists.upload(t, artist, title))]
+        only = artists.counts(con, aid, rule, name, songs)["only_sc"] if followed else None  # (what they would add)
+        return profile | {"state": "found", "only": only}
+
+    try:
+        return _cached("soundcloud", aid, fetch)
+    except (sc_api.SoundCloudError, deezer.DeezerError) as e:
+        log.info("artist %s on SoundCloud: %s", aid, e)
+        return {"state": "failed"}
+
+
+@router.post("/artists/{aid}/settings")
+def settings(
+    request: Request,
+    con: DB,
+    aid: str,
+    change: Annotated[str, Form(alias="set")],
+    on: Annotated[str, Form()] = "",
+    link: Annotated[str, Form()] = "",
+    at: Annotated[str, Form()] = "",
+) -> Response:
+    """A followed artist's settings, for everyone who follows them: remixes (their list takes all their songs, or
+    their own), soundcloud (their songs only on SoundCloud count), profile (their SoundCloud profile: a link, or
+    none to look again). at: card (Playlists), artist (Search), else the artist page."""
+    key, user = artists.key_of(aid), request.state.user
+    mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
+    anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()
+    if not (mine or (user.admin and anyone)):
+        raise HTTPException(403, "Only those who follow this artist change it.")
+    worker, error = request.app.state.worker, ""
+    if change == "remixes":
+        takes.set_rule(con, key, "all" if on else artists.DEFAULT, None)
+        taken, kept_out = takes.apply(con, key)
+        held._after(request, con, key, taken, kept_out)
+    elif change == "soundcloud":
+        with con:
+            artists.save_settings(con, aid, soundcloud=1 if on else 0)
+        worker.trigger("artists")
+    elif change == "profile":
+        error = _profile(request, con, aid, link.strip())
+        if not error:
+            worker.trigger("artists")
+    else:
+        raise HTTPException(400, "Unknown choice.")
+    _forget(aid)
+    return _answer(request, con, aid, at, error)
+
+
+def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> str:
+    """Their SoundCloud profile from a link (its uploads count from now on), or none: looked for again. An error
+    message, or ''."""
+    profile = None
+    if link:
+        if not (token := sc_api.any_token(con, request.app.state.vault)):
+            return "SoundCloud needs a login first. Connect one under Accounts."
+        try:
+            profile = sc_api.profile(token, link)
+        except sc_api.SoundCloudError as e:
+            return str(e)
+    found = {"sc_id": None, "sc_how": None, "sc_page": None, "sc_name": None}  # (none: looked for again)
+    if profile:
+        found = {"sc_id": profile["id"], "sc_how": "link", "sc_page": profile["page"], "sc_name": profile["name"]}
+        found["soundcloud"] = 1
+    with con:
+        con.execute("DELETE FROM artist_songs WHERE artist = ? AND source = 'soundcloud'", (aid,))
+        artists.save_settings(con, aid, **found, sc_uploads=None, sc_read=None)
+    return ""
+
+
+def _answer(request: Request, con: sqlite3.Connection, aid: str, at: str, error: str) -> Response:
+    """After a change: the artist's card again (at card or artist), the page's settings, or without script the
+    page."""
+    if not request.headers.get("hx-request"):
+        return back(f"/artists/{aid}", **({"error": error} if error else {"ok": "Saved."}))
+    key = artists.key_of(aid)
+    if at in ("card", "artist"):
+        card = sources_page._db_card(con, key, artists.SERVICE, deezer.artist_url(aid))
+        return sources_page._card_answer(request, con, card, error, "" if at == "card" else at)
+    about, _ = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
+    out = _followed(request, con, aid, about)
+    return page(request, "_artist_settings.html", aid=aid, about=about, error=error, **out)

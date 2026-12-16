@@ -241,7 +241,10 @@ def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[
 
 def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: str = "", at: str = "") -> Response:
     """The list's card again (at=link: Search's link card, at=artist: its artist), or without script the Playlists
-    page."""
+    page; at=page: the artist's page again."""
+    if at == "page" and (aid := artists.artist_of(card["key"])):
+        target = f"/artists/{aid}" + (f"?{urllib.parse.urlencode({'error': error})}" if error else "")
+        return Response(headers={"HX-Redirect": target}) if request.headers.get("hx-request") else back(target)
     if request.headers.get("hx-request"):
         c = _card(card, _state(con, request.state.user.id))
         template = {"link": "_discover_link.html", "artist": "_discover_artist.html"}.get(at, "_card.html")
