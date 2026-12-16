@@ -5,7 +5,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 64
+VERSION = 65
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -532,6 +532,31 @@ CREATE TABLE stars (                -- the hearts Echolot gave in Navidrome (lib
     PRIMARY KEY (user_id, list_key, song_key)
 );
 CREATE INDEX recording_items_session ON recording_items(recording_id, state);
+CREATE TABLE song_genres (          -- a song's genre and tempo as Echolot judged them (library/sense, jobs/genres)
+    key TEXT PRIMARY KEY,
+    genre TEXT,
+    second TEXT,                    -- a second genre of another family
+    via TEXT NOT NULL DEFAULT '',   -- the stage that answered: yours, title, detected, discogs, artist, ...
+    unclear REAL,
+    bpm REAL,
+    bpm_sure INTEGER NOT NULL DEFAULT 0,
+    detail TEXT,                    -- JSON: the detectors' scores, what each tempo voice counted
+    model TEXT NOT NULL DEFAULT '', -- what judged: the mode, the model's version and whether the tempo was asked
+    decided TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE genre_labels (         -- your own word on a song: its genres (yes, ok, no) and its tempo
+    key TEXT PRIMARY KEY,
+    label TEXT NOT NULL,            -- JSON {"yes": [], "ok": [], "no": [], "typical": bool, "bpm": number}
+    source TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE genre_refs (           -- what catalogues say of a song (JSON each): Discogs' styles of its release,
+    key TEXT PRIMARY KEY,           -- its artists' genres on Spotify, a store's tempo
+    discogs TEXT,
+    spotify TEXT,
+    tempo TEXT,
+    at TEXT NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -815,6 +840,15 @@ MIGRATIONS = {
     63: ["ALTER TABLE artist_settings ADD COLUMN sp_picture TEXT"],  # a followed artist's picture is Spotify's
     64: [  # MusicBrainz checks a followed artist's artist on Spotify (artists.musicbrainz)
         *(f"ALTER TABLE artist_settings ADD COLUMN {c} TEXT" for c in ("mb_id", "mb_how", "mb_spotify", "mb_read"))
+    ],
+    65: [  # genres and tempo from the audio (library/sense): what was judged, your own word, the catalogues' word
+        "CREATE TABLE IF NOT EXISTS song_genres (key TEXT PRIMARY KEY, genre TEXT, second TEXT, via TEXT NOT NULL "
+        "DEFAULT '', unclear REAL, bpm REAL, bpm_sure INTEGER NOT NULL DEFAULT 0, detail TEXT, model TEXT NOT NULL "
+        "DEFAULT '', decided TEXT NOT NULL) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS genre_labels (key TEXT PRIMARY KEY, label TEXT NOT NULL, source TEXT NOT NULL "
+        "DEFAULT '', at TEXT NOT NULL) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS genre_refs (key TEXT PRIMARY KEY, discogs TEXT, spotify TEXT, tempo TEXT, "
+        "at TEXT NOT NULL) WITHOUT ROWID",
     ],
 }
 

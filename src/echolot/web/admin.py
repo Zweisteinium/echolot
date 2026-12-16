@@ -11,7 +11,9 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from starlette.concurrency import run_in_threadpool
 
 from echolot.jobs import schedule
+from echolot.library import sense
 from echolot.services import discogs, navidrome
+from echolot.services import sense as container
 from echolot.settings import configfile, options
 from echolot.settings.sources import ConfigError
 from echolot.web import accounts
@@ -56,6 +58,8 @@ def _settings_page(
         auth_options=options.get(con, options.Auth),
         navidrome=options.get(con, options.Navidrome),
         discogs=options.get(con, options.Discogs),
+        genres=options.get(con, options.Genres),
+        genres_state=_genres_state(request, con),
         discogs_token=request.app.state.vault.has(con, discogs.TOKEN),
         service_saved=request.app.state.vault.has(con, navidrome.SERVICE_PASSWORD),
         navidrome_env=os.environ.get("ECHOLOT_NAVIDROME_URL", ""),
@@ -245,6 +249,69 @@ def settings_discogs(
             vault.set(con, discogs.TOKEN, token)
         options.update(con, options.Discogs, enabled=enabled, user=user)
     return back("/settings#discogs", ok="Discogs is on: see the Discogs page." if enabled else "Discogs is off.")
+
+
+def _genres_state(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
+    """The Genres and BPM card: whether the model file is there, what the container says of itself (asked only
+    while switched on), and how far the library is."""
+    opts, data = options.get(con, options.Genres), request.app.state.settings.data_dir
+    out: dict[str, Any] = {
+        "model": (data / sense.MODEL).is_file(),
+        "pill": "",
+        "ok": False,
+        "licence": False,
+        "counts": "",
+    }
+    if not opts.on:
+        return out
+    try:
+        state = container.health(opts.url)
+        waits = "Downloading its models" if state.get("fetching") else "Needs its models"
+        out |= {"ok": bool(state.get("ready")), "pill": "Ready" if state.get("ready") else waits}
+        out["licence"] = not state.get("ready") and not state.get("licence")
+    except container.SenseError:
+        out["pill"] = "Does not answer"
+    side = sense.connect(data)
+    try:
+        n = sense.counts(con, side)
+    finally:
+        side.close()
+    out["counts"] = f"{n['heard']:,} of {n['files']:,} files heard · {n['judged']:,} songs judged"
+    out["counts"] += f" · {n['failed']:,} can't be read" if n["failed"] else ""
+    return out
+
+
+@router.post("/settings/genres", include_in_schema=False)
+def settings_genres(
+    request: Request,
+    con: DB,
+    mode: Annotated[str, Form()] = "off",
+    bpm: Annotated[bool, Form()] = False,
+    url: Annotated[str, Form()] = "",
+    parallel: Annotated[int, Form()] = 2,
+) -> RedirectResponse:
+    """Genres and BPM: the mode, the tempo, the container's address and how many files it hears at a time. The
+    job starts right away when something is switched on."""
+    address = url.strip() or options.get(con, options.Genres).url
+    try:
+        with con:
+            new = options.update(con, options.Genres, mode=mode, bpm=bpm, url=address, parallel=parallel)
+    except options.OptionsError:
+        return back("/settings#genres", error="Not saved: the container's address looks like http://sense:8492.")
+    if not new.on:
+        return back("/settings#genres", ok="Genres and BPM are off. What was heard stays.")
+    request.app.state.worker.trigger("genres")
+    return back("/settings#genres", ok="Settings saved. The files are heard next, under Jobs.")
+
+
+@router.post("/settings/genres/models", include_in_schema=False)
+def settings_genres_models(con: DB) -> RedirectResponse:
+    """Accept the models' licence: the container downloads them."""
+    try:
+        container.accept(options.get(con, options.Genres).url)
+    except container.SenseError as e:
+        return back("/settings#genres", error=str(e))
+    return back("/settings#genres", ok="Accepted. The container downloads its models now, about 360 MB.")
 
 
 # ------------------------------------------------------------ echolot.yml

@@ -147,6 +147,54 @@
 </section>
 </form>
 
+<form method="post" action="/settings/genres">{{ csrf_input }}
+<section class="card" id="genres">
+  <div class="section-head"><h2>Genres and BPM</h2></div>
+  <p class="lead">Optional. An extra container hears each file's genre and tempo with audio models.</p>
+  <div class="fields">
+    <div class="field">
+      <div class="label" id="genres-label">Genres<span class="hint">Heard from the audio, about 40 s of CPU time a song.</span></div>
+      <div class="control genre-modes">
+        <span class="seg" role="radiogroup" aria-labelledby="genres-label">
+          <label><input type="radio" name="mode" value="off" {% if genres.mode == 'off' %}checked{% endif %}> Off</label>
+          <label><input type="radio" name="mode" value="standard" {% if genres.mode == 'standard' %}checked{% endif %}> Standard</label>
+          <label><input type="radio" name="mode" value="full" {% if genres.mode == 'full' %}checked{% endif %}> Full</label>
+        </span>
+        <p class="mode-about" data-mode="off">No genres from the audio.</p>
+        <p class="mode-about" data-mode="standard">The model's own answer: the style it hears most, one of the 400 that Discogs names.</p>
+        <p class="mode-about" data-mode="full">Echolot's pipeline on top: genre words in titles, Discogs' styles, your artists' genres on Spotify, and detectors for genres Discogs has no name for.{% if not genres_state.model %} It needs its model, the file genres.npz in the data folder.{% endif %}</p>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label">BPM<span class="hint">Three tempo models count each song. The genre's usual range settles half or double.</span></div>
+      <div class="control"><label class="switch"><input type="checkbox" role="switch" name="bpm" value="1" {% if genres.bpm %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Count the tempo</label></div>
+    </div>
+    <div class="field">
+      <label for="genres-url">Container<span class="hint">The analysis container's address. The README shows how to add it.</span></label>
+      <div class="control">
+        <input id="genres-url" type="text" name="url" value="{{ genres.url }}" autocomplete="off">
+        {% if genres_state.pill %}<span class="pill {{ 'ok-pill' if genres_state.ok else 'warn-pill' }}">{{ genres_state.pill }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="field">
+      <label for="genres-parallel">Files at once<span class="hint">Each takes a CPU core and about 1.7 GB of memory while it is heard.</span></label>
+      <div class="control"><input id="genres-parallel" type="number" name="parallel" value="{{ genres.parallel }}" min="1" max="16" class="short"></div>
+    </div>
+    {% if genres_state.counts %}
+    <div class="field">
+      <div class="label">Library<span class="hint">What was heard is kept. Another mode judges the songs again in seconds.</span></div>
+      <div class="control"><span class="muted">{{ genres_state.counts }}</span></div>
+    </div>
+    {% endif %}
+  </div>
+  <div class="section-actions">
+    {% if genres_state.licence %}<button formaction="/settings/genres/models" title="The container downloads the models, about 360 MB.">Accept and download</button>{% endif %}
+    <button class="primary">Save</button>
+  </div>
+  {% if genres_state.licence %}<p class="muted small">The models are Essentia's, from the Music Technology Group in Barcelona. Their licence is CC BY-NC-SA 4.0: free to use, not for commercial use. Accepting lets the container download them.</p>{% endif %}
+</section>
+</form>
+
 <form method="post" action="/settings/discogs">{{ csrf_input }}
 <section class="card" id="discogs">
   <div class="section-head"><h2>Discogs</h2></div>

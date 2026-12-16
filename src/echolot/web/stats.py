@@ -148,6 +148,7 @@ def song(
     out = dict(row) | {"lists": lists, "lyrics": lyric, "lyrics_text": text, "availability": avail, "tried": tried}
     out["same"] = _same_recording(con, row, uid)
     out["spotify"] = _on_spotify(con, row, avail, user_id)
+    out["heard"] = con.execute("SELECT genre, second, bpm, bpm_sure FROM song_genres WHERE key = ?", (key,)).fetchone()
     return out | {"history": _history(con, key, uid)}
 
 

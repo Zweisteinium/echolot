@@ -1,8 +1,6 @@
 """The player: a list's queue, a song's file, picture and feel, and what its page frame needs of every answer."""
 
-import sqlite3
 from collections.abc import Callable
-from contextlib import closing
 
 import pytest
 from fastapi.responses import RedirectResponse
@@ -57,21 +55,6 @@ def test_a_songs_picture_is_its_files(client: TestClient, monkeypatch: pytest.Mo
     assert picture.content == JPEG and picture.headers["content-type"] == "image/jpeg"
     assert picture.headers["cache-control"] == "private, max-age=86400"
     assert client.get("/player/cover", params={"song": "spotify:s2"}).status_code == 404
-
-
-def test_a_songs_feel_comes_from_the_file_beside_the_database(client: TestClient, settings: Settings) -> None:
-    empty = client.get("/player/feel", params={"song": "spotify:s1"})
-    assert empty.json() == {} and empty.headers["content-type"] == "application/json"  # (no file: by ear)
-    with closing(sqlite3.connect(settings.data_dir / "feel.db")) as store, store:
-        store.execute("CREATE TABLE feel (key TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID")
-        store.execute("INSERT INTO feel VALUES (?, ?)", ("spotify:s1", '{"v":1,"bpm":128,"genre":"House"}'))
-    saved = client.get("/player/feel", params={"song": "spotify:s1"})
-    assert saved.json() == {"v": 1, "bpm": 128, "genre": "House"}
-    assert saved.headers["cache-control"] == "private, max-age=600"
-    assert client.get("/player/feel", params={"song": "spotify:s2"}).json() == {}  # (not in it)
-    assert client.get("/player/feel", params={"song": "spotify:s3"}).status_code == 404  # (no file to play)
-    (settings.data_dir / "feel.db").write_bytes(b"not a database")
-    assert client.get("/player/feel", params={"song": "spotify:s1"}).json() == {}
 
 
 def test_only_their_own_songs_play(settings: Settings, login: Callable[..., TestClient]) -> None:

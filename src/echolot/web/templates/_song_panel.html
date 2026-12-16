@@ -29,6 +29,8 @@
     <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file, recorded once</span></dd>{% endif %}
     {% set PLAYS = {'taken_down': 'taken down: plays nowhere', 'blocked': 'not in your country', 'gone': 'gone', 'preview': 'a 30 s preview only', 'replaced': 'plays as another release'} %}
     {% if service != 'spotify' and s.availability and s.availability.state in PLAYS %}<dt>At its source</dt><dd>{{ PLAYS[s.availability.state] }}{% if s.availability.since %} <span class="muted small">since {{ s.availability.since }}</span>{% endif %}</dd>{% endif %}
+    {% if s.heard and s.heard.genre %}<dt>Genre</dt><dd>{{ s.heard.genre }}{% if s.heard.second %}, {{ s.heard.second }}{% endif %}</dd>{% endif %}
+    {% if s.heard and s.heard.bpm %}<dt>Tempo</dt><dd>{{ s.heard.bpm|round(1)|string|replace('.0', '') }} BPM{% if not s.heard.bpm_sure %} <span class="muted small">· not sure yet</span>{% endif %}</dd>{% endif %}
     {% if s.isrc %}<dt>ISRC</dt><dd class="small">{{ s.isrc }}</dd>{% endif %}
     {% if s.file and s.lyrics %}<dt>Lyrics</dt><dd>{{ lyric_states.get(s.lyrics.state, s.lyrics.state) }}</dd>{% endif %}
   </dl>

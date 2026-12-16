@@ -1,0 +1,486 @@
+"""Genres and BPM: the container's client, the store of what it heard, the job, the settings and the player's
+data (services/sense, library/sense, jobs/genres)."""
+
+import base64
+import http.server
+import json
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from mutagen.id3 import COMM, ID3, TBPM
+
+from echolot import db
+from echolot.config import Settings
+from echolot.jobs import genres as job
+from echolot.jobs.schedule import BY_NAME
+from echolot.jobs.worker import Run
+from echolot.library import sense
+from echolot.services import sense as container
+from echolot.services import spotify
+from echolot.settings import options
+from echolot.settings.vault import Vault
+from echolot.web import create_app
+
+FIRST, SECOND, TUNE = (
+    "Artist A/Artist A - First Song.mp3",
+    "Artist B/Artist B - Second Song.flac",
+    "Uploader/Uploader - Trance Tune.m4a",
+)
+NAMES = [f"Electronic---Style {i}" for i in range(400)]
+NAMES[7], NAMES[9] = "Electronic---Trance", "Electronic---House"
+READY = {"status": "ok", "version": 1, "ready": True, "licence": True, "missing": [], "workers": 2, "busy": 0}
+
+
+def pack(values: Any) -> str:
+    return base64.b64encode(np.asarray(values, dtype="<f2").tobytes()).decode()
+
+
+def answer(top: int = 7, maest: bool = False, bpm: float | None = None, duration: float = 200.0) -> dict[str, Any]:
+    """What the container says of a file: `top` is the style it hears most."""
+    styles = np.full(400, 0.01)
+    styles[top] = 0.9
+    heads = {"voice": 0.2, "danceable": 0.9, "aggressive": 0.1, "happy": 0.4, "party": 0.6, "relaxed": 0.2, "sad": 0.1}
+    curve = base64.b64encode(bytes([10, 200, 90, 40])).decode()
+    out = {
+        "version": 1,
+        "duration": duration,
+        "seconds": 1.5,
+        "effnet": pack(styles),
+        "embedding": pack(np.zeros(1280)),
+    }
+    out |= {"heads": heads, "maest": pack(styles) if maest else None, "maest_window": [54.0, 146.0], "tempo": None}
+    out |= {"key": "A minor", "key_strength": 0.8, "parts": [[0, 0.3], [2, 0.9]]}
+    out["curves"] = {n: curve for n in ("voice", "dance", "aggressive", "happy", "party", "relaxed", "sad", "energy")}
+    if bpm:
+        counted = np.zeros(256)
+        counted[round(bpm) - 30] = 1.0
+        out["tempo"] = {"multifeature": bpm, "confidence": 3.6, "degara": bpm, "curve": [round(bpm)] * 12}
+        out["tempo"] |= {"deeptemp": pack(counted), "deepsquare": pack(counted)}
+    return out
+
+
+@pytest.fixture(autouse=True)
+def container_up_again() -> None:
+    job._down["until"] = 0.0
+
+
+@pytest.fixture
+def heard(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool, bool]]:
+    """A container that hears trance at 138 BPM in every file. What it was asked."""
+    asked: list[tuple[str, bool, bool]] = []
+
+    def analyse(url: str, path: str, maest: bool, tempo: bool) -> dict[str, Any]:
+        asked.append((path, maest, tempo))
+        if "Trance Tune" in path:
+            raise container.Unreadable("no audio in it")
+        return answer(maest=maest, bpm=138.0 if tempo else None)
+
+    monkeypatch.setattr(container, "health", lambda url: READY)
+    monkeypatch.setattr(container, "labels", lambda url: NAMES)
+    monkeypatch.setattr(container, "analyse", analyse)
+    return asked
+
+
+def switch(settings: Settings, **values: Any) -> options.Genres:
+    with closing(db.connect(settings.db_path)) as con, con:
+        return options.update(con, options.Genres, **values)
+
+
+def start(settings: Settings) -> Run:
+    return Run(BY_NAME["genres"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+
+
+def judged(settings: Settings) -> dict[str, tuple]:
+    with closing(db.connect(settings.db_path)) as con:
+        rows = con.execute("SELECT key, genre, bpm, bpm_sure, via FROM song_genres").fetchall()
+        return {r["key"]: tuple(r)[1:] for r in rows}
+
+
+# ------------------------------------------------------------ the container's client
+
+
+@pytest.fixture
+def served() -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """A container on loopback: its address, and the questions it got."""
+    asked: list[dict[str, Any]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def say(self, code: int, body: dict[str, Any]) -> None:
+            raw = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:
+            self.say(200, READY if self.path == "/healthz" else {"labels": NAMES})
+
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append(body | {"at": self.path})
+            if self.path == "/models":
+                return self.say(202, {"fetching": True})
+            if body["path"].endswith(".txt"):
+                return self.say(422, {"error": "no audio in it"})
+            if body["path"].endswith(".gone"):
+                return self.say(500, {"error": "The models ran out of memory."})
+            self.say(200, answer(maest=body["maest"], bpm=128.0 if body["tempo"] else None))
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", asked
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_client_asks_the_container_and_reads_its_numbers(served: tuple[str, list[dict[str, Any]]]) -> None:
+    url, asked = served
+    assert container.health(url)["ready"] and container.labels(url)[7] == "Electronic---Trance"
+    got = container.analyse(url, "tracks/a.flac", True, True)
+    assert asked[-1] == {"path": "tracks/a.flac", "maest": True, "tempo": True, "at": "/analyse"}
+    styles = container.numbers(container.blob(got["effnet"]))
+    assert styles.shape == (400,) and styles.dtype == np.float32 and int(styles.argmax()) == 7
+    assert container.numbers(container.blob(got["tempo"]["deeptemp"])).argmax() == 98  # (128 BPM, from 30 on)
+    assert container.numbers(None) is None and container.blob(None) is None
+    container.accept(url)
+    assert asked[-1] == {"accept": True, "at": "/models"}
+
+
+def test_a_file_the_container_cant_read_is_told_from_a_container_in_trouble(
+    served: tuple[str, list[dict[str, Any]]],
+) -> None:
+    url, _ = served
+    with pytest.raises(container.Unreadable, match="no audio in it"):
+        container.analyse(url, "tracks/cover.txt", False, False)
+    with pytest.raises(container.SenseError, match="out of memory") as trouble:
+        container.analyse(url, "tracks/a.gone", False, False)
+    assert not isinstance(trouble.value, container.Unreadable)
+    with pytest.raises(container.SenseError, match="does not answer"):
+        container.health("http://127.0.0.1:1")
+
+
+# ------------------------------------------------------------ the store
+
+
+def test_what_was_heard_is_kept_when_a_later_answer_lacks_it(settings: Settings) -> None:
+    with closing(sense.connect(settings.data_dir)) as side:
+        sense.store(side, FIRST, answer(maest=True, bpm=128.0), (126.0, True))
+        sense.store(side, FIRST, answer(top=9), (None, False))  # (asked again without MAEST and the tempo)
+        row = side.execute("SELECT * FROM heard WHERE path = ?", (FIRST,)).fetchone()
+        assert (
+            int(container.numbers(row["effnet"]).argmax()) == 9 and int(container.numbers(row["maest"]).argmax()) == 7
+        )
+        tempo = json.loads(row["tempo"])
+        assert (tempo["multifeature"], tempo["tag"], tempo["beatport"]) == (128.0, 126.0, True)
+        assert row["key"] == "A minor" and json.loads(row["feel"])["parts"] == [[0, 0.3], [2, 0.9]]
+        sense.fail(side, SECOND, "no audio in it")
+        failed = side.execute("SELECT error, effnet FROM heard WHERE path = ?", (SECOND,)).fetchone()
+        assert tuple(failed) == ("no audio in it", None)
+
+
+def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings) -> None:
+    standard, full = options.Genres(mode="standard"), options.Genres(mode="full", bpm=True)
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        assert {w.path for w in sense.waiting(con, side, standard)} == {FIRST, SECOND, TUNE}
+        assert len(sense.waiting(con, side, standard, 1)) == 1
+        sense.store(side, FIRST, answer(), (None, False))
+        sense.fail(side, TUNE, "no audio in it")
+        assert [w.path for w in sense.waiting(con, side, standard)] == [SECOND]  # (a failed file is not asked again)
+        more = {w.path: (w.maest, w.tempo) for w in sense.waiting(con, side, full)}
+        assert more == {FIRST: (True, True), SECOND: (True, True)}
+        sense.store(side, FIRST, answer(maest=True), (None, False))
+        still = set(sense.waiting(con, side, full))  # (MAEST is there now, the tempo still waits)
+        assert still == {sense.Waiting(FIRST, False, True), sense.Waiting(SECOND, True, True)}
+        assert sense.counts(con, side) == {"files": 3, "heard": 1, "failed": 1, "judged": 0}
+        with con:
+            con.execute("UPDATE files SET duration = 260 WHERE path = ?", (FIRST,))  # (another audio at its place)
+        again = sense.waiting(con, side, standard)
+        assert (
+            sense.Waiting(FIRST, False, False) in again
+            and again[again.index(sense.Waiting(FIRST, False, False))].length == 260
+        )
+        sense.store(side, FIRST, answer(duration=251.0), (None, False), 260.0)  # (the container counts it shorter)
+        assert sense.Waiting(FIRST, False, False) not in sense.waiting(con, side, standard)  # (heard once all the same)
+        sense.fail(side, TUNE, "no audio in it", 180.0)
+        with con:
+            con.execute("UPDATE files SET duration = 181 WHERE path = ?", (TUNE,))
+        assert sense.Waiting(TUNE, False, False) not in sense.waiting(con, side, standard)
+        with con:
+            con.execute("UPDATE files SET duration = 240 WHERE path = ?", (TUNE,))  # (a new file where it failed)
+        assert sense.Waiting(TUNE, False, False) in sense.waiting(con, side, standard)
+
+
+def test_a_better_file_takes_over_what_was_heard(settings: Settings) -> None:
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        sense.store(side, FIRST, answer(duration=200.0), (None, False))
+        with side:
+            grid = json.dumps({"curves": {}, "parts": [], "grid": {"bpm": 128.0, "beat": 0.2}})
+            side.execute("UPDATE heard SET feel = ? WHERE path = ?", (grid, FIRST))
+        sense.store(side, "Gone/Gone - Song.mp3", answer(), (None, False))
+        with con:
+            flac = FIRST.replace(".mp3", ".flac")
+            con.execute("UPDATE files SET path = ?, duration = 200.4 WHERE path = ?", (flac, FIRST))
+        assert sense.carry(con, side) == 1
+        rows = {r["path"]: json.loads(r["feel"]) for r in side.execute("SELECT path, feel FROM heard")}
+        assert list(rows) == [flac] and "grid" not in rows[flac]  # (the beats sit elsewhere in another encoding)
+        with con:
+            con.execute("DELETE FROM files")
+        assert sense.carry(con, side) == 0  # (a library not scanned forgets nothing)
+        assert side.execute("SELECT count(*) FROM heard").fetchone()[0] == 1
+
+
+def test_a_files_own_tempo_tag_counts_and_a_stores_more(tmp_path: Path) -> None:
+    assert sense.tag_tempo(None) == (None, False) and sense.tag_tempo({"kind": ""}) == (None, False)
+    flac = {"kind": "vorbis", "pairs": [["BPM", "128,00"], ["Comment", "Purchased at Beatport.com"]]}
+    assert sense.tag_tempo(flac) == (128.0, True)
+    assert sense.tag_tempo({"kind": "vorbis", "pairs": [["bpm", "0"], ["ENCODER", "Lavf58"]]}) == (None, False)
+    assert sense.tag_tempo({"kind": "mp4", "atoms": {"tmpo": [{"i": 174}]}}) == (174.0, False)
+    tags = ID3()
+    tags.add(TBPM(encoding=3, text=["126.5"]))
+    tags.add(COMM(encoding=3, lang="eng", desc="", text=["Purchased at Beatport.com"]))
+    tags.save(tmp_path / "tags.id3")
+    mp3 = {"kind": "id3", "id3": base64.b64encode((tmp_path / "tags.id3").read_bytes()).decode()}
+    assert sense.tag_tempo(mp3) == (126.5, True)
+
+
+def test_a_bundle_made_elsewhere_is_taken_over(settings: Settings, tmp_path: Path) -> None:
+    folder = tmp_path / "bundle"
+    folder.mkdir()
+    (folder / "genres.npz").write_bytes(b"a model")
+    mine = {"yes": ["Trance"], "ok": [], "no": ["House"], "typical": True, "unsure": False, "source": "verdict"}
+    labels = {"songs": {"spotify:s1": mine | {"learned": True}}, "bpm": {"spotify:s2": {"bpm": 174.0}}}
+    (folder / "labels.json").write_text(json.dumps(labels))
+    shop = {"bpm": 138, "how": "isrc", "name": "First Song"}
+    refs = {
+        "spotify:s1": {"discogs": {"styles": ["Trance"], "release": "First"}, "spotify": [["trance"]], "beatport": shop}
+    }
+    refs |= {"spotify:s2": {"discogs": None, "spotify": [], "beatport": None, "year": 2020}}
+    (folder / "refs.json").write_text(json.dumps(refs))
+    with closing(sense.connect(folder)) as other:
+        sense.store(other, FIRST, answer(top=9), (None, False))
+        sense.store(other, SECOND, answer(), (None, False))
+        sense.set_labels(other, NAMES)
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        sense.store(side, FIRST, answer(top=7), (None, False))  # (heard here already: stays)
+        assert sense.take(con, settings.data_dir, folder) == {"model": 1, "labels": 2, "refs": 1, "heard": 1}
+        assert (settings.data_dir / "genres.npz").read_bytes() == b"a model"
+        tops = {r["path"]: int(container.numbers(r["effnet"]).argmax()) for r in side.execute("SELECT * FROM heard")}
+        assert tops == {FIRST: 7, SECOND: 7} and sense.labels(side) == NAMES
+        said = {r["key"]: (json.loads(r["label"]), r["source"]) for r in con.execute("SELECT * FROM genre_labels")}
+        assert said["spotify:s1"] == ({k: v for k, v in mine.items() if k != "source"}, "verdict")
+        assert said["spotify:s2"] == ({"bpm": 174.0}, "bpm")
+        ref = con.execute("SELECT * FROM genre_refs").fetchall()
+        assert [(r["key"], json.loads(r["tempo"]), json.loads(r["spotify"])) for r in ref] == [
+            ("spotify:s1", {"beatport": [138, "isrc"]}, [["trance"]])
+        ]
+        assert sense.take(con, settings.data_dir, tmp_path) == {"model": 0, "labels": 0, "refs": 0, "heard": 0}
+
+
+# ------------------------------------------------------------ the job
+
+
+def test_the_job_is_off_until_switched_on(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
+    run = start(settings)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)
+    assert job.run(run) == "off (Server settings, Genres and BPM)" and not heard
+
+
+def test_the_job_hears_the_files_and_judges_their_songs(
+    settings: Settings, heard: list[tuple[str, bool, bool]]
+) -> None:
+    switch(settings, mode="standard", bpm=True)
+    run = start(settings)
+    with closing(db.connect(settings.db_path)) as con:
+        assert job.due(con, run)
+    said = job.run(run)
+    assert sorted(heard) == [(f"tracks/{p}", False, True) for p in (FIRST, SECOND, TUNE)]
+    assert said.startswith("2 heard, 1 can't be read") and "judged" in said
+    songs = judged(settings)
+    assert songs["spotify:s1"][0] == "Trance" and songs["spotify:s1"][1] == pytest.approx(138.0, abs=0.6)
+    assert "soundcloud:1001" not in songs  # (its file can't be read)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)
+    heard.clear()
+    assert job.run(start(settings)) == "nothing to do" and not heard
+
+
+def test_another_setting_judges_again_without_listening_again(
+    settings: Settings, heard: list[tuple[str, bool, bool]]
+) -> None:
+    switch(settings, mode="standard", bpm=True)
+    job.run(start(settings))
+    heard.clear()
+    switch(settings, mode="standard", bpm=False)
+    with closing(db.connect(settings.db_path)) as con:
+        assert job.due(con, start(settings))
+    assert "judged" in job.run(start(settings)) and not heard
+    assert judged(settings)["spotify:s1"][:2] == ("Trance", None)
+    switch(settings, mode="off", bpm=True)
+    job.run(start(settings))
+    assert judged(settings)["spotify:s1"][0] is None and judged(settings)["spotify:s1"][1] is not None
+
+
+def test_the_full_mode_waits_for_its_model(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
+    switch(settings, mode="full")
+    run = start(settings)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)  # (upkeep leaves it alone: saving the settings says why once)
+    assert job.run(run) == "The full mode needs its model: the file genres.npz in Echolot's data folder."
+    assert not heard
+
+
+def test_a_container_that_does_not_answer_is_left_alone_for_a_while(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(url: str) -> dict[str, Any]:
+        raise container.SenseError(f"The analysis container at {url} does not answer.")
+
+    monkeypatch.setattr(container, "health", down)
+    switch(settings, mode="standard")
+    run = start(settings)
+    assert job.run(run) == "The analysis container at http://sense:8492 does not answer."
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)
+        job._down["until"] = 0.0
+        assert job.due(con, run)
+    monkeypatch.setattr(container, "health", lambda url: READY | {"ready": False, "licence": False})
+    assert job.run(start(settings)).startswith("The analysis container has no models yet.")
+
+
+def test_a_run_that_gives_way_leaves_the_rest(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
+    switch(settings, mode="standard", parallel=1)
+    run = start(settings)
+    monkeypatch_say = run.say
+
+    def say(progress: str, done: int | None = None, total: int | None = None) -> None:
+        monkeypatch_say(progress, done, total)
+        run.give_way.set()  # (after the first file)
+
+    run.say = say  # type: ignore[method-assign]
+    said = job.run(run)
+    assert len(heard) == 1 and run.left == 2 and said.endswith("2 left")
+    assert "2 left" not in job.run(start(settings)) and len(heard) == 3
+
+
+def test_spotify_songs_get_their_artists_genres_once(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    class Catalogue:
+        def __init__(self, con: Any, vault: Any) -> None:
+            pass
+
+        def get(self, url: str) -> dict[str, Any]:
+            asked.append(url)
+            if url.startswith("/tracks"):
+                both = [{"id": "s1", "artists": [{"id": "a1"}, {"id": "a2"}]}, {"id": "s2", "artists": [{"id": "a2"}]}]
+                return {"tracks": [*both, None]}
+            return {"artists": [{"id": "a1", "genres": ["trance", "uplifting trance"]}, {"id": "a2", "genres": []}]}
+
+    monkeypatch.setattr(spotify, "Spotify", Catalogue)
+    run = start(settings)
+    with closing(db.connect(settings.db_path)) as con:
+        with_file = "SELECT key FROM songs WHERE key LIKE 'spotify:%' AND file IN (SELECT path FROM files) ORDER BY key"
+        keys = [r[0] for r in con.execute(with_file)]
+        assert job._spotify_genres(run, con) == keys and {"spotify:s1", "spotify:s2"} <= set(keys)
+        assert asked[0] == "/tracks?ids=" + ",".join(k.partition(":")[2] for k in keys)
+        assert asked[1] == "/artists?ids=a1,a2" and len(asked) == 2
+        said = {r["key"]: json.loads(r["spotify"]) for r in con.execute("SELECT key, spotify FROM genre_refs")}
+        assert said["spotify:s1"] == [["trance", "uplifting trance"], []] and said["spotify:s2"] == [[]]
+        assert job._spotify_genres(run, con) == [] and len(asked) == 2  # (asked once)
+
+        def resting(self: Any, url: str) -> dict[str, Any]:
+            raise spotify.SpotifyError("Spotify asked to wait.")
+
+        con.execute("DELETE FROM genre_refs")
+        monkeypatch.setattr(Catalogue, "get", resting)
+        assert (
+            job._spotify_genres(run, con) == [] and run.log[-1][1] == "Spotify's artist genres: Spotify asked to wait."
+        )
+
+
+# ------------------------------------------------------------ the pages
+
+
+@pytest.fixture
+def client(settings: Settings, login: Callable[..., TestClient]) -> TestClient:
+    return login(create_app(settings))
+
+
+def test_the_player_draws_from_what_was_heard(
+    client: TestClient, settings: Settings, heard: list[tuple[str, bool, bool]]
+) -> None:
+    assert client.get("/player/feel", params={"song": "spotify:s1"}).json() == {}  # (no store yet)
+    switch(settings, mode="standard", bpm=True)
+    job.run(start(settings))
+    feel = client.get("/player/feel", params={"song": "spotify:s1"})
+    assert feel.headers["cache-control"] == "private, max-age=600"
+    got = feel.json()
+    assert (got["v"], got["genre"], got["key"], got["length"]) == (1, "Trance", "A minor", 200.0)
+    assert got["styles"][0] == ["Trance", 0.9] and got["bpm"] == pytest.approx(138.0, abs=0.6)
+    assert got["moods"] == {"voice": 0.2, "dance": 0.9, "aggressive": 0.1, "happy": 0.4, "party": 0.6} | {
+        "relaxed": 0.2,
+        "sad": 0.1,
+    }
+    assert set(got["curves"]) >= {"energy", "dance"} and got["parts"] == [[0, 0.3], [2, 0.9]]
+    assert client.get("/player/feel", params={"song": "soundcloud:1001"}).json() == {}  # (its file was not heard)
+    assert client.get("/player/feel", params={"song": "spotify:s3"}).status_code == 404  # (no file to play)
+    (settings.data_dir / sense.FILE).write_bytes(b"not a database")
+    assert client.get("/player/feel", params={"song": "spotify:s1"}).json() == {}
+
+
+def test_the_settings_switch_it_on_and_start_the_job(
+    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, *a, **k: started.append(name))
+    monkeypatch.setattr(container, "health", lambda url: READY | {"ready": False, "licence": False})
+    page = client.get("/settings").text
+    assert 'id="genres"' in page and 'value="off" checked' in page and "Accept and download" not in page
+    form = {"mode": "standard", "bpm": "1", "url": "http://sense:8492/", "parallel": "3"}
+    saved = client.post("/settings/genres", data=form, follow_redirects=False)
+    assert saved.status_code == 303 and "The+files+are+heard+next" in saved.headers["location"]
+    with closing(db.connect(settings.db_path)) as con:
+        opts = options.get(con, options.Genres)
+    assert (opts.mode, opts.bpm, opts.url, opts.parallel) == ("standard", True, "http://sense:8492", 3)
+    assert started == ["genres"]
+    page = client.get("/settings").text
+    assert "Needs its models" in page and "Accept and download" in page and "0 of 3 files heard" in page
+    bad = client.post("/settings/genres", data=form | {"url": "sense:8492"}, follow_redirects=False)
+    assert "Not+saved" in bad.headers["location"]
+    off = client.post("/settings/genres", data={"mode": "off", "url": opts.url}, follow_redirects=False)
+    assert "are+off" in off.headers["location"] and started == ["genres"]
+
+
+def test_accepting_the_licence_tells_the_container(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    accepted: list[str] = []
+    monkeypatch.setattr(container, "accept", accepted.append)
+    done = client.post("/settings/genres/models", follow_redirects=False)
+    assert accepted == ["http://sense:8492"] and "Accepted" in done.headers["location"]
+
+    def down(url: str) -> None:
+        raise container.SenseError(f"The analysis container at {url} does not answer.")
+
+    monkeypatch.setattr(container, "accept", down)
+    failed = client.post("/settings/genres/models", follow_redirects=False)
+    assert "does+not+answer" in failed.headers["location"]
+
+
+def test_a_songs_panel_shows_its_genre_and_tempo(
+    client: TestClient, settings: Settings, heard: list[tuple[str, bool, bool]]
+) -> None:
+    assert "<dt>Genre</dt>" not in client.get("/song", params={"key": "spotify:s1"}).text
+    switch(settings, mode="standard", bpm=True)
+    job.run(start(settings))
+    panel = client.get("/song", params={"key": "spotify:s1"}).text
+    assert "<dt>Genre</dt><dd>Trance</dd>" in panel and "<dt>Tempo</dt><dd>138 BPM" in panel

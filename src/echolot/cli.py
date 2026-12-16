@@ -1,4 +1,4 @@
-"""Command line: `echolot serve`, users, configuration file, secrets, jobs, tags, `echolot version`."""
+"""Command line: `echolot serve`, users, configuration file, secrets, jobs, tags, genres, `echolot version`."""
 
 import argparse
 import getpass
@@ -189,6 +189,35 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
         con.close()
 
 
+def _genres(args: argparse.Namespace, settings: Settings) -> int:
+    """`genres load`: take over a model, labels and stored analysis made elsewhere. `genres status`: how far the
+    library is."""
+    from echolot import db
+    from echolot.library import sense
+    from echolot.settings import options
+
+    con = db.connect(settings.db_path)
+    try:
+        if args.action == "load":
+            folder = Path(args.folder)
+            if not folder.is_dir():
+                raise SystemExit(f"No folder {folder}.")
+            done = sense.take(con, settings.data_dir, folder)
+            print(f"Model: {'taken' if done['model'] else 'none in the folder'}.")
+            print(f"{done['labels']} labels, {done['refs']} references, {done['heard']} files' analysis taken over.")
+            return 0
+        opts, side = options.get(con, options.Genres), sense.connect(settings.data_dir)
+        try:
+            n = sense.counts(con, side)
+        finally:
+            side.close()
+        print(f"Genres {opts.mode}, BPM {'on' if opts.bpm else 'off'}, container {opts.url}")
+        print(f"{n['heard']} of {n['files']} files heard, {n['failed']} can't be read, {n['judged']} songs judged")
+    finally:
+        con.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="echolot", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -241,6 +270,12 @@ def main(argv: list[str] | None = None) -> int:
     accept = "take a scan that sees far fewer files than the last one"
     rescan.add_argument("--accept-missing", action="store_true", help=accept)
 
+    genres = commands.add_parser("genres", help="genres and BPM from the audio")
+    genre_actions = genres.add_subparsers(dest="action", required=True)
+    genre_actions.add_parser("status", help="how many files are heard and songs judged")
+    load = genre_actions.add_parser("load", help="take over a model, labels and stored analysis from a folder")
+    load.add_argument("folder", help="with any of genres.npz, labels.json, refs.json, sense.db")
+
     args = parser.parse_args(argv)
 
     if args.command == "version":
@@ -252,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
 
         db.init(settings.db_path)
         handlers = {"user": _user, "config": _config, "secret": _secret, "jobs": _jobs, "tags": _tags}
-        handler = (handlers | {"library": _library})[args.command]
+        handler = (handlers | {"library": _library, "genres": _genres})[args.command]
         return handler(args, settings)
 
     import logging

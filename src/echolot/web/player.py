@@ -2,16 +2,16 @@
 static/player.js (it builds the addresses), with each song's file (Range requests seek in it), its embedded picture
 and, where an audio model has heard the song, what it heard (the feel file)."""
 
+import json
 import sqlite3
 import zlib
-from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from echolot.library import audio
+from echolot.library import audio, sense
 from echolot.web import cache, stats
 from echolot.web.common import DB
 
@@ -20,7 +20,6 @@ MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opu
 PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
-FEEL = "feel.db"  # in the data folder, optional: a table `feel` (key, data), a song's values as JSON
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -79,16 +78,13 @@ def cover(request: Request, con: DB, song: str) -> Response:
 
 @router.get("/player/feel")
 def feel(request: Request, con: DB, song: str) -> Response:
-    """What an audio model heard in the song, for the visualizer (static/feel.js reads it): its genre, tempo and
-    beats, its moods second by second and where it changes. An analysis outside Echolot writes the file. Without
-    it, or without the song in it, the answer is {} and the visualizer works the feel out from the sound."""
+    """What the analysis container heard in the song, for the visualizer (static/feel.js reads it): its genre,
+    tempo and beats, its moods second by second and where it changes (library/sense). Without the analysis, or
+    before the song's file is heard, the answer is {} and the visualizer works the feel out from the sound."""
     _file(request, con, song)
-    path, data = request.app.state.settings.data_dir / FEEL, None
-    if path.is_file():
-        try:
-            with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as store:
-                row = store.execute("SELECT data FROM feel WHERE key = ?", (song,)).fetchone()
-                data = row[0] if row else None
-        except sqlite3.Error:
-            data = None
-    return Response(data or "{}", media_type="application/json", headers={"Cache-Control": "private, max-age=600"})
+    try:
+        data = sense.feel(con, request.app.state.settings.data_dir, song)
+    except (sqlite3.Error, ValueError, KeyError):  # (a broken store must not stop the music)
+        data = None
+    headers = {"Cache-Control": "private, max-age=600"}
+    return Response(json.dumps(data or {}, separators=(",", ":")), media_type="application/json", headers=headers)

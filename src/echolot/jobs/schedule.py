@@ -125,6 +125,12 @@ JOBS = [
             "Checks your FLACs for a lossy source. Start it with Check FLACs.",
             "Runs the two checks every download gets: the spectrum and lossprint. A few seconds per file, at low "
             "priority. A fake FLAC counts as lossy, so FLAC upgrade looks for a better one. Off on the schedule."),
+    JobInfo("genres", "Genres and BPM", "genres", None,
+            "Hears each file's genre and tempo. Off unless switched on in Server settings.",
+            "The analysis container listens to each file once, about 40 s of CPU time a song, a few at a time. "
+            "Echolot stores what it heard and judges the genre and the tempo from it. A changed setting judges "
+            "the songs again without listening again.",
+            started_by="Library upkeep, while files wait"),
     JobInfo("lyrics", "Lyrics", "pictures", 60,
             "Adds lyrics from LRCLIB, synced where it has them.",
             "Keeps only lyrics that surely are the song's: same artist, title and version, as long as the file. They "
@@ -220,6 +226,7 @@ STEPS = {  # each job's short name inside its task
     "filetags": "",
     "availability": "",
     "lossy": "Lossy check",
+    "genres": "",
     "lyrics": "",
 }
 
@@ -321,6 +328,15 @@ TASKS = [
         (("Run now", ("filetags",), "Save new files' tags and apply the setting now"),),
         group="files",
         about="Each file's tags are saved once, as they came. Then the files get the File tags setting from Server settings: kept as they came, cleaned of what players show wrongly, or reset to release info. Switching back to Keep puts everything back.",
+    ),
+    Task(
+        "genres",
+        "Genres and BPM",
+        "Hears each file's genre and tempo, when switched on.",
+        ("genres",),
+        (("Run now", ("genres",), "Hear the files not heard yet now"),),
+        group="files",
+        about="Switched on in Server settings. An extra container listens to each file once with audio models, about 40 s of CPU time a song. Echolot keeps what it heard, so another setting or a better model judges the songs again in seconds. New files are heard as they arrive.",
     ),
 ]
 TASK_OF = {job: t for t in TASKS for job in t.jobs}

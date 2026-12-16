@@ -24,7 +24,10 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V63 = "".join(f"ALTER TABLE artist_settings DROP COLUMN {c}; " for c in ("mb_id", "mb_how", "mb_spotify", "mb_read"))
+V64 = "DROP TABLE song_genres; DROP TABLE genre_labels; DROP TABLE genre_refs; "  # schema 64
+V63 = V64 + "".join(
+    f"ALTER TABLE artist_settings DROP COLUMN {c}; " for c in ("mb_id", "mb_how", "mb_spotify", "mb_read")
+)
 V62 = V63 + "ALTER TABLE artist_settings DROP COLUMN sp_picture; "  # schema 62
 V61 = (
     V62
@@ -290,7 +293,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V63} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V64} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
@@ -404,12 +407,29 @@ def test_musicbrainz_checks_followed_artists(tmp_path: Path) -> None:
     con = db.connect(path)
     con.execute("INSERT INTO artist_settings (artist, name, sp_id) VALUES ('7', 'Odymel', 'sp7')")
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V63} PRAGMA user_version = 63;")
     con.close()
     db.init(path)
     con = db.connect(path)
     row = con.execute("SELECT sp_id, mb_id, mb_how, mb_spotify, mb_read FROM artist_settings").fetchone()
     assert tuple(row) == ("sp7", None, None, None, None)
+    con.close()
+
+
+def test_genres_and_tempo_get_their_tables(tmp_path: Path) -> None:
+    """Schema 65: what Echolot judged of a song, your own word on it and the catalogues' (library/sense)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO song_genres (key, genre, bpm, decided) VALUES ('k', 'Trance', 138.0, 't')")
+    con.execute("INSERT INTO genre_labels (key, label, at) VALUES ('k', '{}', 't')")
+    con.execute("INSERT INTO genre_refs (key, at) VALUES ('k', 't')")
+    assert tuple(con.execute("SELECT via, bpm_sure, model, second FROM song_genres").fetchone()) == ("", 0, "", None)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.VERSION
     con.close()
 
 

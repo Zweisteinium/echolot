@@ -69,6 +69,28 @@ class Files(Section):
         return v
 
 
+class Genres(Section):
+    SECTION = "genres"
+    mode: Literal["off", "standard", "full"] = Field(
+        "off", description="genres from the audio: off, standard (the model's own style), full (Echolot's pipeline)"
+    )
+    bpm: bool = Field(False, description="each song's tempo, counted from its audio")
+    url: str = Field("http://sense:8492", description="the analysis container's address")
+    parallel: int = Field(2, ge=1, le=16, description="files analysed at a time")
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", v):
+            raise ValueError("an address like http://sense:8492")
+        return v
+
+    @property
+    def on(self) -> bool:
+        return self.mode != "off" or self.bpm
+
+
 class Jobs(Section):
     SECTION = "jobs"
     paused: bool = Field(False, description="no job starts; running ones end after their songs in progress")
@@ -113,6 +135,7 @@ SECTIONS: list[type[Section]] = [
     Auth,
     Navidrome,
     Files,
+    Genres,
     Jobs,
     Spotify,
     Soulseek,
