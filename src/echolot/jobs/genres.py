@@ -57,6 +57,9 @@ def run(run: "Run") -> str:
             return f"The full mode needs its model: the file {sense.MODEL} in Echolot's data folder."
         counts: Counter[str] = Counter(moved=sense.carry(con, side))
         asked = _spotify_genres(run, con) if mdl is not None else []
+        run.say("Judging the songs heard already")  # (first: a long run would keep them waiting)
+        counts["judged"] += sense.judge(con, side, opts, mdl, asked) if asked else 0
+        counts["judged"] += sense.judge(con, side, opts, mdl)
         todo = run.todo(sense.waiting(con, side, opts), lambda w: w.path)
         if todo:
             try:
@@ -64,8 +67,6 @@ def run(run: "Run") -> str:
             except container.SenseError as e:
                 _down["until"] = time.time() + RETRY
                 return f"{e} {_summary(counts, run)}".strip()
-        counts["judged"] += sense.judge(con, side, opts, mdl, asked) if asked else 0
-        counts["judged"] += sense.judge(con, side, opts, mdl)
         return _summary(counts, run) or "nothing to do"
     finally:
         side.close()
@@ -98,37 +99,50 @@ def _hear(
     def ask(w: sense.Waiting) -> dict[str, Any]:
         return container.analyse(opts.url, f"{folder}/{w.path}", w.maest, w.tempo)
 
+    def judge() -> None:
+        counts["judged"] += sense.judge(con, side, opts, mdl, sense.songs_of(con, fresh))
+        fresh.clear()
+
     width = max(1, min(opts.parallel, int(state.get("workers") or 1)))
     with concurrent.futures.ThreadPoolExecutor(width) as pool:
         queue, flying, n = iter(enumerate(todo, 1)), {}, 0
-        while True:
-            while len(flying) < width and (nxt := next(queue, None)):
-                if run.ending(nxt[0], total):
-                    queue = iter(())
+        try:
+            while True:
+                while len(flying) < width and (nxt := next(queue, None)):
+                    if run.ending(nxt[0], total):
+                        queue = iter(())
+                        break
+                    flying[pool.submit(ask, nxt[1])] = nxt[1]
+                if not flying:
                     break
-                flying[pool.submit(ask, nxt[1])] = nxt[1]
-            if not flying:
-                break
-            done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
-            for future in done:
-                w, n = flying.pop(future), n + 1
-                try:
-                    sense.store(side, w.path, future.result(), sense.tag_tempo(originals.load(con, w.path)), w.length)
-                    counts["heard"] += 1
-                    fresh.append(w.path)
-                except container.Unreadable as e:
-                    sense.fail(side, w.path, str(e), w.length)
-                    counts["failed"] += 1
-                    run.note(f"{w.path}: {e}")
-                except container.SenseError:
-                    for other in flying:
-                        other.cancel()
-                    raise
-                run.say(f"{run.of(n, total)}: {w.path}", n, total)
-            if len(fresh) >= BATCH:
-                counts["judged"] += sense.judge(con, side, opts, mdl, sense.songs_of(con, fresh))
-                fresh.clear()
-    counts["judged"] += sense.judge(con, side, opts, mdl, sense.songs_of(con, fresh))
+                done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
+                for future in done:
+                    w, n = flying.pop(future), n + 1
+                    try:
+                        tag = sense.tag_tempo(originals.load(con, w.path))
+                        sense.store(side, w.path, future.result(), tag, w.length)
+                        counts["heard"] += 1
+                        fresh.append(w.path)
+                    except container.SenseError as e:
+                        if not isinstance(e, container.Unreadable) and not _ready(opts.url):
+                            raise
+                        sense.fail(side, w.path, str(e), w.length)  # (the container is well: it is the file)
+                        counts["failed"] += 1
+                        run.note(f"{w.path}: {e}")
+                    run.say(f"{run.of(n, total)}: {w.path}", n, total)
+                if len(fresh) >= BATCH:
+                    judge()
+        finally:
+            for waiting in flying:
+                waiting.cancel()
+            judge()
+
+
+def _ready(url: str) -> bool:
+    try:
+        return bool(container.health(url).get("ready"))
+    except container.SenseError:
+        return False
 
 
 def _spotify_genres(run: "Run", con: sqlite3.Connection) -> list[str]:

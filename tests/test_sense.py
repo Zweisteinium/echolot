@@ -358,6 +358,51 @@ def test_a_container_that_does_not_answer_is_left_alone_for_a_while(
     assert job.run(start(settings)).startswith("The analysis container has no models yet.")
 
 
+def test_a_file_the_container_gives_up_on_does_not_stop_the_run(
+    settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listen = container.analyse
+
+    def analyse(url: str, path: str, maest: bool, tempo: bool) -> dict[str, Any]:
+        if "Second Song" in path:
+            raise container.SenseError("The worker stopped on this file.")
+        return listen(url, path, maest, tempo)
+
+    monkeypatch.setattr(container, "analyse", analyse)
+    switch(settings, mode="standard", parallel=1)
+    assert job.run(start(settings)).startswith("1 heard, 2 can't be read")  # (the container is well: it is the file)
+    assert "spotify:s1" in judged(settings) and "spotify:s2" not in judged(settings)
+    with closing(sense.connect(settings.data_dir)) as side:
+        failed = dict(side.execute("SELECT path, error FROM heard WHERE error IS NOT NULL"))
+    assert failed == {SECOND: "The worker stopped on this file.", TUNE: "no audio in it"}
+
+
+def test_a_container_that_goes_away_stops_the_run_and_keeps_what_was_heard(
+    settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listen, state = container.analyse, {"up": True}
+
+    def analyse(url: str, path: str, maest: bool, tempo: bool) -> dict[str, Any]:
+        if len(heard) >= 1:
+            state["up"] = False
+            raise container.SenseError(f"The analysis container at {url} does not answer.")
+        return listen(url, path, maest, tempo)
+
+    def health(url: str) -> dict[str, Any]:
+        if not state["up"]:
+            raise container.SenseError(f"The analysis container at {url} does not answer.")
+        return READY
+
+    monkeypatch.setattr(container, "analyse", analyse)
+    monkeypatch.setattr(container, "health", health)
+    switch(settings, mode="standard", parallel=1)
+    said = job.run(start(settings))
+    assert said.startswith("The analysis container at http://sense:8492 does not answer. 1 heard")
+    assert len(judged(settings)) >= 1 and job._down["until"] > 0  # (what was heard is judged all the same)
+    with closing(sense.connect(settings.data_dir)) as side:
+        assert side.execute("SELECT count(*) FROM heard WHERE error IS NOT NULL").fetchone()[0] == 0
+
+
 def test_a_run_that_gives_way_leaves_the_rest(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
     switch(settings, mode="standard", parallel=1)
     run = start(settings)
@@ -365,7 +410,8 @@ def test_a_run_that_gives_way_leaves_the_rest(settings: Settings, heard: list[tu
 
     def say(progress: str, done: int | None = None, total: int | None = None) -> None:
         monkeypatch_say(progress, done, total)
-        run.give_way.set()  # (after the first file)
+        if done:
+            run.give_way.set()  # (after the first file)
 
     run.say = say  # type: ignore[method-assign]
     said = job.run(run)
