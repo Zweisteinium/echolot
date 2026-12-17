@@ -269,8 +269,18 @@ def _label(raw: str | None) -> tuple[genres.Label | None, float | None]:
         return None, None
     d = json.loads(raw)
     names = {k: tuple(d.get(k) or ()) for k in ("yes", "ok", "no")}
-    label = genres.Label(**names, typical=bool(d.get("typical"))) if any(names.values()) else None
+    flags = {"typical": bool(d.get("typical")), "learned": bool(d.get("learned", True))}
+    label = genres.Label(**names, **flags) if any(names.values()) else None
     return label, (float(d["bpm"]) if d.get("bpm") else None)
+
+
+def _bands(mdl: genres.Model | None, label: genres.Label | None, genre: str | None) -> list[tuple[float, float]]:
+    """The tempo bands a song is judged by: those of the first genre you gave it that has any, else the decided
+    genre's."""
+    if not mdl:
+        return []
+    mine = [*label.yes, *label.ok] if label else []
+    return next((b for g in mine if (b := mdl.bands(g))), []) if mine else mdl.bands(genre)
 
 
 def _year(released: str | None) -> int:
@@ -282,6 +292,13 @@ SONGS = (
     "g.genre, g.second, g.via, g.bpm, g.bpm_sure, g.model FROM songs s JOIN files f ON f.path = s.file "
     "LEFT JOIN genre_labels l ON l.key = s.key LEFT JOIN genre_refs r ON r.key = s.key "
     "LEFT JOIN song_genres g ON g.key = s.key"
+)
+
+
+# your word on an artist's songs counts for the artist rule whether or not the song has a file now
+LABELLED = (
+    "SELECT s.key, s.artist, s.title, s.released, l.label, NULL AS discogs, NULL AS spotify "
+    "FROM genre_labels l JOIN songs s ON s.key = l.key"
 )
 
 
@@ -315,7 +332,7 @@ def judge(
     if not todo:
         return 0
     full = opts.mode == "full" and mdl is not None
-    others = genres.Artists(mdl, (_song(r, None) for r in rows if r["label"])) if full else None
+    others = genres.Artists(mdl, (_song(r, None) for r in con.execute(LABELLED))) if full else None
     names, changed, stamp = labels(side), 0, now()
     for r in todo:
         h = side.execute("SELECT * FROM heard WHERE path = ?", (r["file"],)).fetchone()
@@ -334,9 +351,9 @@ def judge(
             said = genres.Decision(genres.standard(heard, names)[0], "audio")
         beat = None
         if opts.bpm:
-            ref, yours = json.loads(r["ref_tempo"] or "{}"), _label(r["label"])[1]
+            ref, (label, yours) = json.loads(r["ref_tempo"] or "{}"), _label(r["label"])
             voices = _voices(h, r["title"] or "", ref)
-            beat = tempo.judge(voices, mdl.bands(said.genre) if mdl else [], yours) if voices or yours else None
+            beat = tempo.judge(voices, _bands(mdl, label, said.genre), yours) if voices or yours else None
         detail = {"scores": said.scores} if said.scores else {}
         if beat:
             detail |= {"said": beat.said, "voices": list(beat.voices), "via": beat.via, "in_band": beat.in_band}
@@ -385,7 +402,7 @@ def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int
         with con:
             for key in songs.keys() | tempos.keys():
                 mine, counted = songs.get(key, {}), tempos.get(key, {})
-                yours = {k: v for k, v in mine.items() if k in ("yes", "ok", "no", "typical", "unsure")}
+                yours = {k: v for k, v in mine.items() if k in ("yes", "ok", "no", "typical", "unsure", "learned")}
                 yours |= {k: v for k, v in counted.items() if k in ("bpm", "tempos")}
                 con.execute(LABEL, (key, json.dumps(yours), str(mine.get("source") or "bpm"), stamp))
         done["labels"] = len(songs.keys() | tempos.keys())

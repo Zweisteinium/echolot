@@ -36,8 +36,10 @@ def test_title_wins_when_the_audio_hears_it() -> None:
 def test_sure_needs_two_methods() -> None:
     alone = judge(Voices(multifeature=128.0), [])
     assert (alone.bpm, alone.sure, alone.voices) == (128.0, False, ("Essentia",))
-    both = judge(Voices(multifeature=128.0, tag=128.0), [])
-    assert both.sure and both.voices == ("Essentia", "tag")
+    tagged = judge(Voices(multifeature=128.0, tag=128.0), [])
+    assert not tagged.sure and tagged.voices == ("Essentia", "tag")  # (a reference does not settle the level)
+    both = judge(Voices(multifeature=128.0, deeptemp=dist(128), deepsquare=dist(128)), [])
+    assert both.sure and both.voices == ("Essentia", "TempoCNN")
 
 
 def test_references_only_within_one_percent() -> None:

@@ -175,9 +175,10 @@ def judge(voices: Voices, bands: list[tuple[float, float]], yours: float | None 
         return (names - REFERENCES) | ({"references"} if names & REFERENCES else set())
 
     # Sure: two independent methods (beat_this, TempoCNN, Essentia, the references) hear this pulse, and the level
-    # is settled: two of them count this very tempo, or the genre's band picked it clearly. Outside the bands only
-    # when no multiple of it fits them (then the genre is the doubt, not the tempo).
-    level = group(SOURCE[n] for n, (e, _) in v.items() if near(e, exact))
+    # is settled: two of the three that listen count this very tempo, or the genre's band picked it clearly. A
+    # reference does not settle the level: the bench's figures for "sure" were measured that way. Outside the
+    # bands only when no multiple of it fits them (then the genre is the doubt, not the tempo).
+    level = {SOURCE[n] for n, (e, _) in v.items() if near(e, exact)} - REFERENCES
     fits = any(lo <= exact * m <= hi for lo, hi in bands for m in (0.5, 2 / 3, 1.5, 2))
     settled = len(level) >= 2 or (in_band and bool(bands) and margin > 0.8)
     sure = len(group(backers)) >= 2 and (bool(heard) or (settled and (in_band or not fits)))

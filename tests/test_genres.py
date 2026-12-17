@@ -184,6 +184,9 @@ def test_artist_rule(model: Model) -> None:
     assert model.decide(song(heard=heard({"Hip-Hop": 0.6})), mixed).via == "audio"
     typical = Artists(model, [labelled("a0", "Somebody", "Neo Trance", typical=True)])
     assert model.decide(song(heard=heard({"Hip-Hop": 0.6})), typical).genre == "Trance"
+    outside = Label(yes=("Neo Trance",), typical=True, learned=False)  # (not among the songs the model learned from)
+    unheard = Artists(model, [Song("a0", "Somebody", "Other", label=outside)])
+    assert model.decide(song(heard=heard({"Hip-Hop": 0.6})), unheard).via == "audio"
 
 
 def test_label_rule(model: Model, nobody: Artists) -> None:

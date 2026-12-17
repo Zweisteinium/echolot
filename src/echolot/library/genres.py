@@ -80,6 +80,7 @@ class Label:
     ok: tuple[str, ...] = ()
     no: tuple[str, ...] = ()
     typical: bool = False  # this song is typical for its artist
+    learned: bool = True  # among the songs the model learned from: only those speak for their artist
 
 
 @dataclass(frozen=True)
@@ -427,7 +428,7 @@ class Artists:
         self.branches = collections.defaultdict(list)  # artist: [(key, the branch of its label)]
         self.typical = collections.defaultdict(list)  # artist: [(key, the branch of its yes genres)]
         for s in songs:
-            if not s.label or not (s.label.yes or s.label.ok or s.label.no):
+            if not s.label or not s.label.learned or not (s.label.yes or s.label.ok or s.label.no):
                 continue
             self.branches[s.artist.lower()].append((s.key, model.primary(s.label)))
             if s.label.typical:

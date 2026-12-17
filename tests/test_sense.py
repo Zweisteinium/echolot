@@ -319,7 +319,7 @@ def test_a_bundle_made_elsewhere_is_taken_over(settings: Settings, tmp_path: Pat
         tops = {r["path"]: int(container.numbers(r["effnet"]).argmax()) for r in side.execute("SELECT * FROM heard")}
         assert tops == {FIRST: 7, SECOND: 7} and sense.labels(side) == NAMES
         said = {r["key"]: (json.loads(r["label"]), r["source"]) for r in con.execute("SELECT * FROM genre_labels")}
-        assert said["spotify:s1"] == ({k: v for k, v in mine.items() if k != "source"}, "verdict")
+        assert said["spotify:s1"] == ({k: v for k, v in mine.items() if k != "source"} | {"learned": True}, "verdict")
         assert said["spotify:s2"] == ({"bpm": 174.0}, "bpm")
         ref = con.execute("SELECT * FROM genre_refs").fetchall()
         assert [(r["key"], json.loads(r["tempo"]), json.loads(r["spotify"])) for r in ref] == [
@@ -397,6 +397,19 @@ def test_the_full_mode_judges_a_song_once_all_it_asks_for_is_heard(settings: Set
         sense.fail(side, SECOND, "The worker stopped on this file.")  # (MAEST will not come: judged as it is)
         sense.judge(con, side, full, mdl)  # type: ignore[arg-type]
         assert con.execute("SELECT genre FROM song_genres WHERE key = 'spotify:s2'").fetchone()[0] == "Guess"
+
+
+def test_a_labelled_song_is_counted_by_its_first_genre_with_a_band() -> None:
+    class Bands:
+        def bands(self, genre: str | None) -> list[tuple[float, float]]:
+            return {"House": [(118.0, 132.0)], "Trance": [(128.0, 145.0)]}.get(genre or "", [])
+
+    mdl: Any = Bands()
+    mine = genres.Label(yes=("EDM", "House"), ok=("Trance",))
+    assert sense._bands(mdl, mine, "EDM") == [(118.0, 132.0)]
+    assert sense._bands(mdl, genres.Label(yes=("EDM",)), "Trance") == []  # (your genres have none: no band decides)
+    assert sense._bands(mdl, genres.Label(no=("House",)), "Trance") == [(128.0, 145.0)]
+    assert sense._bands(mdl, None, "Trance") == [(128.0, 145.0)] and sense._bands(None, mine, "House") == []
 
 
 def test_the_full_mode_waits_for_its_model(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:
