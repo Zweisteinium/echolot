@@ -19,10 +19,26 @@ from echolot.library.rules import tidy_name, title_key
 log = logging.getLogger(__name__)
 
 NETRC_DAYS = 2  # a netrc file older than this goes (its token lasted a day)
+# a list or a download: spaced requests, asked again on trouble (SoundCloud and YouTube block bursts). A search a
+# person waits for (Search) is a few requests, asked once
+GENTLE = ["--sleep-requests", "1.5", "--extractor-retries", "8"]
+RETRIES = ["--retry-sleep", "extractor:exp=10:300", "--retry-sleep", "http:exp=10:300"]
 # originals first (kept lossless), then the best streams
 SC_FORMATS = "download/http_aac_256/hls_aac_256/hls_aac_160k/http_mp3_1_0/hls_mp3_1_0/bestaudio/best"
 UNSOLVED = re.compile(r"Error solving|solving failed|No supported JavaScript runtime")  # YouTube's JS challenges
 _unsolved_logged = threading.Event()  # once a process
+
+
+def _found(e: dict[str, Any], url: str) -> dict[str, Any]:
+    """A search's result (YtDlp.search). Its picture: SoundCloud's in the size Search shows (its original can be a
+    print scan's)."""
+    pictures = [t["url"] for t in e.get("thumbnails") or [] if t.get("url")]
+    out = {"url": url, "page": e.get("webpage_url") or url, "title": e.get("title") or ""}
+    out["artist"], out["uploader"] = e.get("artist") or "", e.get("uploader") or e.get("channel") or ""
+    out["duration"], out["plays"], out["year"] = e.get("duration") or 0, e.get("view_count") or 0, e.get("release_year")
+    out["cover"] = pictures[-1].replace("-original.", "-t300x300.") if pictures else ""
+    out["year"] = str(out["year"] or "")
+    return out
 
 
 class SearchFailed(RuntimeError):
@@ -46,11 +62,9 @@ class YtDlp:
                         stale.unlink()
 
     def run(
-        self, args: list[str], stop: threading.Event | None = None, timeout: float = 3600
+        self, args: list[str], stop: threading.Event | None = None, timeout: float = 3600, gentle: bool = True
     ) -> subprocess.CompletedProcess:
-        cmd = ["yt-dlp", "--js-runtimes", "quickjs", "--sleep-requests", "1.5",
-               "--extractor-retries", "8", "--retry-sleep", "extractor:exp=10:300",
-               "--retry-sleep", "http:exp=10:300"]  # fmt: skip
+        cmd = ["yt-dlp", "--js-runtimes", "quickjs", *(GENTLE + RETRIES if gentle else [])]
         if self.netrc:
             cmd += ["--netrc", "--netrc-location", str(self.netrc)]
         p = subprocess.Popen(cmd + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -145,11 +159,12 @@ class YtDlp:
 
     # ------------------------------------------------------------ search fallback
 
-    def search(self, query: str, site: str, stop: threading.Event) -> list[dict[str, Any]]:
-        """Up to 5 results: [{url, title, uploader, duration}], site youtube or soundcloud. SearchFailed when
-        yt-dlp failed without any (a bot check, a block, no network)."""
-        prefix = "ytsearch5:" if site == "youtube" else "scsearch5:"
-        r = self.run(["--flat-playlist", "-j", prefix + query], stop, 300)
+    def search(self, query: str, site: str, stop: threading.Event, most: int = 5, quick: bool = False) -> list[dict]:
+        """Up to `most` results, site youtube or soundcloud: [{url, page, title, uploader, artist, duration,
+        cover, plays, year}]. `quick`: for a person waiting (Search), not spaced. SearchFailed when yt-dlp failed
+        without any (a bot check, a block, no network)."""
+        prefix = f"ytsearch{most}:" if site == "youtube" else f"scsearch{most}:"
+        r = self.run(["--flat-playlist", "-j", prefix + query], stop, 20 if quick else 300, gentle=not quick)
         if r.returncode != 0 and not r.stdout.strip() and not stop.is_set():
             raise SearchFailed(f"{site} search failed: {(r.stderr.strip().splitlines() or ['no answer'])[-1][:200]}")
         out = []
@@ -159,8 +174,7 @@ class YtDlp:
             except ValueError:
                 continue
             if url := e.get("url") or e.get("webpage_url"):
-                out.append({"url": url, "title": e.get("title") or "", "duration": e.get("duration") or 0,
-                            "uploader": e.get("uploader") or e.get("channel") or ""})  # fmt: skip
+                out.append(_found(e, url))
         return out
 
     def fetch(self, url: str, dest: Path, stop: threading.Event, info: dict | None = None) -> tuple[Path | None, str]:

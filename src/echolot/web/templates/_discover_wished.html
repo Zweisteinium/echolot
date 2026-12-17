@@ -22,7 +22,7 @@
       <div class="discover-facts">
         {% if s.file %}<span class="pill ok-pill" title="{{ s.file }}">{{ icon('check', 13) }} In your library</span>
         {% else %}<span class="small{{ ' muted' if not s.fetching }}">{{ s.status }}</span>{% endif %}
-        <span class="discover-sources">{% for h in s.hits %}<a href="{{ h.url }}" target="_blank" rel="noopener" title="{{ names[h.source] }}" aria-label="{{ names[h.source] }}">{{ icon(h.source, 15) }}</a>{% endfor %}</span>
+        <span class="discover-sources">{% for h in s.hits %}<a class="src-{{ h.source }}" href="{{ h.url }}" target="_blank" rel="noopener" title="{{ names[h.source] }}" aria-label="{{ names[h.source] }}">{{ icon(h.source, 15) }}</a>{% endfor %}</span>
         <button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="outerHTML"
                 title="{{ 'Take it off Wished. The file stays.' if s.file else 'Do not get it' }}" aria-label="Remove {{ s.title }} from Wished">{{ icon('close', 15) }}</button>
       </div>

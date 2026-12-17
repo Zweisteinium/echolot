@@ -48,6 +48,16 @@ def test_more_sources_rank_higher() -> None:
     assert [r.title for r in discover.merge(hits)] == ["Both", "Solo"]
 
 
+def test_the_second_answer_moves_no_song_shown() -> None:
+    names = [("A", "One"), ("B", "Two"), ("C", "Two")]
+    a, b, c = (Hit("deezer", n, artist, title, 200) for n, (artist, title) in enumerate(names))
+    shown = discover.merge([a, b, c])
+    late = [Hit("soundcloud", 0, "C", "Two", 200), Hit("soundcloud", 1, "D", "Four", 200)]  # (C now on two sources)
+    now = discover.merge([a, b, c, *late])
+    assert [r.artist for r in now][:2] == ["C", "A"]
+    assert [r.artist for r in discover.steady(now, shown)] == ["A", "B", "C", "D"]
+
+
 def test_names_matching_the_search_rank_first() -> None:
     """How well the names match counts by far the most, typos and a word typed half allowed: the matching song
     comes first even from a source's last place, a version not asked for after the original. Being well known,
@@ -170,6 +180,7 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")
     monkeypatch.setattr(sc_api, "search", lambda token, q: soundcloud)
     page._cache.clear()
+    page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "timon", admin=False)
     assert 'hx-get="/discover/results"' in client.get("/discover").text
@@ -187,6 +198,64 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     client.get("/discover/results", params={"q": "first song"})
     assert len(asked) == 3  # every source answered: kept (the same query, any case or spacing)
     assert "Type a few more letters" in client.get("/discover/results", params={"q": "x"}).text
+
+
+def test_a_slow_source_joins_in_the_second_answer(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Search shows what came within FIRST. A source still answering goes on, and the page's second answer
+    (more) has its songs too: each source asked once."""
+    import threading
+
+    from echolot.web import create_app
+    from echolot.web import discover as page
+
+    go, asked = threading.Event(), []
+
+    def slow(q: str) -> list[Hit]:
+        asked.append(q)
+        go.wait(5)
+        return [Hit("soundcloud", 0, "Artist S", "Slow Song", 0, url="https://soundcloud.com/s/slow")]
+
+    quick = [Hit("deezer", 0, "Artist D", "Quick Song", 0, url="https://www.deezer.com/t/2")]
+    monkeypatch.setattr(catalogs, "deezer", lambda q: quick)
+    monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
+    monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: slow)
+    monkeypatch.setattr(page, "FIRST", 0.2)
+    for kept in (page._cache, page._resting, page._asked):
+        kept.clear()
+    client = login(create_app(settings), "timon", admin=False)
+    html = client.get("/discover/results", params={"q": "song"}).text
+    assert "Quick Song" in html and "Slow Song" not in html and "SoundCloud still answering" in html
+    assert 'hx-get="/discover/results?q=song&amp;more=1"' in html
+    go.set()
+    html = client.get("/discover/results", params={"q": "song", "more": 1}).text
+    assert "Quick Song" in html and "Slow Song" in html and "still answering" not in html and "more=1" not in html
+    assert asked == ["song"]
+
+
+def test_soundcloud_without_a_login_is_searched_quickly(settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without any SoundCloud login yt-dlp searches, not spaced like a download. Its hits link the songs' pages,
+    with their pictures and plays."""
+    import subprocess
+
+    from echolot.services import ytdlp
+    from echolot.web import discover as page
+
+    found = {"url": "https://api.soundcloud.com/tracks/1", "webpage_url": "https://soundcloud.com/a/s"}
+    found |= {"title": "Artist A - Song", "uploader": "uploads", "duration": 200.5, "view_count": 10**7}
+    found |= {"release_year": 2024, "thumbnails": [{"url": "https://i1.sndcdn.com/artworks-x-original.jpg"}]}
+    ran = []
+
+    def run(self, args: list[str], stop=None, timeout: float = 3600, gentle: bool = True):
+        ran.append((args, gentle))
+        return subprocess.CompletedProcess(args, 0, json.dumps(found) + "\n", "")
+
+    monkeypatch.setattr(ytdlp.YtDlp, "run", run)
+    monkeypatch.setattr(sc_api, "any_token", lambda con, vault: None)
+    state = types.SimpleNamespace(vault=None, settings=settings)
+    [hit] = page._soundcloud(types.SimpleNamespace(app=types.SimpleNamespace(state=state)), None, None)("song")
+    assert (hit.artist, hit.title, hit.url, hit.year) == ("Artist A", "Song", "https://soundcloud.com/a/s", "2024")
+    assert hit.cover == "https://i1.sndcdn.com/artworks-x-t300x300.jpg" and hit.known == 1.0
+    assert ran == [(["--flat-playlist", "-j", f"scsearch{page.SC_FOUND}:song"], False)]
 
 
 def test_a_deezer_preview_comes_at_a_fresh_address(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,6 +309,7 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     monkeypatch.setattr(subsonic, "_preview", lambda hit: b"ID3 preview")
     monkeypatch.setattr(subsonic, "_picture", lambda url: (b"JPEG", "image/jpeg"))
     page._cache.clear()
+    page._asked.clear()
     page._resting.clear()
     client = TestClient(create_app(settings))
     triggered: list[str] = []
@@ -329,6 +399,7 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     monkeypatch.setattr(catalogs, "track", lambda track_id: {"isrc": "USAB12345678"})
     monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: lambda q: [sc_only])
     page._cache.clear()
+    page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "owner")
     triggered: list[str] = []
@@ -389,6 +460,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     asked: list[str] = []
     monkeypatch.setattr(page, "_track", lambda request, con, url: asked.append(url) or ("Artist Z", "Track Z"))
     page._cache.clear()
+    page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "owner")
     html = client.get("/", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text

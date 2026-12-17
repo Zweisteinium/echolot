@@ -220,11 +220,12 @@ def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> d
 
 def _found(request: Request, con: sqlite3.Connection, query: str, user: auth.User | None) -> list[dict[str, Any]]:
     """Discover's hits the library lacks, kept for the player to come back to."""
-    hits, failed = discover_page.search(request, con, query, user.id if user else None, wait=WAIT)
+    found = discover_page.search(request, con, query, user.id if user else None, wait=WAIT)
+    failed = found.failed | dict.fromkeys(found.coming, "no answer in time")
     if failed:
         log.info("player search %r: %s", query, "; ".join(f"{k}: {v}" for k, v in failed.items()))
     cat, liked, now, out = catalog.Catalog.from_db(con), wishes.likes(con, user), _now(), []
-    for r in discover.merge(hits):
+    for r in discover.merge(found.hits):
         if len(out) >= EXTRA:
             break
         if not r.title or cat.song(r.artist, r.title, r.seconds):

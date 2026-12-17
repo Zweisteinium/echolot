@@ -186,6 +186,15 @@ def rank(results: list[Result], query: str, library: set[str], followed: set[str
     return sorted(results, key=lambda r: -r.score)
 
 
+def steady(results: list[Result], shown: list[Result]) -> list[Result]:
+    """`results` with the songs `shown` before in the order shown, at the places such songs have in `results`; the
+    others keep theirs. Search's second answer adds a slow source's songs and moves none the user sees."""
+    seen = {id(h): n for n, r in enumerate(shown) for h in r.hits}
+    place = {id(r): min((seen[id(h)] for h in r.hits if id(h) in seen), default=-1) for r in results}
+    again = iter(sorted((r for r in results if place[id(r)] >= 0), key=lambda r: place[id(r)]))
+    return [next(again) if place[id(r)] >= 0 else r for r in results]
+
+
 FANS, ARTIST_IN_LIBRARY, ARTIST_FOLLOWED = 0.03, 0.12, 0.15  # an artist's score beside match: per tenfold fans, ...
 LIKELY = 0.6  # an artist named this well at least is shown
 

@@ -587,7 +587,7 @@ def test_follow_an_artist_from_search(
     found += [{"id": "3", "name": "Someone Else", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     found += [{"id": "4", "name": "Avicii & Someone", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
-    monkeypatch.setattr(discover_page, "search", lambda *a, **k: ([], {}))
+    monkeypatch.setattr(discover_page, "search", lambda *a, **k: discover_page.Found([], {}, [], 0.0, set()))
     discover_page._artist_cache.clear()
     client = login(create_app(settings))
     page = client.get("/discover/results", params={"q": "avicii"}).text

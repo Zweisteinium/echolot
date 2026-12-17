@@ -13,10 +13,10 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as done
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -34,19 +34,24 @@ from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
 WAIT = 8.0  # s for all sources together; a slower one is left out
+FIRST = 2.0  # s Search's first answer waits for its quick sources at most; a slow one joins in its second answer
+SHOWN = 40  # songs Search shows at most
 CACHE_SECONDS = 600
 MIN_LENGTH = 2  # characters a query needs
 REST = 60.0  # s a source that failed is left out
 _resting: dict[str, tuple[float, str]] = {}  # source -> (until, why)
 _cache: dict[tuple[str, bool], tuple[float, list[Hit], dict[str, str]]] = {}
+_asked: dict[tuple[str, bool], tuple[float, dict[str, Future], dict[str, str]]] = {}  # (when, sources asked, resting)
 _artist_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 ARTISTS = 3  # artist cards above the songs at most
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(6, thread_name_prefix="discover")
+SC_FOUND = 10  # SoundCloud's results without a login (yt-dlp: each 5 more take some 1 s)
 
 
 def _soundcloud(request: Request, con: DB, user_id: int | None) -> Callable[[str], list[Hit]]:
-    """SoundCloud's API with the user's login, else anyone's; without any, yt-dlp's search (fewer hits)."""
+    """SoundCloud's API with the user's login, else anyone's; without any, yt-dlp's search (fewer hits, slower:
+    some 2 s for SC_FOUND)."""
     vault = request.app.state.vault
     token = (user_id and sc_api.token_of(con, vault, user_id)) or sc_api.any_token(con, vault)
     if token:
@@ -55,49 +60,75 @@ def _soundcloud(request: Request, con: DB, user_id: int | None) -> Callable[[str
 
     def search(q: str) -> list[Hit]:
         hits = []
-        for n, r in enumerate(ydl.search(q, "soundcloud", threading.Event())):
-            artist, title = ytdlp.artist_title(r["uploader"], "", r["title"])
-            hits.append(Hit("soundcloud", n, artist, title, float(r["duration"] or 0), url=r["url"]))
+        for n, r in enumerate(ydl.search(q, "soundcloud", threading.Event(), SC_FOUND, quick=True)):
+            artist, title = ytdlp.artist_title(r["uploader"], r["artist"], r["title"])
+            hit = Hit("soundcloud", n, artist, tagging.clean_title(title, artist), float(r["duration"] or 0))
+            hit.url, hit.cover, hit.year, hit.known = r["page"], r["cover"], r["year"], sc_api.known(r["plays"])
+            hits.append(hit)
         return hits
 
     return search
 
 
+class Found(NamedTuple):
+    hits: list[Hit]
+    failed: dict[str, str]  # source -> why it gave none
+    coming: list[str]  # the sources still answering (until WAIT after the ask)
+    seconds: float  # since the query was asked
+    slow: set[str]  # the sources a quick answer does not wait for
+
+
 def search(
-    request: Request, con: DB, query: str, user_id: int | None = None, wait: float = WAIT
-) -> tuple[list[Hit], dict[str, str]]:
-    """(hits, {source: why it gave none}); user_id: whose SoundCloud login (default: the request's user)."""
+    request: Request, con: DB, query: str, user_id: int | None = None, wait: float = WAIT, quick: bool = False
+) -> Found:
+    """The catalogues' results. A query's sources are asked once: one that has not answered within `wait` goes
+    on, up to WAIT after the ask, and the query's next call takes what it found (Search's second answer).
+    `quick`: not waiting for the slow sources (SoundCloud without any login: yt-dlp). user_id: whose SoundCloud
+    login (default: the request's user)."""
     if user_id is None and (user := getattr(request.state, "user", None)):
         user_id = user.id
     key = (" ".join(query.casefold().split()), bool(sc_api.any_token(con, request.app.state.vault)))
+    now, slow = time.monotonic(), set() if key[1] else {"soundcloud"}
     with _lock:
-        if (cached := _cache.get(key)) and time.monotonic() - cached[0] < CACHE_SECONDS:
-            return cached[1], cached[2]
-    country = options.get(con, options.Spotify).market
-    asks: dict[str, Callable[[str], list[Hit]]] = {
-        "deezer": catalogs.deezer,
-        "apple": lambda q: catalogs.apple(q, country),
-        "soundcloud": _soundcloud(request, con, user_id),
-    }
-    now = time.monotonic()
-    failed = {name: why for name, (until, why) in _resting.items() if now < until}
-    futures = {name: _pool.submit(ask, query) for name, ask in asks.items() if name not in failed}
-    done(futures.values(), timeout=wait)
+        if (cached := _cache.get(key)) and now - cached[0] < CACHE_SECONDS:
+            return Found(cached[1], cached[2], [], 0.0, slow)
+        asked = _asked.get(key)
+    if asked is None or now - asked[0] > WAIT:
+        country = options.get(con, options.Spotify).market
+        asks: dict[str, Callable[[str], list[Hit]]] = {
+            "deezer": catalogs.deezer,
+            "apple": lambda q: catalogs.apple(q, country),
+            "soundcloud": _soundcloud(request, con, user_id),
+        }
+        resting = {name: why for name, (until, why) in _resting.items() if now < until}
+        asked = (now, {name: _pool.submit(ask, query) for name, ask in asks.items() if name not in resting}, resting)
+        with _lock:
+            for old in [k for k, (since, _, _) in _asked.items() if now - since > WAIT]:
+                del _asked[old]
+            _asked[key] = asked
+    since, futures, resting = asked
+    waited = [f for name, f in futures.items() if not (quick and name in slow)]
+    done(waited, timeout=max(0.0, min(wait, since + WAIT - time.monotonic())))
     hits: list[Hit] = []
+    failed, coming, late = dict(resting), [], time.monotonic() - since >= WAIT
     for name, f in futures.items():
-        if not f.done():
+        if not f.done() and late:
             failed[name] = "no answer in time"
+        elif not f.done():
+            coming.append(name)
         elif e := f.exception():
             failed[name] = str(e)[:120]
-            _resting[name] = (time.monotonic() + REST, failed[name])
+            _resting[name] = (since + REST, failed[name])
         else:
             hits += f.result()
-    if not failed:  # a failed source is asked again next time
+    if not coming:
         with _lock:
-            if len(_cache) > 256:
-                _cache.pop(next(iter(_cache)))
-            _cache[key] = (time.monotonic(), hits, failed)
-    return hits, failed
+            _asked.pop(key, None)
+            if not failed:  # (a failed source is asked again next time)
+                if len(_cache) > 256:
+                    _cache.pop(next(iter(_cache)))
+                _cache[key] = (time.monotonic(), hits, failed)
+    return Found(hits, failed, coming, time.monotonic() - since, slow)
 
 
 @router.get("/discover")
@@ -112,9 +143,10 @@ def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") ->
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
-def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    """The catalogues' results. The address bar shows the search page with the query (reload, share)."""
-    response = page(request, "_discover_results.html", q=q, **_answer(request, con, q))
+def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "", more: bool = False) -> HTMLResponse:
+    """The catalogues' results: what came within FIRST, and with `more` (the page asks while a source is still
+    answering) all. The address bar shows the search page with the query (reload, share)."""
+    response = page(request, "_discover_results.html", q=q, **_answer(request, con, q, more))
     response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
     return response
 
@@ -122,11 +154,12 @@ def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "")
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
 
 
-def _answer(request: Request, con: DB, q: str) -> dict:
+def _answer(request: Request, con: DB, q: str, more: bool = False) -> dict:
     """The results, by index: what ▶ plays (plays: a preview, or the library's song that plays its file),
-    the library's entry (have) or the id to Get it by (ids) and the user's state of it (states)."""
+    the library's entry (have) or the id to Get it by (ids) and the user's state of it (states); the sources
+    still answering (coming). The first answer has the quick sources' songs, `more` all."""
     q = q.strip()
-    out: dict = {"results": [], "failed": {}, "names": NAMES}
+    out: dict = {"results": [], "failed": {}, "coming": [], "names": NAMES}
     out |= {name: {} for name in ("have", "ids", "states", "plays", "songs")}
     if len(q) < MIN_LENGTH:
         return {**out, "seconds": 0}
@@ -137,7 +170,7 @@ def _answer(request: Request, con: DB, q: str) -> dict:
             return {**out, "seconds": time.monotonic() - t0}
         q = " ".join(link["song"])
     named = _pool.submit(_deezer_artists, q) if "link" not in out else None
-    hits, failed = search(request, con, q)
+    got = search(request, con, q, wait=WAIT if more else FIRST, quick=not more)
     user, library = request.state.user, library_artists(con)
     ids, keys = followed_artists(con, user.id)
     if named:  # (none if Deezer does not answer within WAIT)
@@ -148,7 +181,11 @@ def _answer(request: Request, con: DB, q: str) -> dict:
         state = sources_page._state(con, user.id)
         pictures = followed.pictures(con, [a["id"] for a in found])
         out["artists"] = [sources_page._card(_artist_card(a, pictures), state) for a in found]
-    results = discover.rank(discover.merge(hits), q, library, keys)[:40]
+    results = discover.rank(discover.merge(got.hits), q, library, keys)
+    if more:  # (the songs shown stay in their order, the slow sources' join among them)
+        first = discover.merge(h for h in got.hits if h.source not in got.slow)
+        results = discover.steady(results, discover.rank(first, q, library, keys)[:SHOWN])
+    results = results[:SHOWN]
     cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
     for n, r in enumerate(results):
         out["plays"][n] = play(r.sources)
@@ -164,7 +201,8 @@ def _answer(request: Request, con: DB, q: str) -> dict:
     out["songs"] |= {n: key for n, key in wished.items() if stats.playable(con, key, uid)}
     wishes.forget_old(con)
     con.commit()
-    return {**out, "results": results, "failed": failed, "seconds": time.monotonic() - t0}
+    out["coming"] = [NAMES[n] for n in got.coming]
+    return {**out, "results": results, "failed": got.failed, "seconds": got.seconds or time.monotonic() - t0}
 
 
 LINK = re.compile(
