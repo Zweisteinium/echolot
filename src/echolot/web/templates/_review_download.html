@@ -22,7 +22,9 @@
   'discard': 'Not the song. It is deleted and never taken again.',
 } -%}
 {% endif -%}
-{% set heard = e.audio|scores if e.audio and '(' in e.audio else '' -%}
+{% set release = i.heard_release -%}
+{% set heard = release|scores if '(' in release else '' -%}
+{% set copy = e.compared or i.heard_copy -%}
 {% set folder = i.folder -%}
 <li class="download{{ ' settled' if not open }}" data-event="{{ e.id }}">
   <button type="button" class="play" data-play="/review/{{ e.id }}/audio" title="Play" aria-label="Play {{ d_title }}">
@@ -38,8 +40,8 @@
       {%- if explain %} <span class="download-why">{{ explain|scores|sentence }}</span>{% endif %}</div>
     <div class="download-evidence small">
       {%- if heard %}<span title="The audio against the release's 30 s preview, found by the song's {{ i.preview.by if i.preview else 'ISRC' }}">Preview: {% if i.preview %}<a href="{{ i.preview.url }}" target="_blank" rel="noopener" class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }} ↗</a>{% else %}<span class="{{ ['ok', 'warn', 'bad'][i.preview_says] }}-text">{{ heard }}</span>{% endif %}</span>
-      {%- elif e.audio and not (explain and e.audio == v_why) %}<span>{{ e.audio }}</span>{% endif %}
-      {%- if e.compared %}<span title="Each 5 s piece compared with the other file, aligned on its own">{{ 'Your copy' if i.kind == 'kept' else 'The copy it replaced' }}: <span class="{{ ['ok', 'warn', 'bad'][i.copy_says] }}-text">{{ e.compared }}</span></span>{% endif %}
+      {%- elif release and not (explain and release == v_why) %}<span>{{ release }}</span>{% endif %}
+      {%- if copy %}<span title="{{ 'Each 5 s piece compared with the other file, aligned on its own' if e.compared else 'Three pieces of your copy found in the download' }}">{{ 'Your copy' if i.kind == 'kept' else 'The copy it replaced' }}: <span class="{{ ['ok', 'warn', 'bad'][i.copy_says] }}-text">{{ copy }}</span></span>{% endif %}
       {%- if e.song %}<button type="button" class="link-button" hx-get="/song?key={{ e.song|urlencode }}&amp;event={{ e.id }}" hx-target="#song-panel-body" title="Everything about this download and the song">Details</button>{% endif %}</div>
     {% if open and 'close' in dict(i.choices) %}
     <div class="close-line" id="close-line-{{ e.id }}"{% if not failed %} hidden{% endif %}>

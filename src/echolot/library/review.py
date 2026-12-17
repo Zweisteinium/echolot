@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from echolot import db
 from echolot.library import audio, catalog, filing, identity, recording, recordings, rules, tagging
 from echolot.library.filing import MUSIC, Want
+from echolot.settings import options
 from echolot.settings.sources import ConfigError
 
 if TYPE_CHECKING:
@@ -124,10 +125,44 @@ class Item:
 
     @property
     def copy_says(self) -> int:
-        """What the comparison with your copy says (compare_open): 0 the same audio, 1 nothing or a likeness, 2
-        another version."""
-        compared = self.event["compared"] or ""
-        return 0 if compared.startswith(SAME_AUDIO) else 2 if compared.startswith("another version") else 1
+        """What the comparison with your copy says (compare_open, else the download's own check): 0 the same
+        audio, 1 nothing or a likeness, 2 another version (or unlike it)."""
+        compared, heard = self.event["compared"] or "", self.event["audio"] or ""
+        if compared.startswith(SAME_AUDIO) or "same audio as your copy" in heard:
+            return 0
+        return 2 if compared.startswith("another version") or (not compared and rules.UNLIKE_COPY in heard) else 1
+
+    @property
+    def copy_alike(self) -> bool:
+        """The comparison with your copy finds the same recording (another master, or the same mix in parts)."""
+        return (self.event["compared"] or "").startswith(("same recording", "same mix"))
+
+    @property
+    def heard_release(self) -> str:
+        """What the release's preview said of the download's audio (without what your copy said)."""
+        return " · ".join(x for x in (self.event["audio"] or "").split(" · ") if x and "your copy" not in x)
+
+    @property
+    def heard_copy(self) -> str:
+        """How alike the download is to your copy by its check at download ("61 % alike"), '' without one."""
+        m = re.search(rf"{rules.UNLIKE_COPY} \((\d\.\d+)\)", self.event["audio"] or "")
+        return f"{round(float(m[1]) * 100)} % alike" if m else ""
+
+    @cached_property
+    def judged(self) -> tuple[str | None, str]:
+        return judged(self.event, self.length)
+
+    @property
+    def version(self) -> str:
+        """What makes the download another version of the song by its names ("Chuckie remix"), '' if nothing."""
+        e = self.event
+        return next((v for n in (e["found"], e["file_name"]) if n and (v := rules.version_named(e["title"], n))), "")
+
+    @property
+    def length_off(self) -> bool:
+        """The download is another length than the song (as it is listed now: a video's length can change)."""
+        seconds = self.event["seconds"]
+        return bool(seconds and self.length) and not rules.same_length(seconds, self.length)
 
     @property
     def preview_says(self) -> int:
@@ -156,13 +191,17 @@ class Item:
         as your copy, then the release's preview, then the names (a probable match the rules keep for you, a
         reject by its names or length). `why`: the matcher's words for a verdict by names ('' for one by audio,
         whose evidence the card shows beside it)."""
-        e, reason = self.event, self.event["reason"] or ""
+        e, (match, reason) = self.event, self.judged
         if self.copy_says == 0:
             words = "Same audio as your copy" if self.kind == "kept" else "Same audio as the copy it replaced"
             return words, "ok", ""  # (the evidence line says it: Your copy: same audio)
         if reason.startswith(recording.DIFFERENT):
             return "Sounds different", "bad", reason
-        if e["action"] == "mismatch":  # (before the preview: its 30 s are in an extended mix too)
+        if rules.OTHER_VERSION in reason:  # its names: a remix, live, instrumental (Settings: other versions)
+            return "Another version", "warn", self.version or reason
+        if self.copy_alike and self.preview_says != 2:  # (the evidence line says how: another master, 12 s shorter)
+            return "Same recording", "ok", ""
+        if e["action"] == "mismatch" and self.length_off:  # (before the preview: its 30 s are in an extended mix too)
             return "Another length", "warn", reason or f"{round(e['seconds'] or 0)} s, wanted {round(self.length)} s"
         if self.preview_says == 0:  # (the evidence line has its score)
             return "The release's audio", "ok", ""
@@ -179,21 +218,21 @@ class Item:
             return "Back for a check", "warn", reason.removeprefix("back in review: ")
         if "only you can tell" in (e["audio"] or ""):  # (recording.DOUBT, recording.found)
             return "Only you can tell", "warn", e["audio"]
-        if self.kind == "filed" or reason.startswith("probable"):
+        if match or (self.kind == "filed" and not reason.startswith("title '")):  # (filed on names judged since)
             return "Very probably the song", "ok", reason or e["audio"] or ""
         return "Names differ", "warn", reason
 
     @property
     def likelihood(self) -> tuple:
-        """Sort key, likeliest first: the comparison with your copy (the same audio first, another version
-        last), the audio check (the release's audio, unclear or unchecked, other audio), the artist named, named
+        """Sort key, likeliest first: the comparison with your copy (the same audio first, then the same
+        recording, another version last), the audio check (the release's audio, unclear or unchecked, other audio), the artist named, named
         as the song (only another length) before another title, the length within 3 s, how far off, genuine
         lossless, bitrate."""
         e, diff = self.event, abs(self.length_diff) if self.length_diff is not None else 10**6
-        heard = self.preview_says
+        copy, heard = (self.copy_says, not self.copy_alike), self.preview_says
         lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
-        named = e["action"] != "wrong-song" or (e["reason"] or "").startswith("probable")
-        return self.copy_says, heard, self.download[2], not named, diff > 3, diff, not lossless, -(e["kbps"] or 0)
+        named = e["action"] != "wrong-song" or self.judged[0] is not None
+        return *copy, heard, self.download[2], not named, diff > 3, diff, not lossless, -(e["kbps"] or 0)
 
     @property
     def choices(self) -> list[tuple[str, str]]:
@@ -266,14 +305,52 @@ def local_file(path: str, music_dir: Path) -> Path | None:
     return p if p.is_relative_to(base.resolve()) else None
 
 
-def near_miss(e: sqlite3.Row, wanted: float) -> bool:
-    """A rejected download worth a look: the artist matched, the length is not far off, and it is not hopeless
-    (rules.hopeless: kept before that rule)."""
+# reasons by a download's names (identify), judged again by the rules as they are now (judged)
+BY_NAMES = ("title '", "file name '", "'", "probable")
+
+
+@lru_cache(maxsize=4096)
+def _judge(
+    artist: str, title: str, tag_title: str, file_name: str, peer_path: str, seconds: float, length: float, tol: float
+) -> tuple[str | None, str]:
+    folders = [p for p in re.split(r"[\\/]+", peer_path) if p][:-1]
+    return rules.identify(artist, title, [artist], tag_title, file_name, folders, seconds, length, tol)
+
+
+def judged(e: sqlite3.Row, wanted: float) -> tuple[str | None, str]:
+    """(match, reason) of a download by its names as the rules judge them now: what they learned since speaks
+    for the downloads waiting in Review too. Its artist counts as found, as it was. A reason by the audio, a
+    block or the artist stays as it was."""
+    reason = e["reason"] or ""
+    if not (reason.startswith(BY_NAMES) or (e["action"] == "mismatch" and not reason)):
+        return e["matched"], reason
+    found, name, tol = e["found"] or "", e["file_name"] or "", 3 if e["source"] == "soulseek" else 6
+    names = (found if found != name else "", name, e["peer_path"] or "")
+    return _judge(e["artist"] or "", e["title"] or "", *names, float(e["seconds"] or 0), float(wanted or 0), tol)
+
+
+def settled(e: sqlite3.Row, wanted: float) -> bool:
+    """A probable match a search filed that the rules now find exact (a search files those without review),
+    and no audio against it: nothing to confirm."""
+    match, why = judged(e, wanted)
+    exact = match == "exact" or (match == "probable" and rules.CORE_TITLE in why)
+    return e["action"] == "new" and exact and "differs" not in (e["audio"] or "")
+
+
+def near_miss(e: sqlite3.Row, wanted: float, versions: str = "review") -> bool:
+    """A rejected download worth a look: the artist matched, the length is not far off, it is not hopeless by
+    the rules as they are now (rules.hopeless, with your copy's comparison), and not another version when
+    those are rejected (`versions`: options.Review)."""
     if (e["reason"] or "").startswith("artist "):
+        return False
+    _, why = judged(e, wanted)
+    if rules.OTHER_VERSION in why and versions == "reject":
         return False
     artists = [e["artist"], *json.loads(e["song_artists"] or "[]")]
     names = [e["found"], e["file_name"], e["peer_path"]]
-    if rules.hopeless(e["reason"] or "", "differs" in (e["audio"] or ""), e["title"] or "", artists, names):
+    heard, compared = e["audio"] or "", e["compared"] or ""
+    unlike = "differs" in heard or rules.UNLIKE_COPY in heard or compared.startswith("another version")
+    if rules.hopeless(why, unlike, e["title"] or "", artists, names):
         return False
     return not (e["seconds"] and wanted) or 2 / 3 <= e["seconds"] / wanted <= 1.5
 
@@ -307,6 +384,7 @@ def items(
     ).fetchall()
     out: dict[str, list[Item]] = {"filed": [], "kept": []}
     theirs = songs_of(con, uid) if uid is not None else None
+    versions = options.get(con, options.Review).versions
     for e in rows:
         if theirs is not None and rules.norm_key(e["song"]) not in theirs:
             continue  # another user's song
@@ -315,7 +393,7 @@ def items(
         if (d and d["applied"]) or (kind == "kept" and e["song_file"] and not upgrade(e)):
             continue  # decided, or the song was found meanwhile
         length = e["wanted_length"] or e["wanted_seconds"] or 0
-        if kind == "kept" and not near_miss(e, length):
+        if (kind == "kept" and not near_miss(e, length, versions)) or (kind == "filed" and settled(e, length)):
             continue
         file = local_file(e["path"], music_dir)
         if file is None or not file.is_file():

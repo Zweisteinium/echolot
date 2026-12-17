@@ -1210,6 +1210,7 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 /* the verdict (review.Item.verdict) and its evidence: the preview, your copy, Details */
 .download-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
 .download-evidence { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.9rem; color: var(--muted); }
+.download-evidence > span { text-wrap: balance; }  /* (a narrow card: "6.1 dB louder" stays together) */
 .download-evidence a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .download-evidence a:not([class]) { color: inherit; }
 .download-evidence .link-button { font-size: var(--fs-sm); }

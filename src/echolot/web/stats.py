@@ -872,6 +872,17 @@ def why(action: str, reason: str) -> str:
     return reason.split(" (", 1)[0][:50] or "not the song"
 
 
+def _probably(reason: str) -> str:
+    """Why a match is probable, plainly: what the name adds, or how it differs."""
+    if m := re.search(r"but adds '(.+?)'; ", reason):
+        return f"it adds “{m[1]}”"
+    if m := re.match(rf"probable: '(.+)' {rules.NAMED_ALIKE}", reason):
+        return f"named alike: “{m[1]}”"
+    if "credits the song's own artist" in reason:
+        return "it credits the song's own artist"
+    return "the title with extras" if rules.CORE_TITLE in reason else reason.removeprefix("probable: ")
+
+
 def plainly(reason: str) -> str:
     """A download's reason for Review in plain words, its likeness kept ("(0.62)", shown as "62 % alike");
     the matcher's own words are the hover text."""
@@ -880,9 +891,10 @@ def plainly(reason: str) -> str:
     for test, said in (
         ("audio differs" in reason, f"the audio differs from the release {score}".strip()),
         ("marked wrong" in reason, "you answered No match to it before"),
-        (probable, re.sub(r"\s*\(not filed: [^)]*\)$", "", reason.removeprefix("probable: "))),
+        (probable, _probably(reason)),
         ("probable matches need a review" in reason, "very probably the song, for you to confirm"),
-        (reason.startswith(("title ", "artist ")) or "reading of tag" in reason, "its names differ"),
+        (reason.startswith("artist "), "it does not name the song's artist"),
+        (reason.startswith("title ") or "reading of tag" in reason, ""),  # (the badge says it: Names differ)
         ("another version" in reason or "lacks the version" in reason, "another version"),
         (reason.startswith(("damaged FLAC", "cut-off FLAC")), "a damaged file"),
     ):

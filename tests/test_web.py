@@ -572,14 +572,17 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
         "parallel": "3",
         "keep_hires": "1",
         "covers_as_listed": "1",
+        "versions": "reject",
     }
+    assert 'name="versions" value="review" checked' in page  # other versions: Worth a look
     response = client.post("/settings", data=form)
     assert "Settings saved." in response.text and "covers that change" not in response.text
     con = db.connect(settings.db_path)
     rules = schedule.rules(con)
-    kept = options.get(con, options.Files).keep_hires
+    kept, versions = options.get(con, options.Files).keep_hires, options.get(con, options.Review).versions
     con.close()
     assert (rules["sync"], rules["fallback"], rules["upgrade"]) == (20, None, ["13:00", "sat 10:00"]) and kept
+    assert versions == "reject" and 'name="versions" value="reject" checked' in response.text
     off = client.post("/settings", data={k: v for k, v in form.items() if k != "covers_as_listed"})
     assert "The covers that change come next" in off.text  # the files whose cover changes (jobs/covers.resync)
     assert "covers_release" in client.app.state.worker.state()[1]
@@ -701,18 +704,18 @@ def test_a_review_card_tells_its_evidence_and_details_tell_all(
     with con:
         con.execute("UPDATE songs SET isrc = 'GBTST2600003' WHERE key = 'spotify:s3'")
         con.execute("INSERT INTO refs VALUES ('GBTST2600003', 2132712637, 181, x'00', 0)")  # its preview on Deezer
-    reason = "probable: 'Gone Song (Bootleg)' has the core title, but adds 'Bootleg'; length within 3 s "
+    reason = "probable: 'Gone Song (Tiny Desk)' has the core title, but adds 'Tiny Desk'; length within 3 s "
     reason += "(not filed: soulseek probable matches need a review)"
-    info = {"song": "spotify:s3", "artist": "Artist C", "title": "Gone Song", "source": "soulseek"}
-    info |= {"found": "Gone Song (Bootleg)", "reason": reason, "audio": "audio unclear (0.75)", "peer": "sw123"}
-    info["peer_path"] = "@@x\\soulseek downloads\\Total Bootlegs Volume 3\\10 - Gone Song (Bootleg).flac"
+    info = {"song": "spotify:s3", "artist": "Artist C", "title": "Gone Song", "source": "soulseek", "seconds": 181}
+    info |= {"found": "Gone Song (Tiny Desk)", "reason": reason, "audio": "audio unclear (0.75)", "peer": "sw123"}
+    info["peer_path"] = "@@x\\soulseek downloads\\Total Bootlegs Volume 3\\10 - Gone Song (Tiny Desk).flac"
     filing.event(con, Paths(music), "wrong-song", kept, **info)
     event = con.execute("SELECT max(id) FROM events").fetchone()[0]
     con.close()
     html = client.get("/review").text
     card = html.split('id="song-spotify-s3"')[1].split("</article>")[0]
     assert '<span class="pill ok-pill"' in card and ">Very probably the song</span>" in card
-    assert "&#39;Gone Song (Bootleg)&#39; has the core title, but adds &#39;Bootleg&#39;; length within 3 s" in card
+    assert "It adds “Tiny Desk”" in card
     assert "Not the song:" not in card and "from sw123 · Total Bootlegs Volume 3" in card
     preview = '<a href="https://www.deezer.com/track/2132712637" target="_blank" rel="noopener" class="warn-text">'
     assert "Preview: " + preview + "audio unclear (75 % alike) ↗</a>" in card
@@ -1124,5 +1127,7 @@ def test_reviews_reasons_in_plain_words() -> None:
 
     matcher = "probable: 'x' has the core title, the same version words, length within 3 s, but the audio differs"
     assert plainly(f"{matcher} from the release (0.58)") == "the audio differs from the release (0.58)"
-    assert plainly("title 'A': no reading of tag 'B' or file name 'C' has the same core title") == "its names differ"
+    assert plainly("title 'A': no reading of tag 'B' or file name 'C' has the same core title") == ""  # (the badge)
+    adds = "probable: 'A (Live at X)' has the core title, but adds 'Live at X'; length within 3 s"
+    assert plainly(adds) == "it adds “Live at X”"
     assert plainly("this download was marked wrong in review") == "you answered No match to it before"
