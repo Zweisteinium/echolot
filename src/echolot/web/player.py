@@ -1,6 +1,6 @@
 """The player: the library's songs in the browser. A list's songs in its order, or one song, as a queue for
 static/player.js (it builds the addresses), with each song's file (Range requests seek in it), its embedded picture
-and, where an audio model has heard the song, what it heard (the feel file)."""
+(else the one the pages show of it) and, where an audio model has heard the song, what it heard (the feel file)."""
 
 import json
 import sqlite3
@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from echolot.library import audio, sense
-from echolot.web import cache, stats
+from echolot.web import cache, stats, wishes
 from echolot.web.common import DB
 
 router = APIRouter(include_in_schema=False)
@@ -20,6 +20,7 @@ MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opu
 PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
+LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -67,9 +68,21 @@ def play(request: Request, con: DB, song: str) -> FileResponse:
     return FileResponse(path, media_type=MEDIA.get(path.suffix.lower()))
 
 
+def shown(con: sqlite3.Connection, song: str) -> str | None:
+    """The picture the pages show of a song: Search's of a song got there, else its own release's (jobs/covers)."""
+    if song.startswith("discover:") and (found := wishes.song(con, wishes.PREFIX + song.removeprefix("discover:"))):
+        return found.get("cover") or None
+    row = con.execute("SELECT image FROM song_releases WHERE song_key = ?", (song,)).fetchone()
+    return row[0] if row else None
+
+
 @router.get("/player/cover")
 def cover(request: Request, con: DB, song: str) -> Response:
+    """The file's picture. A file without one (its cover failed when it was filed) shows the pages' picture,
+    by its address, so the browser has it already."""
     data = audio.picture(_file(request, con, song))
+    if not data and (url := shown(con, song)):
+        return RedirectResponse(url, headers=LENT)
     if not data:  # (kept too: the line, the stage and the next song's prefetch ask for it)
         raise HTTPException(404, "No picture in the file.", headers=KEPT)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")

@@ -1,5 +1,6 @@
 """The player: a list's queue, a song's file, picture and feel, and what its page frame needs of every answer."""
 
+import json
 from collections.abc import Callable
 
 import pytest
@@ -7,12 +8,14 @@ from fastapi.responses import RedirectResponse
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from echolot import db
 from echolot.config import Settings
 from echolot.library import audio
-from echolot.web import access, create_app
+from echolot.web import access, create_app, player
 
 LIKES = "spotify:likes:1"
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 32
+FOUND = {"artist": "Artist F", "title": "Found Song", "cover": "https://cdn-images.dzcdn.net/images/cover/c/250.jpg"}
 
 
 @pytest.fixture
@@ -56,6 +59,20 @@ def test_a_songs_picture_is_its_files(client: TestClient, monkeypatch: pytest.Mo
     assert picture.content == JPEG and picture.headers["content-type"] == "image/jpeg"
     assert picture.headers["cache-control"] == "private, max-age=86400"
     assert client.get("/player/cover", params={"song": "spotify:s2"}).status_code == 404
+
+
+def test_a_file_without_a_picture_shows_the_pages_one(client: TestClient, settings: Settings) -> None:
+    """Its own release's cover, or the picture Search showed of a song got there, by its address: the browser
+    has it already. For an hour: the covers job may give the file its own."""
+    with db.connect(settings.db_path) as con:
+        release = "INSERT INTO song_releases (song_key, album_id, album, image, how, checked) VALUES (?, ?, ?, ?, ?, ?)"
+        con.execute(release, ("spotify:s2", "al1", "An Album", "https://i.scdn.co/image/a1", "isrc", "2026-12-17"))
+        found = "INSERT INTO discover_songs (id, data, seen) VALUES ('ex-f00', ?, '2026-12-17')"
+        con.execute(found, (json.dumps(FOUND),))
+        assert player.shown(con, "discover:f00") == FOUND["cover"] and player.shown(con, "discover:other") is None
+    lent = client.get("/player/cover", params={"song": "spotify:s2"}, follow_redirects=False)
+    assert lent.status_code == 307 and lent.headers["location"] == "https://i.scdn.co/image/a1"
+    assert lent.headers["cache-control"] == "private, max-age=3600"
 
 
 def test_only_their_own_songs_play(settings: Settings, login: Callable[..., TestClient]) -> None:
