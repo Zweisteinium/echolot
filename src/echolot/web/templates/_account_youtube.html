@@ -5,7 +5,7 @@
   {% else %}
   <p class="muted">YouTube gives no app keys for this, so Echolot uses a browser login: the cookie of YouTube Music. Public playlists need none. Paste their link above.</p>
   <ol class="steps">
-    <li>Open a private window, so the login is Echolot's own. Go to <a href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com ↗</a> there and log in.</li>
+    <li>Open a private window in Firefox, so the login is Echolot's own. Chrome and Edge may tie it to your computer, and then it ends within hours. Go to <a href="https://music.youtube.com" target="_blank" rel="noopener">music.youtube.com ↗</a> there and log in.</li>
     <li>Open the developer tools (<kbd>F12</kbd>), then <b>Network</b>. Click <b>Library</b> in YouTube Music, then a request named <code>browse</code>.</li>
     <li>Under the request headers, copy the value of <code>cookie</code>. Copying the whole request as cURL works too.</li>
     <li>Close the window without logging out. Logging out ends Echolot's login too.</li>

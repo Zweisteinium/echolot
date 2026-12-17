@@ -37,6 +37,24 @@ def test_a_pasted_login() -> None:
         youtube.parse_login("VISITOR_INFO1_LIVE=v1; YSC=y")  # logged out: nothing to sign with
 
 
+def test_a_login_bound_to_its_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chrome and Edge may bind a login to the device: Google ends a copy within hours. It is refused when pasted,
+    and one stored before says why it ended."""
+    bound = f"{COOKIE}; __Secure-1PSIDTS=sidts-1; __Secure-1PSIDRTS=rts-1; __Secure-3PSIDRTS=rts-3"
+    with pytest.raises(youtube.YouTubeError, match=r"only in the browser it came from.*Firefox"):
+        youtube.parse_login(f"cookie: {bound}")
+
+    class LoggedOut:
+        def get_account_info(self) -> dict:
+            raise KeyError("activeAccountHeaderRenderer")  # (YouTube answered as to nobody)
+
+    monkeypatch.setattr(youtube, "_client", lambda login=None: LoggedOut())
+    with pytest.raises(youtube.YouTubeError, match=r"YouTube ended this login.*Firefox"):
+        youtube.me({"cookie": bound, "authuser": "0"})
+    with pytest.raises(youtube.YouTubeError, match=r"did not accept the login\. Copy the cookie again\."):
+        youtube.me(LOGIN)
+
+
 class FakeYTMusic:
     """YouTube Music's answers as ytmusicapi parses them."""
 

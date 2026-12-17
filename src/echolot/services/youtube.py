@@ -25,6 +25,10 @@ LIKES_IMAGE = "/static/youtube-likes.png"  # the likes' cover (tools/icons.py dr
 NOT_MUSIC = {"SE"}  # the library's Episodes for later
 LOGIN = "youtube.login"  # LOGIN:<user id>: a user's browser login (JSON: cookie, authuser)
 SIGNED = "__Secure-3PAPISID"  # the cookie a login needs: requests are signed with it
+# The cookies of a login bound to its device (Chrome, Edge): they last 10 min and only that browser renews them, so
+# Google ends a copy of the login within hours
+BOUND = ("__Secure-1PSIDRTS=", "__Secure-3PSIDRTS=")
+FIREFOX = "Copy the cookie from a private window in Firefox."  # (it makes logins that are not bound)
 COOKIE = re.compile(r"[\w.-]+=[^;\s'\"]*(?:;\s*[\w.-]+=[^;\s'\"]*)+")  # name=value; name=value...
 FAILURES = (requests.RequestException, KeyError, TypeError, ValueError)  # Key/TypeError: not what was asked for
 
@@ -50,7 +54,15 @@ def parse_login(pasted: str) -> dict[str, str]:
     if not cookies:
         raise YouTubeError("That has no YouTube login. Copy the cookie of a request while you are logged in.")
     account = re.search(r"x-goog-authuser['\"]?\s*:\s*['\"]?(\d+)", pasted, re.I)
-    return {"cookie": max(cookies, key=len), "authuser": account.group(1) if account else "0"}
+    login = {"cookie": max(cookies, key=len), "authuser": account.group(1) if account else "0"}
+    if bound(login):
+        raise YouTubeError(f"This login works only in the browser it came from. {FIREFOX}")
+    return login
+
+
+def bound(login: dict[str, str]) -> bool:
+    """Whether the login is bound to the device it came from (BOUND): a copy of it stops working within hours."""
+    return any(name in login["cookie"] for name in BOUND)
 
 
 def login_of(con: sqlite3.Connection, vault: "Vault", user_id: int) -> dict[str, str] | None:
@@ -81,7 +93,8 @@ def me(login: dict[str, str]) -> dict[str, Any]:
     try:
         info = _client(login).get_account_info()
     except (YTMusicError, *FAILURES) as e:
-        raise YouTubeError("YouTube did not accept the login. Copy the cookie again.") from e
+        ended = f"YouTube ended this login, as it works only in the browser it came from. {FIREFOX}"
+        raise YouTubeError(ended if bound(login) else "YouTube did not accept the login. Copy the cookie again.") from e
     return {"name": info.get("accountName") or info.get("channelHandle") or "", "handle": info.get("channelHandle")}
 
 

@@ -216,9 +216,10 @@ page shows where to find them. Log in from a private window and close it without
 login every day.
 
 **YouTube Music.** Public playlists need nothing: sync one by its link. Your library, private playlists and Liked
-Music (as YouTube Likes) need the cookie of a browser login. It logs in to the whole Google account, so Echolot
-keeps it encrypted and only reads with it. Liked Music also lists every music video you liked on YouTube, unless
-you turn off "Show your liked music from YouTube" in YouTube Music's settings.
+Music (as YouTube Likes) need the cookie of a browser login. Copy it from a private window in Firefox. Chrome and
+Edge may tie a login to the computer, and a copy of such a login ends within hours. The cookie logs in to the whole
+Google account, so Echolot keeps it encrypted and only reads with it. Liked Music also lists every music video you
+liked on YouTube, unless you turn off "Show your liked music from YouTube" in YouTube Music's settings.
 
 **Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
 Playlists page. Its public playlists show there, Loved Tracks as Deezer Likes.
