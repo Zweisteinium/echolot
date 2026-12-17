@@ -398,6 +398,7 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
     monkeypatch.setattr(catalogs, "track", lambda track_id: {"isrc": "USAB12345678"})
     monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: lambda q: [sc_only])
+    monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")  # (SoundCloud's API: in the first answer)
     page._cache.clear()
     page._asked.clear()
     page._resting.clear()
@@ -457,6 +458,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     monkeypatch.setattr(catalogs, "deezer", lambda q: [Hit("deezer", 0, "Artist Z", "Track Z", 200)])
     monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
     monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: lambda q: [])
+    monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")  # (SoundCloud's API: in the first answer)
     asked: list[str] = []
     monkeypatch.setattr(page, "_track", lambda request, con, url: asked.append(url) or ("Artist Z", "Track Z"))
     page._cache.clear()
