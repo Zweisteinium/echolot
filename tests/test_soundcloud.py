@@ -1,6 +1,7 @@
 """SoundCloud's tokens (services/soundcloud.py): day-long JWTs, renewed with a refresh token that works once."""
 
 import base64
+import dataclasses
 import datetime
 import io
 import json
@@ -10,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -18,7 +20,7 @@ from fastapi.testclient import TestClient
 from echolot import db
 from echolot.config import Settings
 from echolot.services import soundcloud
-from echolot.settings.vault import Vault
+from echolot.settings.vault import INSTANCE, Vault
 from echolot.web import accounts, create_app
 
 CLIENT = "W" * 32  # the web app the token names
@@ -177,14 +179,51 @@ def test_a_renewal_soundcloud_does_not_answer_is_tried_again_later(con, monkeypa
     assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1"
 
 
+def test_a_copy_of_the_database_leaves_the_renewal_to_its_echolot(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy started elsewhere with the same key (a test server) holds the same refresh token: renewing there
+    would use it up for the original. The database belongs to the Echolot that opened it first."""
+    key = {"ECHOLOT_SECRET_KEY": Fernet.generate_key().decode()}
+    create_app(settings)  # (the original claims its database)
+    server = LoginServer("refresh-0")
+    monkeypatch.setattr(soundcloud.urllib.request, "urlopen", server)
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    original = db.connect(settings.db_path)
+    copy = sqlite3.connect(copy_dir / "echolot.db")
+    original.backup(copy)
+    copy.close()
+    vault, theirs = Vault.from_env(settings.data_dir, key), Vault.from_env(copy_dir, key)
+    assert vault.instance == Vault.from_env(settings.data_dir, key).instance != theirs.instance
+    old = jwt(hours(0.5))
+    copied = dataclasses.replace(settings, data_dir=copy_dir)
+    create_app(copied)
+    c = db.connect(copied.db_path)
+    try:
+        stored(c, theirs, old, "refresh-0")
+        assert vault.owns(c) and not theirs.owns(c)
+        assert soundcloud.token_of(c, theirs, OWNER) == old and not server.asked
+    finally:
+        c.close()
+    stored(original, vault, old, "refresh-0")
+    assert soundcloud.token_of(original, vault, OWNER) != old and len(server.asked) == 1  # the original renews
+    original.close()
+
+
 def test_connecting_with_the_refresh_token_renews_at_once(
     settings: Settings, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A pasted refresh token is tried at once and the new pair stored; a token alone drops the stored one. The
-    likes are the login's ('me', not 'someone')."""
+    likes are the login's ('me', not 'someone'). A login made in a copy of another Echolot's database makes it
+    this one's."""
     app = create_app(settings)
     client, server = login(app), LoginServer("refresh-0")
     monkeypatch.setattr(soundcloud.urllib.request, "urlopen", server)
+    c = db.connect(settings.db_path)
+    with c:
+        db.set_meta(c, INSTANCE, "another")  # (a copy)
+    c.close()
     r = client.post(
         "/accounts/soundcloud",
         data={"token": f"OAuth {jwt(hours(20))}", "refresh": " refresh-0 "},
@@ -195,7 +234,7 @@ def test_connecting_with_the_refresh_token_renews_at_once(
     try:
         likes = "SELECT key, url FROM sources WHERE user_id = 1 AND service = 'soundcloud' AND likes = 1"
         assert tuple(con.execute(likes).fetchone()) == ("soundcloud:me/likes", "https://soundcloud.com/me/likes")
-        assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1"
+        assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1" and vault.owns(con)
         assert "renews its login every day" in client.get("/playlists").text
         r = client.post(
             "/accounts/soundcloud", data={"token": jwt(hours(20)), "refresh": "used-up"}, follow_redirects=False

@@ -77,9 +77,10 @@ def _online(state: Any, con: sqlite3.Connection, uid: int) -> dict[str, Any]:
     """Ask Spotify, SoundCloud and YouTube Music now; cached for the line."""
     token, token_error = _stored(lambda: soundcloud.token_of(con, state.vault, uid))
     login, login_error = _stored(lambda: youtube.login_of(con, state.vault, uid))
+    renews = state.vault.has(con, soundcloud.refresh_name(uid)) and state.vault.owns(con)
     with ThreadPoolExecutor(3) as pool:
         sp = pool.submit(_spotify_status, state, uid)
-        sc = pool.submit(_soundcloud_status, token, token_error, state.vault.has(con, soundcloud.refresh_name(uid)))
+        sc = pool.submit(_soundcloud_status, token, token_error, renews)
         yt = pool.submit(_youtube_status, login, login_error)
         result = {"spotify": sp.result(), "soundcloud": sc.result(), "youtube": yt.result()}
     state.account_status[uid] = (time.monotonic(), result)
@@ -312,6 +313,7 @@ def soundcloud_token(
         vault.set(con, soundcloud.token_name(uid), token)
         if refresh:
             vault.set(con, soundcloud.refresh_name(uid), refresh)
+            vault.claim(con, again=True)  # (a login made here: this Echolot renews it, in a copied database too)
         else:  # a refresh token of an earlier login no longer fits
             vault.delete(con, soundcloud.refresh_name(uid))
     sql = "SELECT enabled FROM sources WHERE user_id = ? AND service = 'soundcloud' AND likes = 1"

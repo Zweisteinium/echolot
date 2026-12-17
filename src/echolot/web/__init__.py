@@ -84,8 +84,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             filing.Paths(settings.library_dir.parent).create()
         except OSError as e:  # a read-only test copy
             log.warning("folders not created: %s", e)
-    try:  # lists from before users had lists go to the oldest admin
-        if adopted := adopt(con):
+    try:
+        with con:
+            secrets.claim(con)
+        if not secrets.owns(con):
+            log.warning("vault: this database belongs to another Echolot (a copy): that one renews SoundCloud logins")
+        if adopted := adopt(con):  # lists from before users had lists go to the oldest admin
             log.info("adopted: %s", adopted)
         if account := soulseek.first_account(con, secrets, settings.daemon_dir):
             log.info("Soulseek: a new account for the daemon, %s", account)

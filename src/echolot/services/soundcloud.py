@@ -43,9 +43,11 @@ def refresh_name(user_id: int) -> str:
 
 def token_of(con: sqlite3.Connection, vault: "Vault", user_id: int) -> str | None:
     """The user's token, renewed first when it expires within RENEW_BEFORE (the new pair is stored at once:
-    the old refresh token is used up); else the stored one."""
+    the old refresh token is used up); else the stored one. A copy of another Echolot's database leaves the
+    renewal to that one (Vault.owns): both hold the same refresh token, and it works once."""
     token = vault.get(con, token_name(user_id))
-    if not (token and _due(token)) or time.time() < _failed.get(user_id, 0) + RETRY_AFTER:
+    waiting = time.time() < _failed.get(user_id, 0) + RETRY_AFTER
+    if not (token and _due(token)) or waiting or not vault.owns(con):
         return token
     with _renewing:
         token = vault.get(con, token_name(user_id)) or token  # (another thread may have renewed it)
