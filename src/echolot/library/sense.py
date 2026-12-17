@@ -78,9 +78,13 @@ def model(data_dir: Path) -> genres.Model | None:
     return _models[path][1]
 
 
+RULES = 2  # raise it when the deciding code (here, genres.py, tempo.py) answers differently: all is judged again
+
+
 def signature(opts: options.Genres, mdl: genres.Model | None) -> str:
     """What judges a song now: a song judged by something else is judged again."""
-    return f"{opts.mode}:{mdl.version if mdl and opts.mode == 'full' else ''}:{'bpm' if opts.bpm else ''}"
+    version = mdl.version if mdl and opts.mode == "full" else ""
+    return f"{opts.mode}:{version}:{'bpm' if opts.bpm else ''}:{RULES}"
 
 
 def labels(side: sqlite3.Connection) -> list[str]:

@@ -389,10 +389,16 @@ def test_the_full_mode_judges_a_song_once_all_it_asks_for_is_heard(settings: Set
         keep(side, FIRST, answer())  # (heard in the standard mode: no MAEST yet)
         assert sense.judge(con, side, options.Genres(mode="standard"), None) == 1
         assert sense.judge(con, side, full, mdl) == 0  # type: ignore[arg-type]
-        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == ("Trance", "standard::")
+        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == (
+            "Trance",
+            f"standard:::{sense.RULES}",
+        )
         sense.store(side, sense.Waiting(FIRST, True, False, fresh=False), answer(maest=True), (None, False))
         assert sense.judge(con, side, full, mdl) == 0  # type: ignore[arg-type]
-        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == ("Trance", "full:test:")
+        assert con.execute("SELECT genre, model FROM song_genres").fetchone()[:] == (
+            "Trance",
+            f"full:test::{sense.RULES}",
+        )
         keep(side, SECOND, answer())
         sense.fail(side, SECOND, "The worker stopped on this file.")  # (MAEST will not come: judged as it is)
         sense.judge(con, side, full, mdl)  # type: ignore[arg-type]
