@@ -115,11 +115,13 @@ def test_probable_rejects_other_song_or_version(artist: str, title: str, found: 
 
 
 def test_probable_needs_length_and_artist() -> None:
-    capo = RIGHT[0]
-    assert not probable(*capo, dur=210)  # 10 s off
-    assert not probable(*capo, dur=0)  # unknown
-    match, why = rules.identify("Other", capo[1], ["Somebody"], capo[2], "", (), 200, 200, 3)
+    raindrops = RIGHT[4]
+    assert not probable(*raindrops, dur=210)  # 10 s off
+    assert not probable(*raindrops, dur=0)  # unknown
+    match, why = rules.identify("Other", raindrops[1], ["Somebody"], raindrops[2], "", (), 200, 200, 3)
     assert match is None and why.startswith("artist ")
+    capo = RIGHT[0]  # its credits and "Official" are noise: the title itself, at any length
+    assert rules.identify(capo[0], capo[1], [capo[0]], capo[2], "", (), 208, 200, 3)[0] == "exact"
 
 
 def test_probable_from_file_name() -> None:
@@ -177,7 +179,7 @@ def test_mix_cut(title: str, cut: bool, release: str) -> None:
         ("Hells Bells", "AC/DC - Hells Bells (Official 4K Video)", 0, "exact"),  # noise only
         ("Tale Part 2", "Tale Pt. 2", 0, "exact"),
         ("Tale Part 2 (Club Mix)", "Tale Pt. 2 (Club Mix) [HAK003]", 0, "exact"),
-        ("Tale Part 2 - Remix", "Tale Pt. 2 (Official Remix)", 200, "probable"),  # part == pt in version words
+        ("Tale Part 2 - Remix", "Tale Pt. 2 (Official Remix)", 0, "exact"),  # part == pt, the remix "official"
         ("Song - Edit", "Song (Radio Edit)", 200, "probable"),  # the old 'loose' case
         ("Song - Edit", "Song (Radio Edit)", 210, None),  # ... needs the length
         ("Song", "Song (Hard Trance Mix)", 200, None),  # a named variant
@@ -387,3 +389,58 @@ def test_own_artist_credit_is_the_song_for_review() -> None:
     assert rules.identify("Bar", "Song - Foo Remix", ["Bar"], "Song - Bar Remix", "", [], 170, 170)[0] is None
     collab = "Song (High Tekk & DJ Foo Remix)"  # with another remixer: not the artist's own release
     assert rules.identify("High Tekk", "Song", ["High Tekk"], collab, collab, [], 170, 170, 6)[0] is None
+
+
+@pytest.mark.parametrize(
+    ("artist", "title", "tag", "file_name", "match"),
+    [  # real downloads Review saw: names written another way are the song, an album's other song is not
+        ("Demi Lovato", "Confident", "Cool for the Summer", "Demi Lovato - Confident - 02 - Cool for the Summer", None),
+        ("Santo & Johnny", "Sleepwalk", "", "Santo & Johnny - Sleepwalk - 16 - Sweet Lelani", None),
+        ("Jiyagi", "Broken Dreams", "", "Jiyagi - Broken Dreams - 01-01 Broken Dreams", "exact"),
+        ("MARGE", "Marge - Waves", "Stronger", "Marge - Stronger", None),  # the artist before the title
+        ("League of Legends", "Warsongs: Piercing Light (Mako Remix)", "Piercing Light (Mako remix)", "", "probable"),
+        ("Gustav:s", "Compulsive Madness", "Pleasant compulsive madness", "", "probable"),
+        ("GbR", "Lecker Bierchen", "", "GbR - #leckerbierchen (Offizielles Video)", "probable"),
+        ("Lewis Taylor", "Kicking In The Beat", "", "Lewis Taylor - Kickin’ In The Beat", "probable"),
+        ("MoshTekk", "Nächster Halt eskaliert", "", "MoshTekk - NÄCHSTER HALT ESKALATION", "probable"),
+        ("Actek", "Techno und Tekk", "", "Raket One - Techno & Tekk (Actek Remix)", "probable"),  # its own remix
+        ("Zedd", "Ignite - Worlds 2016", "", "Zedd- Ignite - Worlds 2016", "exact"),  # a dash for a colon
+        ("T78", "New World", "", 'ATK080 - T78, Akki (DE)  "New World" (Original Mix)(Autektone Records)', "exact"),
+        ("Stefan Stürmer", "Schickimicki", "Schickimicki : Schickimicki", "", "exact"),  # album : title
+        ("Venemy", "Need You Now (feat. Danica)", "", "Venemy - Need You Now (feat. Danica) [NCS Release]", "exact"),
+        ("Maxine", "Right Back", "", "Maxine - Right Back • TopPop", "exact"),  # a video channel after it
+        ("Somewhen", "Without You", "", "Somewhen - Without You~Me", None),  # no more than "Without You"
+        ("Mika Heggemann", "Club Crazy", "Music Never Lies", "Mika Heggemann - Music Never Lies", None),
+    ],
+)
+def test_names_written_another_way(artist: str, title: str, tag: str, file_name: str, match: str | None) -> None:
+    assert rules.identify(artist, title, [artist], tag, file_name, (), 200, 200, 3)[0] == match
+
+
+def test_another_version_is_named_by_its_tags_too() -> None:
+    """A remix the file name hides ("0202 - Ghosts 'n' Stuff Chuckie remix") is one by its tags: the reason says
+    so, never hopeless, and version_named tells which ("Chuckie remix", a Review badge)."""
+    tag, file_name = "Ghosts ’n’ Stuff (Chuckie remix)", "0202 - Ghosts ’n’ Stuff Chuckie remix"
+    match, why = rules.identify("deadmau5", "Ghosts n Stuff", ["deadmau5"], tag, file_name, (), 363, 363, 3)
+    assert match is None and rules.OTHER_VERSION in why
+    assert not rules.hopeless(why, True, "Ghosts n Stuff", ["deadmau5"], [])
+    assert rules.version_named("Ghosts n Stuff", "Ghosts ’n’ Stuff (Chuckie remix)") == "Chuckie remix"
+    assert rules.version_named("Skibidi", "Skibidi (romantic edition)") == "romantic edition"
+    assert rules.version_named("Bum Bum", "Bum Bum (Children Vers.)") == "Children Vers."
+    assert rules.version_named("Song", "Song (Original Mix)") == ""
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "alike"),
+    [
+        ("Quellkartoffel un Dupp-Dupp", "Quellkartoffel und Dupp Dupp", True),
+        ("Allez allez allez", "Allez Allez Allez Fußball Hit 2019", True),  # a year besides
+        ("Kiss", "Kiss Me", False),  # one word: never within another title
+        ("Song Part 1", "Song Part 2", False),
+        ("Lonely Night", "Lovely Night", False),
+        ("Sunrise Avenue", "Sunset Avenue", False),
+        ("Memory", "In Memory of the Singing Bridge", False),
+    ],
+)
+def test_alike_names(a: str, b: str, alike: bool) -> None:
+    assert rules.alike_names(a, b) is alike and rules.alike_names(b, a) is alike

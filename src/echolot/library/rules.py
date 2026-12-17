@@ -69,10 +69,11 @@ VERSION_WORDS = {
     # other recordings and treatments that keep a song's length: an a cappella ("A Cappella", "Acappella"),
     # the isolated vocals, a stripped or session or concert take, an outtake, a bass-boosted or slowed copy
     "cappella", "capella", "acappella", "accapella", "isolated", "stripped", "session", "sessions", "concert",
-    "outtake", "rehearsal", "boosted", "refix", "daycore", "chopped", "screwed", "drumless",
+    "outtake", "rehearsal", "boosted", "refix", "daycore", "chopped", "screwed", "drumless", "reworked",
 }  # fmt: skip
 # a bracket starting with one names a version, never a catalog number or id ("[Mashup 2019]", not "[HAK003]")
-_NO_VERSION = "(?!" + "|".join(sorted(VERSION_WORDS | {"edit", "mix", "version"})) + ")"
+_VERSIONISH = "|".join(sorted(VERSION_WORDS | {"edit", "mix", "version"}))
+_NO_VERSION = f"(?!{_VERSIONISH})"
 _MIX_CUT_RE = r"[\(\[]\s*mixed\s*[\)\]]|\s+-\s+mixed\s*$"
 _NOISE = [
     r"[\(\[\{]\s*(?:free\s*(?:dl|d/l|download)|freel\s*dl|free|out\s*now|premiere|official(?:\s+(?:4k|hd))?"
@@ -82,7 +83,15 @@ _NOISE = [
     # catalog numbers [HAK003]
     rf"\[\s*{_NO_VERSION}[a-z]{{2,8}}\s?-?\d{{2,5}}\s*\]",
     r"[\(\[]\s*(?:feat|ft|featuring|with)\.?\s[^\)\]]*[\)\]]",
-    r"\s+(?:feat|ft|featuring)\.?\s[^\-\(\[]*$",
+    r"\s+(?:feat|ft|featuring)\.?\s[^\-\(\[]*(?=[\(\[]|$)",
+    r"[\(\[]\s*prod(?:uced)?\.?\s[^\)\]]*[\)\]]",  # (prod. X), (Produced by X)
+    # a video's or label's decoration: [NCS Release], (Offizielles Video), [720p]; never one naming a version
+    rf"[\(\[](?![^\)\]]*\b(?:{_VERSIONISH})\b)[^\)\]]*\b(?:release|video|musikvideo|clip|\d{{3,4}}p)\b[^\)\]]*[\)\]]",
+    r"(?<=[\(\[])\s*official\s+(?=(?:remix|mix|edit|version)\b)",  # [Official Remix]: the remix
+    r"\s+[|\u2022]\s.*$",  # a video's series or channel after the title: "| JCC 2020", "\u2022 TopPop"
+    r"\s+(?:official\s+(?:music\s+)?|music\s+|offizielles\s+(?:musik)?)video\s*$",
+    r"\s+-\s+youtube\s*$|\s+out\s+now\s*$",
+    r"\s+[a-z]{2,5}\d{3,6}\s*$",  # a catalog number after the title: "Coming Back To Life MH1644"
     r"\s+-\s+original(?:\s+(?:mix|version))?\s*$",
     r"\s+-\s+free\s*(?:dl|download)\s*$",
     r"\s+\*?free\s+(?:dl|download)\*?\s*$",
@@ -222,8 +231,8 @@ def identify(
                   same version words, a named variant ("(Hard Trance Mix)") only if the request names it,
                   and the length within `tol`; also a name crediting the song's own artist where the
                   request names no version ("Title - HIGH TEKK REMIX" for High Tekk's "Title": only a
-                  listener can tell)
-      None        neither."""
+                  listener can tell); also a name written another way (alike_names: NAMED_ALIKE)
+      None        neither; the reason says when a name has the title but another version (a remix, live)."""
     want = artist_words(artist, aliases)
     texts = [t for t in [*tag_artists, file_name, *folders] if t]
 
@@ -240,30 +249,37 @@ def identify(
     }
     # the file name can name a version the tags leave out ("Infinity 2008 - Klaas Vocal Edit")
     if c := other_version(title, readings["file name"], known, want):
-        return None, f"file name '{c}' names another version than '{title}'"
+        return None, f"file name '{c}' {OTHER_VERSION} than '{title}'"
     own = _own(title, want)
     credited = any(without_own(x, own) != x for x in (tag_title, file_name) if x)  # "- HIGH TEKK REMIX"
     for source, names in readings.items():
         if tk and not credited and any(title_key(c) == tk and same_feat(c, title) for c in names):
             return "exact", source
+    names = readings["tags"] + readings["file name"]
+    if c := other_version(title, names, known, want, alike=True):  # by its tags too: "(Chuckie remix)"
+        return None, f"'{c}' {OTHER_VERSION} than '{title}'"
     if not (dur and length and abs(dur - float(length)) <= tol):
         return None, (
             f"title '{title}' is neither tag '{tag_title}' nor file name '{file_name}' "
             f"(a probable match needs the length within {tol:.0f} s: {dur or 0:.0f} s, "
             f"wanted {float(length or 0):.0f} s)"
         )
-    if c := probable(title, readings["tags"] + readings["file name"], known, want):
+    if c := probable(title, names, known, want):
         if credited:
             return "probable", f"probable: '{c}' credits the song's own artist, length within {tol:.0f} s"
         if extra := added(title, c, known):  # (Tiny Desk), (Vocals Only): maybe another take, a listener tells
             return "probable", f"probable: '{c}' has the core title, but adds '{extra[0]}'; length within {tol:.0f} s"
         return "probable", f"probable: '{c}' {CORE_TITLE}, length within {tol:.0f} s"
+    if c := probable(title, names, known, want, alike=True):  # "Kickin' In The Beat", "#leckerbierchen"
+        return "probable", f"probable: '{c}' {NAMED_ALIKE}, length within {tol:.0f} s"
     return None, (
         f"title '{title}': no reading of tag '{tag_title}' or file name '{file_name}' "
         "has the same core title and version"
     )
 
 
+UNLIKE_COPY = "unlike your copy"  # the audio check of a FLAC upgrade against the song's lossy copy (acquire)
+OTHER_VERSION = "names another version"  # identify's and prejudge's reason for a remix, live take, ... of the song
 # a probable match by the core title (identify): filed without review from a search (all but 2 of 25 were
 # confirmed as they were, those 2 renamed); a probable match crediting the song's own artist still waits
 CORE_TITLE = "has the core title, the same version words"
@@ -289,20 +305,28 @@ def shares_title(title: str, artists: Iterable[str], names: Iterable[str]) -> bo
 
 def hopeless(why: str, audio_differs: bool, title: str, artists: Iterable[str], names: Iterable[str]) -> bool:
     """A download whose names miss the title (identify's reason "title '...'") that is no near miss either:
-    its audio differs from the release's, or its names share no word of the title. Review discarded all 93
-    such downloads (to 2026-11-25), so they are neither kept nor shown."""
+    its audio differs from the release's (or, for a FLAC upgrade, from your copy's), or its names share no
+    word of the title. Review discarded all 93 such downloads (to 2026-11-25), so they are neither kept nor
+    shown."""
     return why.startswith("title '") and (audio_differs or not shares_title(title, artists, names))
 
 
 _DASHES = re.compile(r"\s+[–—~]\s+")  # other dashes between artist, title and suffix ("Song ~ 'Label'")
+# 'Artist - Album - 07 - Title', 'Album - 01-01 Title': the title is what follows the number, never the album
+_ALBUM_TRACK = re.compile(r"^(.+?) - (?:\d{1,2}-\d{1,3}\.?|\d{1,3}\.? -) (.+)$")
+_QUOTED = re.compile(r'["“]([^"”]{2,})["”]')
 
 
 def _readings(name: str, has_artist: Callable[[str], bool]) -> list[str]:
     """Readings of a tag title / file name as a plain title, for comparing with the requested one:
     - with and without a leading track number ("07 ", "1-04 ", "CD-01 - ")
-    - without (repeated) artist prefixes "Artist - ", 'Album - 07 - Title', reversed 'Title - Artist'
+    - without (repeated) artist prefixes "Artist - ", reversed 'Title - Artist', another artist's name before
+      a title crediting the song's own ("Raket One - Techno & Tekk (Actek Remix)" for Actek)
+    - the title after an album and track number ('Album - 07 - Title', 'Album - 01-01 Title'; the album is
+      never read as the title), after 'Album : ', and a quoted title ('T78, Akki "New World" (Original Mix)')
     - 'Artist_Album_13_Title'
-    - " – ", " — " and " ~ " read as " - " ("Artist – Title ~ 'Label'": video titles)
+    - " – ", " — " and " ~ " read as " - " ("Artist – Title ~ 'Label'": video titles), as is a dash glued to
+      the word before it ("Zedd- Ignite": a colon a file name could not hold)
     - scene names without ' - ': "02-solo_viking-war_harangue-grp" -> "war harangue"; every dash is
       tried as the end of the artist ("a-ha-take_on_me"), and a trailing group tag or id is dropped
       only in real scene names (lower case, no spaces) or when it is a number."""
@@ -316,20 +340,26 @@ def _readings(name: str, has_artist: Callable[[str], bool]) -> list[str]:
         add(m.group(1).replace("_", " "))
     scene = bool(re.fullmatch(r"[a-z0-9_\-().&'!]+", name))
     name = name.replace("_-_", " - ").replace("_", " ") if name.count("_") > 2 else name
-    name = _DASHES.sub(" - ", name)
+    name = re.sub(r"(?<=\w)- (?=\w)", " - ", _DASHES.sub(" - ", name))
+    for quoted in _QUOTED.findall(re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", name)):  # (not 'From "Film"')
+        add(quoted.strip())
     for rest in (name, _strip_track_no(name)):
         add(rest)
         while " - " in rest:
             head, tail = rest.split(" - ", 1)
             if not has_artist(head):
+                if has_artist(tail) and set(_vwords(tail)) & OWN_WORDS:
+                    add(tail)
                 break
             rest = tail
             add(rest)
             add(_strip_track_no(rest))
             if scene:
                 add(re.sub(r"(?<=\S)-[^\s-]+$", "", rest))  # group tag: "in flames-zzzz"
-        if m := re.match(r"^.+? - \d{1,3} - (.+)$", rest):
-            add(m.group(1))
+        if m := _ALBUM_TRACK.match(rest):
+            add(m.group(2))
+        if " : " in rest:
+            add(rest.split(" : ", 1)[1])
         if " - " in rest:
             head, tail = rest.rsplit(" - ", 1)
             if has_artist(tail):
@@ -342,7 +372,7 @@ def _readings(name: str, has_artist: Callable[[str], bool]) -> list[str]:
             add(" - ".join(tail))
             if len(tail) > 1 and (scene or tail[-1].isdigit()):
                 add(" - ".join(tail[:-1]))
-    return out
+    return [x for x in out if not _ALBUM_TRACK.match(x)]
 
 
 # Words that name no other recording (an edit or extended mix differs in length, which is checked)
@@ -352,9 +382,9 @@ PLAIN_WORDS = {
     "full", "unmixed", "mixed", "official", "video", "audio", "music", "lyric", "lyrics",
     "visualizer", "visualiser", "4k", "hd", "hq", "upgrade", "prod", "feat", "ft", "featuring",
     "with", "x", "and", "vs", "by", "von", "und", "a", "the", "at", "in", "on", "of", "from",
-    "for", "to", "de", "der", "die", "das",
+    "for", "to", "de", "der", "die", "das", "deluxe", "anniversary", "expanded", "bonus",
 }  # fmt: skip
-_MARKERS = VERSION_WORDS | {"mix", "edit", "version"}  # a segment with one of these names a variant
+_MARKERS = VERSION_WORDS | {"mix", "edit", "version", "vers", "edition"}  # a segment with one names a variant
 # a segment crediting only the song's own artist with one of these ("- HIGH TEKK REMIX" by High Tekk) is the
 # song as released, the list leaving the word out (own_credit)
 OWN_WORDS = {"remix", "remixed", "rmx", "bootleg", "rework", "flip", "remake"}
@@ -417,10 +447,20 @@ def _own(title: str, own: Iterable[str]) -> list[str]:
     return [] if set(_vwords(title)) & VERSION_WORDS else list(own)
 
 
-def other_version(title: str, names: list[str], artist_words_: set[str], own: Iterable[str] = ()) -> str | None:
-    """The first of `names` with the requested core title that names another version: a version word or a
-    named variant the request lacks (a credit of the song's own artist, `own`, is none); None if none does."""
-    head, _ = segments(title)
+def _head(title: str, own: Iterable[str]) -> tuple[str, list[str]]:
+    """segments() of a requested title, a leading segment that is the song's artist left out ("Marge - Waves"
+    by MARGE: "Waves", not "Marge")."""
+    head, tail = segments(title)
+    return (tail[0], tail[1:]) if tail and words(head).strip() in set(own) else (head, tail)
+
+
+def other_version(
+    title: str, names: list[str], artist_words_: set[str], own: Iterable[str] = (), alike: bool = False
+) -> str | None:
+    """The first of `names` with the requested core title (`alike`: one named alike) that names another
+    version: a version word or a named variant the request lacks (a credit of the song's own artist, `own`,
+    is none); None if none does."""
+    head, _ = _head(title, own)
     core, want_all = title_key(head), set(_vwords(title))
     own = _own(title, own)
     for name in names:
@@ -428,7 +468,7 @@ def other_version(title: str, names: list[str], artist_words_: set[str], own: It
         c_head, c_tail = segments(c)
         if (
             core
-            and title_key(c_head) == core
+            and (title_key(c_head) == core or (alike and alike_names(c_head, head)))
             and (
                 (set(_vwords(c)) & VERSION_WORDS) - want_all - artist_words_
                 or _named(c_tail, want_all | artist_words_)
@@ -456,10 +496,13 @@ def added(title: str, name: str, known: set[str]) -> list[str]:
     return out
 
 
-def probable(title: str, names: list[str], artist_words_: set[str], own: Iterable[str] = ()) -> str | None:
+def probable(
+    title: str, names: list[str], artist_words_: set[str], own: Iterable[str] = (), alike: bool = False
+) -> str | None:
     """The first of `names` (readings of the download) that is probably the requested title (a credit of
-    the song's own artist, `own`, left out)."""
-    head, tail = segments(title)
+    the song's own artist, `own`, left out): its core title (`alike`: one named alike, alike_names), the same
+    version words, a variant only if the request names it."""
+    head, tail = _head(title, own)
     core, want_all = title_key(head), set(_vwords(title))
     if not core:
         return None
@@ -470,7 +513,7 @@ def probable(title: str, names: list[str], artist_words_: set[str], own: Iterabl
         c_head, c_tail = segments(c)
         have_all = set(_vwords(c))
         if (
-            title_key(c_head) == core
+            (title_key(c_head) == core or (alike and alike_names(c_head, head)))
             and have_all & VERSION_WORDS == want_all & VERSION_WORDS
             and need <= have_all
             and not _named(c_tail, want_all | artist_words_)
@@ -478,6 +521,54 @@ def probable(title: str, names: list[str], artist_words_: set[str], own: Iterabl
         ):
             return name
     return None
+
+
+# a probable match by names written another way (alike_names): filed for review, never as exact
+NAMED_ALIKE = "is named alike"
+_AND = {"and", "und", "n", "un", "et"}  # "Rock & Roll", "Rock 'n' Roll", "Rock und Roll", the dialect "un"
+
+
+def _same_word(a: str, b: str) -> bool:
+    """One word in two forms: the same, one the other with up to 3 letters more ("Dream" "Dreams", "Kickin'"
+    "Kicking"), or long words agreeing in their first 5 letters ("eskaliert" "Eskalation"). Numbers and short
+    words only as they are ("Love" is not "Lover", "Part 1" not "Part 2")."""
+    if a == b:
+        return True
+    if a.isdigit() or b.isdigit() or min(len(a), len(b)) < 5:
+        return False
+    short = min(len(a), len(b))
+    common = next((i for i, (p, q) in enumerate(zip(a, b, strict=False)) if p != q), short)
+    return (common == short and abs(len(a) - len(b)) <= 3) or (common >= 5 and short >= 7)
+
+
+def alike_names(a: str, b: str) -> bool:
+    """Two core titles naming one song, written another way: the same words run together or not ("Lecker
+    Bierchen", "#leckerbierchen"), "and" in any form, at most one word in another form (_same_word), or the
+    shorter title's 2 words or more (besides filler: not "Without You" in "Without You~Me") a run of the
+    longer one's, with at most as many more around it ("Warsongs: Piercing Light", "Piercing Light"; "Pleasant
+    Compulsive Madness"). Numbers must agree, a year besides."""
+    x, y = ([w for w in title_key(t).split() if w not in _AND] for t in (a, b))
+    if not x or not y or "".join(x) == "".join(y):
+        return bool(x and y)
+    short, long_ = sorted((x, y), key=len)
+    kept = [w for w in short if w not in _FILLER]  # (a run within a longer title: 2 words that say something)
+    if len(short) < 2 or len(long_) - len(short) > len(short) or (len(long_) > len(short) and len(kept) < 2):
+        return False
+    for i in range(len(long_) - len(short) + 1):
+        pairs = list(zip(short, long_[i : i + len(short)], strict=True))
+        if all(_same_word(p, q) for p, q in pairs) and sum(p != q for p, q in pairs) <= 1:
+            rest = long_[:i] + long_[i + len(short) :]
+            return not any(w.isdigit() and not re.fullmatch(r"(?:19|20)\d\d", w) for w in rest)
+    return False
+
+
+def version_named(title: str, name: str, known: Iterable[str] = ()) -> str:
+    """The parts of a download's name that make it another version of the requested title: the segments with a
+    version word or a named variant the title lacks ("Ghosts 'n' Stuff (Chuckie remix)": "Chuckie remix");
+    '' when none does."""
+    want, known = set(_vwords(title)), set(known)
+    found = [x for x in segments(name)[1] if (set(_vwords(x)) & VERSION_WORDS) - want or _named([x], want | known)]
+    return ", ".join(found)
 
 
 # ---------------------------------------------------------------- search results before download
@@ -522,7 +613,7 @@ def prejudge(
     known = set(" ".join(want).split())
     names = _readings(name, has_artist)
     if c := other_version(title, names, known, want):
-        return REJECT, 9, f"'{c}' names another version"
+        return REJECT, 9, f"'{c}' {OTHER_VERSION}"
     versions = set(_vwords(title)) & VERSION_WORDS  # a remix, live, Pt. 2 ... is asked for
     core = title_key(segments(title)[0])
     cores = [c for c in names if title_key(segments(c)[0]) == core]
