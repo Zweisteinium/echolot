@@ -48,6 +48,15 @@
       <label for="stall_minutes">Stuck downloads<span class="hint">How long without progress before the next file is tried.</span></label>
       <div class="control"><input id="stall_minutes" type="number" name="stall_minutes" value="{{ soulseek.stall_minutes }}" min="2" max="120" class="short"> <span class="muted small">min</span></div>
     </div>
+    <div class="field">
+      <div class="label" id="versions-label">Other versions<span class="hint">A remix, live or instrumental take of a song. Worth a look puts one in Review, also for a song still missing.</span></div>
+      <div class="control">
+        <span class="seg" role="radiogroup" aria-labelledby="versions-label">
+          <label><input type="radio" name="versions" value="review" {% if review.versions == 'review' %}checked{% endif %}> Worth a look</label>
+          <label><input type="radio" name="versions" value="reject" {% if review.versions == 'reject' %}checked{% endif %}> Reject</label>
+        </span>
+      </div>
+    </div>
   </div>
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>

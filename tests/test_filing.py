@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 
 from echolot import db
-from echolot.library import audio, catalog, filing, review, tagging
+from echolot.library import audio, catalog, filing, review, rules, tagging
 from echolot.library.filing import Paths, Want
 from echolot.library.identity import Evidence
 from echolot.settings import vault
 
 CAPO = Want("CAPO", "Run Run Run (feat. Yung Kafa & Kücük Efendi) - Remix", 200, "spotify:capo")
-CAPO_FILE = "CAPO - RUN RUN RUN feat. YUNG KAFA & KÜCÜK EFENDI (prod. von Jurijgold & Falconi) [Official Remix]"
+CAPO_FILE = "CAPO - RUN RUN RUN feat. YUNG KAFA & KÜCÜK EFENDI (prod. von Jurijgold & Falconi) [Extended Remix]"
 
 
 class FakeRun:
@@ -385,8 +385,12 @@ def test_a_hopeless_download_is_deleted(env) -> None:
     src = download(paths, "3.wav", 250)
     search_hit(con, paths, src, want, "Mika Heggemann - Crazy Club Night", "soulseek")
     assert filing.in_review(paths, "Mika Heggemann", "Club Crazy")
-    want = Want("GbR", "Lecker Bierchen", 147, "spotify:gbr")  # the words run together
-    search_hit(con, paths, download(paths, "4.wav", 147), want, "GbR - #leckerbierchen (Offizielles Video)")
+    want = Want("GbR", "Lecker Bierchen", 147, "spotify:gbr")  # the words run together: named alike
+    found = search_hit(con, paths, download(paths, "4.wav", 147), want, "GbR - #leckerbierchen (Offizielles Video)")
+    assert found[0] == "new" and events(con)[-1]["matched"] == "probable"  # for you to confirm
+    assert rules.NAMED_ALIKE in events(con)[-1]["reason"]
+    want = Want("GbR", "Lecker Bierchen", 147, "spotify:gbr2")  # another length: a look, not filed
+    search_hit(con, paths, download(paths, "5.wav", 140), want, "GbR - #leckerbierchen (Offizielles Video)")
     assert filing.in_review(paths, "GbR", "Lecker Bierchen")
 
 
@@ -738,23 +742,22 @@ def test_a_kept_flac_with_your_copys_audio_is_filed_as_the_upgrade(env, monkeypa
 def test_review_puts_the_likely_songs_first() -> None:
     """Songs whose likeliest download is very probably theirs come first, the rest after, each newest first."""
 
-    def item(n: int, reason: str, compared: str | None = None) -> review.Item:
-        e = {
-            "id": n,
-            "song": f"spotify:{n}",
-            "reason": reason,
-            "compared": compared,
-            "audio": "",
-            "action": "wrong-song",
-        }
-        e |= {"seconds": 200, "ext": "flac", "fake": 0, "kbps": 900, "found": "x", "file_name": "", "artist": "A"}
-        return review.Item(e | {"title": "T", "song_artists": "[]"}, "kept", Path("/x"), 200, None)
+    def item(n: int, reason: str, found: str, compared: str | None = None) -> review.Item:
+        e = {"id": n, "song": f"spotify:{n}", "reason": reason, "compared": compared, "audio": "", "matched": None}
+        e |= {"seconds": 200, "ext": "flac", "fake": 0, "kbps": 900, "found": found, "file_name": "", "artist": "A"}
+        e |= {"action": "wrong-song", "source": "soulseek", "peer_path": ""}
+        return review.Item(e | {"title": "Tale", "song_artists": "[]"}, "kept", Path("/x"), 200, None)
 
-    names = item(1, "title 'X': no reading has the core title")
-    likely = item(2, "probable: 'Y (Bootleg)' has the core title")
-    same = item(3, "title 'Z': no reading has the core title", "same audio")
+    names = item(1, "title 'Tale': no reading has the core title", "Tall Tale")
+    likely = item(2, "probable: 'Tale (Extended Mix)' has the core title", "Tale (Extended Mix)")
+    same = item(3, "title 'Tale': no reading has the core title", "Other", "same audio")
     order = [g.lead.event["id"] for g in review.groups([names, likely, same])]
     assert order == [2, 3, 1] and names.verdict[0] == "Names differ" and same.verdict[0] == "Same audio as your copy"
+    master = item(4, "title 'Tale': no reading has the core title", "Other", "same recording, another master")
+    remix = item(5, "file name 'Tale (Club Remix)' names another version than 'Tale'", "Tale (Club Remix)")
+    assert master.verdict[:2] == ("Same recording", "ok")
+    assert remix.verdict[:3] == ("Another version", "warn", "Club Remix")
+    assert [g.lead.event["id"] for g in review.groups([remix, names, master])] == [4, 5, 1]
 
 
 def test_hires_is_made_44_or_48_khz_unless_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

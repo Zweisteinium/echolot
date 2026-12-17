@@ -32,7 +32,8 @@ def _settings_page(
     best = {n: schedule.BY_NAME[n].default for n in schedule.TASK_OF}
     soulseek, files = options.get(con, options.Soulseek).model_dump(), options.get(con, options.Files).model_dump()
     soulseek |= {k: typed[k] for k in soulseek if k in typed}
-    downloads = options.get(con, options.Exports).model_dump()
+    downloads, review = options.get(con, options.Exports).model_dump(), options.get(con, options.Review).model_dump()
+    review["versions"] = typed.get("versions", review["versions"])
     if typed:
         files |= {"gate_email": typed.get("gate_email", ""), "keep_hires": typed.get("keep_hires") == "1"}
         files["covers_as_listed"] = typed.get("covers_as_listed") == "1"
@@ -54,6 +55,7 @@ def _settings_page(
         soulseek=soulseek,
         files=files,
         downloads=downloads,
+        review=review,
         metrics=options.get(con, options.Metrics),
         auth_options=options.get(con, options.Auth),
         navidrome=options.get(con, options.Navidrome),
@@ -117,6 +119,8 @@ async def settings_save(request: Request, con: DB) -> Response:
         sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form.get("tags", was.tags))}
         files = options.validate(options.Files, checked | sent)
         switched = files.covers_as_listed != was.covers_as_listed
+        versions = str(form.get("versions", options.get(con, options.Review).versions))
+        review = options.validate(options.Review, {"versions": versions})
         downloads = options.get(con, options.Exports)
         if "export_cpu" in form:  # (the Downloads card)
             sent = {k: form[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in form}
@@ -126,6 +130,7 @@ async def settings_save(request: Request, con: DB) -> Response:
             options.put(con, soulseek)
             options.put(con, files)
             options.put(con, downloads)
+            options.put(con, review)
     except (ConfigError, options.OptionsError) as err:  # (the page asks the services: not on the event loop)
         return await run_in_threadpool(_settings_page, request, con, typed, str(err), bad)
     if switched:  # the files whose cover comes from another release now (jobs/covers.resync)

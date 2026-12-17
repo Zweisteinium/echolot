@@ -78,7 +78,7 @@ def kind(why: str) -> str:
     ):
         if why.startswith(start):
             return name
-    return "another version" if why.endswith("names another version") else why
+    return "another version" if why.endswith(rules.OTHER_VERSION) else why
 
 
 def level(tries: int) -> tuple[bool, dict[str, bool]]:
@@ -128,6 +128,8 @@ class Fetcher:
         try:
             self.opts = options.get(con, options.Soulseek)
             self.keep_hires = options.get(con, options.Files).keep_hires
+            # a missing song whose results are all other versions gets one for Review (a remix beats nothing)
+            self.versions = purpose == "search" and options.get(con, options.Review).versions == "review"
             if self.opts.backend == "slskd":  # downloads go to <slskd's downloads>/echolot/<name>
                 self.daemon: soulseek.Daemon | slskd.Slskd = slskd.connect(con, run.vault, self.opts)
                 self.local_inbox, self.daemon_inbox = Path(self.opts.slskd_downloads) / "echolot", "echolot"
@@ -175,6 +177,7 @@ class Fetcher:
                 collections.Counter(),
                 (wanted, opts.get("strict_artist", True), blocked, loosen),
             )
+            versions = []  # other versions of the song by their names (a remix, live), the daemon's order
             for c in found:
                 if filing.was_rejected(before, c.name, c.length, c.size):
                     rejected["rejected before"] += 1
@@ -182,8 +185,10 @@ class Fetcher:
                 verdict, rank, why = rules.prejudge(want.artist, want.title, c.path, c.length, *terms, want.aliases)
                 if verdict != rules.REJECT:
                     judged.append((rank, c.rank, c))
-                else:
-                    rejected[kind(why)] += 1
+                    continue
+                rejected[kind(why)] += 1
+                if kind(why) in ("another version", "lacks the version"):
+                    versions.append((c.rank, c))
             depth = stage(tries) if self.purpose == "search" else 0
             report = {
                 "stage": depth,
@@ -192,7 +197,7 @@ class Fetcher:
                 "rejected": dict(rejected),
                 "tried": [],
             }
-            if not judged:
+            if not judged and not (versions and self.versions):
                 return Outcome("not found", f"{len(found)} results, none fits" if found else "no results", report)
             tried, seen = [], set()  # seen: sizes of files their content ruled out (an identical copy is too)
             for _, _, c in sorted(judged, key=lambda j: j[:2])[:MAX_RESULTS]:
@@ -207,9 +212,23 @@ class Fetcher:
                     seen.add(c.size)
                 tried.append(f"{c.name}: {outcome.detail or outcome.action}")
                 report["tried"].append([c.name, outcome.action, outcome.detail])
+            if versions and self.versions and not self.run.stop.is_set() and (other := self.version(want, versions)):
+                outcome = self.attempt(job, other, want, tries, settings)
+                report["version"] = [other.name, outcome.action, outcome.detail]  # 'wrong-song': kept for Review
+                tried.append(f"{other.name}: {outcome.detail or outcome.action}")
             return Outcome("not found", f"{len(found)} results; tried " + "; ".join(tried), report)
         finally:
             self.done(job)
+
+    def version(self, want: Want, versions: list) -> soulseek.Candidate | None:
+        """The other version of a missing song to download for Review, the daemon's best: none while something
+        of the song waits there (one at a time; one told No match is blocked, prejudge)."""
+        con = self.run.connect()
+        try:
+            waits = review.waiting(con, self.run.paths.music, want.key)
+        finally:
+            con.close()
+        return None if waits else min(versions, key=lambda v: v[0])[1]
 
     def done(self, search_job: str) -> None:
         """The song's search is over: slskd deletes it (Sockseek forgets its jobs by itself)."""
@@ -586,7 +605,7 @@ def _unlike_copy(
     if not row or not row[0]:
         return ""
     share = identity.alike(prepared.path, run.paths.tracks / row[0])
-    return f"unlike your copy ({share:.2f})" if 0 < share < recordings.ALIKE else ""
+    return f"{rules.UNLIKE_COPY} ({share:.2f})" if 0 < share < recordings.ALIKE else ""
 
 
 def _want(row: sqlite3.Row) -> Want:

@@ -27,6 +27,7 @@ from pathlib import Path
 from echolot.library import audio, catalog, identity, originals, rules, tagging
 from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
+from echolot.settings import options
 
 LOCK = threading.RLock()
 KEEP_DAYS = 30
@@ -451,7 +452,8 @@ def file_into(
             match, why = "probable", f"the file's tags name another song: '{tag_title}'"
         if match == "probable" and heard.verdict == "same":
             match = "exact"  # the audio confirms it
-        if match is None and heard.verdict == "same":  # the release's audio under other names: reviews took all 14
+        if match is None and heard.verdict == "same" and rules.OTHER_VERSION not in why:  # reviews took all 14
+            # the release's audio under other names, not under a remix's: its 30 s can be in the remix too
             match, why = "exact", f"the {heard.detail}, other names: {why}"
         if trusted and match is None and named(want, [*tag_artists, tag_title, file_name, *folders]):
             match, why = "probable", f"the artist's own file, other names: {why}"
@@ -471,8 +473,10 @@ def file_into(
         near = not (dur and length) or 2 / 3 <= dur / length <= 1.5  # else another song: nothing to review
         if not ok:
             names = [tag_title, file_name, *folders]
-            hopeless = rules.hopeless(why, heard.verdict == "other", want.title, [want.artist, *want.artists], names)
-            lost = (why.startswith("artist ") or not near or hopeless) and not trusted
+            unlike = heard.verdict == "other" or rules.UNLIKE_COPY in heard.detail  # (acquire._unlike_copy)
+            hopeless = rules.hopeless(why, unlike, want.title, [want.artist, *want.artists], names)
+            version = rules.OTHER_VERSION in why and options.get(con, options.Review).versions == "reject"
+            lost = (why.startswith("artist ") or not near or hopeless or version) and not trusted
             facts = _facts(src, dur) if lost else {}
             kept = drop(src) if lost else keep(paths, src, want.artist, want.title, source)
             event(con, paths, "wrong-song", kept, reason=why, **facts, **info)

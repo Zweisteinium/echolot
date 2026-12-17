@@ -15,7 +15,7 @@ from echolot.config import Settings
 from echolot.jobs import acquire
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
-from echolot.library import audio, catalog, filing, identity, review, tagging
+from echolot.library import audio, catalog, filing, identity, review, rules, tagging
 from echolot.library.filing import Want
 from echolot.services import slskd, soulseek
 from echolot.settings import options, vault
@@ -144,6 +144,34 @@ def test_found_after_skipping_wrong_and_stuck_results(run: Run, monkeypatch: pyt
     artist, title, length, settings = FakeDaemon.searches[-1]
     assert (artist, title, length) == ("Artist C", "Gone Song", 180)
     assert settings["search"]["desperateSearch"] and not settings["search"]["necessaryCond"]["strictArtist"]
+
+
+def test_a_missing_songs_other_version_waits_in_review(run: Run) -> None:
+    """When all results are other versions (a remix), a missing song gets the first for Review, only while
+    nothing of it waits there; with other versions rejected (Settings), none."""
+    FakeDaemon.files["Gone Song"] = [
+        ("u1", "Music\\Artist C\\Gone Song (Club Remix).flac", 180, "ok"),
+        ("u2", "Music\\Artist C\\Gone Song (Live).flac", 180, "ok"),
+    ]
+    rows = [r for r in missing(run) if r["key"] == "spotify:s3"]
+    acquire._search(run, rows, "search")
+    assert FakeDaemon.downloads == ["Music\\Artist C\\Gone Song (Club Remix).flac"]
+    con = run.connect()
+    kept = con.execute("SELECT action, reason FROM events WHERE song = 'spotify:s3' ORDER BY id DESC").fetchone()
+    item = review.items(con, run.paths.music)["kept"][0]
+    assert kept[0] == "wrong-song" and rules.OTHER_VERSION in kept[1]
+    assert item.verdict[:3] == ("Another version", "warn", "Club Remix")
+    con.close()
+    acquire._search(run, rows, "search")  # the remix waits: no other version comes
+    assert len(FakeDaemon.downloads) == 1
+    con = run.connect()
+    with con:
+        options.update(con, options.Review, versions="reject")
+    assert review.items(con, run.paths.music)["kept"] == []  # rejected now: not shown either
+    con.close()
+    FakeDaemon.downloads.clear()
+    acquire._search(run, rows, "search")
+    assert FakeDaemon.downloads == []
 
 
 def test_a_download_too_slow_to_end_in_time_is_given_up(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

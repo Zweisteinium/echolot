@@ -129,6 +129,13 @@ class Exports(Section):
     links: bool = Field(True, description="a download may get a link that works without login, for a time")
 
 
+class Review(Section):
+    SECTION = "review"
+    versions: Literal["review", "reject"] = Field(
+        "review", description="another version of a song (a remix, live, instrumental): kept for Review, or rejected"
+    )
+
+
 SECTIONS: list[type[Section]] = [
     SourceOptions,
     Metrics,
@@ -141,6 +148,7 @@ SECTIONS: list[type[Section]] = [
     Soulseek,
     Discogs,
     Exports,
+    Review,
 ]
 BY_NAME = {s.SECTION: s for s in SECTIONS}
 
