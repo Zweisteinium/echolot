@@ -478,6 +478,7 @@
       all('[data-player="mute"]').forEach((b) => b.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"));
       all('[data-player="shuffle"]').forEach((b) => b.setAttribute("aria-pressed", String(s.shuffle)));
       all('[data-player="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(s.repeat)));
+      all('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });  // (nothing after it)
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
       if (!s.paused && wasPaused) others.forEach((a) => a.pause());

@@ -88,6 +88,7 @@
 /* ------------------------------------------------------------------ base */
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
+[hidden]:not(.quality-split) { display: none !important; }  /* hidden hides, whatever display an element has (the ring's views keep their place) */
 
 body {
   margin: 0;
@@ -316,7 +317,6 @@ a.pill:hover { filter: brightness(1.12); }
 /* jobs: a card per task on the page background; its steps in auto-fit columns that wrap */
 .jobs-page { min-width: 0; }
 .job-list { display: grid; gap: var(--gap); }
-.job-list[hidden] { display: none; }
 .job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; min-width: 0; padding: var(--pad);
   border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); }
 .job.run { border-color: transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box,
@@ -389,7 +389,6 @@ a.pill:hover { filter: brightness(1.12); }
 .job-about, .job > .task-log { grid-column: 1 / -1; }
 .job-about { padding: 0.7rem 0.85rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 6%, var(--track));
   font-size: var(--fs-sm); line-height: 1.5; }
-.job-about[hidden] { display: none; }
 .job-about > p { margin: 0 0 0.6rem; color: var(--text); }
 .job-steps { display: block; margin: 0; }
 .job-steps dt { color: var(--text); font-weight: 600; margin-top: 0.5rem; }
@@ -403,7 +402,6 @@ a.pill:hover { filter: brightness(1.12); }
 .task-log li { display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; }
 .task-log time { color: var(--muted); }
 .task-log span { overflow-wrap: anywhere; min-width: 0; }
-.task-log[hidden] { display: none; }
 .link-button { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .link-button:hover { text-decoration: underline; }
 .job-group { margin: 0.75rem 0 -0.6rem; font-size: var(--fs-lg); font-weight: 600; }
@@ -529,6 +527,10 @@ button:focus-visible, a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* a button that switches shows what a click does: its marks by the state on it or around it (.playing from
+   player.js and Review's players, .muted-now, .full). No box of their own, so an icon sits in the button's middle */
+:is(.when-paused, .when-loud, .when-window), .playing .when-playing, .muted-now .when-muted, .full .when-full { display: contents; }
+.when-playing, .when-muted, .when-full, .playing .when-paused, .muted-now .when-loud, .full .when-window { display: none; }
 input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted); max-width: 100%; }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 500; color: var(--text); background: var(--track);
   height: var(--h-sm); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 0.75rem; margin-right: 0.6rem;
@@ -904,7 +906,6 @@ ol.steps form { margin-top: 0.5rem; }
   margin: 0; padding: 0.5rem 0; border-bottom: 1px solid transparent; }
 .pl-tools.stuck { background: var(--bg); border-bottom-color: var(--border);
   box-shadow: -0.75rem 0 var(--bg), 0.75rem 0 var(--bg); }  /* covers the focus rings of the cards under it, both sides */
-.pl-tools [hidden] { display: none; }
 .omni { flex: 1 1 22rem; display: flex; align-items: center; gap: 0.5rem; min-width: 0; height: var(--h); padding: 0 3px 0 0.75rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); transition: border-color 0.15s, box-shadow 0.15s; }
 .omni:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -931,7 +932,6 @@ ol.steps form { margin-top: 0.5rem; }
 .pl-head .kind-filter { height: var(--h-sm); }
 .pl-head .kind-filter label { padding: 0 0.65rem; font-size: var(--fs-sm); }
 .pl-head > button { height: var(--h-sm); padding: 0 0.7rem; font-size: var(--fs-sm); }
-.pl-head .pill[hidden], .pl-empty[hidden], .pl[hidden] { display: none; }
 .pl-empty { color: var(--muted); font-size: var(--fs-sm); }
 .pl-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
 .pl-connect p { flex: 1 1 18rem; margin: 0; color: var(--muted); }
@@ -979,7 +979,6 @@ ol.steps form { margin-top: 0.5rem; }
 /* Artists: the field above the followed ones, what it finds between them */
 .artist-tools { display: flex; }
 .artist-found:empty { display: none; }  /* (no gap of main's for it) */
-.artist-cards .pl-grid[hidden] { display: none; }
 .artist-found > p, .artist-found .discover-artists { margin: 0; }
 .pl-sub { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0.6rem 0 0; font-size: var(--fs-md); }
 .pl-aside { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -1101,7 +1100,6 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 
 /* the batch's progress bar */
 .dialog-actions .upload-progress { flex: 1; min-width: 12rem; margin-right: auto; align-self: center; display: grid; gap: 0.35rem; }
-.upload-progress[hidden] { display: none; }
 .upload-progress .bar { position: relative; height: 10px; border-radius: 999px; overflow: hidden;
   background: color-mix(in srgb, var(--accent) 12%, var(--track)); }
 .upload-progress .bar > span { position: relative; display: block; height: 100%; width: 0; border-radius: inherit; overflow: hidden;
@@ -1163,7 +1161,6 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .unreleased-batch .batch-field > label { font-size: var(--fs-sm); color: var(--muted); }
 .unreleased-batch .pick { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .unreleased-batch input[type="text"] { width: 13rem; max-width: 100%; }
-.unreleased-batch [hidden] { display: none; }
 .unreleased-names input { display: block; width: 100%; margin-bottom: 0.3rem; padding: 0.28rem 0.5rem; font-size: var(--fs-sm); }
 .unreleased-names input:invalid:not(:placeholder-shown), .unreleased-names input:placeholder-shown:required {
   border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
@@ -1205,10 +1202,7 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .download.settled .download-body, .download.settled .play { opacity: 0.55; }
 .play { justify-self: center; align-self: center; width: 2rem; height: 2rem; padding: 0; border-radius: 50%;
   display: grid; place-items: center; color: var(--text); }
-.play > span { display: flex; }  /* no line box: an inline icon would sit on the baseline */
 .play .icon { display: block; }
-.play .when-playing, .download.playing .play .when-paused { display: none; }
-.download.playing .play .when-playing { display: flex; }
 .download.playing .play { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .download-body { display: grid; gap: 0.2rem; min-width: 0; }
 .download-name { font-weight: 500; overflow-wrap: anywhere; }
@@ -1248,7 +1242,6 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .play-time { font-variant-numeric: tabular-nums; color: var(--text); }
 .close-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.2rem;
   font-size: var(--fs-sm); }
-.close-line[hidden] { display: none; }
 .close-line input { flex: 1; min-width: min(100%, 16rem); }
 .review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem; }
 .review-actions .status { font-size: var(--fs-sm); color: var(--muted); }
@@ -1454,7 +1447,10 @@ a.chip:hover { text-decoration: none; }
 .discover-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-body .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-facts { display: flex; align-items: center; gap: 0.6rem; justify-content: flex-end; }
-.discover-sources { display: inline-flex; gap: 0.35rem; }
+.discover-sources { display: grid; grid-template-columns: repeat(3, 15px); gap: 0.35rem; }  /* a column a source: rows line up */
+.discover-sources .src-deezer { grid-column: 1; }
+.discover-sources .src-apple { grid-column: 2; }
+.discover-sources .src-soundcloud { grid-column: 3; }
 .discover-sources a { color: var(--muted); line-height: 0; }
 .discover-sources a:hover { color: var(--accent); }
 .discover-get { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.65rem; border-radius: var(--radius-sm); color: var(--accent);
@@ -1606,7 +1602,6 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   table.lists tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem 0.5rem; padding: 0.7rem 0.25rem;
     border-top: 1px solid var(--rule); }
   table.lists tr:first-child { border-top: none; }
-  table.lists tr[hidden] { display: none; }
   table.lists td { display: block; padding: 0; border: 0; background: none !important; }
   table.lists td.name { grid-column: 1 / -1; max-width: none; white-space: normal; overflow: visible; font-weight: 500; }
   table.lists td.bar { grid-column: 1 / -1; grid-row: 2; }
@@ -1826,8 +1821,6 @@ label.check input { flex: none; }
 .held-name a { color: var(--text); }
 .held-name a:hover { color: var(--accent); }
 .held-row .play.playing { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.held-row .play.playing .when-paused { display: none; }
-.held-row .play.playing .when-playing { display: flex; }
 .held-same, .held-find { margin: 0.35rem 0 0 2.75rem; }
 .held-same { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
 .held-find input { width: min(100%, 24rem); }
@@ -1851,7 +1844,6 @@ label.check input { flex: none; }
 #export-dialog label:not(.check) { display: block; margin: 0.8rem 0 0.3rem; font-weight: 500; }
 #export-dialog select { width: 100%; }
 #export-dialog label.check { margin-top: 0.9rem; }
-.export-quality[hidden] { display: none; }
 .export-estimate-box { min-height: 3.4rem; margin: 0.9rem 0 0.2rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm);
   background: var(--track); }
 .export-estimate-box p { margin: 0; }
@@ -1883,12 +1875,6 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .player-toggle { width: var(--h); height: var(--h); padding: 0; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .player-toggle:is(:hover, :focus-visible) { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }  /* (not a button's grey) */
-.playing .player-toggle .when-paused, .when-muted, .muted-now .when-loud { display: none; }
-.playing .player-toggle .when-playing { display: flex; }
-.muted-now .when-muted { display: inline; }
-/* a list's Play and a song's say Pause while theirs plays (player.js rows) */
-:is([data-player-list], [data-player-song]) > :is(.when-paused, .when-playing) { display: contents; }
-:is([data-player-list], [data-player-song]):not(.playing) > .when-playing, :is([data-player-list], [data-player-song]).playing > .when-paused { display: none; }
 .playbar-now { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .playbar-cover, .stage-cover { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; color: var(--muted);
   background: var(--track); border-radius: var(--radius-sm); }
@@ -1908,7 +1894,6 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .playbar-artist { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
 /* a song from elsewhere names where it plays from (a preview, SoundCloud's player) and links there */
 .song-source { flex: none; display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted); font-size: var(--fs-sm); }
-.song-source[hidden] { display: none; }
 .song-source:hover { color: var(--accent); text-decoration: none; }
 .song-source > span[class^="src-"] { display: none; line-height: 0; }
 .song-source[data-source="deezer"] .src-deezer, .song-source[data-source="apple"] .src-apple, .song-source[data-source="soundcloud"] .src-soundcloud { display: inline-flex; }
@@ -1943,8 +1928,6 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 :is(.playbar-seek, .stage-seek)[data-at]::after { content: attr(data-at); position: absolute; left: var(--at); bottom: calc(50% + 0.6rem); transform: translateX(-50%);
   padding: 0.05rem 0.35rem; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; }
-.stage .when-full, .stage.full .when-window { display: none; }
-.stage.full .when-full { display: flex; }
 .soundcloud-frame { position: fixed; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }  /* (SoundCloud's player plays, unseen) */
 /* the song that plays, wherever a page lists it: bars like an equalizer's, moving while it plays */
 .bars { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; width: 13px; height: 12px; color: var(--accent); }
@@ -1966,7 +1949,7 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 :is(tr:hover > td > .row-play, .row-play:focus-visible):not(.playing) > .mark-play,
 :is(tr:hover > td > .row-play, .row-play:focus-visible).playing > .mark-pause { visibility: visible; }
 tr:not(:hover) > td > .row-play.now:not(:focus-visible) > .bars { visibility: visible; }
-tr.now > td:has(.song-more) { color: var(--accent); }
+tr.now > td:has(.song-more), tr.now > td:has(.song-more) > a { color: var(--accent); }  /* (its title, as in Search) */
 @media (hover: none) {
   .row-play > span:first-child { visibility: hidden; }
   .row-play:not(.now) > .mark-play { visibility: visible; }
@@ -2025,7 +2008,6 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-seek { grid-column: 1 / -1; }
 .stage-queue { grid-row: 2; justify-self: end; align-self: end; width: min(22rem, calc(100vw - 2rem)); max-height: 100%; margin: 0 1rem; padding: 0.4rem;
   overflow-y: auto; list-style: none; background: rgb(9 13 20 / 0.86); border: 1px solid var(--border); border-radius: var(--radius); }
-.stage-queue[hidden] { display: none; }
 .stage-queue button { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; height: auto; padding: 0.4rem 0.55rem; border: 0; background: none; color: var(--text); text-align: left; justify-items: start;
   line-height: 1.3; }
 .stage-queue button:hover, .stage-queue button:focus-visible { background: var(--surface); }
