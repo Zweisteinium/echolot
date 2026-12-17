@@ -1,4 +1,5 @@
-// The player (templates/_player.html, web/player.py): the library's songs, played in the browser.
+// The player (templates/_player.html, web/player.py): songs played in the browser. The library's songs play their
+// files. A song from elsewhere (Search) plays its 30 s preview, or SoundCloud's own player.
 //
 // Echolot's pages are whole pages: a click loads the next one, and a song in the page would stop with it. So
 // the first page that plays a song becomes the engine: it keeps the audio and the queue, and opens every next
@@ -12,31 +13,84 @@
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
   const QUIET = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+  const SOUNDCLOUD = "https://w.soundcloud.com/player/";
+  const NAMES = { deezer: "Deezer", apple: "Apple Music", soundcloud: "SoundCloud" };
   const html = document.documentElement;
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) {} };
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
+  // a song from elsewhere has no key: its own address and picture
+  const id = (song) => (song.key ? song.key + song.v : song.src);
+  const picture = (song) => (song.key ? address(song, "cover") : song.cover || "");
 
   let above = null;  // the engine of the window this page is framed in
   try { if (window.top !== window && window.top.EcholotPlayer) above = window.top.EcholotPlayer; } catch (e) {}
 
+  // SoundCloud's player, for a song only SoundCloud has: its widget in a hidden frame, driven like the audio (the
+  // same few properties, methods and events)
+  function soundcloud() {
+    const m = Object.assign(new EventTarget(), { src: "", paused: true, duration: NaN, seeking: false, playbackRate: 1 });
+    let widget = null, ready = null, at = 0, level = 100;
+    const fire = (name) => m.dispatchEvent(new Event(name));
+    const script = () => (window.SC ? Promise.resolve() : new Promise((done, fail) => {
+      const js = Object.assign(document.createElement("script"), { src: SOUNDCLOUD + "api.js", onload: done, onerror: () => { js.remove(); fail(); } });
+      document.head.append(js);
+    }));
+    const open = (url, play) => new Promise((done) => {
+      const options = { auto_play: play, visual: false, show_artwork: false };
+      if (widget) return widget.load(url, { ...options, callback: done });
+      const frame = Object.assign(document.createElement("iframe"), { title: "SoundCloud player", className: "soundcloud-frame", allow: "autoplay; encrypted-media" });
+      frame.src = `${SOUNDCLOUD}?${new URLSearchParams({ ...options, url })}`;
+      document.body.append(frame);
+      widget = window.SC.Widget(frame);
+      const E = window.SC.Widget.Events;
+      widget.bind(E.READY, done);
+      widget.bind(E.PLAY, () => {
+        m.paused = false;
+        widget.setVolume(level);
+        widget.getDuration((ms) => { m.duration = ms / 1000; fire("durationchange"); });
+        fire("play");
+        fire("playing");
+      });
+      widget.bind(E.PAUSE, () => { m.paused = true; fire("pause"); });
+      widget.bind(E.FINISH, () => { m.paused = true; fire("pause"); fire("ended"); });
+      widget.bind(E.PLAY_PROGRESS, (e) => { at = e.currentPosition / 1000; fire("timeupdate"); });
+      widget.bind(E.ERROR, () => fire("error"));
+    });
+    const then = (fn) => ready?.then(fn, () => {});
+    Object.defineProperty(m, "currentTime", { get: () => at, set: (t) => { at = t; then(() => widget.seekTo(t * 1000)); fire("timeupdate"); } });
+    m.load = (url, play, time = 0) => {
+      Object.assign(m, { src: url, paused: true, duration: NaN });
+      at = time;
+      ready = script().then(() => open(url, play)).then(() => { if (time) widget.seekTo(time * 1000); });
+      ready.catch(() => fire("error"));
+    };
+    m.play = () => { then(() => widget.play()); return Promise.resolve(); };
+    m.pause = () => widget?.pause();
+    m.volume = (value) => { level = Math.round(100 * value); widget?.setVolume(level); };
+    return m;
+  }
+
   function engine() {
     const audio = new Audio();
+    audio.crossOrigin = "anonymous";  // (a preview from elsewhere reaches the visualizer too: Deezer and Apple allow it)
+    const sc = soundcloud();
     const heard = new Set();  // each page's listener: (what, detail) => …
-    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false;
+    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false, media = audio;  // media: what plays the song
     let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0;
     const feels = new Map();  // each song's saved feel (web/player.py), asked for once
     const song = () => songs[order[at]] || null;
     const feel = (s) => {
-      const id = s.key + s.v;
+      if (!s.key) return Promise.resolve({});
+      const name = id(s);
       if (feels.size > 300) feels.clear();
-      if (!feels.has(id)) feels.set(id, fetch(address(s, "feel"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
-      return feels.get(id);
+      if (!feels.has(name)) feels.set(name, fetch(address(s, "feel"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+      return feels.get(name);
     };
     const show = () => {  // the visualizer learns what plays
       const s = song();
-      view?.song(s ? { key: s.key, v: s.v, title: s.title, artist: s.artist, length: s.length, cover: address(s, "cover"), saved: feel(s) } : null);
+      view?.song(s ? { key: s.key || s.src, v: s.v || "", title: s.title, artist: s.artist, length: s.length, cover: picture(s), saved: feel(s) } : null);
     };
     const tell = (what = "state", detail = null) => {
       for (const fn of [...heard]) { try { fn(what, detail); } catch (e) { heard.delete(fn); } }  // (a page that is gone)
@@ -44,42 +98,60 @@
     const keep = (all) => {
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
       if (all) write(sessionStorage, SONGS, { songs, from, list, order: shuffle ? order : null });
-      write(sessionStorage, AT, { at, time: audio.currentTime || 0, playing: !audio.paused, shuffle, repeat, ts: Date.now() });
+      write(sessionStorage, AT, { at, time: media.currentTime || 0, playing: !media.paused, shuffle, repeat, ts: Date.now() });
     };
     const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the song at full level)
       if (graph) graph.gain.gain.value = muted ? 0 : level;
       else { audio.volume = level; audio.muted = muted; }
+      sc.volume(muted ? 0 : level);
       write(localStorage, VOLUME, { level, muted });
     };
     const announce = () => {
       const s = song();
       if (!s || !("mediaSession" in navigator)) return;
-      navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: from, artwork: [{ src: address(s, "cover") }] });
+      const art = picture(s);
+      navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: from, artwork: art ? [{ src: art }] : [] });
     };
     const position = () => {  // the system's media controls: whether it plays, and where in the song
       if (!("mediaSession" in navigator)) return;
-      navigator.mediaSession.playbackState = !song() ? "none" : audio.paused ? "paused" : "playing";
-      const length = audio.duration;
+      navigator.mediaSession.playbackState = !song() ? "none" : media.paused ? "paused" : "playing";
+      const length = media.duration;
       if (!Number.isFinite(length) || !length || !navigator.mediaSession.setPositionState) return;
-      try { navigator.mediaSession.setPositionState({ duration: length, position: Math.min(audio.currentTime, length), playbackRate: audio.playbackRate || 1 }); } catch (e) {}
+      try { navigator.mediaSession.setPositionState({ duration: length, position: Math.min(media.currentTime, length), playbackRate: media.playbackRate || 1 }); } catch (e) {}
     };
     const ahead = () => {  // the next song's picture and feel, ready for a quick change
       const s = songs[order[at + 1]];
       if (!s) return;
-      new Image().src = address(s, "cover");
+      if (picture(s)) new Image().src = picture(s);
       feel(s);
     };
     const load = (play, time = 0) => {
       const s = song();
       if (!s) return;
-      audio.preload = play ? "auto" : "metadata";
-      audio.src = address(s, "audio");
-      if (time) audio.currentTime = time;
-      if (play) audio.play().catch(() => tell());
+      const by = s.kind === "soundcloud" ? sc : audio;
+      if (by !== media) { media.pause(); media = by; }
+      if (media === sc) {
+        if (stage()?.open) stage().close();  // (the visualizer cannot hear SoundCloud's player)
+        sc.load(s.src, play, time);
+      } else {
+        audio.preload = play ? "auto" : "metadata";
+        audio.src = s.key ? address(s, "audio") : s.src;
+        if (time) audio.currentTime = time;
+        if (play) audio.play().catch(() => tell());
+      }
       announce();
       keep(false);
       show();
       tell("song");
+    };
+    // Deezer's preview addresses expire: once, a fresh one (web/discover.fresh_preview)
+    const fresh = (s) => {
+      const track = s.kind === "preview" && s.source === "deezer" && !s.fresh && /\/track\/(\d+)/.exec(s.page || "");
+      if (!track) return false;
+      s.fresh = true;
+      audio.src = `/discover/preview?track=${track[1]}`;
+      audio.play().catch(() => tell());
+      return true;
     };
     const mix = (first) => {  // the songs in a new random order, `first` first
       const rest = songs.map((_, i) => i).filter((i) => i !== first);
@@ -135,8 +207,9 @@
     };
 
     const player = {
-      state: () => ({ song: song(), from, list, at, count: songs.length, paused: audio.paused, time: audio.currentTime || 0,
-        length: (Number.isFinite(audio.duration) && audio.duration) || song()?.length || 0, level, muted, shuffle, repeat, framed }),
+      state: () => ({ song: song(), from, list, at, count: songs.length, paused: media.paused, time: media.currentTime || 0,
+        length: (Number.isFinite(media.duration) && media.duration) || song()?.length || 0, level, muted, shuffle, repeat, framed,
+        staged: !!stage()?.open }),
       next: (n) => order.slice(at + 1, at + 1 + n).map((i) => ({ ...songs[i], index: i })),
       left: () => order.length - at - 1,
       on: (fn) => heard.add(fn),
@@ -147,6 +220,13 @@
         audio.src = QUIET;
         audio.play().catch(() => {});
       },
+      // within a click: the visualizer's ears, for the line's glimpse (some browsers let sound through them only
+      // when a click made them)
+      listen() {
+        const ears = tap();
+        ears?.ctx.resume().catch(() => {});
+      },
+      ears: () => (media === audio ? graph : null),
       play(queue, start, title, key) {
         songs = queue; from = title || ""; list = key || ""; failed = 0;
         order = shuffle ? mix(start) : songs.map((_, i) => i);
@@ -154,9 +234,9 @@
         keep(true);
         load(true);
       },
-      toggle() { if (song()) audio.paused ? audio.play().catch(() => tell()) : audio.pause(); },
-      resume() { if (song() && audio.paused) audio.play().catch(() => tell()); },
-      pause() { audio.pause(); },
+      toggle() { if (song()) media.paused ? media.play().catch(() => tell()) : media.pause(); },
+      resume() { if (song() && media.paused) media.play().catch(() => tell()); },
+      pause() { media.pause(); },
       forth() {
         if (at + 1 < order.length) at += 1;
         else if (repeat && order.length) at = 0;
@@ -164,15 +244,15 @@
         load(true);
       },
       back() {
-        if (audio.currentTime > 3 || at <= 0) { audio.currentTime = 0; return tell("time"); }
+        if (media.currentTime > 3 || at <= 0) { media.currentTime = 0; return tell("time"); }
         at -= 1;
         load(true);
       },
       jump(index) { const to = order.indexOf(index); if (to >= 0) { at = to; load(true); } },
       seek(seconds) {  // (before the file is known, its length is the song's)
-        const end = Number.isFinite(audio.duration) ? audio.duration : song()?.length || 0;
+        const end = Number.isFinite(media.duration) ? media.duration : song()?.length || 0;
         if (!end) return;
-        audio.currentTime = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
+        media.currentTime = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
         tell("time");
       },
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
@@ -189,15 +269,17 @@
       close() {
         if (stage()?.open) stage().close();
         audio.pause();
+        sc.pause();
         audio.removeAttribute("src");
         audio.load();
+        media = audio;
         songs = []; order = []; at = -1;
         keep(false);
         tell("song");
       },
       stage(open) {
         const dialog = stage(), show = open ?? !dialog.open;
-        if (show && !dialog.open) { dialog.showModal(); draw(); }
+        if (show && !dialog.open && media === audio) { dialog.showModal(); draw(); tell(); }
         else if (!show && dialog.open) dialog.close();
       },
       drawn: () => view?.stats() ?? null,  // (for a look from the console: the drawing's scale and a frame's time)
@@ -228,25 +310,28 @@
       },
     };
 
-    audio.addEventListener("ended", () => player.forth());
-    audio.addEventListener("playing", () => { failed = 0; graph?.ctx.resume().catch(() => {}); ahead(); });
-    audio.addEventListener("error", () => {
+    const on = (name, fn) => { for (const m of [audio, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
+    on("ended", () => player.forth());
+    on("playing", () => { failed = 0; graph?.ctx.resume().catch(() => {}); ahead(); });
+    on("error", () => {
       const s = song();
-      if (!s || audio.src === QUIET || !audio.getAttribute("src")) return;
+      if (!s || (media === audio && (audio.src === QUIET || !audio.getAttribute("src"))) || fresh(s)) return;
       failed += 1;
-      tell("error", `“${s.title}” did not play. Its file may be gone, or this browser cannot play its format.`);
+      const file = `“${s.title}” did not play. Its file may be gone, or this browser cannot play its format.`;
+      const other = s.kind === "soundcloud" ? "SoundCloud’s player did not load. Try it again later." : "This preview did not play. Try it again later.";
+      tell("error", s.key ? file : other);
       if (failed < 3 && at + 1 < order.length) return player.forth();  // (not through a whole list of them)
-      audio.pause();
+      media.pause();
       tell();
     });
-    for (const e of ["play", "pause", "durationchange", "waiting", "seeked"]) audio.addEventListener(e, () => { keep(false); position(); tell(); });
+    for (const e of ["play", "pause", "durationchange", "waiting", "seeked"]) on(e, () => { keep(false); position(); tell(); });
     let saved = 0;
-    audio.addEventListener("timeupdate", () => {
+    on("timeupdate", () => {
       if (Date.now() - saved > 5000) { saved = Date.now(); keep(false); }
       tell("time");
     });
     if ("mediaSession" in navigator) {
-      const by = (e, sign) => player.seek(audio.currentTime + sign * (e.seekOffset || 10));
+      const by = (e, sign) => player.seek(media.currentTime + sign * (e.seekOffset || 10));
       const act = { play: () => player.resume(), pause: () => player.pause(), stop: () => player.pause(), previoustrack: () => player.back(),
         nexttrack: () => player.forth(), seekto: (e) => player.seek(e.seekTime), seekbackward: (e) => by(e, -1), seekforward: (e) => by(e, 1) };
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
@@ -256,6 +341,7 @@
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     audio.volume = level;
     audio.muted = muted;
+    sc.volume(muted ? 0 : level);
     const resume = () => {  // what played before this page: there again, and on if it just played
       const kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
       if (!kept?.songs?.length || !was) return;
@@ -303,6 +389,7 @@
       view?.stop();
       stage().classList.remove("idle");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      tell();
     });
     return player;
   }
@@ -314,15 +401,23 @@
   const all = (selector) => document.querySelectorAll(selector);
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
-  const others = new Set();  // the page's other players (previews, Review): one sound at a time
+  const wide = matchMedia("(min-width: 721px)");  // (where the line shows its glimpse)
+  const others = new Set();  // the page's other players (Review's): one sound at a time
   const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
+  // the player's song wherever the page lists it: its ▶ and its row (style.css .row-play, .discover-play)
   const rows = (s) => {
-    for (const button of all("[data-player-song]")) {
-      const row = button.closest("tr"), now = !!s.song && button.dataset.playerSong === s.song.key;
-      row?.classList.toggle("now", now);
-      row?.classList.toggle("playing", now && !s.paused);
+    for (const el of all("[data-player-song], [data-player-src]")) {
+      const now = !!s.song && (s.song.key ? el.dataset.playerSong === s.song.key : el.dataset.playerSrc === s.song.src);
+      for (const box of [el, el.closest("tr, li")]) {
+        box?.classList.toggle("now", now);
+        box?.classList.toggle("playing", now && !s.paused);
+      }
+    }
+    for (const el of all("[data-player-list]:not([data-player-song])")) {  // a list's Play, while the list plays
+      el.classList.toggle("now", !!s.song && s.list === el.dataset.playerList);
+      el.classList.toggle("playing", !!s.song && s.list === el.dataset.playerList && !s.paused);
     }
   };
   const upNext = () => {
@@ -336,6 +431,7 @@
       title.textContent = song.title;
       by.textContent = song.artist;
       by.className = "muted small";
+      if (here) title.prepend(Object.assign(document.createElement("span"), { className: "bars", innerHTML: "<i></i><i></i><i></i>" }));
       button.append(title, by);
       li.append(button);
       return li;
@@ -348,13 +444,24 @@
     html.classList.toggle("has-player", !!song);
     if (!song) { drawn = null; return rows(s); }
     if (what !== "time") {
-      if (drawn !== song.key + song.v) {
-        drawn = song.key + song.v;
+      if (drawn !== id(song)) {
+        drawn = id(song);
+        const art = picture(song), elsewhere = !song.key;
         show("title", (el) => { el.textContent = song.title; });
         show("artist", (el) => { el.textContent = song.artist; });
-        show("quality", (el) => { el.textContent = song.quality; el.hidden = !song.quality; });
-        show("cover", (el) => { el.hidden = true; el.src = address(song, "cover"); });
+        show("quality", (el) => { el.textContent = song.quality || ""; el.hidden = !song.quality; });
+        show("cover", (el) => { el.hidden = true; if (art) el.src = art; else el.removeAttribute("src"); });
         show("feel", (el) => { el.hidden = true; });
+        show("source", (el) => {
+          el.hidden = !elsewhere;
+          if (!elsewhere) return;
+          el.href = song.page || "";
+          el.dataset.source = song.source;
+          el.title = song.kind === "soundcloud" ? "Playing in SoundCloud’s player. Open it on SoundCloud" : `A 30 s preview from ${NAMES[song.source] || song.source}. Open it there`;
+        });
+        show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
+        all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
+        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         const key = drawn;
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
@@ -373,11 +480,9 @@
       all('[data-player="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(s.repeat)));
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
-      if (!s.paused && wasPaused) {  // (a player that is no media element, like SoundCloud's in Search, listens for the event)
-        others.forEach((a) => a.pause());
-        document.dispatchEvent(new Event("echolot:playing"));
-      }
+      if (!s.paused && wasPaused) others.forEach((a) => a.pause());
       wasPaused = s.paused;
+      glance();
     }
     const done = s.length ? Math.min(s.time / s.length, 1) : 0;
     show("time", (el) => { el.textContent = mmss(s.time); });
@@ -396,6 +501,71 @@
     if (stage?.open) say(detail, 6000);
     window.toast?.(detail, "error");
   };
+
+  // the line's glimpse of the stage: its land small and live, a few lines of what the song sounds like (a calm
+  // one until a click on the player lets the visualizer's ears in), to show what opens there
+  const glance = (() => {
+    const canvas = document.querySelector(".playbar-glimpse canvas"), g = canvas?.getContext("2d");
+    if (!g) return () => {};
+    const ROWS = 5, POINTS = 25, lines = [], level = new Float32Array(POINTS), still = matchMedia("(prefers-reduced-motion: reduce)");
+    let bins = null, last = 0, pushed = 0, frame = 0;
+    const draw = (time, live) => {
+      const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+      if (!w) return;
+      if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+      const ears = live ? P.ears?.() : null;  // (an engine from before a deploy has none)
+      if (ears) { bins ??= new Uint8Array(ears.all.frequencyBinCount); ears.all.getByteFrequencyData(bins); }
+      for (let i = 0; i < POINTS; i++) {
+        const side = Math.abs((2 * i) / (POINTS - 1) - 1);  // 0 in the middle, 1 at the edges: the low notes in the middle
+        const heard = ears ? bins[Math.min(bins.length - 1, Math.round(2 + 160 * side ** 1.7))] / 255 : 0.22 + 0.12 * Math.sin(time / 900 + i * 0.9) * Math.sin(time / 1400 + i * 0.4);
+        level[i] += (heard * (0.3 + 0.7 * side) - level[i]) * 0.4;  // (calm in the middle, as on the stage)
+      }
+      if (!lines.length || time - pushed > 110) { lines.unshift(Float32Array.from(level)); lines.length = Math.min(lines.length, ROWS); pushed = time; }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, w, h);
+      const glow = g.createRadialGradient(w / 2, h * 0.75, 0, w / 2, h * 0.75, w * 0.6);
+      glow.addColorStop(0, "rgb(106 169 242 / 0.28)");
+      glow.addColorStop(1, "rgb(106 169 242 / 0)");
+      g.fillStyle = glow;
+      g.fillRect(0, 0, w, h);
+      const ink = g.createLinearGradient(0, 0, w, 0);
+      ink.addColorStop(0, "#3fc1c9");
+      ink.addColorStop(0.5, "#8cc0ff");
+      ink.addColorStop(1, "#3fc1c9");
+      g.strokeStyle = ink;
+      g.globalCompositeOperation = "lighter";
+      for (let r = lines.length - 1; r >= 0; r--) {  // the back first, narrower and fainter
+        const far = r / ROWS, span = w * (1.05 - 0.13 * r), left = (w - span) / 2, base = h * (0.84 - 0.12 * r), lift = h * (0.62 - 0.07 * r);
+        g.beginPath();
+        lines[r].forEach((v, i) => { const x = left + (span * i) / (POINTS - 1), y = base - v * lift; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+        g.globalAlpha = 0.16 * (1 - far);
+        g.lineWidth = 3;
+        g.stroke();
+        g.globalAlpha = 0.95 * (1 - 0.8 * far);
+        g.lineWidth = 1;
+        g.stroke();
+      }
+    };
+    const going = () => {
+      const s = P.state();
+      return !!s.song && !s.paused && !s.staged && !document.hidden && canvas.clientWidth > 0 && !still.matches;
+    };
+    const tick = (time) => {
+      frame = 0;
+      if (!going()) return;
+      if (time - last > 32) { last = time; draw(time, true); }  // (some 30 pictures a second)
+      frame = requestAnimationFrame(tick);
+    };
+    document.addEventListener("visibilitychange", () => glance());
+    return () => {
+      if (frame) return;
+      if (going()) frame = requestAnimationFrame(tick);
+      else if (P.state().song) draw(performance.now(), false);
+    };
+  })();
+
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
@@ -409,8 +579,14 @@
   }
 
   const start = async (el) => {
-    const list = el.dataset.playerList || "", key = el.dataset.playerSong || "", s = P.state();
-    if (key && s.song?.key === key && (!list || s.list === list)) return P.toggle();
+    const s = P.state(), d = el.dataset;
+    if (d.playerSrc) {  // a song from elsewhere (Search): its preview, or SoundCloud's player
+      if (s.song && !s.song.key && s.song.src === d.playerSrc) return P.toggle();
+      P.prime();
+      return P.play([{ kind: d.kind, src: d.playerSrc, page: d.page, source: d.source, title: d.title, artist: d.artist, cover: d.cover, length: 0 }], 0, "", "");
+    }
+    const list = d.playerList || "", key = d.playerSong || "";
+    if (s.song && (key ? s.song.key === key && (!list || s.list === list) : s.list === list)) return P.toggle();  // (its song, or its list: it pauses)
     P.prime();
     try {
       const r = await fetch(`/player/queue?${new URLSearchParams({ list, song: key })}`, { headers: { Accept: "application/json" } });
@@ -423,14 +599,17 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   };
+  const listen = () => { if (wide.matches) P.listen?.(); };  // (within the click: the glimpse hears the song from then on)
   document.addEventListener("click", (e) => {
-    const go = e.target.closest?.("[data-player-list], [data-player-song]");
-    if (go) { e.preventDefault(); return start(go); }
+    const go = e.target.closest?.("[data-player-list], [data-player-song], [data-player-src]");
+    if (go) { e.preventDefault(); listen(); return start(go); }
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
     const button = e.target.closest?.("[data-player]"), act = button?.dataset.player;
     if (!act && stage?.open && e.target.matches?.(".stage-ui, .stage-canvas")) return P.poke("tap");  // (a tap on the picture)
     if (!act || button.matches("input")) return;
+    const song = P.state().song;
+    if (["toggle", "prev", "next"].includes(act)) listen();
     if (act === "toggle") P.toggle();
     else if (act === "prev") P.back();
     else if (act === "next") P.forth();
@@ -438,8 +617,9 @@
     else if (act === "shuffle") P.shuffle();
     else if (act === "repeat") P.repeat();
     else if (act === "close") P.close();
-    else if (act === "stage" || (act === "about" && matchMedia("(max-width: 720px)").matches)) P.stage();  // (a phone: the names open the stage)
-    else if (act === "about") window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(P.state().song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
+    else if (act === "about" && song && !song.key) { if (song.page) window.open(song.page, "_blank", "noopener"); }  // (a song from elsewhere: its page)
+    else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
+    else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
     else if (act === "queue") {
       const box = stage.querySelector('[data-show="queue"]');
@@ -475,18 +655,21 @@
     if (range && !seeking) { const box = range.getBoundingClientRect(); hint(range, (e.clientX - box.left) / box.width); }
   });
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
-  // keys: space plays or pauses on any page. On the stage also ← → (10 s), ↑ ↓ (volume), M, F, N, P and L
+  // keys: space plays or pauses on any page, V opens the stage. On the stage also ← → (10 s), ↑ ↓ (volume), M, F,
+  // N, P and L
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
     const busy = e.target.matches?.("button, a, summary, input, label") || !!document.querySelector("dialog[open]:not(.stage)");
-    if (e.key === " " && !typing && (staged || !busy)) {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === " " && !typing && (staged || !busy)) {
       e.preventDefault();
-      const other = staged ? null : [...others].find((a) => !a.paused);  // (a preview that plays stops first)
+      const other = staged ? null : [...others].find((a) => !a.paused);  // (a download in Review that plays stops first)
       return other ? other.pause() : P.toggle();
     }
+    if (key === "v" && !typing && !e.repeat && (staged || !document.querySelector("dialog[open]"))) return P.stage();
     if (!staged || typing) return;
-    const s = P.state(), key = e.key.length === 1 ? e.key.toLowerCase() : e.key, slider = e.target.matches?.("input");  // (a slider takes the arrows)
+    const s = P.state(), slider = e.target.matches?.("input");  // (a slider takes the arrows)
     if ((key === "ArrowLeft" || key === "ArrowRight") && !slider) { e.preventDefault(); P.seek(s.time + (key === "ArrowLeft" ? -10 : 10)); }
     else if ((key === "ArrowUp" || key === "ArrowDown") && !slider) {
       e.preventDefault();
@@ -508,7 +691,7 @@
     stage?.classList.toggle("full", on);
     all('[data-player="full"]').forEach((b) => { b.setAttribute("aria-label", label); b.title = `${label} (F)`; });
   });
-  // another player of the page starts (a preview, a download in Review): the song pauses, and the other way round
+  // another player of the page starts (a download in Review): the song pauses, and the other way round
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
     if (!P.owns(this)) { others.add(this); if (!P.state().paused) P.pause(); }

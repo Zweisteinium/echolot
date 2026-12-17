@@ -9,7 +9,7 @@
 <div class="page-head">
   <div class="page-title"><h1>{{ lst.title }} <span class="count">{{ total|num }}</span></h1></div>
     <div class="actions">
-      {% if have %}<button type="button" data-player-list="{{ lst.key }}" title="Play the songs that are in the library">{{ icon('play', 14) }} Play</button>{% endif %}
+      {% if have %}<button type="button" data-player-list="{{ lst.key }}" title="Play the songs that are in the library"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>{% endif %}
       {% if local and mine and user.can('upload') %}<form method="post" action="/unreleased/{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Also a playlist in the music server"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Playlist</label></form>
       <button type="button" hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body" title="Add songs that exist nowhere else">{{ icon('upload', 14) }} Upload unreleased</button>
       <button type="button" data-open="rename-dialog">Rename</button>

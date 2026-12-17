@@ -1,12 +1,12 @@
 {# rows of a list page (pages.list_page), from its first or as the page scrolls: a last row loads the next -#}
 {% from "_macros.html" import bandcamp, free_link, quality, song_cells, song_mark -%}
-{% from "_icons.html" import echo, icon, use -%}
+{% from "_icons.html" import icon, play_marks, use -%}
 {% set local = lst.service == 'local' -%}
 {% set upload = user.can('upload') and (mine or not local) -%}
 {% for s in songs %}
 {% set twin = same.get(s.position) %}
 <tr{% if twin is not none %} class="same"{% elif not s.file %} class="missing"{% endif %}{% if local and upload %} data-song="{{ s.key }}"{% endif %}>
-  <td class="num muted">{% if s.file and twin is none %}<button type="button" class="row-play" data-player-list="{{ lst.key }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ s.artist }} – {{ s.title }}"><span>{{ s.position + 1 }}</span>{{ icon('play', 14) }}{{ echo() }}</button>{% else %}{{ s.position + 1 }}{% endif %}</td>
+  <td class="num muted">{% if s.file and twin is none %}<button type="button" class="row-play" data-player-list="{{ lst.key }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ s.artist }} – {{ s.title }}"><span>{{ s.position + 1 }}</span>{{ play_marks() }}</button>{% else %}{{ s.position + 1 }}{% endif %}</td>
   {{ song_cells(s) }}
   <td class="quality-cell"><div class="quality-line"><span class="nowrap">{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}{{ song_mark(s.key, marks.get(s.key) or ({'kind': 'twin', 'why': 'The same song as #' ~ (twin + 1) ~ ', another release at its source: one file, recorded once'} if twin is not none)) }}</span>{% if s.quality != 'lossless' and offers.get(s.key) %}{{ bandcamp(offers[s.key]) }}{% endif %}{% if s.quality != 'lossless' and links.get(s.key) %}{{ free_link(links[s.key]) }}{% endif %}</div></td>
   <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1] }}</div>{% elif s.unavailable %}<span class="small bad-text" title="{{ s.unavailable }}">{{ s.unavailable }}</span>{% endif %}</td>

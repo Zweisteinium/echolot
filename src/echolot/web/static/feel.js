@@ -436,6 +436,7 @@ export function create(heard, style) {
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
     if (info.cover) {
       const image = new Image();
+      image.crossOrigin = "anonymous";  // (a preview's picture from elsewhere: its colours, where its site allows)
       image.onload = () => { if (song === info) { try { cover = hues(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
       image.src = info.cover;
     }

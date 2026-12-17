@@ -3,6 +3,7 @@ events) or None (everyone's), see scope."""
 
 import json
 import re
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from sqlite3 import Connection, Row
 from typing import Any
@@ -115,6 +116,16 @@ def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
         f"WHERE s.key = ? AND {mine}"
     )
     return con.execute(sql, (key, *args)).fetchone()
+
+
+def playing_files(con: Connection, paths: Iterable[str], uid: int | None = None) -> dict[str, str]:
+    """Library files -> a song of the (user's) lists that plays each (playable): Search plays a file it finds."""
+    paths = list(dict.fromkeys(paths))
+    if not paths:
+        return {}
+    marks, (mine, args) = ", ".join("?" * len(paths)), _mine(uid)
+    sql = f"SELECT f.path, min(s.key) FROM songs s JOIN files f ON f.path = s.file WHERE f.path IN ({marks}) AND {mine}"
+    return dict(con.execute(sql + " GROUP BY f.path", (*paths, *args)).fetchall())
 
 
 def song(

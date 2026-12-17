@@ -315,7 +315,7 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
 
 def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     """Get wishes a result and starts its search; the Wished list shows each song's progress and polls only
-    while one is on its way. ▶ plays a preview, else SoundCloud's player."""
+    while one is on its way. ▶ plays a preview, else SoundCloud's player, and a song in the library its file."""
     from echolot import db
     from echolot.jobs import acquire
     from echolot.web import create_app
@@ -334,8 +334,9 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     triggered: list[str] = []
     monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, only=None: triggered.append(name))
     html = client.get("/discover/results", params={"q": "new song"}).text
-    assert 'data-kind="preview" data-src="https://p/9"' in html  # a preview first
-    assert 'data-kind="soundcloud" data-src="https://soundcloud.com/o/edit"' in html  # else SoundCloud's player
+    assert 'data-player-src="https://p/9" data-kind="preview"' in html  # a preview first
+    assert 'data-player-src="https://soundcloud.com/o/edit" data-kind="soundcloud"' in html  # else SoundCloud's player
+    assert "data-player-song" not in html
     assert html.count('class="discover-get"') == 2
     con = db.connect(settings.db_path)
     sid = con.execute("SELECT id FROM discover_songs WHERE data LIKE '%New Song%'").fetchone()[0]
@@ -350,11 +351,19 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     monkeypatch.setattr(client.app.state.worker, "state", lambda: ({"search_new": run}, set()))
     wished = client.get("/discover/wished").text
     assert "Downloading 25 %" in wished and 'aria-valuenow="25"' in wished
+    file = "New Artist/New Artist - New Song.flac"
     with con:
-        con.execute("UPDATE songs SET file = 'New Artist/New Artist - New Song.flac' WHERE key = ?", (key,))
+        con.execute("UPDATE songs SET file = ? WHERE key = ?", (file, key))
+        con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, 1, 1, 215, 900)", (file,))
     wished = client.get("/discover/wished").text
     assert "In your library" in wished and "every 2s" not in wished  # nothing on its way: no more asking
-    assert "In your library" in client.get("/discover/results", params={"q": "new song"}).text
+    assert f'data-player-song="{key}"' in wished  # its file plays, not the preview
+    found = client.get("/discover/results", params={"q": "new song"}).text
+    assert (
+        "In your library" in found
+        and f'data-player-song="{key}"' in found
+        and 'data-player-src="https://p/9"' not in found
+    )
     gone = client.post(f"/discover/{sid}/forget").text
     assert "New Song" not in gone and not con.execute("SELECT 1 FROM discover_likes").fetchone()
     con.close()

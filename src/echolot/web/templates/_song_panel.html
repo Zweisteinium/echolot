@@ -17,7 +17,7 @@
   </div>
   <div class="song-panel-state">
     {% if s.file %}{{ quality(s.quality, s.kbps) }}<span class="muted small">{{ s.file_length|mmss }} · {{ s.size|size }}</span>
-    <button type="button" data-player-song="{{ s.key }}" title="Play it from the library">{{ icon('play', 14) }} Play</button>
+    <button type="button" data-player-song="{{ s.key }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
     {% else %}{{ quality('missing') }}{% for text, style, why in (s.tried.notes if s.tried else []) %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}{% endif %}
     {% if service in ('spotify', 'soundcloud', 'youtube') %}<span class="song-panel-link">{{ icon(service, 14) }} {{ song_link(s.key, s.play, 'Open on ' ~ (service|source) ~ ' ↗') }}</span>{% endif %}
   </div>

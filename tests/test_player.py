@@ -106,3 +106,19 @@ def test_a_framed_page_sent_to_another_site_takes_the_whole_window() -> None:
     for here in ("/library", "http://echolot.test/playlists"):
         stays = RedirectResponse(here, 303)
         assert access._out_of_frame(_asked("iframe"), stays) is stays
+
+
+def test_search_plays_a_file_as_a_song_of_the_users(settings: Settings) -> None:
+    """A library file Search finds plays as a song of the user's lists (stats.playing_files), only one the player
+    plays: with its file known, on a list the user follows."""
+    from echolot import db
+    from echolot.web import stats
+
+    con = db.connect(settings.db_path)
+    first = con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]
+    assert stats.playing_files(con, [first, first, "Nobody/Nobody - Nothing.flac"], 1) == {first: "spotify:s1"}
+    assert stats.playing_files(con, [first], None) == {first: "spotify:s1"}  # (an admin's view of everyone's)
+    assert (
+        stats.playing_files(con, [first], 999) == {} and stats.playing_files(con, [], 1) == {}
+    )  # (no lists, no files)
+    con.close()

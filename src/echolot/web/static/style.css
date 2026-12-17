@@ -518,7 +518,7 @@ button.danger:hover { border-color: var(--bad); background: color-mix(in srgb, v
 a.button .icon { color: var(--muted); }
 a.button.primary .icon { color: inherit; }
 /* buttons drawn as text or an icon alone: no box, their own size (classes only, so their own rules win) */
-:is(.link-button, .link, .info-toggle, .toast-close, .play, .player-toggle, .player-close, .discover-play, .discover-forget,
+:is(.link-button, .link, .info-toggle, .toast-close, .play, .player-toggle, .discover-play, .discover-forget,
   .spotify-best, .song-more, .range-chip, .icon-button) { height: auto; }
 /* a card's action buttons */
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
@@ -1442,10 +1442,14 @@ a.chip:hover { text-decoration: none; }
 .discover-cover { position: relative; width: 3.25rem; height: 3.25rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--track); display: grid; place-items: center; color: var(--muted); }
 .discover-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .discover-play { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; color: #fff;
-  background: rgba(0, 0, 0, 0.45); opacity: 0; transition: opacity 0.15s; }
-.discover-item:hover .discover-play, .discover-play:focus-visible, .discover-play.playing { opacity: 1; }
-.discover-play .when-playing, .discover-play.playing .when-paused { display: none; }
-.discover-play.playing .when-playing { display: flex; }
+  background: rgb(4 7 13 / 0.5); opacity: 0; transition: opacity 0.15s; }
+.discover-play:hover { background: rgb(4 7 13 / 0.5); border-color: transparent; }  /* (not a button's grey) */
+.discover-item:hover .discover-play, .discover-play:focus-visible, .discover-play.now { opacity: 1; }
+.discover-play > * { grid-area: 1 / 1; display: flex; }
+.discover-play .bars { width: 16px; height: 15px; color: #fff; }
+.discover-play > .mark-pause, .discover-play > .bars, .discover-play.playing > .mark-play { visibility: hidden; }
+.discover-play.playing:not(:hover, :focus-visible) > .bars, .discover-play.playing:is(:hover, :focus-visible) > .mark-pause { visibility: visible; }
+.discover-item.now .discover-title { color: var(--accent); }
 .discover-body { min-width: 0; }
 .discover-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-body .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1522,35 +1526,6 @@ a.chip:hover { text-decoration: none; }
 @media (max-width: 640px) { .link-card { grid-template-columns: 3.5rem 1fr; } .link-card .link-cover { width: 3.5rem; height: 3.5rem; }
   .link-card .pl-actions { grid-column: 1 / -1; } }
 
-/* Search: the player line, fixed at the bottom */
-body.with-player main { padding-bottom: 5rem; }
-.player { position: fixed; left: 50%; bottom: 0.75rem; transform: translateX(-50%); z-index: 20; width: min(46rem, calc(100% - 1.5rem));
-  display: grid; grid-template-columns: 2.5rem auto 1fr auto auto auto; align-items: center; gap: 0.7rem; padding: 0.45rem 0.7rem 0.45rem 0.45rem;
-  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
-.player[hidden] { display: none; }
-.player-cover { position: relative; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--track);
-  display: grid; place-items: center; color: var(--muted); }
-.player-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.player-toggle { width: 2.25rem; height: 2.25rem; padding: 0; border-radius: 50%; display: grid; place-items: center;
-  background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.player-toggle .when-playing, .player.playing .player-toggle .when-paused { display: none; }
-.player.playing .player-toggle .when-playing { display: flex; }
-.player-body { min-width: 0; }
-.player-line { display: flex; gap: 0.4rem; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; }
-.player-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.player-artist { overflow: hidden; text-overflow: ellipsis; }
-.player-artist::before { content: "· "; }
-.player-bar { position: relative; height: 4px; margin-top: 0.4rem; border-radius: 2px; background: var(--track); cursor: pointer; }
-.player-bar::after { content: ""; position: absolute; inset: -6px 0; }
-.player-bar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
-.player-time { white-space: nowrap; }
-.player-source { color: var(--muted); line-height: 0; }
-.player-source:hover { color: var(--accent); }
-.player-source span { display: none; }
-.player[data-source="deezer"] .src-deezer, .player[data-source="apple"] .src-apple, .player[data-source="soundcloud"] .src-soundcloud { display: inline; }
-.player-close { color: var(--muted); line-height: 0; padding: 0.2rem; }
-.player-sc { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
-@media (max-width: 640px) { .player { grid-template-columns: 2.5rem auto 1fr auto; } .player-time, .player-source { display: none; } }
 
 /* Discogs page and its dialog */
 .discogs-filters, .discogs-check { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
@@ -1816,8 +1791,6 @@ label.check input { flex: none; }
     font-size: var(--fs-xs); font-weight: 500; line-height: 1.1; }
   .tabbar a:hover { text-decoration: none; }
   .tabbar a[aria-current], .tabbar button.here, .tabbar button[aria-expanded="true"] { color: var(--accent); }
-  .player { bottom: calc(4.4rem + env(safe-area-inset-bottom)); }
-  body.with-player main { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom)); }
   .tabbar a[aria-current]::before { content: ""; position: absolute; top: -0.3rem; left: 28%; right: 28%; height: 2px;
     border-radius: 0 0 2px 2px; background: var(--brand); }
   .tabbar .nav-count { position: absolute; top: 0.1rem; left: calc(50% + 0.4rem); min-width: 1.1rem; padding: 0 0.25rem;
@@ -1896,41 +1869,70 @@ label.check input { flex: none; }
 .share-card .stack { width: 100%; }
 
 /* ------------------------------------------------------------------ the player
-   The line at the window's bottom (_player.html, static/player.js), centred in the page's column like Search's
-   preview line, and the stage it opens. --playbar: the room the line takes at the page's foot. A page in the
+   The line at the window's bottom (_player.html, static/player.js), as wide as the page's column, and the stage it
+   opens. The line is laid out like the stage's foot: the song on the left, the keys with the song's line under them
+   in the middle, the rest on the right. --playbar: the room the line takes at the page's foot. A page in the
    player's frame draws the line itself, so menus, sheets and dialogs lie over it as on any page */
 .playbar, #page-frame { display: none; }
-html.has-player { --playbar: 4.25rem; }
+html.has-player { --playbar: 5rem; }
 html.has-player main { padding-bottom: calc(3rem + var(--playbar)); }
-html.has-player .player { bottom: calc(var(--playbar) + 0.75rem); left: calc(var(--side) + 1rem); right: 1rem; width: auto; max-width: 64rem; margin: 0 auto;
-  transform: none; }  /* (Search's preview line sits on the line, as wide) */
-html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 1rem); right: 1rem; bottom: 0.75rem; max-width: 64rem; height: 3.5rem;
-  margin: 0 auto; padding: 0 0.5rem; display: grid; grid-template-columns: 2.5rem minmax(6rem, 15rem) auto minmax(9rem, 1fr) auto;
-  align-items: center; gap: 0.75rem; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
-.playbar-cover, .stage-cover { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; color: var(--muted);
-  background: var(--track); border-radius: var(--radius-sm); }
-.playbar-cover { width: 2.5rem; height: 2.5rem; }
-.playbar-cover img, .stage-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.playbar-names { min-width: 0; display: grid; line-height: 1.3; }
-.playbar-title { justify-self: start; display: block; min-width: 0; max-width: 100%; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-align: left; }
-.playbar-title > span { display: block; }  /* (a button cuts its own text in the middle: its span ends in an ellipsis) */
-.playbar-title > span, .playbar-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.playbar-title:hover { color: var(--accent); }
-.playbar-keys, .playbar-more, .playbar-seek, .playbar-volume, .stage-keys, .stage-side, .stage-seek { display: flex; align-items: center; }
-.playbar-keys { gap: 0.25rem; }
-.playbar-seek, .stage-seek { gap: 0.6rem; min-width: 0; }
-.playbar-seek .num, .stage-seek .num { min-width: 2.4rem; }
-.playbar-seek .num:last-child, .stage-seek .num:last-child { text-align: left; }
-.playbar-more { gap: 0.15rem; }
-.playbar-volume { gap: 0.2rem; margin-right: 0.35rem; }
-.playbar-volume .seek-range { flex: none; width: 5rem; }
-.playbar-done { display: none; }
-.playbar .icon-button, .stage .icon-button { width: var(--h); height: var(--h); border-radius: 50%; }
-.playbar-echo .echo { width: 1.125rem; height: 1.125rem; }
-.playbar:not(.playing) .echo circle, tr:not(.playing) > td > .row-play .echo circle { animation: none; }
+html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 2rem); right: 2rem; bottom: 0.75rem; max-width: calc(var(--page) - 4rem);
+  height: 4.25rem; margin: 0 auto; padding: 0 0.75rem 0 0.6rem; display: grid; align-items: center; gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(min-content, 2fr) minmax(max-content, 1fr);  /* (the middle twice the sides, the right never cut) */
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
+.player-toggle { width: var(--h); height: var(--h); padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.player-toggle:is(:hover, :focus-visible) { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }  /* (not a button's grey) */
 .playing .player-toggle .when-paused, .when-muted, .muted-now .when-loud { display: none; }
 .playing .player-toggle .when-playing { display: flex; }
 .muted-now .when-muted { display: inline; }
+/* a list's Play and a song's say Pause while theirs plays (player.js rows) */
+:is([data-player-list], [data-player-song]) > :is(.when-paused, .when-playing) { display: contents; }
+:is([data-player-list], [data-player-song]):not(.playing) > .when-playing, :is([data-player-list], [data-player-song]).playing > .when-paused { display: none; }
+.playbar-now { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.playbar-cover, .stage-cover { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; color: var(--muted);
+  background: var(--track); border-radius: var(--radius-sm); }
+.playbar-cover { flex: none; width: 3rem; height: 3rem; }
+.playbar-cover:hover { background: var(--track); border-color: transparent; }
+.playbar-cover:disabled { opacity: 1; cursor: default; }
+.playbar-cover img, .stage-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* the cover and the glimpse open the stage: under the pointer they say so */
+.playbar-open { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(4 7 13 / 0.55); opacity: 0;
+  transition: opacity 0.15s; }
+:is(.playbar-cover, .playbar-glimpse):is(:hover, :focus-visible):not(:disabled) .playbar-open { opacity: 1; }
+.playbar-names { min-width: 0; display: grid; line-height: 1.3; }
+.playbar-title { justify-self: start; display: block; min-width: 0; max-width: 100%; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-align: left; }
+.playbar-title > span { display: block; }  /* (a button cuts its own text in the middle: its span ends in an ellipsis) */
+.playbar-title > span, .playbar-artist > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.playbar-title:hover { color: var(--accent); }
+.playbar-artist { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+/* a song from elsewhere names where it plays from (a preview, SoundCloud's player) and links there */
+.song-source { flex: none; display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted); font-size: var(--fs-sm); }
+.song-source[hidden] { display: none; }
+.song-source:hover { color: var(--accent); text-decoration: none; }
+.song-source > span[class^="src-"] { display: none; line-height: 0; }
+.song-source[data-source="deezer"] .src-deezer, .song-source[data-source="apple"] .src-apple, .song-source[data-source="soundcloud"] .src-soundcloud { display: inline-flex; }
+.playbar-keys, .playbar-more, .playbar-seek, .playbar-volume, .stage-keys, .stage-side, .stage-seek { display: flex; align-items: center; }
+.playbar-middle { display: grid; justify-items: center; align-content: center; gap: 0.15rem; min-width: 0; }
+.playbar-keys { gap: 0.5rem; }
+.playbar .icon-button, .stage .icon-button { width: var(--h); height: var(--h); border-radius: 50%; }
+.playbar-keys .icon-button { width: 2rem; height: 2rem; }
+.playbar-keys .player-toggle { margin: 0 0.15rem; }
+:is(.playbar, .stage) .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"] { color: var(--accent-2); }
+.playbar-seek, .stage-seek { position: relative; gap: 0.6rem; min-width: 0; }
+.playbar-seek { width: 100%; }
+.playbar-seek .num, .stage-seek .num { min-width: 2.4rem; }
+.playbar-seek .num:first-child, .stage-seek .num:first-child { text-align: right; }
+.playbar-more { justify-content: flex-end; gap: 0.4rem; }
+.playbar-volume { gap: 0.2rem; }
+.playbar-volume .seek-range { flex: none; width: 6.5rem; }
+/* the glimpse: the stage's land, small and live (player.js glance), dark like the stage in either theme */
+.playbar-glimpse { position: relative; flex: none; width: 3.5rem; height: 2.5rem; margin: 0 0.15rem; padding: 0; overflow: hidden; color: #fff;
+  background: #04070d; border: 1px solid rgb(106 169 242 / 0.22); border-radius: var(--radius-sm); }
+.playbar-glimpse:is(:hover, :focus-visible) { background: #04070d; border-color: rgb(106 169 242 / 0.6); }
+.playbar-glimpse:disabled { display: none; }
+.playbar-glimpse canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.playbar-done { display: none; }
 .seek-range { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; cursor: pointer; -webkit-appearance: none; appearance: none;
   background: linear-gradient(var(--accent), var(--accent)) 0 / var(--v, 0%) 100% no-repeat, var(--track); }
 .seek-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
@@ -1938,38 +1940,50 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .seek-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 [data-player="seek"]:not(:hover, :focus-visible, :active)::-webkit-slider-thumb { opacity: 0; }
 [data-player="seek"]:not(:hover, :focus-visible, :active)::-moz-range-thumb { opacity: 0; }
-.playbar-seek, .stage-seek { position: relative; }
 :is(.playbar-seek, .stage-seek)[data-at]::after { content: attr(data-at); position: absolute; left: var(--at); bottom: calc(50% + 0.6rem); transform: translateX(-50%);
   padding: 0.05rem 0.35rem; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; }
-.playbar-seek[data-at]::after { bottom: calc(100% + 1.4rem); }  /* (above the line, not across its edge) */
 .stage .when-full, .stage.full .when-window { display: none; }
 .stage.full .when-full { display: flex; }
-/* a song's number in a list plays it: the number gives way to the play mark under the pointer (always where
-   nothing hovers), and to the echo while the song is the player's */
+.soundcloud-frame { position: fixed; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }  /* (SoundCloud's player plays, unseen) */
+/* the song that plays, wherever a page lists it: bars like an equalizer's, moving while it plays */
+.bars { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; width: 13px; height: 12px; color: var(--accent); }
+.bars i { flex: 1; height: 100%; border-radius: 1px; background: currentColor; transform: scaleY(0.4); transform-origin: bottom; }
+.bars i:nth-child(2) { transform: scaleY(0.8); }
+.bars i:nth-child(3) { transform: scaleY(0.55); }
+.playing .bars i { animation: bars 0.9s ease-in-out infinite alternate; }
+.playing .bars i:nth-child(2) { animation-duration: 0.65s; animation-delay: -0.4s; }
+.playing .bars i:nth-child(3) { animation-duration: 0.8s; animation-delay: -0.2s; }
+@keyframes bars { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .playing .bars i { animation: none; } }
+/* a song's number in a list plays it: under the pointer it gives way to play, and while the song is the player's
+   to its bars (under the pointer to pause while it plays) */
 .row-play { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: none;
   color: inherit; font: inherit; font-variant-numeric: tabular-nums; line-height: 1; vertical-align: middle; }
 .row-play > * { grid-area: 1 / 1; }
-.row-play .icon, .row-play .echo { visibility: hidden; }
-tr:hover > td > .row-play > span, .row-play:focus-visible > span, tr.now > td > .row-play > span { visibility: hidden; }
-tr:hover > td > .row-play .icon, .row-play:focus-visible .icon { visibility: visible; color: var(--accent); }
-tr.now > td > .row-play .echo { visibility: visible; }
-tr.now > td > .row-play .icon { visibility: hidden; }
+.row-play > :not(:first-child) { display: flex; visibility: hidden; color: var(--accent); }
+:is(tr:hover > td > .row-play, .row-play:focus-visible, .row-play.now) > span:first-child { visibility: hidden; }
+:is(tr:hover > td > .row-play, .row-play:focus-visible):not(.playing) > .mark-play,
+:is(tr:hover > td > .row-play, .row-play:focus-visible).playing > .mark-pause { visibility: visible; }
+tr:not(:hover) > td > .row-play.now:not(:focus-visible) > .bars { visibility: visible; }
 tr.now > td:has(.song-more) { color: var(--accent); }
 @media (hover: none) {
-  .row-play > span { visibility: hidden; }
-  tr:not(.now) > td > .row-play .icon { visibility: visible; }
+  .row-play > span:first-child { visibility: hidden; }
+  .row-play:not(.now) > .mark-play { visibility: visible; }
 }
-@media (max-width: 1000px) {  /* (the line's five parts need about 46 rem beside the menu: below it the volume's slider goes) */
+@media (max-width: 900px) {  /* (beside the menu's rail, the line's right holds the volume's key without its slider) */
   .playbar-volume .seek-range { display: none; }
-  .playbar-volume { margin-right: 0; }
 }
 @media (max-width: 720px) {  /* a phone: over the tab bar, with the cover, the names and two keys; its top edge shows how far the song is */
   html.has-player { --playbar: 4rem; }
   html.has-player main { padding-bottom: calc(5.25rem + var(--playbar) + env(safe-area-inset-bottom)); }
-  html.has-player .player { bottom: calc(4.4rem + var(--playbar) + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem; }
-  html.has-player .playbar { left: 0.5rem; right: 0.5rem; bottom: calc(4.4rem + env(safe-area-inset-bottom)); grid-template-columns: 2.5rem minmax(0, 1fr) auto; }
-  .playbar-seek, .playbar-more, .playbar [data-player="prev"] { display: none; }
+  html.has-player .playbar { left: 0.5rem; right: 0.5rem; bottom: calc(4.4rem + env(safe-area-inset-bottom)); height: 3.5rem; padding: 0 0.4rem;
+    grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem; }
+  .playbar-cover { width: 2.5rem; height: 2.5rem; }
+  .playbar-open { display: none; }
+  .playbar-seek, .playbar-more, .playbar :is([data-player="prev"], [data-player="shuffle"], [data-player="repeat"]) { display: none; }
+  .playbar-keys { gap: 0.25rem; }
+  .playbar-keys .icon-button { width: var(--h); height: var(--h); }
   .playbar-done { display: block; position: absolute; left: 0.4rem; right: 0.4rem; top: 0; height: 2px; border-radius: 1px; overflow: hidden; }
   .playbar-done span { display: block; width: 0; height: 100%; background: var(--brand); }
 }
@@ -2017,6 +2031,7 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-queue button:hover, .stage-queue button:focus-visible { background: var(--surface); }
 .stage-queue button > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-queue li.here button > span:first-child { color: var(--accent-2); }
+.stage-queue li.here .bars { margin-right: 0.45rem; color: var(--accent-2); }
 .stage-queue .more { padding: 0.4rem 0.55rem; color: var(--muted); font-size: var(--fs-sm); }
 @media (max-width: 720px) {
   .stage-foot { grid-template-columns: minmax(0, 1fr) auto; gap: 0.9rem; padding: 3rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom)); }

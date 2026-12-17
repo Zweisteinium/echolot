@@ -1,9 +1,21 @@
 {# the player (static/player.js): the line at the window's bottom, and the stage it opens, where the visualizer
-   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). One set of marks (data-player: an
-   action, data-show: a value) for both -#}
-{% from "_icons.html" import icon, echo -%}
+   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). The line's glimpse shows it small
+   and live. One set of marks (data-player: an action, data-show: a value) for both -#}
+{% from "_icons.html" import icon -%}
 {% macro toggle(size) -%}
 <button type="button" class="player-toggle" data-player="toggle" aria-label="Play" title="Play or pause (Space)" aria-keyshortcuts="Space"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
+{%- endmacro %}
+{# the keys of the line and the stage: shuffle and repeat (small), previous, play and next #}
+{% macro keys(small, size) -%}
+<button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', small) }}</button>
+<button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (P)" aria-keyshortcuts="P">{{ icon('previous', size) }}</button>
+{{ toggle(size) }}
+<button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (N)" aria-keyshortcuts="N">{{ icon('next', size) }}</button>
+<button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat">{{ icon('repeat', small) }}</button>
+{%- endmacro %}
+{# where a song from elsewhere plays from (Search: a preview, or SoundCloud's player, which its terms ask to name and link) #}
+{% macro source() -%}
+<a class="song-source" data-show="source" target="_blank" rel="noopener" hidden>{% for s in ('deezer', 'apple', 'soundcloud') %}<span class="src-{{ s }}">{{ icon(s, 13) }}</span>{% endfor %}<span data-show="source-name"></span></a>
 {%- endmacro %}
 {% macro seek() -%}
 <span class="num muted small" data-show="time">0:00</span><input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek"><span class="num muted small" data-show="length">0:00</span>
@@ -13,17 +25,17 @@
 {%- endmacro %}
 <div class="playbar" id="playbar" role="region" aria-label="Player">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
-  <button type="button" class="playbar-cover" data-player="stage" aria-label="Show the visualizer" title="Show the visualizer"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}</button>
-  <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist" data-show="artist"></span></div>
-  <div class="playbar-keys">
-    <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song">{{ icon('previous', 20) }}</button>
-    {{ toggle(20) }}
-    <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song">{{ icon('next', 20) }}</button>
+  <div class="playbar-now">
+    <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
+    <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
   </div>
-  <div class="playbar-seek">{{ seek() }}</div>
+  <div class="playbar-middle">
+    <div class="playbar-keys">{{ keys(18, 20) }}</div>
+    <div class="playbar-seek">{{ seek() }}</div>
+  </div>
   <div class="playbar-more">
     {{ volume() }}
-    <button type="button" class="icon-button playbar-echo" data-player="stage" aria-label="Show the visualizer" title="Show the visualizer">{{ echo() }}</button>
+    <button type="button" class="playbar-glimpse" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><canvas aria-hidden="true"></canvas><span class="playbar-open">{{ icon('fullscreen', 18) }}</span></button>
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
@@ -39,15 +51,9 @@
     <div class="stage-foot">
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" hidden>{{ icon('songs', 28) }}</div>
-        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span><span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
+        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
       </div>
-      <div class="stage-keys">
-        <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', 20) }}</button>
-        <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (P)" aria-keyshortcuts="P">{{ icon('previous', 26) }}</button>
-        {{ toggle(26) }}
-        <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (N)" aria-keyshortcuts="N">{{ icon('next', 26) }}</button>
-        <button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat">{{ icon('repeat', 20) }}</button>
-      </div>
+      <div class="stage-keys">{{ keys(20, 26) }}</div>
       <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-label="Show what plays next" title="Show what plays next">{{ icon('queue', 20) }}</button></div>
       <div class="stage-seek">{{ seek() }}</div>
     </div>

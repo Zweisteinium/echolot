@@ -29,7 +29,7 @@ from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
 from echolot.web import sources as sources_page
-from echolot.web import wishes
+from echolot.web import stats, wishes
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -123,10 +123,11 @@ NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
 
 
 def _answer(request: Request, con: DB, q: str) -> dict:
-    """The results, by index: what ▶ plays (plays), the library's entry (have) or the id to Get it by (ids)
-    and the user's state of it (states)."""
+    """The results, by index: what ▶ plays (plays: a preview, or the library's song that plays its file),
+    the library's entry (have) or the id to Get it by (ids) and the user's state of it (states)."""
     q = q.strip()
-    out: dict = {"results": [], "failed": {}, "have": {}, "ids": {}, "states": {}, "plays": {}, "names": NAMES}
+    out: dict = {"results": [], "failed": {}, "names": NAMES}
+    out |= {name: {} for name in ("have", "ids", "states", "plays", "songs")}
     if len(q) < MIN_LENGTH:
         return {**out, "seconds": 0}
     t0 = time.monotonic()
@@ -156,6 +157,11 @@ def _answer(request: Request, con: DB, q: str) -> dict:
         else:
             out["ids"][n] = sid = wishes.keep(con, r, now)[0]
             out["states"][n] = wishes.state(con, user, sid)
+    uid = stats.scope(user)
+    files = stats.playing_files(con, [e.path for e in out["have"].values()], uid)
+    out["songs"] = {n: files[e.path] for n, e in out["have"].items() if e.path in files}
+    wished = {n: wishes.song_key(sid) for n, sid in out["ids"].items() if out["states"][n] == "here"}  # (got here)
+    out["songs"] |= {n: key for n, key in wished.items() if stats.playable(con, key, uid)}
     wishes.forget_old(con)
     con.commit()
     return {**out, "results": results, "failed": failed, "seconds": time.monotonic() - t0}
@@ -371,7 +377,8 @@ def _wished(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
         "JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so ON so.key = 'discover:' || substr(s.id, 4) "
         "LEFT JOIN attempts a ON a.song_key = so.key WHERE l.user_id = ? ORDER BY l.liked DESC",
         (request.state.user.id,),
-    )
+    ).fetchall()
+    files = stats.playing_files(con, [r[3] for r in rows if r[3]], stats.scope(request.state.user))
     wished = []
     for sid, data, when, file, tries in rows:
         d = json.loads(data)
@@ -398,6 +405,7 @@ def _wished(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
                 "fetching": bool(f),
                 "percent": percent,
                 "play": play(d["hits"]),
+                "song": files.get(file),
             }
         )
     return {"wished": wished, "active": any(not w["file"] for w in wished), "names": NAMES}

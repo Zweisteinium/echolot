@@ -8,7 +8,7 @@
     {% for s in wished %}
     <li class="discover-item{{ ' in-library' if s.file }}">
       <div class="discover-cover">{% if s.cover %}<img src="{{ s.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ icon('songs', 22) }}{% endif %}
-        {{ play_button(s.play, s.title, s.artist, s.cover) }}
+        {{ play_button(s.play, s.title, s.artist, s.cover, s.song) }}
       </div>
       <div class="discover-body">
         <div class="discover-title">{{ s.title }}</div>

@@ -1,9 +1,11 @@
-{% from "_icons.html" import icon %}
-{# ▶ on a cover: plays in the page's player line (discover.html); p: discover.play #}
-{% macro play_button(p, title, artist, cover) -%}
-{% if p %}<button type="button" class="discover-play" data-kind="{{ p.kind }}" data-src="{{ p.src }}" data-page="{{ p.page }}" data-source="{{ p.source }}"
+{% from "_icons.html" import icon, play_marks %}
+{# ▶ on a cover, in the player line (static/player.js): the library's song plays its file (song: its key), else a
+   preview or SoundCloud's player (p: discover.play) #}
+{% macro play_button(p, title, artist, cover, song=none) -%}
+{% if song %}<button type="button" class="discover-play" data-player-song="{{ song }}" title="Play it from the library" aria-label="Play {{ artist }} – {{ title }}">{{ play_marks(18) }}</button>
+{%- elif p %}<button type="button" class="discover-play" data-player-src="{{ p.src }}" data-kind="{{ p.kind }}" data-page="{{ p.page }}" data-source="{{ p.source }}"
   data-title="{{ title }}" data-artist="{{ artist }}" data-cover="{{ cover or '' }}" aria-label="Play {{ artist }} – {{ title }}"
-  title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}"><span class="when-paused">{{ icon('play', 18) }}</span><span class="when-playing">{{ icon('pause', 18) }}</span></button>{% endif %}
+  title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}">{{ play_marks(18) }}</button>{% endif %}
 {%- endmacro %}
 {# Get, or the state (wishes.state: new, wished, here) #}
 {% macro get_action(sid, state) -%}
