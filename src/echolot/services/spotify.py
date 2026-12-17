@@ -44,6 +44,9 @@ _rest = {"until": 0.0}
 _pace = {"last": 0.0}
 _pace_lock = threading.Lock()
 _me: dict[str, tuple[float, dict[str, Any]]] = {}  # refresh token hash -> (when, /me)
+CAPPED = 10  # results a request gets at most for an app Spotify made in development mode since 2026 (HTTP 400 above)
+_LIMIT = re.compile(r"([?&]limit=)(\d+)")
+_capped = {"app": False}  # this Echolot's app is (learned from its first refusal): every limit asks CAPPED at most
 
 
 def resting_until(con: sqlite3.Connection) -> float:
@@ -308,6 +311,8 @@ class Spotify:
         for attempt in range(6):
             if (until := resting_until(self.con)) > time.time():
                 raise SpotifyResting(until)
+            if _capped["app"]:  # (a page's next address keeps the limit it was asked with)
+                url = _LIMIT.sub(lambda m: m[1] + str(min(int(m[2]), CAPPED)), url)
             headers = {"Authorization": f"Bearer {self.token()}"} | ({"Accept-Language": lang} if lang else {})
             req = urllib.request.Request(url, headers=headers)
             _space()
@@ -324,6 +329,10 @@ class Spotify:
                     continue
                 if e.code == 404:
                     raise SpotifyNotFound("not found") from e
+                if e.code == 400 and not _capped["app"] and (m := _LIMIT.search(url)) and int(m[2]) > CAPPED:
+                    _capped["app"] = True
+                    log.info("spotify: this app gets %s results a request at most", CAPPED)
+                    continue
                 raise SpotifyError(f"Spotify: HTTP {e.code} for {url.split('?')[0]}") from e
             except (OSError, TimeoutError) as e:
                 if attempt == 5:
@@ -432,9 +441,16 @@ class Spotify:
         return items[0] if items else None
 
     def search(self, q: str, limit: int = 5, market: str = "") -> list[dict[str, Any]]:
-        """The tracks a search finds, the best first (`market`: with whether each plays there)."""
-        url = f"/search?q={urllib.parse.quote(q)}&type=track&limit={limit}{f'&market={market}' if market else ''}"
-        return (self.get(url).get("tracks") or {}).get("items") or []
+        """The tracks a search finds, the best first (`market`: with whether each plays there), page by page
+        for an app that gets fewer at once (CAPPED)."""
+        where = f"&market={market}" if market else ""
+        url: str | None = f"/search?q={urllib.parse.quote(q)}&type=track&limit={limit}{where}"
+        found: list[dict[str, Any]] = []
+        while url and len(found) < limit:
+            page = self.get(url).get("tracks") or {}
+            found += page.get("items") or []
+            url = page.get("next")
+        return found[:limit]
 
     def by_isrc(self, isrc: str, market: str) -> dict[str, Any] | None:
         """A release of the recording `isrc` that plays in `market`, if Spotify has one."""

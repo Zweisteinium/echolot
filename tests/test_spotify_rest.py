@@ -1,5 +1,6 @@
 """Spotify's rate limit (services/spotify): a short Retry-After is waited out, a long one stops every request
-until then, across a restart. Also reading Liked Songs only up to the first known one."""
+until then, across a restart. An app capped at 10 results a request gets the rest page by page. Also reading
+Liked Songs only up to the first known one."""
 
 import email.message
 import io
@@ -24,6 +25,7 @@ def client(settings: Settings, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(spotify, "_rest", {"until": 0.0})
     monkeypatch.setattr(spotify, "SPACING", 0)
     monkeypatch.setattr(spotify, "_me", {})
+    monkeypatch.setattr(spotify, "_capped", {"app": False})
     con = db.connect(settings.db_path)
     sp = spotify.Spotify.__new__(spotify.Spotify)
     sp.con, sp.vault, sp.creds = con, None, spotify.Credentials("id", "secret", "refresh", 1)
@@ -66,6 +68,20 @@ def test_a_long_retry_after_stops_every_request_until_then(client, monkeypatch: 
     with pytest.raises(spotify.SpotifyResting):
         client.get("/me/playlists")
     assert len(asked) == 3
+
+
+def test_an_app_capped_at_10_results_gets_the_rest_page_by_page(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    def page(n: int, offset: int) -> dict:
+        nxt = f"{spotify.API}/search?q=x&type=track&offset={offset + 10}&limit=10" if offset + 10 < 30 else None
+        return {"tracks": {"items": [{"id": f"t{offset + i}"} for i in range(n)], "next": nxt}}
+
+    asked = answer(monkeypatch, (400, 0), page(10, 0), page(10, 10), page(10, 20))
+    found = client.search("x", 25)
+    assert [t["id"] for t in found] == [f"t{i}" for i in range(25)]
+    assert "limit=25" in asked[0] and all("limit=10" in url for url in asked[1:]) and len(asked) == 4
+    asked = answer(monkeypatch, {"items": []})
+    client.get("/artists/a/albums?limit=50")
+    assert asked == [f"{spotify.API}/artists/a/albums?limit=10"]  # (known now: not asked for more again)
 
 
 def test_only_the_songs_liked_since_are_read(client, monkeypatch: pytest.MonkeyPatch) -> None:
