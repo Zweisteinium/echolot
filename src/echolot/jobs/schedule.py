@@ -126,10 +126,11 @@ JOBS = [
             "Runs the two checks every download gets: the spectrum and lossprint. A few seconds per file, at low "
             "priority. A fake FLAC counts as lossy, so FLAC upgrade looks for a better one. Off on the schedule."),
     JobInfo("genres", "Genres and BPM", "genres", None,
-            "Hears each file's genre and tempo. Off unless switched on in Server settings.",
-            "The analysis container listens to each file once, about 40 s of CPU time a song, a few at a time. "
-            "Echolot stores what it heard and judges the genre and the tempo from it. A changed setting judges "
-            "the songs again without listening again.",
+            "Hears the files not heard yet. Off unless switched on in Server settings.",
+            "The analysis container listens to each file once, about 40 s of CPU time a song. New files are heard "
+            "right after they arrive, outside this job. It takes the rest, a few at a time. Echolot stores what it "
+            "heard and judges the genre and the tempo from it. A changed setting judges the songs again without "
+            "listening again.",
             started_by="Library upkeep, while files wait"),
     JobInfo("lyrics", "Lyrics", "pictures", 60,
             "Adds lyrics from LRCLIB, synced where it has them.",

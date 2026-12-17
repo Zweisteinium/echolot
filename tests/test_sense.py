@@ -66,8 +66,11 @@ def answer(top: int = 7, maest: bool = False, bpm: float | None = None, duration
 
 
 @pytest.fixture(autouse=True)
-def container_up_again() -> None:
+def container_up_again() -> Iterator[None]:
     job._down["until"] = 0.0
+    yield
+    job._new["mark"] = None
+    job._busy.clear()
 
 
 @pytest.fixture
@@ -100,6 +103,19 @@ def switch(settings: Settings, **values: Any) -> options.Genres:
 
 def start(settings: Settings) -> Run:
     return Run(BY_NAME["genres"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+
+
+def paused(settings: Settings, value: bool) -> None:
+    with closing(db.connect(settings.db_path)) as con, con:
+        options.update(con, options.Jobs, paused=value)
+
+
+def refile(settings: Settings, path: str, duration: float | None = None) -> None:
+    """File `path` again as filing does: its row written anew (another audio when `duration` is given)."""
+    with closing(db.connect(settings.db_path)) as con, con:
+        con.execute("INSERT OR REPLACE INTO files SELECT * FROM files WHERE path = ?", (path,))
+        if duration is not None:
+            con.execute("UPDATE files SET duration = ? WHERE path = ?", (duration, path))
 
 
 def judged(settings: Settings) -> dict[str, tuple]:
@@ -535,6 +551,97 @@ def test_songs_wait_for_the_styles_names_and_lose_a_verdict_nothing_backs(settin
             side.execute("DELETE FROM heard")  # (its file was replaced by one that can't be read)
         sense.judge(con, side, options.Genres(mode="standard", bpm=True), None)
         assert con.execute("SELECT count(*) FROM song_genres").fetchone()[0] == 0
+
+
+def test_a_new_file_is_heard_as_it_arrives_and_its_song_judged(
+    settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switch(settings, mode="standard", bpm=True)
+    paused(settings, False)
+    ears = job.NewFiles(settings, Vault.from_env(settings.data_dir, {}))
+    assert ears.tick() == 0 and heard == []  # (what was there at the first look is the job's)
+    refile(settings, FIRST)
+    assert ears.tick() == 1 and heard == [(f"tracks/{FIRST}", False, True)]
+    assert judged(settings)["spotify:s1"][:3] == ("Trance", 138.0, 1)
+    assert ears.tick() == 0 and len(heard) == 1  # (nothing new since)
+    monkeypatch.setattr(job, "AT_ONCE", 1)
+    refile(settings, SECOND)
+    refile(settings, FIRST, duration=230.0)
+    assert ears.tick() == 1 and len(heard) == 2  # (many at once: one heard, the rest...)
+    left = {FIRST, SECOND} - {heard[-1][0].removeprefix("tracks/")}
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        assert left <= {w.path for w in sense.waiting(con, side, options.Genres(mode="standard", bpm=True))}
+        assert len(left) == 1 and job.due(con, start(settings))  # (...is the job's)
+    with closing(db.connect(settings.db_path)) as con:
+        assert job.due(con, start(settings))  # (the files from before still wait for the job)
+
+
+def test_upkeep_leaves_new_files_to_the_thread_and_the_job_skips_a_file_in_hand(
+    settings: Settings, heard: list[tuple[str, bool, bool]]
+) -> None:
+    switch(settings, mode="standard", bpm=True)
+    paused(settings, False)
+    job.run(start(settings))
+    ears, run = job.NewFiles(settings, Vault.from_env(settings.data_dir, {})), start(settings)
+    ears.tick()
+    refile(settings, FIRST, duration=230.0)  # (an upgrade: another audio at its place)
+    with closing(db.connect(settings.db_path)) as con:
+        assert not job.due(con, run)  # (the thread's: no job for it)
+        job._busy.add(FIRST)
+        job._new["mark"] = None  # (as if the thread had looked: only the claim keeps the job off it)
+        assert job.due(con, run) is False
+        job._busy.clear()
+        assert job.due(con, run)
+    heard.clear()
+    job._busy.add(FIRST)
+    assert job.run(start(settings)) == "nothing to do" and heard == []  # (in the thread's hands)
+    job._busy.clear()
+    ears.mark = job._new["mark"] = ears.mark - 1  # (the thread looks again)
+    assert ears.tick() == 1 and heard == [(f"tracks/{FIRST}", False, True)]
+    assert job.run(start(settings)) == "nothing to do" and len(heard) == 1  # (heard since: not again)
+
+
+def test_new_files_wait_while_paused_and_go_to_the_job_when_the_container_is_down(
+    settings: Settings, heard: list[tuple[str, bool, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    switch(settings, mode="standard")
+    with closing(sense.connect(settings.data_dir)) as side:
+        sense.set_labels(side, NAMES)  # (asked of the container before: it goes down while it hears the file)
+    ears = job.NewFiles(settings, Vault.from_env(settings.data_dir, {}))
+    ears.tick()
+    refile(settings, FIRST)
+    assert ears.tick() == 0 and heard == []  # (the jobs are paused: so is this)
+    paused(settings, False)
+
+    def down(url: str, path: str, maest: bool, tempo: bool) -> dict[str, Any]:
+        heard.append((path, maest, tempo))
+        raise container.SenseError("The analysis container at http://sense:8492 does not answer.")
+
+    monkeypatch.setattr(container, "analyse", down)
+    monkeypatch.setattr(container, "health", lambda url, timeout=8: {"ready": False})
+    assert ears.tick() == 0 and heard == [(f"tracks/{FIRST}", False, False)]
+    with closing(db.connect(settings.db_path)) as con, closing(sense.connect(settings.data_dir)) as side:
+        assert FIRST in [w.path for w in sense.waiting(con, side, options.Genres(mode="standard"))]
+        assert job.due(con, start(settings)) and not job._busy  # (the job's now)
+    switch(settings, mode="off")
+    refile(settings, SECOND)
+    assert ears.tick() == 0 and len(heard) == 1  # (off: looked at, left alone)
+
+
+def test_the_worker_runs_the_thread(settings: Settings) -> None:
+    from echolot.jobs.worker import Worker
+
+    worker = Worker(settings, Vault.from_env(settings.data_dir, {}))
+    worker.start()
+    try:
+        for _ in range(50):
+            if job._new["mark"] is not None:
+                break
+            threading.Event().wait(0.05)
+        assert job._new["mark"] is not None and worker.new_files._thread.is_alive()
+    finally:
+        worker.stop()
+    assert job._new["mark"] is None and not worker.new_files._thread.is_alive()
 
 
 def test_a_run_that_gives_way_leaves_the_rest(settings: Settings, heard: list[tuple[str, bool, bool]]) -> None:

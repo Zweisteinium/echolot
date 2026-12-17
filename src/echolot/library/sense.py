@@ -11,7 +11,7 @@ import json
 import re
 import shutil
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -213,20 +213,31 @@ def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
     return moved
 
 
-def waiting(con: sqlite3.Connection, side: sqlite3.Connection, opts: options.Genres, limit: int = 0) -> list[Waiting]:
-    """The library's files the container is yet to hear, or to hear more of (MAEST for the full mode, the tempo),
-    the newest files first. A file whose length changed is another audio: heard again from the start."""
+def waiting(
+    con: sqlite3.Connection,
+    side: sqlite3.Connection,
+    opts: options.Genres,
+    limit: int = 0,
+    paths: Collection[str] | None = None,
+) -> list[Waiting]:
+    """The library's files (or those of `paths`) the container is yet to hear, or to hear more of (MAEST for the
+    full mode, the tempo), the newest files first. A file whose length changed is another audio: heard again from
+    the start."""
     stored = "SELECT path, coalesce(asked, duration) AS length, maest IS NOT NULL AS maest, tempo IS NOT NULL AS tempo, error FROM heard"
-    heard = {r["path"]: r for r in side.execute(stored)}
+    files, args = "SELECT path, duration FROM files", list(paths or ())
+    if paths is not None:
+        among = f" WHERE path IN ({', '.join('?' * len(args))})"
+        stored, files = stored + among, files + among
+    heard = {r["path"]: r for r in side.execute(stored, args)}
     want_maest, out = opts.mode == "full", []
-    for f in con.execute("SELECT path, duration FROM files ORDER BY mtime DESC"):
+    for f in con.execute(files + " ORDER BY mtime DESC", args):
         h = heard.get(f["path"])
         other = h is not None and f["duration"] and h["length"] and abs(f["duration"] - h["length"]) > SAME
         if h is None or other:
-            out.append(Waiting(f["path"], want_maest, opts.bpm, f["duration"]))
+            out.append(Waiting(f["path"], want_maest, opts.bpm, f["duration"] or None))  # (0: unknown)
         elif not h["error"] and ((want_maest and not h["maest"]) or (opts.bpm and not h["tempo"])):
             more = (want_maest and not h["maest"], opts.bpm and not h["tempo"])
-            out.append(Waiting(f["path"], *more, f["duration"], fresh=False))
+            out.append(Waiting(f["path"], *more, f["duration"] or None, fresh=False))
         if limit and len(out) >= limit:
             break
     return out

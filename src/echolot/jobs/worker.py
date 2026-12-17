@@ -263,6 +263,7 @@ class Worker:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.new_files = genres.NewFiles(settings, vault)  # (Genres and BPM: new files heard outside the jobs)
 
     def start(self) -> None:
         con = db.connect(self.settings.db_path)
@@ -276,6 +277,7 @@ class Worker:
             con.close()
         self._thread = threading.Thread(target=self._loop, name="worker", daemon=True)
         self._thread.start()
+        self.new_files.start()
 
     def stop(self, wait: float = 30) -> None:
         self._stop.set()
@@ -285,6 +287,7 @@ class Worker:
                 run.stop.set()
         if self._thread:
             self._thread.join(timeout=wait)
+        self.new_files.close()
 
     def trigger(self, name: str, only: int | None = None) -> bool:
         """Start a job as soon as its resource is free, also while paused; `only`: for that user's songs

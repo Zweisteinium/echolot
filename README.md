@@ -244,7 +244,8 @@ start as usual. Then switch it on under Server settings, Genres and BPM:
 The models are [Essentia's](https://essentia.upf.edu/models.html), from the Music Technology Group in Barcelona.
 Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 360 MB,
 once you accept that licence in the settings. A file takes about 40 s of one CPU core and 1.7 GB of memory while
-it is heard, and each file is heard once. The container runs on 64-bit Intel and AMD machines only.
+it is heard, and each file is heard once, right after it arrives. The container runs on 64-bit Intel
+and AMD machines only.
 </details>
 
 <details>
