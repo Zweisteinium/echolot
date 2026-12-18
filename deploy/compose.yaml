@@ -14,6 +14,7 @@ services:
   echolot:
     image: lordlayer/echolot:0.17.1        # or build it from this repository with build: ..
     user: *user
+    init: true                            # reaps what a restarted worker leaves behind
     ports:
       - "${ECHOLOT_PORT:-8490}:8490"
     environment:
