@@ -212,7 +212,8 @@ def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict
     library = request.app.state.settings.library_dir
     paths = filing.Paths(library.parent) if library else None
     user = request.state.user
-    s = stats.song(con, key, stats.scope(user), paths, user.id)
+    song = stats.file_song(con, key)  # (the player's key of a file: a song that has it, which an admin sees)
+    s = stats.song(con, song, None if song != key and user.admin else stats.scope(user), paths, user.id)
     if s is None:
         raise HTTPException(404, "Not a song of yours.")
     item = review.find(con, paths.music, event) if event is not None and paths else None

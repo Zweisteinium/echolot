@@ -3,7 +3,9 @@
 import json
 import time
 import types
+from collections.abc import AsyncIterator
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -376,7 +378,18 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     )
     assert client.get(f"/rest/navidrome/song/{sid}").status_code == 401
     played = client.get("/rest/stream.view", params={**who, "id": sid})
-    assert (played.content, played.headers["content-type"]) == (b"ID3 preview", "audio/mpeg")
+    assert (played.content, played.headers["content-type"]) == (b"ID3 preview", "audio/mpeg")  # (no file there yet)
+    (settings.library_dir / "New Artist").mkdir(parents=True, exist_ok=True)
+    (settings.library_dir / "New Artist" / "New Artist - New Song.flac").write_bytes(b"fLaC whole")
+
+    async def transcoded(path: str) -> AsyncIterator[bytes]:
+        yield b"MP3 of " + Path(path).read_bytes()
+
+    monkeypatch.setattr(subsonic, "_mp3", transcoded)
+    played = client.get("/rest/stream.view", params={**who, "id": sid})  # here: the library's file, never the preview
+    assert (played.content, played.headers["content-type"]) == (b"MP3 of fLaC whole", "audio/mpeg")
+    here = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]["song"]
+    assert (here["album"], here["duration"]) == ("In your library · Deezer", 215)
     client.get("/rest/unstar.view", params={**who, "id": sid})
     assert not con.execute("SELECT 1 FROM list_songs WHERE list_key = 'discover:wished:1'").fetchone()
     con.close()

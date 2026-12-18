@@ -160,8 +160,8 @@ def test_a_framed_page_sent_to_another_site_takes_the_whole_window() -> None:
 
 
 def test_search_plays_a_file_as_a_song_of_the_users(settings: Settings) -> None:
-    """A library file Search finds plays as a song of the user's lists (stats.playing_files), only one the player
-    plays: with its file known, on a list the user follows."""
+    """A library file Search finds plays as a song of the user's lists (stats.playing_files) where one has it,
+    else as the file itself: every file the library has plays. A path the library lacks plays nothing."""
     from echolot import db
     from echolot.web import stats
 
@@ -169,7 +169,33 @@ def test_search_plays_a_file_as_a_song_of_the_users(settings: Settings) -> None:
     first = con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]
     assert stats.playing_files(con, [first, first, "Nobody/Nobody - Nothing.flac"], 1) == {first: "spotify:s1"}
     assert stats.playing_files(con, [first], None) == {first: "spotify:s1"}  # (an admin's view of everyone's)
-    assert (
-        stats.playing_files(con, [first], 999) == {} and stats.playing_files(con, [], 1) == {}
-    )  # (no lists, no files)
+    assert stats.playing_files(con, [first], 999) == {first: stats.FILE + first}  # (on no list of theirs)
+    assert stats.playing_files(con, [], 1) == {}
     con.close()
+
+
+def test_a_library_file_always_plays(settings: Settings, login: Callable[..., TestClient]) -> None:
+    """A file no song of the user's lists has (its song left them all, or it never had one) plays by its own key,
+    for every user: Search shows it in the library, so its ▶ never plays a preview of it. It is named as a song
+    that has it names it, else by its place; its panel is that song's. A path the library lacks plays nothing."""
+    from echolot.web import stats
+
+    gone, alone = "Artist A/Artist A - First Song.mp3", "Psy/Psy - Gangnam Style.flac"
+    (settings.library_dir / "Psy").mkdir()
+    (settings.library_dir / alone).write_bytes(b"fLaC whole")
+    with db.connect(settings.db_path) as con:
+        con.execute("DELETE FROM list_songs WHERE song_key = 'spotify:s1'")  # (its like was taken back)
+        con.execute("INSERT INTO files VALUES (?, 10, 1, 219.5, 1095, 'lossless', NULL, 'lossless')", (alone,))
+        assert stats.playing_files(con, [gone, alone], 1) == {gone: stats.FILE + gone, alone: stats.FILE + alone}
+    guest = login(create_app(settings), "guest", admin=False)
+    for path, names in ((gone, ("Artist A", "First Song")), (alone, ("Psy", "Gangnam Style"))):
+        (entry,) = guest.get("/player/queue", params={"song": stats.FILE + path}).json()["songs"]
+        assert (entry["key"], entry["artist"], entry["title"]) == (stats.FILE + path, *names)
+    assert entry["quality"] == "FLAC" and entry["length"] == 219.5
+    assert guest.get("/player/audio", params={"song": stats.FILE + alone}).content == b"fLaC whole"
+    assert guest.get("/player/feel", params={"song": stats.FILE + alone}).json() == {}  # (by ear: no song of it)
+    owner = login(create_app(settings))
+    panel = owner.get("/song", params={"key": stats.FILE + gone}, headers={"HX-Request": "true"})
+    assert panel.status_code == 200 and "First Song" in panel.text
+    for wrong in ("Nobody/Nobody - Nothing.flac", "../outside.flac", ""):
+        assert guest.get("/player/audio", params={"song": stats.FILE + wrong}).status_code == 404

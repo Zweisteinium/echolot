@@ -56,7 +56,8 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
 
 
 def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
-    """The song's library file: of a song on the user's lists (any song for an admin)."""
+    """The song's library file: of a song on the user's lists (any song for an admin), or a file by its own key
+    (stats.FILE, for everyone)."""
     user = request.state.user
     row = stats.playable(con, song, None if user.admin else user.id)
     tracks = request.app.state.settings.library_dir
@@ -73,6 +74,7 @@ def play(request: Request, con: DB, song: str) -> FileResponse:
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:
     """The picture the pages show of a song: Search's of a song got there, else its own release's (jobs/covers)."""
+    song = stats.file_song(con, song)  # (a file's own key: a song that has it)
     if song.startswith("discover:") and (found := wishes.song(con, wishes.PREFIX + song.removeprefix("discover:"))):
         return found.get("cover") or None
     row = con.execute("SELECT image FROM song_releases WHERE song_key = ?", (song,)).fetchone()
@@ -108,7 +110,7 @@ def feel(request: Request, con: DB, song: str) -> Response:
     before the song's file is heard, the answer is {} and the visualizer works the feel out from the sound."""
     _file(request, con, song)
     try:
-        data = sense.feel(con, request.app.state.settings.data_dir, song)
+        data = sense.feel(con, request.app.state.settings.data_dir, stats.file_song(con, song))
     except (sqlite3.Error, ValueError, KeyError):  # (a broken store must not stop the music)
         data = None
     headers = {"Cache-Control": "private, max-age=600"}

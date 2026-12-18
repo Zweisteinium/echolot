@@ -104,8 +104,39 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
 }
 
 
-def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
-    """A song of the (user's) lists that has a library file, as the player needs it."""
+FILE = "file:"  # the player's key for a library file itself: one that no song of the user's lists has plays too
+
+
+def file_song(con: Connection, key: str) -> str:
+    """A song that has the file of a FILE key (for its analysis, picture and panel), else the key as it is."""
+    if not key.startswith(FILE):
+        return key
+    row = con.execute("SELECT min(key) FROM songs WHERE file = ?", (key.removeprefix(FILE),)).fetchone()
+    return row[0] or key
+
+
+def _a_file(con: Connection, path: str) -> dict[str, Any] | None:
+    """A library file as the player needs it, named as a song that has it names it, else by its place: the
+    library files a song as "Artist/Artist - Title"."""
+    sql = (
+        "SELECT f.path AS file, f.size, f.mtime, f.quality, f.kbps, f.duration, s.artist, s.title FROM files f "
+        "LEFT JOIN songs s ON s.key = (SELECT min(key) FROM songs WHERE file = f.path) WHERE f.path = ?"
+    )
+    row = con.execute(sql, (path,)).fetchone()
+    if row is None:
+        return None
+    folder, _, name = path.rpartition("/")
+    artist = folder.rpartition("/")[2]
+    title = name.rpartition(".")[0].removeprefix(f"{artist} - ")
+    names = {"artist": row["artist"] or artist, "title": row["title"] or title, "length": row["duration"]}
+    return {**dict(row), "key": FILE + path, **names}
+
+
+def playable(con: Connection, key: str, uid: int | None = None) -> Row | dict[str, Any] | None:
+    """A song of the (user's) lists that has a library file, as the player needs it; or a library file by its
+    FILE key, for everyone (Search shows every file the library has, and the music server plays them all)."""
+    if key.startswith(FILE):
+        return _a_file(con, key.removeprefix(FILE))
     mine, args = _mine(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.title, s.length, s.file, f.size, f.mtime, f.quality, f.kbps FROM songs s "
@@ -116,13 +147,16 @@ def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
 
 
 def playing_files(con: Connection, paths: Iterable[str], uid: int | None = None) -> dict[str, str]:
-    """Library files -> a song of the (user's) lists that plays each (playable): Search plays a file it finds."""
+    """Library files -> the key that plays each (playable): a song of the (user's) lists that has it, else the
+    file's own (FILE). Every file the library has plays: Search never offers a preview of one."""
     paths = list(dict.fromkeys(paths))
     if not paths:
         return {}
     marks, (mine, args) = ", ".join("?" * len(paths)), _mine(con, uid)
     sql = f"SELECT f.path, min(s.key) FROM songs s JOIN files f ON f.path = s.file WHERE f.path IN ({marks}) AND {mine}"
-    return dict(con.execute(sql + " GROUP BY f.path", (*paths, *args)).fetchall())
+    theirs = dict(con.execute(sql + " GROUP BY f.path", (*paths, *args)).fetchall())
+    known = con.execute(f"SELECT path FROM files WHERE path IN ({marks})", paths).fetchall()
+    return {path: theirs.get(path) or FILE + path for (path,) in known}
 
 
 def song(

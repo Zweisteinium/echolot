@@ -3,7 +3,8 @@ it the searches and every call about an "ex-" id; all else goes to Navidrome dir
 needs Echolot and a search falls back to Navidrome's when Echolot does not answer.
 
 - search3: Navidrome's answer plus up to EXTRA Discover songs the library lacks (kept: discover_songs).
-- an ex- song: stream (SoundCloud in full, else a 30 s preview), getCoverArt, getSong.
+- an ex- song: stream (its library file once here, else SoundCloud in full, else a 30 s preview), getCoverArt,
+  getSong.
 - star/unstar on one is a wish (discover_likes); its scrobbles are dropped. Library ids in the same call
   go on to Navidrome.
 
@@ -183,8 +184,9 @@ def _base(sid: str) -> str:
 
 def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> dict[str, Any]:
     """The song as a Subsonic child, with the fields players expect from Navidrome. Artist line and album say
-    what it is ("Icona Pop · ♥ to add", "♥ to add · Deezer · 30 s preview"); the cover has a badge."""
-    kind, _, seconds = _plays(song)
+    what it is ("Icona Pop · ♥ to add", "♥ to add · Deezer · 30 s preview"); the cover has a badge. A song here
+    plays its library file, in full."""
+    kind, _, seconds = ("library", "", song["seconds"]) if state == "here" else _plays(song)
     names = ", ".join(discover_page.NAMES.get(h["source"], h["source"]) for h in song["hits"])
     line = f"{song['artist']} · {STATES[state]}"
     album = " · ".join([STATES[state].capitalize() if state != "new" else STATES[state], names])
@@ -204,7 +206,7 @@ def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> d
         "duration": round(seconds),
         "contentType": "audio/mpeg",
         "suffix": "mp3",
-        "bitRate": 192 if kind == "soundcloud" else 128,
+        "bitRate": 128 if kind == "preview" else 192,
         "size": 0,
         "discNumber": 1,
         "path": f"Discover/{song['artist']} - {song['title']}.mp3",
@@ -264,7 +266,7 @@ def _search3(request: Request, params: Params) -> Response:
 
 
 def _calls(request: Request, method: str, params: Params) -> Response | tuple[str, dict[str, Any], str]:
-    """Every call but search3: an answer, or ('stream', song, id) for a stream."""
+    """Every call but search3: an answer, or ('stream', song, its library file or '') for a stream."""
     con = db.connect(request.app.state.settings.db_path)
     try:
         ids = [_base(v) for k, v in params if k in ("id", "mediaId") and v.startswith(PREFIX)]
@@ -299,7 +301,8 @@ def _calls(request: Request, method: str, params: Params) -> Response | tuple[st
                 return _cover(song, state, 86400)
             return _cover(song, wishes.state(con, who, ids[0]), 0)
         if method in ("stream", "download"):
-            return "stream", song, ids[0]
+            row = con.execute("SELECT file FROM songs WHERE key = ?", (wishes.song_key(ids[0]),)).fetchone()
+            return "stream", song, row[0] if row and row[0] else ""
         return _answer(params, error=(0, "Echolot has not got this song yet."))
     finally:
         con.close()
@@ -401,7 +404,7 @@ async def rest(request: Request, method: str) -> Response:
         got = await run_in_threadpool(_calls, request, method, params)
         if isinstance(got, Response):
             return got
-        return await _stream(request, params, got[1])
+        return await _stream(request, params, got[1], got[2])
     except navidrome.NavidromeError as e:
         log.warning("player call %s: %s", method, e)
         return _answer(params, error=(0, "Navidrome is not reachable."))
@@ -410,7 +413,10 @@ async def rest(request: Request, method: str) -> Response:
 # ---------------------------------------------------------------- listening
 
 
-async def _stream(request: Request, params: Params, song: dict[str, Any]) -> Response:
+async def _stream(request: Request, params: Params, song: dict[str, Any], file: str) -> Response:
+    tracks = request.app.state.settings.library_dir
+    if file and tracks is not None and (tracks / file).is_file():  # (here: the library's file, never the preview)
+        return StreamingResponse(_mp3(str(tracks / file)), media_type="audio/mpeg")
     kind, where, _ = _plays(song)
     try:
         if kind == "soundcloud":
@@ -443,7 +449,7 @@ def _soundcloud_stream(request: Request, page: str) -> str:
 
 
 async def _mp3(url: str) -> AsyncIterator[bytes]:
-    """The stream transcoded to MP3 on the fly; a player that disconnects stops ffmpeg."""
+    """The stream (or a library file) transcoded to MP3 on the fly; a player that disconnects stops ffmpeg."""
     p = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-nostdin",
@@ -529,7 +535,7 @@ def _cover(song: dict[str, Any], state: str, keep: int) -> Response:
         art = NO_COVER
     colour, mark = BADGES.get(state, BADGES["new"])
     badge = f'<circle cx="486" cy="486" r="96" fill="{colour}" stroke="#fff" stroke-width="10"/>{mark}'
-    if _plays(song)[0] == "preview":
+    if state != "here" and _plays(song)[0] == "preview":
         badge += (
             '<rect x="22" y="22" width="168" height="80" rx="40" fill="#000" fill-opacity=".7"/><text x="106" y="78" '
             'font-family="sans-serif" font-size="48" font-weight="700" fill="#fff" text-anchor="middle">30s</text>'
