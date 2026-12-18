@@ -1462,8 +1462,9 @@ a.chip:hover { text-decoration: none; }
 .discover-get:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .discover-get.htmx-request { opacity: 0.6; pointer-events: none; }
 /* a result's Get, or where its song is: one width for every state (the widest measured, "In your library"), so the
-   row's facts stay put as it moves on */
-.get-state { display: inline-flex; justify-content: flex-end; min-width: 7.5rem; }
+   row's facts stay put as it moves on, and so does the badge itself as its words change */
+.get-state { --get-w: 7.5rem; display: inline-flex; justify-content: flex-end; min-width: var(--get-w); }
+.get-state > .pill { min-width: var(--get-w); justify-content: center; }
 @property --done { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
 .pill.wish-pill { font-variant-numeric: tabular-nums; transition: --done 2s linear;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) var(--done), color-mix(in srgb, var(--accent) 13%, transparent) var(--done)); }
