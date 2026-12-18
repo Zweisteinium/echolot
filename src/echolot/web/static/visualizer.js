@@ -570,7 +570,7 @@ export function create(canvas, ears, parts) {
     feel.step(dt, clock);
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
-    const beat = now.beat.hit && now.beat.lock > 0.5 ? !now.hush || heard.kick > 0.5 : heard.beat;
+    const beat = now.beat.hit && now.beat.lock > 0.5 ? now.hush < 0.3 || heard.kick > 0.5 : heard.beat;  // (hush is smooth: never quite 0 again)
 
     // the floor's newest ring: the levels, and whether a beat fell into it
     ping = Math.max(ping, heard.beat || now.dropped ? 1 : 0);
