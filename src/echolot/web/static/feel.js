@@ -11,7 +11,7 @@
 // for (eggs).
 
 const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"];
-const DANCED = ["walk", "ymca", "rick", "gallop", "lean", "point", "windmill"];  // (title words that are danced)
+const DANCED = ["walk", "ymca", "rick", "gallop", "macarena", "lean", "point", "windmill"];  // (title words that are danced)
 const LAG = 0.055;  // (seconds from a beat in the file to the listener hearing it: its window of sound, and a frame)
 const KINDS = ["hard", "rave", "psy", "techno", "dance", "disco", "hiphop", "rock", "metal", "bass", "calm", "chip"];
 // a hue (OKLCH, degrees) for what a song can be: red for aggressive, gold for happy, pink for a happy party,
@@ -32,7 +32,7 @@ const WORDS = {  // what a title can ask for
   rainbow: /\b(rainbow|regenbogen|colou?rs?|farben)\b/,
   // and a few songs of their own
   walk: /\baround the world\b/, ymca: /\by\.?m\.?c\.?a\b/, rick: /\bnever gonna give you up\b/, nosleep: /\binsomnia\b/, cubes: /\b(tetris|korobeiniki|minecraft)\b/,
-  gallop: /\bgangnam style\b/, lean: /\bsmooth criminal\b/, point: /\b(stayin'? alive|night fever|disco inferno)\b/, sketch: /\btake on me\b/, windmill: /\b(pinball wizard|my generation|won'?t get fooled again)\b/,
+  gallop: /\bgangnam style\b/, macarena: /\bmacarena\b/, lean: /\bsmooth criminal\b/, point: /\b(stayin'? alive|night fever|disco inferno)\b/, sketch: /\btake on me\b/, windmill: /\b(pinball wizard|my generation|won'?t get fooled again)\b/,
 };
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
