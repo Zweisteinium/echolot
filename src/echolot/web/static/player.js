@@ -190,6 +190,11 @@
       return graph;
     };
     const stage = () => document.getElementById("stage");
+    const themed = (name) => {  // a theme instead of the fountain: its module comes the first time one is chosen (static/themes.js)
+      if (!view) return;
+      if (!name) return view.theme("");
+      import(stage().dataset.themes).then((module) => view?.theme(name, module)).catch((e) => console.error(e));
+    };
     const draw = async () => {  // the visualizer comes with the stage's first opening
       const dialog = stage();
       try {
@@ -200,7 +205,8 @@
           view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
           const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;  // (the piece last chosen with L)
           if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
-          view?.want(read(localStorage, VISUAL) || {});  // (the style and colors chosen on the stage)
+          view?.want(read(localStorage, VISUAL) || {});  // (the theme, style and colors chosen on the stage)
+          themed((read(localStorage, VISUAL) || {}).theme);
           show();
         }
         if (view && dialog.open) view.start();
@@ -292,10 +298,10 @@
         write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
       },
-      visual(choice) {  // the picture's style and colors ({style, colour, own}): kept, and told to the visualizer
+      visual(choice) {  // the picture's theme, style and colors ({theme, style, colour, own}): kept, and told to the visualizer
         if (choice) write(localStorage, VISUAL, choice);
         const kept = read(localStorage, VISUAL) || {};
-        if (choice && view) view.want(kept);
+        if (choice && view) { view.want(kept); themed(kept.theme); }
         return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
       },
       poke: (what) => view?.poke(what),
@@ -433,12 +439,14 @@
   const shades = () => {  // (the row of their own colors: shown for Your colors, with a button to add one and one to take one away)
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
+    visual.elements.look.closest("label").hidden = !!visual.elements.theme.value;  // (the looks are the fountain's)
     visual.querySelector('[data-player="colour-add"]').hidden = shown >= 3;
     visual.querySelector('[data-player="colour-drop"]').hidden = shown <= 1;
   };
   const fill = () => {
     if (!visual || visual.hidden) return;
     const v = P.visual(), own = v.own?.length ? v.own : null;
+    visual.elements.theme.value = v.theme || "";
     visual.elements.look.value = v.look || "";
     visual.elements.style.value = v.style || "";
     visual.elements.colour.value = v.colour || "cover";
@@ -446,7 +454,7 @@
     shades();
   };
   const choose = () => {
-    P.visual({ style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value) });
+    P.visual({ theme: visual.elements.theme.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value) });
     shades();
   };
   visual?.addEventListener("submit", (e) => e.preventDefault());

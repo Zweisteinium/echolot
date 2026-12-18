@@ -39,7 +39,7 @@
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
-<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}">
+<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}" data-themes="{{ asset('themes.js') }}">
   <canvas class="stage-canvas" aria-hidden="true"></canvas>
   <div class="stage-ui">
     <div class="stage-top">
@@ -52,6 +52,9 @@
     </div>
     {# the picture's settings (player.js): the piece in the middle, how lively it is, where its colors come from #}
     <form class="stage-visual" id="stage-visual" data-show="visual" aria-label="The picture" hidden>
+      <label><span>Theme</span><select name="theme">
+        <option value="">Fountain</option><option value="pulse">Pulse</option><option value="telemetry">Telemetry</option><option value="silk">Silk</option>
+      </select></label>
       <label><span>Look</span><select name="look">
         <option value="">Auto</option><option value="gyro">Gyroscope</option><option value="dancers">Dancers</option><option value="bloom">Flower</option>
         <option value="orbit">Orbits</option><option value="speaker">Speaker</option><option value="chains">Chains</option><option value="mandala">Mandala</option>

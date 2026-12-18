@@ -283,7 +283,7 @@ function listener(ears) {
   const LOWS = span(F_LOW, 160), MIDS = span(300, 3000), HIGHS = span(5000, F_HIGH);
   const mean = (a, b) => { let sum = 0, top = 0; for (let c = a; c < b; c++) { sum += raw[c]; top = Math.max(top, raw[c]); } return (0.5 * top + (0.5 * sum) / (b - a)) / ceiling; };
   const heard = {
-    levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw,
+    levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw, left: sideL, right: sideR,
     low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, beat: false, sparked: false,
   };
   // a band's level between its own recent quiet and loud: each band uses its whole range, whatever the mix
@@ -432,23 +432,24 @@ export function create(canvas, ears, parts) {
     x: 0, y: 0, z: 0,
   };
 
+  const program = (vertex, light) => {  // a shader program, and where its uniforms are
+    const p = gl.createProgram();
+    for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, text);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const at = {};
+    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); at[name] = gl.getUniformLocation(p, name); }
+    return { p, at };
+  };
+  const buffer = (data, usage = gl.STATIC_DRAW) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage); return b; };
+
   const build = () => {
-    const program = (vertex, light) => {
-      const p = gl.createProgram();
-      for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]]) {
-        const s = gl.createShader(type);
-        gl.shaderSource(s, text);
-        gl.compileShader(s);
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-        gl.attachShader(p, s);
-      }
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-      const at = {};
-      for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); at[name] = gl.getUniformLocation(p, name); }
-      return { p, at };
-    };
-    const buffer = (data, usage = gl.STATIC_DRAW) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage); return b; };
     const strip = buffer(new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]));
     const shape = (prog, fields, data, each, usage) => {  // a vertex array: the strip's corners, and `data` once per segment
       const vao = gl.createVertexArray();
@@ -568,6 +569,15 @@ export function create(canvas, ears, parts) {
     heard.listen(dt);
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
     feel.step(dt, clock);
+    if (theme && !made[theme]) {  // (a theme's drawing is made the first time it is shown)
+      try { made[theme] = themes.THEMES[theme](kit); } catch (e) { console.error(e); theme = ""; }
+    }
+    if (theme) {  // a theme draws instead of the fountain, into the same sheet, with the same glow
+      strokes = 0;
+      pen.fade = 1; pen.shake = 0;
+      kit.screen();
+      return shine(made[theme].draw({ dt: dt * still, time, W: canvas.width, H: canvas.height, clock, still }) ?? 1);
+    }
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
     const beat = now.beat.hit && now.beat.lock > 0.5 ? now.hush < 0.3 || heard.kick > 0.5 : heard.beat;  // (hush is smooth: never quite 0 again)
@@ -683,6 +693,9 @@ export function create(canvas, ears, parts) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, 10 * strokes);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, strokes);
     }
+    shine(0.95 + 0.45 * close);
+  };
+  const shine = (much) => {  // the glow, and the sheet onto the screen
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
     pass(draws.shrink, draws.small, draws.whole);
@@ -694,9 +707,29 @@ export function create(canvas, ears, parts) {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, draws.small.texture);
     gl.uniform1i(draws.show.at.u_glow, 3);
-    gl.uniform1f(draws.show.at.u_much, 0.95 + 0.45 * close);
+    gl.uniform1f(draws.show.at.u_much, much);
     pass(draws.show, null, draws.whole);
   };
+  // what a theme (themes.js) draws with: the GL, the ears, the feel, the pen and its lines through a view of its own
+  const flush = (matrix, W, H) => {
+    if (!strokes) return;
+    gl.useProgram(draws.stroke.p);
+    gl.bindVertexArray(draws.strokeShape);
+    gl.uniformMatrix4fv(draws.stroke.at.u_view, false, matrix);
+    gl.uniform2f(draws.stroke.at.u_res, W, H);
+    gl.uniform1f(draws.stroke.at.u_px, W / Math.max(canvas.clientWidth, 1));
+    gl.bindBuffer(gl.ARRAY_BUFFER, draws.strokeShape.data);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, 10 * strokes);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, strokes);
+    gl.bindVertexArray(null);
+    strokes = 0;
+  };
+  const kit = {
+    gl, canvas, heard, now, pen, program, buffer, flush, perspective, lookAt, multiply, follow, clamp, wide: () => wide,
+    tone: (f, by, white) => tone(now.palette, f, by, white), COLS, WAVE,
+    screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
+  };
+  let theme = "", themes = null, made = {};
 
   let wanted = false;  // (the stage is open: a lost drawing comes back by itself, but only then)
   const start = () => {
@@ -707,7 +740,7 @@ export function create(canvas, ears, parts) {
     frame = requestAnimationFrame(draw);
   };
   const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; });
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; Object.values(made).forEach((m) => m.hide?.()); made = {}; });
   canvas.addEventListener("webglcontextrestored", () => { if (wanted) start(); });
   return {
     start, stop,
@@ -715,7 +748,14 @@ export function create(canvas, ears, parts) {
     looks: () => ["", ...Object.keys(LOOKS)],
     force: (name) => { forced = name in LOOKS ? name : ""; return forced; },  // one piece whatever the song ("": the song's own)
     want: (choice) => feel.want(choice),                    // a style and the colours (feel.js)
+    theme(name, module) {                                   // a whole other scene (themes.js: `module`), or the fountain ("")
+      if (module) themes = module;
+      const was = theme;
+      theme = themes && name in themes.THEMES ? name : "";
+      if (was && was !== theme) made[was]?.hide?.();
+      return theme;
+    },
     poke: (what) => figures.poke(what),                     // a click on the picture, a word typed
-    stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
+    stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
   };
 }

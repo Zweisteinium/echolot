@@ -171,7 +171,7 @@ export function create(heard, style) {
   const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false };
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
-    weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5,
+    weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, info: null, curves: null,
     palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
   };
   // what the listener chose on the stage (player.js): a style ("": the song's own) and where the colours come from
@@ -205,11 +205,13 @@ export function create(heard, style) {
     saved = feel && feel.moods && feel.curves ? feel : null;
     now.saved = !!saved;
     curves = null; parts = []; looks = [];
+    now.info = saved; now.curves = null;  // (for a theme that shows the song: static/themes.js)
     now.kinds = saved ? saved.kinds || {} : {};
     now.genre = saved ? saved.genre || "" : "";
     if (!saved) return;
     parts = saved.parts || [];
     ({ curves, looks } = plan(saved, lean()));
+    now.curves = curves;
     if (saved.bpm) {
       Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
       base = beat.period;
