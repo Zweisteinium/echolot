@@ -22,6 +22,16 @@ from echolot.web.common import DB, back, page, safe_next
 router = APIRouter()
 
 
+YOURS_WHERE = "your library has to be a folder in the music directory beside Echolot's own, like library."
+
+
+def _yours(sent: dict[str, str]) -> options.Existing:
+    try:
+        return options.validate(options.Existing, sent)
+    except options.OptionsError:
+        raise options.OptionsError(YOURS_WHERE) from None
+
+
 def _settings_page(
     request: Request, con: sqlite3.Connection, typed: dict[str, str] | None = None, error: str = "", bad: str = ""
 ) -> HTMLResponse:
@@ -129,7 +139,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         if "existing_folder" in form:  # (the Your library card)
             bad = "existing_folder"
             sent = {"folder": str(form["existing_folder"]), "mode": str(form.get("existing_mode", was_yours.mode))}
-            yours, bad = options.validate(options.Existing, sent), ""
+            yours, bad = _yours(sent), ""
         downloads = options.get(con, options.Exports)
         if "export_cpu" in form:  # (the Downloads card)
             sent = {k: form[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in form}

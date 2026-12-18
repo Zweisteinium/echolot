@@ -98,7 +98,7 @@
   <div class="fields">
     <div class="field">
       <label for="existing-folder">Folder<span class="hint">Music you already have, in a folder of the music directory. Echolot only reads it. Mount it read-only.</span></label>
-      <div class="control"><span class="muted">{{ settings.library_dir.parent if settings.library_dir else '/music' }}/</span><input id="existing-folder" type="text" name="existing_folder" value="{{ yours.folder }}" placeholder="library" class="half" autocomplete="off"{% if bad == 'existing_folder' %} aria-invalid="true" autofocus{% endif %}></div>
+      <div class="control"><span class="muted">{{ ((settings.library_dir.parent if settings.library_dir else '/music')|string ~ '/')|breakable }}</span><input id="existing-folder" type="text" name="existing_folder" value="{{ yours.folder }}" placeholder="library" class="half" autocomplete="off"{% if bad == 'existing_folder' %} aria-invalid="true" autofocus{% endif %}></div>
     </div>
     <div class="field">
       <div class="label" id="existing-mode-label">Songs found<span class="hint">Songs of your lists found there are not downloaded.</span></div>
@@ -111,7 +111,10 @@
         <p class="tags-about" data-mode="copy">Echolot copies them into its own folder and keeps them like downloads, with its names, tags, covers, lyrics and FLAC upgrades. Your files stay as they are. Navidrome shows such a song twice while it reads both folders.</p>
       </div>
     </div>
-    {% if yours.folder %}<p class="muted small">{{ "{:,}".format(yours_found[0]) }} files read · {{ "{:,}".format(yours_found[1]) }} songs play from them</p>{% endif %}
+    {% if yours.folder %}{% set files, songs = yours_found %}<p class="muted small">
+      {%- if not files %}Nothing read yet. The Your library job reads it next.
+      {%- else %}{{ files|num }} file{{ 's' if files != 1 }} read · {{ songs|num }} song{{ 's' if songs != 1 }}
+        {{- (' still to copy' if songs else ' to copy') if yours.mode == 'copy' else (' plays' if songs == 1 else ' play') ~ ' from there' }}{% endif %}</p>{% endif %}
   </div>
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>

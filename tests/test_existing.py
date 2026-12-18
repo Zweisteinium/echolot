@@ -143,6 +143,7 @@ def test_a_library_not_or_half_mounted_changes_nothing(settings: Settings, yours
     assert existing.scan(con, music, "library", accept=True).endswith("100 gone")
     assert existing.scan(con, music, "") == "no folder set, 24 files forgotten"
     assert con.execute("SELECT count(*) FROM existing").fetchone()[0] == 0
+    assert existing.scan(con, music, "") == "off until a folder is set in Server settings"
     con.close()
 
 
@@ -216,13 +217,18 @@ def test_the_settings_card(settings: Settings, login) -> None:
     form = {j.name: schedule.when_text(j.default) for j in schedule.JOBS} | {"existing_folder": "tracks"}
     bad = client.post("/settings", data=form)
     focused = 'value="tracks" placeholder="library" class="half" autocomplete="off" aria-invalid="true" autofocus'
-    assert bad.status_code == 422 and focused in bad.text
+    assert bad.status_code == 422 and focused in bad.text and "Not saved: your library has to be a folder" in bad.text
     ok = client.post("/settings", data=form | {"existing_folder": "library", "existing_mode": "copy"})
     assert "Your library is read next" in ok.text and "existing" in client.app.state.worker.state()[1]
     con = db.connect(settings.db_path)
     assert options.get(con, options.Existing) == options.Existing(folder="library", mode="copy")
     con.close()
-    assert "0 files read · 0 songs play from them" in client.get("/settings").text
+    assert "Nothing read yet. The Your library job reads it next." in client.get("/settings").text
+    mp3(settings.library_dir.parent / "library" / "A" / "A - B.mp3", 20, artist="A", title="B")
+    con = db.connect(settings.db_path)
+    existing.scan(con, settings.library_dir.parent, "library")
+    con.close()
+    assert "1 file read · 0 songs to copy" in client.get("/settings").text
 
 
 def test_the_rescan_command_takes_a_shrunken_library(settings: Settings, yours: Path, monkeypatch, capsys) -> None:

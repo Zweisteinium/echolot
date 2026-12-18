@@ -100,7 +100,7 @@ def scan(
     old = {r[0]: (r[1], r[2]) for r in con.execute(f"SELECT path, size, mtime FROM files WHERE NOT {OWN}")}
     if not folder:
         forget(con, list(old))
-        return f"no folder set, {len(old)} files forgotten" if old else "no folder set"
+        return f"no folder set, {len(old)} files forgotten" if old else "off until a folder is set in Server settings"
     root = music / folder
     if not root.is_dir():
         raise FileNotFoundError(f"your library not found: {root} (not mounted?), keeping the last scan")
