@@ -1459,15 +1459,21 @@ a.chip:hover { text-decoration: none; }
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: transparent; }
 .discover-get:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .discover-get.htmx-request { opacity: 0.6; pointer-events: none; }
+/* a result's Get, or where its song is: one width for every state (the widest measured, "In your library"), so the
+   row's facts stay put as it moves on */
+.get-state { display: inline-flex; justify-content: flex-end; min-width: 7.5rem; }
+@property --done { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.pill.wish-pill { font-variant-numeric: tabular-nums; transition: --done 2s linear;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) var(--done), color-mix(in srgb, var(--accent) 13%, transparent) var(--done)); }
+.discover-body .wish-line { margin: 0.2rem 0 0; white-space: normal; }  /* (it wraps: what it says matters) */
 .discover-forget { color: var(--muted); line-height: 0; padding: 0.2rem; min-width: 1.5rem; min-height: 1.5rem; display: inline-grid; place-items: center; }
 .discover-forget:hover { color: var(--bad); }
-.discover-wished .discover-facts .small { white-space: nowrap; }
 .wish-progress { height: 4px; margin-top: 0.4rem; border-radius: 2px; background: var(--track); overflow: hidden; max-width: 22rem; }
-.wish-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.6s ease; }
+.wish-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 2s linear; }  /* (the poll's pace) */
 .wish-progress.busy span { width: 35% !important; animation: wish-busy 1.4s ease-in-out infinite; }
 @keyframes wish-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .wish-progress.busy span { animation: none; width: 100% !important; opacity: 0.5; } }
-@media (max-width: 640px) { .discover-item { grid-template-columns: 3rem 1fr; } .discover-facts { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; } }
+@media (max-width: 640px) { .discover-item { grid-template-columns: 3rem 1fr; } .discover-facts { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; } .get-state { min-width: 0; } }
 
 .link-card { display: grid; grid-template-columns: 4.5rem 1fr auto; gap: 1rem; align-items: center; padding: 0.85rem; margin-bottom: 0.5rem;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--track) 40%, transparent); }

@@ -1,6 +1,7 @@
 """Discover: the merged search over Deezer, Apple Music and SoundCloud, on the page and in the players."""
 
 import json
+import time
 import types
 
 import pytest
@@ -360,7 +361,7 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     detail = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]
     assert detail["song"]["album"] == "On its way · Deezer · 30 s preview"
     mine = login(client.app, "owner").get("/discover").text
-    assert "Wished" in mine and "Not searched yet" in mine
+    assert "Wished" in mine and "Waits for the next search" in mine
     with con:
         con.execute("UPDATE songs SET file = 'New Artist/New Artist - New Song.flac' WHERE key = ?", (key,))
     detail = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]
@@ -378,16 +379,20 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     client.get("/rest/unstar.view", params={**who, "id": sid})
     assert not con.execute("SELECT 1 FROM list_songs WHERE list_key = 'discover:wished:1'").fetchone()
     con.close()
-    assert "Not searched yet" not in login(client.app, "owner").get("/discover").text
+    assert "Waits for the next search" not in login(client.app, "owner").get("/discover").text
     gone = client.get("/rest/getSong", params={**who, "f": "", "id": "ex-0000"})
     assert 'code="70"' in gone.text and gone.text.startswith("<?xml")  # XML when not asked for JSON
 
 
 def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Get wishes a result and starts its search; the Wished list shows each song's progress and polls only
-    while one is on its way. ▶ plays a preview, else SoundCloud's player, and a song in the library its file."""
+    """Get wishes a result and starts its search. The Wished list is the page's one poll: it shows where each song
+    is (queued, each stage of its fetch, in the library and then playable, not found and why, in Review, waiting)
+    and answers the results' songs on their way out of band. It polls fast while a song is fetched, slower while
+    one waits for its job, and stops when nothing will change soon. ▶ plays a preview, else SoundCloud's player,
+    and a song in the library its file."""
     from echolot import db
     from echolot.jobs import acquire
+    from echolot.library import catalog
     from echolot.web import create_app
     from echolot.web import discover as page
 
@@ -403,8 +408,10 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "owner")
-    triggered: list[str] = []
-    monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, only=None: triggered.append(name))
+    runs: dict[str, types.SimpleNamespace] = {}
+    requested: set[str] = set()
+    monkeypatch.setattr(client.app.state.worker, "state", lambda: (runs, requested))
+    monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, only=None: requested.add(name) or True)
     html = client.get("/discover/results", params={"q": "new song"}).text
     assert 'data-player-src="https://p/9" data-kind="preview"' in html  # a preview first
     assert 'data-player-src="https://soundcloud.com/o/edit" data-kind="soundcloud"' in html  # else SoundCloud's player
@@ -412,32 +419,91 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     assert html.count('class="discover-get"') == 2
     con = db.connect(settings.db_path)
     sid = con.execute("SELECT id FROM discover_songs WHERE data LIKE '%New Song%'").fetchone()[0]
-    got = client.post(f"/discover/{sid}/get")
-    assert "On its way" in got.text and got.headers["HX-Trigger"] == "wished"
-    assert triggered == ["search_new", "library"]
-    key = "discover:" + sid.removeprefix("ex-")
-    wished = client.get("/discover/wished").text
-    assert "Not searched yet" in wished and "every 2s" in wished  # on its way: the list asks again
+    other = con.execute("SELECT id FROM discover_songs WHERE data LIKE '%Other Artist%'").fetchone()[0]
+    key, other_key = "discover:" + sid.removeprefix("ex-"), "discover:" + other.removeprefix("ex-")
 
-    run = types.SimpleNamespace(fetching={key: {"stage": "downloading", "done": 50, "total": 200}})
-    monkeypatch.setattr(client.app.state.worker, "state", lambda: ({"search_new": run}, set()))
-    wished = client.get("/discover/wished").text
-    assert "Downloading 25 %" in wished and 'aria-valuenow="25"' in wished
-    file = "New Artist/New Artist - New Song.flac"
+    def poll(*shown: str) -> str:
+        return client.get("/discover/wished", params={"shown": list(shown)}).text
+
+    def oob(html: str, sid: str) -> str:
+        """The out-of-band answer for a result, after the Wished list."""
+        answers = html.split("</section>", 1)[1].split('<span class="get-state" ')
+        return next(a for a in answers if a.startswith(f'id="get-{sid}" hx-swap-oob="morph"'))
+
+    got = client.post(f"/discover/{sid}/get")
+    assert got.headers["HX-Trigger"] == "wished" and requested == {"search_new", "library"}
+    assert f'id="get-{sid}"' in got.text and "On its way" in got.text
+    assert f'name="shown" value="{sid}"' in got.text  # on its way: the poll asks for it
+    wished = poll(sid)
+    assert "Waiting for its search" in wished and "every 5s" in wished  # waiting for its job: the slow poll
+    assert "On its way" in oob(wished, sid)
+    results = client.get("/discover/results", params={"q": "new song"})
+    assert results.headers["HX-Trigger"] == "wished"  # (the poll starts, should it not run)
+    assert f'name="shown" value="{sid}"' in results.text and results.text.count('class="discover-get"') == 1
+
+    requested.discard("search_new")
+    runs["search_new"] = types.SimpleNamespace(fetching={key: {"stage": "searching", "done": 0, "total": 0}})
+    wished = poll(sid)
+    assert "Searching Soulseek" in wished and "every 2s" in wished and "wish-progress busy" in wished
+    assert "Searching" in oob(wished, sid) and 'class="echo"' in oob(wished, sid)  # fetched now: the echo
+    runs["search_new"].fetching[key] = {"stage": "downloading", "done": 2_000_000, "total": 8_000_000}
+    wished = poll(sid)
+    assert "Downloading · 2 MB of 8 MB" in wished and 'aria-valuenow="25"' in wished
+    assert "25 %" in oob(wished, sid) and "--done: 25%" in oob(wished, sid)
+    runs["search_new"].fetching[key] = {"stage": "checking", "done": 0, "total": 0}
+    wished = poll(sid)
+    assert "Checking the audio" in wished and "width: 100%" in wished
+    runs["search_new"].fetching[key] = {"stage": "filing", "done": 0, "total": 0}
+    assert "Adding it to your library" in poll(sid) and "Adding" in oob(poll(sid), sid)
+
+    runs.clear()  # filed between two polls, the run over: in the library at once, by its filing
+    path = "New Artist/New Artist - New Song.flac"
     with con:
-        con.execute("UPDATE songs SET file = ? WHERE key = ?", (file, key))
-        con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, 1, 1, 215, 900)", (file,))
-    wished = client.get("/discover/wished").text
-    assert "In your library" in wished and "every 2s" not in wished  # nothing on its way: no more asking
-    assert f'data-player-song="{key}"' in wished  # its file plays, not the preview
+        con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, 1, 1, 215, 900)", (path,))
+        con.execute("INSERT INTO events (ts, action, path, song) VALUES ('2026-12-18', 'new', ?, ?)", (path, key))
+    wished = poll(sid)
+    assert "In your library" in wished and "every" not in wished  # nothing on its way: no more asking
+    assert "In your library" in oob(wished, sid) and 'name="shown"' not in oob(wished, sid)  # nor for the result
+    assert "data-player-song" not in wished  # (not matched yet)
+    catalog.match_song(con, key)  # (acquire.filed)
+    assert con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()[0] == path
+    assert f'data-player-song="{key}"' in poll()  # its file plays, not the preview
     found = client.get("/discover/results", params={"q": "new song"}).text
-    assert (
-        "In your library" in found
-        and f'data-player-song="{key}"' in found
-        and 'data-player-src="https://p/9"' not in found
-    )
-    gone = client.post(f"/discover/{sid}/forget").text
-    assert "New Song" not in gone and not con.execute("SELECT 1 FROM discover_likes").fetchone()
+    in_library = "In your library" in found and f'data-player-song="{key}"' in found
+    assert in_library and 'data-player-src="https://p/9"' not in found
+
+    client.post(f"/discover/{other}/get")
+    with con:
+        sql = "INSERT INTO attempts (song_key, tries, last_try, result) VALUES (?, 1, ?, ?)"
+        con.execute(sql, (other_key, int(time.time()), json.dumps({"results": 12, "fits": 0, "tried": []})))
+    requested.add("fallback")
+    wished = poll(other)
+    assert "Not on Soulseek · YouTube and SoundCloud next" in wished and "every 5s" in wished
+    runs["fallback"] = types.SimpleNamespace(fetching={other_key: {"stage": "soundcloud", "done": 0, "total": 0}})
+    assert "Searching SoundCloud" in poll(other) and "Searching" in oob(poll(other), other)
+    requested.clear()
+    runs.clear()
+    wished = poll(other)
+    assert "12 results on Soulseek, none fit</button> · again in" in wished and "every" not in wished
+    assert "at=tried" in wished and "Not found yet" in oob(wished, other)  # what was tried, in the song's panel
+    monkeypatch.setattr(page, "_review", lambda request, con: {other_key})
+    wished = poll(other)
+    assert "A download of another length waits in Review." in wished and 'href="/review"' in oob(wished, other)
+    with con:
+        con.execute("DELETE FROM attempts")
+        sql = "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('search_new', ?, ?, ?, ?)"
+        con.execute(sql, ("2026-01-01T00:00:00", "2026-01-01T00:01:00", 0, "Soulseek not logged in"))
+    assert "Waits for the next search" in poll()  # neither searched nor asked for: the evening search takes it
+    with con:
+        con.execute("UPDATE jobs SET finished = '2999-01-01T00:00:00' WHERE name = 'search_new'")
+    assert "The search failed · Echolot tries again later" in poll()
+    assert "get-&lt;" not in client.get("/discover/wished", params={"shown": "<b>"}).text  # (only ids)
+
+    gone = client.post(f"/discover/{other}/forget", data={"shown": other}).text
+    assert "Other Artist" not in gone.split("</section>")[0]
+    assert f'hx-post="/discover/{other}/get"' in oob(gone, other)  # the result offers Get again
+    client.post(f"/discover/{sid}/forget")
+    assert not con.execute("SELECT 1 FROM discover_likes").fetchone()
     con.close()
 
     run = types.SimpleNamespace(fetching={})

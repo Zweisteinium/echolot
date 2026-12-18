@@ -1,32 +1,40 @@
-{% from "_icons.html" import icon %}{% from "_discover_macros.html" import play_button %}
-{# the user's wished songs (discover._wished); polled every 2 s while one is on its way #}
-<section class="card discover discover-wished" id="wished" hx-get="/discover/wished" hx-swap="outerHTML"
-         hx-trigger="wished from:body{% if active %}, every 2s[document.visibilityState === 'visible']{% endif %}"{% if not wished %} hidden{% endif %}>
+{% from "_icons.html" import icon, echo %}{% from "_discover_macros.html" import play_button, wish_badge, get_action %}
+{# the user's wished songs (discover._wished) and where each is. The page's one poll: every 2 s while one is fetched,
+   every 5 s while one waits for its job, and at once when the tab comes back. It brings the state of the results
+   on their way along (their "shown" ids), out of band. (#wished has no input: it only spares htmx an empty match) #}
+{% set every = {'fast': '2s', 'slow': '5s'}.get(pace) %}
+<section class="card discover discover-wished" id="wished" hx-get="/discover/wished" hx-swap="morph" hx-include="#discover-results [name=shown], #wished"
+         hx-trigger="wished from:body{% if every %}, every {{ every }}[document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document{% endif %}"{% if not wished %} hidden{% endif %}>
   <h2>Wished <span class="count">{{ wished|length }}</span></h2>
   <p class="muted small">Songs you got here or hearted in a player. Each goes into your library and your playlist “Echolot · Wished”.</p>
   <ol class="discover-list">
     {% for s in wished %}
-    <li class="discover-item{{ ' in-library' if s.file }}">
+    <li class="discover-item{{ ' in-library' if s.phase == 'here' }}" id="wished-{{ s.id }}">
       <div class="discover-cover">{% if s.cover %}<img src="{{ s.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ icon('songs', 22) }}{% endif %}
         {{ play_button(s.play, s.title, s.artist, s.cover, s.song) }}
       </div>
       <div class="discover-body">
         <div class="discover-title">{{ s.title }}</div>
         <div class="muted small">{{ s.artist }}{% if s.album and s.album != s.title %} · {{ s.album }}{% endif %}</div>
-        {% if not s.file %}
-        <div class="wish-progress{{ ' busy' if s.fetching and s.percent is none }}" role="progressbar" aria-label="{{ s.status }}"{% if s.percent is not none %} aria-valuenow="{{ s.percent }}" aria-valuemin="0" aria-valuemax="100"{% endif %}>
-          <span style="width: {{ s.percent if s.percent is not none else (100 if s.fetching else 0) }}%"></span>
+        {% if s.phase == 'missing' %}
+        <p class="wish-line small muted"><button type="button" class="link-button" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" hx-swap="innerHTML" title="What was tried">{{ s.why }}</button> · {{ s.again }}</p>
+        {% elif s.phase != 'here' %}
+        <p class="wish-line small{{ ' muted' if s.phase != 'fetching' }}">{% if s.phase == 'fetching' %}{{ echo() }} {% endif %}{{ s.text }}</p>
+        {% endif %}
+        {% if s.pace %}
+        <div class="wish-progress{{ ' busy' if s.phase == 'fetching' and s.percent is none }}" role="progressbar" aria-label="{{ s.text }}"{% if s.percent is not none %} aria-valuenow="{{ s.percent }}" aria-valuemin="0" aria-valuemax="100"{% endif %}>
+          <span style="width: {{ s.percent or 0 }}%"></span>
         </div>
         {% endif %}
       </div>
       <div class="discover-facts">
-        {% if s.file %}<span class="pill ok-pill" title="{{ s.file }}">{{ icon('check', 13) }} In your library</span>
-        {% else %}<span class="small{{ ' muted' if not s.fetching }}">{{ s.status }}</span>{% endif %}
+        {% if not s.pace %}{{ wish_badge(s) }}{% endif %}
         <span class="discover-sources">{% for h in s.hits %}<a class="src-{{ h.source }}" href="{{ h.url }}" target="_blank" rel="noopener" title="{{ names[h.source] }}" aria-label="{{ names[h.source] }}">{{ icon(h.source, 15) }}</a>{% endfor %}</span>
-        <button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="outerHTML"
-                title="{{ 'Take it off Wished. The file stays.' if s.file else 'Do not get it' }}" aria-label="Remove {{ s.title }} from Wished">{{ icon('close', 15) }}</button>
+        <button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="morph"
+                title="{{ 'Take it off Wished. The file stays.' if s.phase == 'here' else 'Do not get it' }}" aria-label="Remove {{ s.title }} from Wished">{{ icon('close', 15) }}</button>
       </div>
     </li>
     {% endfor %}
   </ol>
 </section>
+{% for s in shown %}{{ get_action(s, oob=true) }}{% endfor %}

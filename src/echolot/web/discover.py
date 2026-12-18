@@ -18,19 +18,21 @@ from concurrent.futures import wait as done
 from datetime import datetime
 from typing import Annotated, Any, NamedTuple
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from echolot.jobs import acquire
 from echolot.library import artists as followed
-from echolot.library import catalog, discover, existing, rules, tagging
+from echolot.library import catalog, discover, existing, filing, review, rules, tagging
 from echolot.library.discover import Hit
 from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
+from echolot.web import cache, stats, wishes
 from echolot.web import sources as sources_page
-from echolot.web import stats, wishes
 from echolot.web.common import DB, page
+from echolot.web.format import pct, sentence, size, until
 
 router = APIRouter(include_in_schema=False)
 WAIT = 8.0  # s for all sources together; a slower one is left out
@@ -139,25 +141,31 @@ def discover_redirect(request: Request) -> RedirectResponse:
 
 @router.get("/", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    return page(request, "discover.html", nav="search", q=q, **{**_wished(request, con), **_answer(request, con, q)})
+    states = _states(request, con)
+    return page(request, "discover.html", nav="search", q=q, **{**_wished(states), **_answer(request, con, q, states)})
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
 def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "", more: bool = False) -> HTMLResponse:
     """The catalogues' results: what came within FIRST, and with `more` (the page asks while a source is still
-    answering) all. The address bar shows the search page with the query (reload, share)."""
-    response = page(request, "_discover_results.html", q=q, **_answer(request, con, q, more))
+    answering) all. The address bar shows the search page with the query (reload, share). A song on its way among
+    them starts the Wished list's poll, which brings its state along."""
+    answer = _answer(request, con, q, _states(request, con), more)
+    response = page(request, "_discover_results.html", q=q, **answer)
     response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
+    if any(s["pace"] for s in answer["states"].values()):
+        response.headers["HX-Trigger"] = "wished"
     return response
 
 
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
 
 
-def _answer(request: Request, con: DB, q: str, more: bool = False) -> dict:
+def _answer(request: Request, con: DB, q: str, states: dict[str, dict[str, Any]], more: bool = False) -> dict:
     """The results, by index: what ▶ plays (plays: a preview, or the library's song that plays its file),
-    the library's entry (have) or the id to Get it by (ids) and the user's state of it (states); the sources
-    still answering (coming). The first answer has the quick sources' songs, `more` all."""
+    the library's entry (have) or the id to Get it by (ids) and where its song is for the user (states: of
+    _states, else new); the sources still answering (coming). The first answer has the quick sources' songs,
+    `more` all."""
     q = q.strip()
     out: dict = {"results": [], "failed": {}, "coming": [], "names": NAMES}
     out |= {name: {} for name in ("have", "ids", "states", "plays", "songs")}
@@ -193,11 +201,11 @@ def _answer(request: Request, con: DB, q: str, more: bool = False) -> dict:
             out["have"][n] = entries[0]
         else:
             out["ids"][n] = sid = wishes.keep(con, r, now)[0]
-            out["states"][n] = wishes.state(con, user, sid)
+            out["states"][n] = states.get(sid) or _new(sid)
     uid = stats.scope(user)
     files = stats.playing_files(con, [e.path for e in out["have"].values()], uid)
     out["songs"] = {n: files[e.path] for n, e in out["have"].items() if e.path in files}
-    wished = {n: wishes.song_key(sid) for n, sid in out["ids"].items() if out["states"][n] == "here"}  # (got here)
+    wished = {n: wishes.song_key(sid) for n, sid in out["ids"].items() if out["states"][n]["phase"] == "here"}
     out["songs"] |= {n: key for n, key in wished.items() if stats.playable(con, key, uid)}
     wishes.forget_old(con)
     con.commit()
@@ -374,77 +382,146 @@ def fresh_preview(track: Annotated[str, Query(pattern=r"^\d+$")]) -> RedirectRes
 
 @router.post("/discover/{sid}/get", response_class=HTMLResponse)
 def get_song(request: Request, con: DB, sid: str) -> HTMLResponse:
-    """Get: the user wishes the song; it is searched at once and goes into their "Echolot · Wished"."""
+    """Get: the user wishes the song; it is searched at once and goes into their "Echolot · Wished". The answer is
+    where it is now (_states)."""
     if (song := wishes.song(con, sid)) is None:
         raise HTTPException(404, "Echolot no longer knows this song. Search for it again.")
     wishes.like(con, request.state.user, sid, song, True, "on the Discover page")
     wishes.wish(request, con, request.state.user)
-    response = page(request, "_discover_get.html", sid=sid, state="wished")
-    response.headers["HX-Trigger"] = "wished"  # the Wished list reloads
+    response = page(request, "_discover_get.html", s=_states(request, con).get(sid) or _new(sid))
+    response.headers["HX-Trigger"] = "wished"  # the Wished list reloads, and polls while it is on its way
     return response
 
 
+Shown = list[str] | None  # the results on their way the page shows (their Get state): their ids
+
+
 @router.post("/discover/{sid}/forget", response_class=HTMLResponse)
-def forget_song(request: Request, con: DB, sid: str) -> HTMLResponse:
+def forget_song(request: Request, con: DB, sid: str, shown: Annotated[Shown, Form()] = None) -> HTMLResponse:
     """Unwish (a file already fetched stays)."""
     if (song := wishes.song(con, sid)) is not None:
         wishes.like(con, request.state.user, sid, song, False, "on the Discover page")
         wishes.wish(request, con, request.state.user)
-    return page(request, "_discover_wished.html", **_wished(request, con))
+    return page(request, "_discover_wished.html", **_wished(_states(request, con), shown or ()))
 
 
 @router.get("/discover/wished", response_class=HTMLResponse)
-def wished_list(request: Request, con: DB) -> HTMLResponse:
-    return page(request, "_discover_wished.html", **_wished(request, con))
+def wished_list(request: Request, con: DB, shown: Annotated[Shown, Query()] = None) -> HTMLResponse:
+    """The Wished list, the page's one poll; with the state of each result on its way (shown), out of band."""
+    return page(request, "_discover_wished.html", **_wished(_states(request, con), shown or ()))
 
 
-STAGES = {  # acquire.track's stage -> the Wished list's words
-    "searching": "Searching Soulseek",
-    "downloading": "Downloading",
-    "checking": "Checking the audio",
-    "other sources": "Searching YouTube and SoundCloud",
+STAGES = {  # acquire.track's stage -> (badge, the Wished list's words)
+    "searching": ("Searching", "Searching Soulseek"),
+    "downloading": ("Downloading", "Downloading"),
+    "checking": ("Checking", "Checking the audio"),
+    "filing": ("Adding", "Adding it to your library"),
+    "youtube": ("Searching", "Searching YouTube"),
+    "soundcloud": ("Searching", "Searching SoundCloud"),
 }
+FILED = ("new", "upgrade", "duplicate", "linked")  # events after which a song has a library file
+FALLBACK_AGAIN = 7 * 86400  # s until acquire.fallback tries a song again
+SID = re.compile(r"ex-[0-9a-f]{20}")
+ASKED = 100  # results' states a poll answers at most
+REVIEW = {"phase": "review", "badge": "In review", "text": "A download of another length waits in Review."}
 
 
-def _wished(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
-    """The user's wished songs, newest first, with their status. active: one is still on its way (the list
-    then polls)."""
-    runs, _ = request.app.state.worker.state()
-    fetching = {key: f for run in runs.values() for key, f in dict(run.fetching).items()}
+def _new(sid: str) -> dict[str, Any]:
+    return {"id": sid, "phase": "new", "pace": ""}
+
+
+def _wished(states: dict[str, dict[str, Any]], shown: Sequence[str] = ()) -> dict[str, Any]:
+    """The Wished list (newest first), how often it asks again (pace: fast while a song is fetched, slow while one
+    waits for its job, none when nothing changes soon) and the state of each result shown on its way."""
+    paces = {s["pace"] for s in states.values()}
+    pace = "fast" if "fast" in paces else "slow" if "slow" in paces else ""
+    asked = [sid for sid in dict.fromkeys(shown) if SID.fullmatch(sid)][:ASKED]
+    shown_states = [states.get(sid) or _new(sid) for sid in asked]
+    return {"wished": list(states.values()), "pace": pace, "shown": shown_states, "names": NAMES}
+
+
+def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """Where each of the user's wished songs is, newest first, with its badge, its line on the Wished list (text)
+    and how soon that may change (pace): in the library (here; song: the one that plays its file, once matched),
+    fetched now (_stage), or else _after says. All but the stage comes from the database, so a song that moved
+    on between two polls shows where it is now."""
+    runs, requested = request.app.state.worker.state()
+    jobs, fetching = set(runs) | requested, {k: f for run in runs.values() for k, f in dict(run.fetching).items()}
+    filed = f"SELECT 1 FROM events e JOIN files f ON f.path = e.path WHERE e.song = so.key AND e.action IN {FILED}"
     rows = con.execute(
-        "SELECT s.id, s.data, l.liked, so.file, coalesce(a.tries, 0) FROM discover_likes l "
-        "JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so ON so.key = 'discover:' || substr(s.id, 4) "
-        "LEFT JOIN attempts a ON a.song_key = so.key WHERE l.user_id = ? ORDER BY l.liked DESC",
+        f"SELECT s.id, s.data, l.liked, so.file, a.tries, a.last_try, a.last_fallback, a.result, EXISTS ({filed}) "
+        "AS filed FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so ON so.key = "
+        "'discover:' || substr(s.id, 4) LEFT JOIN attempts a ON a.song_key = so.key WHERE l.user_id = ? "
+        "ORDER BY l.liked DESC",
         (request.state.user.id,),
     ).fetchall()
-    files = stats.playing_files(con, [r[3] for r in rows if r[3]], stats.scope(request.state.user))
-    wished = []
-    for sid, data, when, file, tries in rows:
-        d = json.loads(data)
-        f = fetching.get(wishes.song_key(sid))
-        percent = None
-        if file:
-            status = "In your library"
-        elif f:
-            status = STAGES.get(f["stage"], f["stage"])
-            if f["stage"] == "downloading" and f["total"]:
-                percent = min(100, round(100 * f["done"] / f["total"]))
-                status += f" {percent} %"
-        elif tries:
-            status = f"Not found yet · searched {tries}× · again later"
+    files = stats.playing_files(con, [r["file"] for r in rows if r["file"]], stats.scope(request.state.user))
+    failed = con.execute("SELECT finished FROM jobs WHERE name = 'search_new' AND NOT ok").fetchone()
+    out = {}
+    for r in rows:
+        d, key = json.loads(r["data"]), wishes.song_key(r["id"])
+        s = {**d, "id": r["id"], "key": key, "play": play(d["hits"]), "file": r["file"], "song": files.get(r["file"])}
+        s["percent"] = None
+        if r["file"] or r["filed"]:
+            s |= {"phase": "here", "badge": "In your library", "text": "", "pace": ""}
+        elif f := fetching.get(key):
+            s |= _stage(f)
         else:
-            status = "Not searched yet"
-        wished.append(
-            {
-                **d,
-                "id": sid,
-                "liked": when,
-                "file": file,
-                "status": status,
-                "fetching": bool(f),
-                "percent": percent,
-                "play": play(d["hits"]),
-                "song": files.get(file),
-            }
-        )
-    return {"wished": wished, "active": any(not w["file"] for w in wished), "names": NAMES}
+            s |= _after(r, jobs, failed[0] if failed else None)
+        out[r["id"]] = s
+    missing = [s for s in out.values() if s["phase"] == "missing"]
+    waits = _review(request, con) if missing else set()  # (it reads the inbox: only when needed)
+    for s in missing:
+        if s["key"] in waits:
+            s |= REVIEW
+    return out
+
+
+def _stage(f: dict[str, Any]) -> dict[str, Any]:
+    """A song fetched now: acquire.track's stage, with a download's share done (all of it once it is checked)."""
+    badge, text = STAGES.get(f["stage"], (sentence(f["stage"]),) * 2)
+    done = 100 if f["stage"] in ("checking", "filing") else None
+    if f["stage"] == "downloading" and f["total"] and f["done"]:
+        done = pct(f["done"], f["total"])
+        badge, text = f"{done} %", f"Downloading · {size(f['done'])} of {size(f['total'])}"
+    return {"phase": "fetching", "badge": badge, "text": text, "percent": done, "pace": "fast"}
+
+
+def _after(r: sqlite3.Row, jobs: set[str], failed: str | None) -> dict[str, Any]:
+    """A song neither in the library nor fetched now: queued (for its search or the YouTube and SoundCloud search,
+    running or asked for), waiting for the next search (failed: when the last New songs search failed), or not
+    found yet (why, and when it is searched again)."""
+    tries = r["tries"] or 0
+    if not tries and not r["last_fallback"]:
+        if jobs & {"search_new", "sweep"}:
+            return {"phase": "queued", "badge": "On its way", "text": "Waiting for its search", "pace": "slow"}
+        failing = failed and failed >= r["liked"]
+        text = "The search failed · Echolot tries again later" if failing else "Waits for the next search"
+        return {"phase": "waiting", "badge": "Waiting", "text": text, "pace": ""}
+    if "fallback" in jobs and (r["last_fallback"] or 0) < time.time() - FALLBACK_AGAIN:
+        text = "Not on Soulseek · YouTube and SoundCloud next"
+        return {"phase": "queued", "badge": "On its way", "text": text, "pace": "slow"}
+    when = until(int(acquire.next_search(tries, r["last_try"] or 0)))
+    why, again = _why(r["result"], tries), f"again {'soon' if when == 'due now' else when}"
+    missing = {"phase": "missing", "badge": "Not found yet", "text": f"{why} · {again}", "pace": ""}
+    return missing | {"why": why, "again": again}
+
+
+def _why(result: str | None, tries: int) -> str:
+    """What the last Soulseek search of a song saw, in a few words."""
+    r = json.loads(result) if result else {}
+    found, fits = r.get("results") or 0, r.get("fits") or 0
+    if not r:
+        return f"Searched {tries} time{'s' if tries != 1 else ''}"
+    if not found:
+        return "No results on Soulseek"
+    if not fits:
+        return f"{found} result{'s' if found != 1 else ''} on Soulseek, none fit"
+    tried = len(r.get("tried") or []) or fits
+    return f"{tried} file{'s' if tried != 1 else ''} tried, none was right"
+
+
+def _review(request: Request, con: sqlite3.Connection) -> set[str]:
+    """The songs with a download waiting in Review (review.waiting, shared with the Missing page)."""
+    library = request.app.state.settings.library_dir
+    return cache.get(con, review.waiting, filing.Paths(library.parent).music) if library else set()
