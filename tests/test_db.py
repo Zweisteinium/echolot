@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V67 = "DROP TABLE existing; "  # schema 67
+V68 = ""  # schema 68 (69 changed data only)
+V67 = V68 + "DROP TABLE existing; "  # schema 67
 V66 = V67 + (  # schema 66
     "DROP TABLE song_facts; DROP TABLE user_songs; DROP TABLE facts_dirty; ALTER TABLE snapshots RENAME TO s66; "
     "CREATE TABLE snapshots (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL "
@@ -301,7 +302,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V67} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V68} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -342,7 +343,7 @@ def test_your_own_library(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V67} PRAGMA user_version = 67;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -366,6 +367,23 @@ def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:
     con = db.connect(path)
     got = dict(con.execute("SELECT song_key, result FROM free_links").fetchall())
     assert got == {"a": "download failed", "b": "bad file: unreadable FLAC"}
+    con.close()
+
+
+def test_a_hypeddit_gate_without_a_file_is_tried_again(tmp_path: Path) -> None:
+    """Schema 69: a gate that gave no file may have had a Spotify step with a Skip link (services/hypeddit)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    rows = (("a", "Hypeddit", "no file"), ("b", "Hypeddit", "new"), ("c", "Bandcamp", "no file"))
+    con.executemany("INSERT INTO free_links (song_key, url, site, result, checked) VALUES (?, 'u', ?, ?, '')", rows)
+    con.commit()
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    got = dict(con.execute("SELECT song_key, result FROM free_links").fetchall())
+    assert got == {"a": "", "b": "new", "c": "no file"}
     con.close()
 
 

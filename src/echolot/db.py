@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 68
+VERSION = 69
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -923,6 +923,9 @@ MIGRATIONS = {
     68: [  # your own library beside Echolot's (library/existing.py)
         "CREATE TABLE IF NOT EXISTS existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
         "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID"
+    ],
+    69: [  # a Hypeddit gate that gave no file is tried again: a Spotify step with a Skip link is skipped now
+        "UPDATE free_links SET result = '' WHERE site = 'Hypeddit' AND result = 'no file'"
     ],
 }
 
