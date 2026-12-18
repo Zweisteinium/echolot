@@ -2045,6 +2045,16 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"] { color: var(--accent-2); }
 .stage-side { justify-content: flex-end; gap: 0.15rem; }
 .stage-seek { grid-column: 1 / -1; }
+/* the waveform (Player settings: Progress): two drawings behind the seek bar, the played one cut at the position */
+.seek-track { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; }
+.seek-wave { display: none; }
+.stage.waved .seek-wave { position: absolute; inset: 0; display: block; pointer-events: none; }
+.seek-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seek-played { clip-path: inset(0 calc(100% - var(--v, 0%)) 0 0); }
+.stage.waved .stage-seek .seek-range { height: 2.5rem; background: transparent; }
+.stage.waved .stage-seek [data-player="seek"]:not(:focus-visible)::-webkit-slider-thumb { opacity: 0; }
+.stage.waved .stage-seek [data-player="seek"]:not(:focus-visible)::-moz-range-thumb { opacity: 0; }
+.stage.waved .stage-seek[data-at]::after { bottom: calc(50% + 1.5rem); }
 /* the queue: what plays, then what plays next, a row each with its cover (under the pointer: play), names and length */
 .stage-queue { align-self: end; gap: 0; padding: 0; overflow: hidden; }
 .stage-queue .stage-panel-head { margin: 0; padding-bottom: 0.35rem; }
@@ -2087,6 +2097,8 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-colors { margin-left: 0; }
 }
 @media (max-height: 520px) {  /* a phone on its side: the foot in less room, the themes by name, so a panel fits above the foot */
+  .stage.waved .stage-seek .seek-range { height: 1.75rem; }
+  .stage.waved .stage-seek[data-at]::after { bottom: calc(50% + 1.1rem); }
   .stage-top { padding-top: 0.4rem; padding-bottom: 0.4rem; }
   .stage-foot { gap: 0.4rem 1.5rem; padding-top: 0.75rem; padding-bottom: calc(0.6rem + env(safe-area-inset-bottom)); }
   .stage-cover { width: 3rem; height: 3rem; }

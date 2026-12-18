@@ -1,6 +1,8 @@
-"""The player: a list's queue, a song's file, picture and feel, and what its page frame needs of every answer."""
+"""The player: a list's queue, a song's file, picture, waveform and feel, and what its page frame needs of every answer."""
 
 import json
+import shutil
+import subprocess
 from collections.abc import Callable
 
 import pytest
@@ -73,6 +75,25 @@ def test_a_file_without_a_picture_shows_the_pages_one(client: TestClient, settin
     lent = client.get("/player/cover", params={"song": "spotify:s2"}, follow_redirects=False)
     assert lent.status_code == 307 and lent.headers["location"] == "https://i.scdn.co/image/a1"
     assert lent.headers["cache-control"] == "private, max-age=3600"
+
+
+def test_a_file_that_does_not_decode_has_no_waveform(client: TestClient) -> None:
+    flat = client.get("/player/wave", params={"song": "spotify:s1"})  # (not real audio)
+    assert flat.json() == [] and flat.headers["cache-control"] == "private, max-age=600"
+    assert client.get("/player/wave", params={"song": "spotify:s3"}).status_code == 404
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_songs_waveform_follows_its_loudness(client: TestClient, settings: Settings) -> None:
+    """A quiet half, then a loud one: 400 levels, the loud half at the top, kept a year by its address."""
+    assert settings.library_dir is not None
+    song = settings.library_dir / "Artist B/Artist B - Second Song.flac"
+    tone = "sine=f=220:d=4,volume=0.1[a];sine=f=220:d=4,volume=0.8[b];[a][b]concat=n=2:v=0:a=1"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex", tone, "-c:a", "flac", str(song)], check=True)
+    answer = client.get("/player/wave", params={"song": "spotify:s2"})
+    levels = answer.json()
+    assert len(levels) == 400 and answer.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert max(levels[:190]) < 25 and min(levels[210:]) > 95
 
 
 def test_only_their_own_songs_play(settings: Settings, login: Callable[..., TestClient]) -> None:

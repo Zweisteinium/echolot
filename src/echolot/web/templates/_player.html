@@ -17,8 +17,8 @@
 {% macro source() -%}
 <a class="song-source" data-show="source" target="_blank" rel="noopener" hidden>{% for s in ('deezer', 'apple', 'soundcloud') %}<span class="src-{{ s }}">{{ icon(s, 13) }}</span>{% endfor %}<span data-show="source-name"></span></a>
 {%- endmacro %}
-{% macro seek() -%}
-<span class="num muted small" data-show="time">0:00</span><input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek"><span class="num muted small" data-show="length">0:00</span>
+{% macro seek(wave=false) -%}
+<span class="num muted small" data-show="time">0:00</span>{% if wave %}<span class="seek-track"><span class="seek-wave" aria-hidden="true"><canvas></canvas><canvas class="seek-played"></canvas></span>{% endif %}<input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek">{% if wave %}</span>{% endif %}<span class="num muted small" data-show="length">0:00</span>
 {%- endmacro %}
 {# a choice of a few drawn as one segmented control (style.css .segmented) #}
 {% macro choices(name, options) -%}
@@ -85,6 +85,7 @@
       <div class="stage-panel-head"><h3>Player</h3></div>
       <div class="stage-row"><span>When idle</span>{{ choices('idle', [('hide', 'Hide all'), ('title', 'Keep title'), ('show', 'Show all')]) }}</div>
       <div class="stage-row" data-for="fading"><span>Fade after</span>{{ choices('after', [('3', '3 s'), ('5', '5 s'), ('10', '10 s')]) }}</div>
+      <div class="stage-row"><span>Progress</span>{{ choices('bar', [('plain', 'Plain'), ('wave', 'Waveform')]) }}</div>
       {{ switch('announce', 'Show new songs', 'While the controls are hidden, a new song shows its title for a few seconds') }}
       {{ switch('details', 'Genre and tempo', 'The line under the artist: genre, tempo and key') }}
     </form>
@@ -99,7 +100,7 @@
       </div>
       <div class="stage-keys">{{ keys(20, 26) }}</div>
       <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button></div>
-      <div class="stage-seek">{{ seek() }}</div>
+      <div class="stage-seek">{{ seek(true) }}</div>
     </div>
   </div>
 </dialog>

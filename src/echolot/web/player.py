@@ -1,6 +1,7 @@
 """The player: the library's songs in the browser. A list's songs in its order, or one song, as a queue for
 static/player.js (it builds the addresses), with each song's file (Range requests seek in it), its embedded picture
-(else the one the pages show of it) and, where an audio model has heard the song, what it heard (the feel file)."""
+(else the one the pages show of it), how loud it is along its length (the waveform) and, where an audio model has
+heard the song, what it heard (the feel file)."""
 
 import json
 import sqlite3
@@ -87,6 +88,15 @@ def cover(request: Request, con: DB, song: str) -> Response:
         raise HTTPException(404, "No picture in the file.", headers=KEPT)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
     return Response(data, media_type=kind, headers=KEPT)
+
+
+@router.get("/player/wave")
+def wave(request: Request, con: DB, song: str) -> Response:
+    """How loud the song is along its length, for the stage's waveform (static/player.js): [] where ffmpeg cannot
+    read the file. Kept a year, as the address changes with the file (`v`)."""
+    levels = audio.envelope(_file(request, con, song))
+    headers = {"Cache-Control": "private, max-age=31536000, immutable" if levels else "private, max-age=600"}
+    return Response(json.dumps(levels, separators=(",", ":")), media_type="application/json", headers=headers)
 
 
 @router.get("/player/feel")

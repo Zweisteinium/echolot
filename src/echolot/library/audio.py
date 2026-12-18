@@ -27,6 +27,8 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 log = logging.getLogger(__name__)
 
 AUDIO = ["flac", "wav", "aiff", "m4a", "mp3", "opus", "ogg", "webm", "aac"]  # preference order
@@ -205,6 +207,23 @@ def exact_flac(path: Path, codec: str) -> Path:
         return path
     path.unlink(missing_ok=True)
     return flac
+
+
+def envelope(path: Path, points: int = 400) -> list[int]:
+    """How loud a song is along its length, for the player's waveform: `points` levels from 0 to 100, each its
+    stretch's loudness (RMS) against the song's loud parts; [] if the file does not decode."""
+    cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "4000", "-f", "s16le", "-"]
+    try:
+        r = _run(cmd, 60)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    samples = np.frombuffer(r.stdout, dtype="<i2").astype(np.float32)
+    if r.returncode or samples.size < points:
+        return []
+    width = samples.size // points
+    rms = np.sqrt(np.mean(np.square(samples[: width * points].reshape(points, width)), axis=1))
+    top = float(np.percentile(rms, 98)) or 1.0
+    return [round(100 * min(float(v) / top, 1.0) ** 0.8) for v in rms]
 
 
 def pcm_digest(path: Path) -> str:

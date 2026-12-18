@@ -485,14 +485,16 @@
   });
   // the player's settings: what rests while nothing moves, after how long, a new song's title, the genre's line
   const settings = panel("settings");
-  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, ...(read(localStorage, SETUP) || {}) });
+  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", ...(read(localStorage, SETUP) || {}) });
   const tune = () => {
     const t = setup();
     stage?.classList.toggle("keep-title", t.idle === "title");
     stage?.classList.toggle("no-details", !t.details);
+    waveform();
     if (!settings || settings.hidden) return;
     pick(settings.elements.idle, t.idle);
     pick(settings.elements.after, String(t.after));
+    pick(settings.elements.bar, t.bar);
     settings.elements.announce.checked = !!t.announce;
     settings.elements.details.checked = !!t.details;
     settings.querySelector('[data-for="fading"]').hidden = t.idle === "show";
@@ -500,9 +502,53 @@
   settings?.addEventListener("submit", (e) => e.preventDefault());
   settings?.addEventListener("input", () => {
     const f = settings.elements;
-    write(localStorage, SETUP, { idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked });
+    write(localStorage, SETUP, { idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain" });
     tune();
   });
+  // the waveform behind the stage's seek bar (Progress: Waveform): bars as loud as each stretch of the song, the
+  // part played in the accent, a faint reflection below. A song without one (from elsewhere, or a file ffmpeg
+  // cannot read) keeps the plain bar
+  const track = stage?.querySelector(".seek-wave"), waves = new Map();
+  function waveform() {
+    const s = P.state().song, wanted = !!track && !above && setup().bar === "wave" && !!s?.key;
+    if (!wanted) { stage?.classList.remove("waved"); return; }
+    const name = id(s);
+    if (waves.size > 100) waves.clear();
+    if (!waves.has(name)) waves.set(name, fetch(address(s, "wave"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : [])).catch(() => []));
+    waves.get(name).then((levels) => {
+      const now = P.state().song;
+      if (!now || id(now) !== name || setup().bar !== "wave") return;  // (a song or a choice since)
+      const ok = Array.isArray(levels) && levels.length > 0;
+      stage.classList.toggle("waved", ok);
+      if (ok) paintWave(name, levels);
+    });
+  }
+  const paintWave = (name, levels) => {
+    const [base, played] = track.querySelectorAll("canvas"), box = track.getBoundingClientRect(), px = window.devicePixelRatio || 1;
+    const W = Math.round(box.width * px), H = Math.round(box.height * px), drawn = `${name} ${W}x${H}`;
+    if (!W || !H || track.dataset.drawn === drawn) return;
+    track.dataset.drawn = drawn;
+    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1), floor = Math.round(0.7 * H);
+    for (const canvas of [base, played]) {
+      canvas.width = W;
+      canvas.height = H;
+      const g = canvas.getContext("2d"), ink = g.createLinearGradient(0, 0, W, 0);
+      ink.addColorStop(0, css.getPropertyValue("--accent").trim() || "#6aa6f5");
+      ink.addColorStop(1, css.getPropertyValue("--accent-2").trim() || "#3fc2c9");
+      g.fillStyle = canvas === base ? "rgba(255, 255, 255, 0.3)" : ink;
+      for (let i = 0; i < n; i++) {
+        const from = Math.floor((i * levels.length) / n), to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / n));
+        let most = 0;
+        for (let j = from; j < to; j++) most = Math.max(most, levels[j] || 0);
+        const h = Math.max(px, (most / 100) * (floor - px)), x = i * (bar + gap);
+        g.globalAlpha = 1;
+        g.fillRect(x, floor - h, bar, h);
+        g.globalAlpha = 0.3;
+        g.fillRect(x, floor + px, bar, 0.45 * h);
+      }
+    }
+  };
+  if (track && !above && "ResizeObserver" in window) new ResizeObserver(() => waveform()).observe(track);
   // the queue: the song that plays, then what plays next, each with its cover and length
   const queue = panel("queue");
   const span = (s) => (s >= 36000 ? `${Math.round(s / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
@@ -576,6 +622,7 @@
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
         });
         upNext(true);
+        waveform();
       } else if (what === "queue") upNext();
       show("from", (el) => { el.textContent = note || (s.from ? `From ${s.from}` : ""); });
       for (const el of [document.getElementById("playbar"), stage]) {
@@ -597,7 +644,7 @@
     show("time", (el) => { el.textContent = mmss(s.time); });
     show("length", (el) => { el.textContent = mmss(s.length); });
     show("done", (el) => { el.style.width = `${100 * done}%`; });
-    if (!seeking) all('[data-player="seek"]').forEach((r) => { r.value = Math.round(1000 * done); r.style.setProperty("--v", `${100 * done}%`); });
+    if (!seeking) all('[data-player="seek"]').forEach((r) => { r.value = Math.round(1000 * done); r.style.setProperty("--v", `${100 * done}%`); r.parentElement.style.setProperty("--v", `${100 * done}%`); });
   };
   const say = (text, ms = 2500) => {  // a word on the stage's top line, for a while (a toast would lie behind the stage)
     note = text;
