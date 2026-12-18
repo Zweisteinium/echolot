@@ -1991,6 +1991,21 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.1rem; }
 .stage-from { flex: 1; min-width: 0; color: var(--muted); text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-top .icon-button { flex: none; }
+.stage-tools { flex: none; display: flex; gap: 0.25rem; }
+.stage-visual { grid-row: 2; justify-self: end; align-self: start; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.55rem 0.9rem;
+  width: min(19rem, calc(100vw - 2rem)); margin: 0 1rem; padding: 0.9rem; background: rgb(9 13 20 / 0.86); border: 1px solid var(--border); border-radius: var(--radius); }
+.stage-visual[hidden] { display: none; }
+.stage-visual label { display: contents; }
+.stage-visual label > span { color: var(--muted); font-size: var(--fs-sm); }
+.stage-visual select { width: 100%; max-width: none; }
+.stage-colors { grid-column: 2; display: flex; align-items: center; gap: 0.35rem; }
+.stage-colors[hidden] { display: none; }
+.stage-colors input[type="color"] { width: var(--h); height: var(--h); padding: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.stage-colors input[type="color"][hidden] { display: none; }
+.stage-colors input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.stage-colors input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.stage-colors input[type="color"]::-moz-color-swatch { border: 0; border-radius: 3px; }
+.stage-colors .icon-button { width: var(--h); height: var(--h); }
 .stage-foot { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem 1.5rem;
   padding: 4rem 2rem calc(1.4rem + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgb(4 7 13 / 0.82), rgb(4 7 13 / 0)); }
 .stage-now { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
@@ -2022,7 +2037,7 @@ dialog.stage::backdrop { background: #04070d; }
   .stage-now { grid-column: 1 / -1; }
   .stage-seek { grid-row: 2; }
   .stage-keys { grid-column: 1 / -1; justify-content: center; }
-  .stage-side { position: absolute; top: 0.9rem; right: 3.6rem; }
+  .stage-side { position: absolute; top: 0.9rem; right: 5.6rem; }
   .stage-from { margin-right: 2.5rem; }  /* (the queue's button sits there) */
   .stage-side .playbar-volume { display: none; }
   .stage-names h2 { font-size: var(--fs-lg); }

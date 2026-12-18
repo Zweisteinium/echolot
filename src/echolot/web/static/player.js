@@ -8,7 +8,7 @@
 // download, another site) goes the old way, and the song picks up where it was (sessionStorage).
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -200,6 +200,7 @@
           view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
           const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;  // (the piece last chosen with L)
           if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
+          view?.want(read(localStorage, VISUAL) || {});  // (the style and colors chosen on the stage)
           show();
         }
         if (view && dialog.open) view.start();
@@ -290,6 +291,12 @@
         looked = name === undefined ? (looked + 1) % all.length : Math.max(all.indexOf(name), 0);
         write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
+      },
+      visual(choice) {  // the picture's style and colors ({style, colour, own}): kept, and told to the visualizer
+        if (choice) write(localStorage, VISUAL, choice);
+        const kept = read(localStorage, VISUAL) || {};
+        if (choice && view) view.want(kept);
+        return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
       },
       poke: (what) => view?.poke(what),
       // a framed page has loaded (or come back): from its first one on, the frame is the window
@@ -403,7 +410,7 @@
   const stage = document.getElementById("stage");
   const wide = matchMedia("(min-width: 721px)");  // (where the line shows its glimpse)
   const others = new Set();  // the page's other players (Review's): one sound at a time
-  const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes" };
+  const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes", bloom: "Flower", orbit: "Orbits", speaker: "Speaker" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
   // the player's song wherever the page lists it: its ▶ and its row (style.css .row-play, .discover-play)
@@ -420,6 +427,33 @@
       el.classList.toggle("playing", !!s.song && s.list === el.dataset.playerList && !s.paused);
     }
   };
+  // the picture's settings on the stage: the look, the style, the colors (one to three of their own)
+  const visual = stage?.querySelector('[data-show="visual"]');
+  const colours = () => [...(visual?.querySelectorAll('input[name="own"]') || [])];
+  const shades = () => {  // (the row of their own colors: shown for Your colors, with a button to add one and one to take one away)
+    const shown = colours().filter((el) => !el.hidden).length;
+    visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
+    visual.querySelector('[data-player="colour-add"]').hidden = shown >= 3;
+    visual.querySelector('[data-player="colour-drop"]').hidden = shown <= 1;
+  };
+  const fill = () => {
+    if (!visual || visual.hidden) return;
+    const v = P.visual(), own = v.own?.length ? v.own : null;
+    visual.elements.look.value = v.look || "";
+    visual.elements.style.value = v.style || "";
+    visual.elements.colour.value = v.colour || "cover";
+    colours().forEach((el, i) => { if (own?.[i]) el.value = own[i]; el.hidden = i >= (own ? own.length : 2); });
+    shades();
+  };
+  const choose = () => {
+    P.visual({ style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value) });
+    shades();
+  };
+  visual?.addEventListener("submit", (e) => e.preventDefault());
+  visual?.addEventListener("input", (e) => {
+    if (e.target.name === "look") P.look(e.target.value);
+    else choose();
+  });
   const upNext = () => {
     const box = stage?.querySelector('[data-show="queue"]');
     if (!box || box.hidden) return;
@@ -622,12 +656,17 @@
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
-    else if (act === "queue") {
-      const box = stage.querySelector('[data-show="queue"]');
-      box.hidden = !box.hidden;
-      button.setAttribute("aria-expanded", String(!box.hidden));
+    else if (act === "queue" || act === "visual") {  // (the queue or the picture's settings: one of them at a time)
+      for (const name of ["queue", "visual"]) {
+        const box = stage.querySelector(`[data-show="${name}"]`), open = name === act && box.hidden;
+        box.hidden = !open;
+        stage.querySelector(`[data-player="${name}"]`)?.setAttribute("aria-expanded", String(open));
+      }
       upNext();
+      fill();
     }
+    else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
+    else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
   });
   document.addEventListener("input", (e) => {
     const range = e.target.closest?.("input[data-player]");
@@ -681,7 +720,7 @@
     else if (key === "f") full();
     else if (key === "n") P.forth();
     else if (key === "p") P.back();
-    else if (key === "l") say(LOOKS[P.look()] || "");  // L: the next piece in the middle, whatever the song
+    else if (key === "l") { say(LOOKS[P.look()] || ""); fill(); }  // L: the next piece in the middle, whatever the song
     if (key.length !== 1) return;
     word = (word + key).slice(-5);
     if (word === "cubes") P.poke("cubes");  // (the visualizer's first piece, back as a guest)
@@ -703,7 +742,7 @@
     const wake = () => {
       stage.classList.remove("idle");
       clearTimeout(idle);
-      idle = setTimeout(() => { if (stage.open && !P.state().paused && !stage.querySelector("[data-show=queue]:not([hidden])")) stage.classList.add("idle"); }, 4000);
+      idle = setTimeout(() => { if (stage.open && !P.state().paused && !stage.querySelector("[data-show=queue]:not([hidden]), [data-show=visual]:not([hidden])")) stage.classList.add("idle"); }, 4000);
     };
     for (const e of ["pointermove", "pointerdown", "keydown", "focusin"]) stage.addEventListener(e, wake);
     if (!document.fullscreenEnabled || !html.requestFullscreen) stage.querySelector('[data-player="full"]').hidden = true;  // (an iPhone)

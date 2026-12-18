@@ -45,8 +45,30 @@
     <div class="stage-top">
       <button type="button" class="icon-button" data-player="stage" aria-label="Close the visualizer" title="Close the visualizer (Esc)" aria-keyshortcuts="Escape">{{ icon('chevron-down', 22) }}</button>
       <span class="small stage-from" data-show="from"></span>
-      <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
+      <div class="stage-tools">
+        <button type="button" class="icon-button" data-player="visual" aria-expanded="false" aria-controls="stage-visual" aria-label="Change the picture" title="Change the picture">{{ icon('palette', 20) }}</button>
+        <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
+      </div>
     </div>
+    {# the picture's settings (player.js): the piece in the middle, how lively it is, where its colors come from #}
+    <form class="stage-visual" id="stage-visual" data-show="visual" aria-label="The picture" hidden>
+      <label><span>Look</span><select name="look">
+        <option value="">Auto</option><option value="gyro">Gyroscope</option><option value="dancers">Dancers</option><option value="bloom">Flower</option>
+        <option value="orbit">Orbits</option><option value="speaker">Speaker</option><option value="chains">Chains</option><option value="mandala">Mandala</option>
+        <option value="deep">Deep sea</option><option value="cubes">Cubes</option>
+      </select></label>
+      <label><span>Style</span><select name="style">
+        <option value="">Auto</option><option value="calm">Calm</option><option value="lively">Lively</option><option value="intense">Intense</option>
+      </select></label>
+      <label><span>Colors</span><select name="colour">
+        <option value="cover">Song cover</option><option value="mood">Song mood</option><option value="own">Your colors</option>
+      </select></label>
+      <div class="stage-colors" hidden>
+        <input type="color" name="own" value="#6aa9f2" aria-label="First color"><input type="color" name="own" value="#e05cff" aria-label="Second color"><input type="color" name="own" value="#3fc1c9" aria-label="Third color" hidden>
+        <button type="button" class="icon-button" data-player="colour-add" aria-label="Add a color" title="Add a color">{{ icon('add', 18) }}</button>
+        <button type="button" class="icon-button" data-player="colour-drop" aria-label="Remove a color" title="Remove a color">{{ icon('close', 18) }}</button>
+      </div>
+    </form>
     <ol class="stage-queue" data-show="queue" aria-label="Up next" hidden></ol>
     <div class="stage-foot">
       <div class="stage-now">
