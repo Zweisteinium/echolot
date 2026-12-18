@@ -7,7 +7,7 @@
 //   look ahead.
 // Either way the same things come out of it (`now`): the moods (traits), the piece in the middle that fits (look),
 // the beat's clock, whether a drop is building (tension), has just come (drop) or the song has gone quiet (hush),
-// the colours (palette: the picture's own colours, picked and set right by the mood) and what the title asks
+// the colours (palette: the picture's own colours, nudged by the mood, or the mood's) and what the title asks
 // for (eggs).
 
 const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"];
@@ -42,45 +42,74 @@ const turn = (a, b) => ((b - a + 540) % 360) - 180;  // the short way from hue a
 
 // colours: OKLCH (even steps for the eye) to and from the screen's
 const lit = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055), unlit = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+const linear = (L, C, h) => {
+  const a = C * Math.cos((h * Math.PI) / 180), b = C * Math.sin((h * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+};
+const shown = (L, C, h) => linear(L, C, h).every((v) => v > -0.002 && v < 1.002);  // (whether the screen can show it)
 export function colour(L, C, h) {  // (as much of the chroma as the screen can show)
-  const rad = (h * Math.PI) / 180;
-  for (let c = C; ; c *= 0.92) {
-    const a = c * Math.cos(rad), b = c * Math.sin(rad);
-    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-    const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-    if (c < 0.004 || rgb.every((v) => v > -0.002 && v < 1.002)) return rgb.map((v) => lit(clamp(v)));
-  }
+  for (let c = C; ; c *= 0.92) if (c < 0.004 || shown(L, c, h)) return linear(L, c, h).map((v) => lit(clamp(v)));
 }
-function lch(r, g, b) {
+function lab(r, g, b) {
   r = unlit(r); g = unlit(g); b = unlit(b);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
+const polar = (A, B) => [Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
+function lch(r, g, b) { const [L, A, B] = lab(r, g, b); return [L, ...polar(A, B)]; }
 const sun = (h) => Math.max(0, 1 - Math.abs(turn(h, 100)) / 45);  // how yellow a hue is
-// a picture's own colours: up to three hues, each with its share of the picture's colourfulness
-function hues(image) {
-  const box = document.createElement("canvas"), side = 24;
+const VIVID = { calm: 0.85, intense: 1.12 };  // how colourful a style is (else as the song)
+// a picture's own colours: its pixels (in OKLab, the middle counting a little more) gathered into up to eight
+// colours, each with its share of the picture, how light and colourful it is overall, and the tints of its dark and
+// its light parts
+function colours(image) {
+  const side = 48, n = side * side, mid = (side - 1) / 2, box = document.createElement("canvas");
   box.width = box.height = side;
   const g = box.getContext("2d", { willReadFrequently: true });
+  g.imageSmoothingQuality = "high";
   g.drawImage(image, 0, 0, side, side);
-  const px = g.getImageData(0, 0, side, side).data, bins = new Float32Array(36);
-  let vivid = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    const [L, C, h] = lch(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
-    bins[Math.floor(h / 10) % 36] += C * C * (L > 0.22 && L < 0.96 ? 1 : 0.25);
-    vivid += C;
+  const px = g.getImageData(0, 0, side, side).data, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
+  let total = 0, lightness = 0, chroma = 0;
+  for (let i = 0; i < n; i++) {
+    const [L, A, B] = lab(px[4 * i] / 255, px[4 * i + 1] / 255, px[4 * i + 2] / 255), x = (i % side) / mid - 1, y = Math.floor(i / side) / mid - 1;
+    const w = 1 + 0.5 * Math.max(0, 1 - x * x - y * y), d = w * clamp((0.5 - L) / 0.3), l = w * clamp((L - 0.55) / 0.3);
+    at[3 * i] = L; at[3 * i + 1] = A; at[3 * i + 2] = B; weight[i] = w;
+    total += w; lightness += w * L; chroma += w * Math.hypot(A, B);
+    dark[0] += d; dark[1] += d * A; dark[2] += d * B; light[0] += l; light[1] += l * A; light[2] += l * B;
   }
-  const all = bins.reduce((a, b) => a + b, 0), found = [];
-  for (let n = 0; n < 3 && all > 0; n++) {
-    let best = 0;
-    for (let i = 1; i < 36; i++) if (bins[i] + 0.5 * (bins[(i + 1) % 36] + bins[(i + 35) % 36]) > bins[best] + 0.5 * (bins[(best + 1) % 36] + bins[(best + 35) % 36])) best = i;
-    let w = 0, x = 0, y = 0;
-    for (let d = -2; d <= 2; d++) { const i = (best + d + 36) % 36, a = ((i * 10 + 5) * Math.PI) / 180; w += bins[i]; x += bins[i] * Math.cos(a); y += bins[i] * Math.sin(a); }
-    if (w / all >= 0.1) found.push({ h: ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, w: w / all });
-    for (let d = -4; d <= 4; d++) bins[(best + d + 36) % 36] = 0;
+  // k-means: the first centre the mean, each next the pixel farthest from all before it (a small vivid patch gets one)
+  const K = 8, gap = (i, c) => 0.6 * (at[3 * i] - c[0]) ** 2 + (at[3 * i + 1] - c[1]) ** 2 + (at[3 * i + 2] - c[2]) ** 2, nearest = new Float32Array(n).fill(9);
+  const centres = [[lightness / total, 0, 0]];
+  for (let i = 0; i < n; i++) { centres[0][1] += (weight[i] * at[3 * i + 1]) / total; centres[0][2] += (weight[i] * at[3 * i + 2]) / total; }
+  while (centres.length < K) {
+    const c = centres[centres.length - 1];
+    let far = 0;
+    for (let i = 0; i < n; i++) { nearest[i] = Math.min(nearest[i], gap(i, c)); if (nearest[i] > nearest[far]) far = i; }
+    centres.push([at[3 * far], at[3 * far + 1], at[3 * far + 2]]);
   }
-  return { found, vivid: vivid / (side * side) };
+  let sums = [];
+  for (let round = 0; round < 8; round++) {
+    sums = centres.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < n; i++) {
+      let k = 0, best = gap(i, centres[0]);
+      for (let j = 1; j < K; j++) { const d = gap(i, centres[j]); if (d < best) { best = d; k = j; } }
+      const s = sums[k], w = weight[i];
+      s[0] += w; s[1] += w * at[3 * i]; s[2] += w * at[3 * i + 1]; s[3] += w * at[3 * i + 2];
+    }
+    sums.forEach((s, k) => { if (s[0]) centres[k] = [s[1] / s[0], s[2] / s[0], s[3] / s[0]]; });
+  }
+  const groups = [];  // (two that came out nearly alike are one)
+  for (const k of [...centres.keys()].sort((x, y) => sums[y][0] - sums[x][0])) {
+    const w = sums[k][0], [L, A, B] = centres[k], same = groups.find((o) => 0.6 * (o.L - L) ** 2 + (o.A - A) ** 2 + (o.B - B) ** 2 < 0.0025);
+    if (!w) continue;
+    if (!same) { groups.push({ w, L, A, B }); continue; }
+    const s = same.w + w;
+    same.L += ((L - same.L) * w) / s; same.A += ((A - same.A) * w) / s; same.B += ((B - same.B) * w) / s; same.w = s;
+  }
+  const found = groups.map(({ w, L, A, B }) => { const [C, h] = polar(A, B); return { L, C, h, w: w / total }; }).filter((c) => c.w >= 0.01);
+  const tint = ([w, A, B]) => { if (w < 0.02 * total) return null; const [C, h] = polar(A / w, B / w); return { C, h }; };
+  return { found, L: lightness / total, vivid: chroma / total, dark: tint(dark), light: tint(light) };
 }
 
 const hash = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
@@ -172,10 +201,13 @@ export function create(heard, style) {
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
-    palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], lead: colour(0.85, 0.15, TEAL - 50), warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
+    // (c: a third colour, the picture's where it has one. shares: how much of the picture each of a, b and c is.
+    // mixed: how far the colours go by those shares, 1 for a picture's, or from a to b as the sound goes, 0)
+    palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), c: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], lead: colour(0.85, 0.15, TEAL - 50), warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068], shares: [0.5, 0.5, 0], mixed: 0 },
   };
   // what the listener chose on the stage (player.js): a style ("": the song's own) and where the colours come from
-  // (cover: the song's picture and mood, mood: the mood alone, own: their own colours, one or more as a gradient)
+  // (cover: the song's picture, nudged by the mood, mood: the mood alone, own: their own colours, one or more as a
+  // gradient)
   const wish = { style: "", colour: "cover", own: [] };
   let asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
   let calmest = 0, loudest = 1, along = 0;  // (the song's quiet and loud energy, and where its own colours' gradient is)
@@ -183,7 +215,7 @@ export function create(heard, style) {
   const SLOTS = 24, slots = new Float32Array(SLOTS), RATE = 100, SPAN = 8 * RATE, SHORT = Math.round(RATE / 3), LONG = Math.round(0.75 * RATE), FAR = 4 * LONG;
   const flux = new Float32Array(SPAN), line = new Float32Array(SPAN), again = new Float32Array(FAR + 3);
   let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, came = -1, lastCount = null, decided = 0;
-  const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, hue = { a: BLUE, b: TEAL, la: 0.74, ca: 0.14, lb: 0.8, cb: 0.12 };
+  const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};  // (glided: each colour on its way, in OKLCH)
   const aimed = {};  // (the traits before smoothing)
 
   const reset = () => {
@@ -333,7 +365,57 @@ export function create(heard, style) {
     lastCount = beat.count;
   };
 
-  // the colours: the hues the mood stands for, the picture's own hues, and which of them fit both
+  // the picture's own colours as light on the dark (OKLCH aims): the colour that leads it (by its share, a vivid one
+  // counting more and a dark one less, a small one more than its size), a second and a third (other hues where it has
+  // them, else its white and grey as silver, else a near shade), each with its share. They are as light or dark and as
+  // muted or vivid as in the picture, its light parts tint the white, its dark parts the water. A picture without
+  // colour gives its tint, restrained. The mood only picks between colours that count alike, and nudges them
+  const painted = (wanted, mood, style, pale) => {
+    const t = traits, near = (h) => Math.max(0, ...wanted.map((x) => Math.min(x.w, 1) * Math.max(0, 1 - Math.abs(turn(x.h, h)) / 70)));
+    const tint = [cover.light, cover.dark].find((x) => x && x.C > 0.008) || { C: 0.008, h: BLUE };
+    const coloured = cover.found.filter((c) => c.C >= 0.04 && c.L > 0.12).map((c) => ({ ...c, score: Math.sqrt(c.w) * clamp(c.C / 0.09, 0.45, 2.2) * clamp((c.L - 0.05) / 0.25, 0.3, 1) * (1 + 0.3 * near(c.h)) }));
+    coloured.sort((x, y) => y.score - x.score);
+    // (its white and grey: silver lines. Its black counts half, as the dark between them)
+    const greys = cover.found.filter((c) => c.C < 0.04), lights = greys.filter((c) => c.L > 0.45), grey = greys.reduce((sum, c) => sum + c.w * (c.L > 0.45 ? 1 : 0.5), 0);
+    const whites = lights.reduce((sum, c) => sum + c.w, 0), white = whites ? lights.reduce((sum, c) => sum + c.w * c.L, 0) / whites : 0.8;
+    const silver = grey > 0 && { L: white, C: Math.min(tint.C, 0.03), h: tint.h, score: 0.45 * Math.sqrt(grey) };
+    const apart = (x, y) => Math.abs(turn(x.h, y.h)) >= 28 || (Math.min(x.C, y.C) < 0.07 && Math.max(x.C, y.C) > 2 * Math.min(x.C, y.C));
+    let a, b, c;
+    if (!coloured.length) {
+      const L = Math.max(white, 0.8), C = clamp(1.3 * tint.C, 0.012, 0.05);
+      a = { L: L - 0.05, C, h: tint.h, score: 0.6 };
+      b = { L: L + 0.08, C: 0.5 * C, h: tint.h, score: 0.4 };
+    } else {
+      a = coloured[0];
+      const others = [...coloured.slice(1), silver].filter((x) => x && apart(x, a)).sort((x, y) => y.score - x.score);
+      b = others[0] || { L: a.L + 0.15, C: 0.6 * a.C, h: a.h + (mood && turn(a.h, mood.h) < 0 ? -14 : 14), score: 0.3 * a.score };
+      c = others.find((x) => x !== b && apart(x, b) && (x === silver || x.C >= 0.06) && x.score >= 0.2 * a.score);
+    }
+    const sum = a.score + b.score + (c ? c.score : 0), wb = Math.max(b.score / sum, 0.18), wc = c ? Math.max(c.score / sum, 0.08) : 0;
+    const lift = 0.02 * t.happy - 0.03 * t.sad + 0.1 * cover.L, more = pale * (1 + 0.08 * t.aggressive - 0.06 * t.relaxed - 0.06 * t.sad);
+    // (lighter, to shine on the dark, and a little purer, as the lines are dimmed: a dark colour keeps its depth, a
+    // vivid one goes as near as the screen still shows it all, else where it is most vivid. A yellow is never dark,
+    // and leans to gold: dimmed, a greenish one turns olive)
+    const room = (L, h) => { let lo = 0, hi = 0.4; for (let i = 0; i < 7; i++) { const mid = (lo + hi) / 2; if (shown(L, mid, h)) lo = mid; else hi = mid; } return lo; };
+    const light = (x) => {
+      const h = x.h - 12 * sun(x.h) * clamp(x.C / 0.08), floor = 0.6 + 0.22 * sun(h), C = Math.min(Math.max(1.2 * x.C, 0.012) * (1 + 0.6 * clamp((0.45 - x.L) / 0.3)) * more, 0.23);
+      const up = Math.max(0.5 + 0.34 * x.L + lift + 0.1 * sun(h) * clamp(C / 0.08), floor);
+      let L = -1, most = 0;
+      for (let y = floor; y <= 0.93; y += 0.02) if (shown(y, C, h) && (L < 0 || Math.abs(y - up) < Math.abs(L - up))) L = y;
+      if (L < 0) for (let y = floor; y <= 0.93; y += 0.02) { const r = room(y, h); if (r > most) { most = r; L = y; } }
+      const edge = 0.96 * room(L, h);  // (a style's colourfulness on what the screen shows, a little inside its edge)
+      return [L, Math.min(Math.min(C, edge) * style, edge), h];
+    };
+    const quiet = clamp(cover.vivid / 0.1, 0.2, 1), third = c ? light(c) : light(b), coloured3 = c && c !== silver;
+    const deep = cover.dark && cover.dark.C > 0.012 ? cover.dark : { C: 0.012, h: a.h }, amber = sun(deep.h), water = (L, C) => [L, C * (1 - 0.4 * amber) * pale, deep.h - 40 * amber];
+    return {
+      a: light(a), b: light(b), c: third, hot: [0.95, clamp(0.5 * tint.C, 0.006, 0.04) * pale, tint.h],
+      lead: coloured3 ? [0.86, Math.max(third[1], 0.1 * more), third[2]] : [0.86, 0.16 * quiet * more * style, b.h + clamp(0.8 * turn(a.h, b.h), -60, 60)],
+      below: water(0.085 + 0.05 * cover.L, clamp(0.5 * deep.C, 0.008, 0.045)), above: water(0.15 + 0.07 * cover.L, clamp(0.75 * deep.C, 0.012, 0.065)),
+      shares: [1 - wb - wc, wb, wc], mixed: 1,
+    };
+  };
+  // the colours: the picture's own (painted), or the hues the mood stands for, or their own
   const tones = (dt) => {
     const t = traits, k = now.kinds, wanted = [];
     const add = (h, w) => {
@@ -348,22 +430,15 @@ export function create(heard, style) {
     add(MOOD_HUES.sad, 1.5 * Math.max(t.sad - 0.1, 0));
     for (const name of KINDS) add(KIND_HUES[name], 0.5 * (k[name] || 0));
     wanted.sort((x, y) => y.w - x.w);
-    const mood = wanted[0], other = wanted[1];
+    const mood = wanted[0], other = wanted[1], pictured = wish.colour === "cover" && cover.found.length > 0;
     let a = mood ? mood.h : BLUE, b = other ? other.h : mood ? mood.h + 40 : TEAL;
-    if (wish.colour === "cover" && cover.vivid > 0.035 && cover.found.length) {
-      // of the picture's colours the one nearest the mood's leads. The second is the picture's next, or the mood's own
-      const near = (h) => Math.max(0, ...wanted.map((x) => Math.min(x.w, 1) * Math.max(0, 1 - Math.abs(turn(x.h, h)) / 70)));
-      const ranked = cover.found.map((c) => ({ ...c, fit: c.w * (0.5 + near(c.h)) })).sort((x, y) => y.fit - x.fit);
-      a = ranked[0].h;
-      const next = ranked.find((c) => Math.abs(turn(a, c.h)) >= 45 && c.w >= 0.15);
-      b = next ? next.h : mood && Math.abs(turn(a, mood.h)) >= 45 ? mood.h : a + (mood && turn(a, mood.h) < 0 ? -55 : 55);
-    } else if (!now.saved && !wanted.length) { a = BLUE; b = TEAL; }
+    if (!now.saved && !wanted.length) { a = BLUE; b = TEAL; }
     if (named != null && wish.colour === "cover") { b = Math.abs(turn(named, a)) >= 45 ? a : named + 55; a = named; }
     if (now.eggs.rainbow && wish.colour === "cover") { a += age * 14; b += age * 14; }
-    const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1;
+    const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1, vivid = (VIVID[wish.style] || 1) * pale;
     const rate = age < 1.5 ? 0.05 : 2.5;  // (a new song has its colours at once, then they glide)
-    let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * pale;
-    let lb = 0.8 + 0.06 * dark, cb = (0.13 - 0.04 * t.sad - 0.08 * dark) * pale;  // (a hard song: its colour against steel)
+    let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * vivid;
+    let lb = 0.8 + 0.06 * dark, cb = (0.13 - 0.04 * t.sad - 0.08 * dark) * vivid;  // (a hard song: its colour against steel)
     const own = wish.colour === "own" ? wish.own : [];
     if (own.length) {  // their own colours: as they are, but light enough to shine on the dark. Three or more go round slowly
       const n = own.length, stop = (x) => { const i = Math.floor(x), f = x - i, p = own[((i % n) + n) % n], q = own[(((i + 1) % n) + n) % n]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + turn(p[2], q[2]) * f]; };
@@ -372,21 +447,28 @@ export function create(heard, style) {
       [la, ca, a] = [clamp(first[0], 0.62, 0.9), Math.min(first[1], 0.3), first[2]];
       [lb, cb, b] = [clamp(second[0], 0.62, 0.92), Math.min(second[1], 0.3), second[2]];
     }
-    hue.a += turn(hue.a, a) * (1 - Math.exp(-dt / rate));
-    hue.b += turn(hue.b, b) * (1 - Math.exp(-dt / rate));
-    hue.la = follow(hue.la, la, dt, rate);
-    hue.ca = follow(hue.ca, ca, dt, rate);
-    hue.lb = follow(hue.lb, lb, dt, rate);
-    hue.cb = follow(hue.cb, cb, dt, rate);
     // (yellow is a colour only where it is light, and a mud where it is dark: lighter there, the dark around it more of an amber)
-    const p = now.palette, sunA = sun(hue.a), sunB = sun(hue.b);
-    p.a = colour(hue.la + 0.12 * sunA, hue.ca, hue.a);
-    p.b = colour(hue.lb + 0.08 * sunB, hue.cb, hue.b);
-    p.hot = colour(0.95, 0.045 * pale, hue.b);
-    p.lead = colour(0.85, 0.16 * pale, hue.b + clamp(0.8 * turn(hue.a, hue.b), -60, 60));  // (the melody: one step on from the first colour past the second)
+    const aim = pictured ? painted(wanted, mood, VIVID[wish.style] || 1, pale) : {
+      a: [la + 0.12 * sun(a), ca, a], b: [lb + 0.08 * sun(b), cb, b], hot: [0.95, 0.045 * pale, b],
+      lead: [0.85, 0.16 * pale, b + clamp(0.8 * turn(a, b), -60, 60)],  // (the melody: one step on from the first colour past the second)
+      below: [0.11, 0.03 * pale * (1 - 0.4 * sun(a)), a - 40 * sun(a)], above: [0.185, 0.045 * pale * (1 - 0.4 * sun(a)), a - 40 * sun(a)], shares: [0.5, 0.5, 0], mixed: 0,
+    };
+    if (pictured && named != null) {  // (a colour in the title leads, the picture's first follows)
+      const first = aim.a[2];
+      aim.a = [Math.max(aim.a[0], 0.74 + 0.12 * sun(named)), Math.max(aim.a[1], 0.14 * pale), named];
+      aim.b[2] = Math.abs(turn(named, first)) >= 45 ? first : named + 55;
+    }
+    if (pictured && now.eggs.rainbow) for (const name of ["a", "b", "c", "lead"]) aim[name][2] += age * 14;
+    aim.c ??= aim.b;
+    const p = now.palette, ease = 1 - Math.exp(-dt / rate);
+    for (const name of ["a", "b", "c", "hot", "lead", "below", "above"]) {
+      const [L, C, h] = aim[name], g = (glided[name] ??= [L, C, h]);
+      g[0] += (L - g[0]) * ease; g[1] += (C - g[1]) * ease; g[2] = (g[2] + turn(g[2], h) * ease + 360) % 360;
+      p[name] = colour(g[0], g[1], g[2]);
+    }
+    for (let i = 0; i < 3; i++) p.shares[i] += (aim.shares[i] - p.shares[i]) * ease;
+    p.mixed += (aim.mixed - p.mixed) * ease;
     p.warm = colour(0.78, 0.15, now.weather === "storm" ? 75 : 50);
-    p.below = colour(0.11, 0.03 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
-    p.above = colour(0.185, 0.045 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
   };
 
   const step = (dt, clock) => {
@@ -518,7 +600,7 @@ export function create(heard, style) {
     if (info.cover) {
       const image = new Image();
       image.crossOrigin = "anonymous";  // (a preview's picture from elsewhere: its colours, where its site allows)
-      image.onload = () => { if (song === info) { try { cover = hues(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
+      image.onload = () => { if (song === info) { try { cover = colours(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
       image.src = info.cover;
     }
   };

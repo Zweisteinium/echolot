@@ -13,7 +13,8 @@
 // - the wave itself: the ring around the middle, the left side's on the left, the right side's on the right
 // - loudness: the glow behind it all, how bright the rings are, how close the view is. How strong the moment is
 //   within the song (feel.js: intensity) lifts the fountain, brightens it all and moves the pieces more
-// - its colour (dull or bright sound): the rings and the glow go from the song's first colour to its second
+// - its colour (dull or bright sound): the rings and the glow go from the song's first colour to its second. A
+//   picture's colours instead each take their share of the rings and specks, and a bright sound moves a ring on
 // What stands in the middle, the colours, the floor's shape and the weather follow the song's feel
 // (static/feel.js): its moods and kind as an audio model heard them, or as worked out from the sound.
 // Everything is lines and points whose light adds up, drawn by the graphics card from a few small textures:
@@ -84,13 +85,22 @@ void main() {  // a thin core and a soft glow around it
   float d = abs(v_across);
   o = vec4(v_light * v_near * (smoothstep(0.42, 0.16, d) + 0.22 * exp(-d * d * 6.0)), 1.0);
 }`;
-const RINGS = `${LINES}
+// the song's colours along 0-1: a, then b, then c, each over its share (a picture's: feel.js, palette.shares), with
+// short steps between them (halfway between two far hues lies a mud)
+const SHADES = `
+uniform vec3 u_a, u_b, u_c;
+uniform vec4 u_shares;        // the shares of a, b and c, and how far the colours go by them (0: from a to b as the sound goes)
+vec3 shade(float k) {
+  float ab = u_shares.x, bc = u_shares.x + u_shares.y;
+  return mix(mix(u_a, u_b, smoothstep(ab - 0.05, ab + 0.05, k)), u_c, smoothstep(bc - 0.04, bc + 0.04, k));
+}`;
+const RINGS = `${LINES}${SHADES}
 uniform sampler2D u_history;  // (COLS + 2) x ROWS: R the level, G how much of it struck, B the lead. Then R the ping and G the loudness, and R the fountain's height and G its reach
 uniform float u_head, u_scroll, u_bright, u_much, u_start;
 uniform vec4 u_form;          // a polygon's sides, how much of one the rings are, their twist, the floor's bowl
 uniform vec4 u_ring;          // the rings' distance, their height, steps in it (0: smooth), how sharp
 uniform vec3 u_sweep;         // a sonar's sweep: where it points, how bright, how narrow
-uniform vec3 u_a, u_b, u_hot, u_lead;
+uniform vec3 u_hot, u_lead;
 in vec2 a_place;              // x: the segment around the ring, y: the ring (0: the newest)
 const float COLS = ${COLS}.0, ROWS = ${ROWS}.0, SEGS = ${SEGS}.0;
 int row() { return int(mod(u_head - a_place.y + ROWS, ROWS)); }
@@ -123,8 +133,10 @@ void main() {
   vec2 layer = 0.5 * (la + lb);  // (x: how much struck, y: the lead)
   vec2 was = texelFetch(u_history, ivec2(${COLS}, row()), 0).rg;  // (the ring's ping and loudness)
   float age = (a_place.y + u_scroll) / ROWS, fade = smoothstep(0.0, 0.02, age) * pow(1.0 - age, 1.4);
-  float lift = clamp((a.y + b.y) * 0.5 - base(age), 0.0, 1.0);
-  vec3 tone = mix(u_a, u_b, clamp(u_bright + 0.6 * lift, 0.0, 1.0));
+  float lift = clamp((a.y + b.y) * 0.5 - base(age), 0.0, 1.0), bright = clamp(u_bright + 0.6 * lift, 0.0, 1.0);
+  // (by shares: each ring has a place of its own among the colours, and a bright sound or a tall peak moves it on)
+  float own = clamp(fract(float(row()) * 0.618034) + 0.35 * (bright - 0.3), 0.0, 1.0);
+  vec3 tone = mix(mix(u_a, u_b, bright), shade(own), u_shares.w);
   tone = mix(tone, vec3(max(tone.r, max(tone.g, tone.b))), 0.55 * layer.x * lift);  // (a hit: whiter, the notes keep the song's colours)
   float off = atan(a.x, a.z) - u_sweep.x, swept = exp(-pow(atan(sin(off), cos(off)), 2.0) * u_sweep.z) * u_sweep.y;
   float lead = layer.y * (0.4 + lift) * (1.0 - 0.6 * age);
@@ -193,15 +205,18 @@ void main() {
   o = vec4(v_light * v_near * (smoothstep(0.42, 0.16, d) + 0.22 * exp(-d * d * 6.0)), 1.0);
 }`;
 const SPECK = `#version 300 es
-precision highp float;
+precision highp float;${SHADES}
 uniform mat4 u_view;
 uniform float u_time, u_px, u_twinkle;
 uniform vec4 u_drift;        // how far each has risen, how far swirled, how far out they are, how much they wobble
 uniform vec4 u_kind;         // their size, how much of a streak each is, of a bubble, their own light
 uniform vec4 u_lit;          // the highs, a spark's flash, how much they glitter, how sharply
+uniform vec3 u_tone, u_hot;
 in vec4 a_seed;
 out float v_lit;
+out vec3 v_tone;
 void main() {  // each drifts around the middle. Highs light them, each twinkling at its own pace: slow and soft in a calm song
+  v_tone = mix(u_tone, 0.9 * shade(fract(a_seed.x * 13.7 + a_seed.z * 5.1)) + 0.1 * u_hot, u_shares.w);  // (by shares: each its own colour)
   float turn = a_seed.x * 6.2831853 + u_drift.y * (0.4 + 1.2 * a_seed.z), rad = (2.2 + 9.5 * a_seed.y) * u_drift.z;
   float y = fract(a_seed.z + u_drift.x * (0.4 + a_seed.w));
   vec3 at = vec3(sin(turn) * rad, 0.3 + y * 5.5, cos(turn) * rad);
@@ -215,15 +230,15 @@ void main() {  // each drifts around the middle. Highs light them, each twinklin
 }`;
 const SPECK_LIGHT = `#version 300 es
 precision highp float;
-uniform vec3 u_tone;
 uniform vec4 u_kind;
 in float v_lit;
+in vec3 v_tone;
 out vec4 o;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   p.x *= 1.0 + 5.0 * u_kind.y;
   float far = dot(p, p), ring = exp(-pow(sqrt(far) - 0.62, 2.0) * 34.0);
-  o = vec4(u_tone * v_lit * mix(exp(-far * 4.5), ring, u_kind.z), 1.0);
+  o = vec4(v_tone * v_lit * mix(exp(-far * 4.5), ring, u_kind.z), 1.0);
 }`;
 const WATER = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -725,7 +740,7 @@ export function create(canvas, ears, parts) {
     gl.disable(gl.BLEND);
     let u = use(draws.water, null);
     gl.uniform2f(u.u_middle, W / 2, middle);
-    gl.uniform3fv(u.u_tone, toned(lean, 1, 0));
+    gl.uniform3fv(u.u_tone, toned(lean * (1 - tones.mixed), 1, 0));  // (a picture's glow: its leading colour, never a mix that may turn to mud)
     gl.uniform3fv(u.u_below, tones.below);
     gl.uniform3fv(u.u_above, tones.above);
     gl.uniform1f(u.u_glow, 0.03 + 0.08 * close + 0.07 * low + 0.05 * now.intensity + 0.1 * now.drop);
@@ -742,8 +757,8 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(u.u_much, set.ringLit);
     gl.uniform1f(u.u_start, set.start);
     gl.uniform3f(u.u_sweep, swept, Math.max(sweep, searching ? 0.35 : 0), 7);
-    gl.uniform3fv(u.u_a, tones.a);
-    gl.uniform3fv(u.u_b, tones.b);
+    const shares = (by) => { gl.uniform3fv(u.u_a, tones.a); gl.uniform3fv(u.u_b, tones.b); gl.uniform3fv(u.u_c, tones.c); gl.uniform4f(u.u_shares, ...tones.shares, by); };
+    shares(tones.mixed);
     gl.uniform3fv(u.u_hot, tones.hot);
     gl.uniform3fv(u.u_lead, tones.lead);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, ROWS * SEGS);
@@ -753,7 +768,10 @@ export function create(canvas, ears, parts) {
     gl.uniform4f(u.u_drift, risen, swirled, pull, set.wobble);
     gl.uniform4f(u.u_kind, set.size, set.streak, set.hollow, set.lit);
     gl.uniform4f(u.u_lit, airy, spark * still * flashy, set.glitter, 2 + 4 * lively);
-    gl.uniform3fv(u.u_tone, now.weather === "embers" || now.weather === "storm" ? tones.warm : toned(0.6, 0.9, 0.1));
+    const warm = now.weather === "embers" || now.weather === "storm";
+    gl.uniform3fv(u.u_tone, warm ? tones.warm : toned(0.6, 0.9, 0.1));
+    gl.uniform3fv(u.u_hot, tones.hot);
+    shares(warm ? 0 : tones.mixed);
     gl.drawArrays(gl.POINTS, 0, SPECKS);
     u = use(draws.waves, draws.waveShape);
     gl.uniform1i(u.u_wave, 1);
