@@ -129,16 +129,16 @@ def keeps(old: bytes | None, new: bytes) -> bool:
 
 class Covers:
     """The cover of a song, each Spotify album and picture fetched once; a Spotify track the song's searches
-    found is not asked for again (track)."""
+    found is not asked for again (track). `resting`: Spotify asks to wait, so only covers found without it."""
 
-    def __init__(self, con: sqlite3.Connection, run: "Run") -> None:
+    def __init__(self, con: sqlite3.Connection, run: "Run", resting: bool = False) -> None:
         self.con = con
         self.as_listed = tagging.as_listed(con)
         self.cache: dict[str, bytes | None] = {}
         self.found: dict[str, dict] = {}  # Spotify track id -> the track, as the last song's searches gave it
         self.token = sc_api.any_token(con, run.vault)
         try:
-            self.sp: spotify.Spotify | None = spotify.Spotify(con, run.vault)
+            self.sp: spotify.Spotify | None = None if resting else spotify.Spotify(con, run.vault)
         except spotify.SpotifyError:
             self.sp = None
 

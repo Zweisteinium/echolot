@@ -352,8 +352,9 @@ def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: P
 def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: Path | None) -> None:
     """The song's cover in place of the uploader's (`cover`: a SoundCloud download's artwork, else
     covers.Covers), noted done for the covers job, and the artist picture from Spotify (its artist from the
-    track the cover's search found, else asked). Never for an unreleased song (library/unreleased); while
-    Spotify asks to wait, only an uploader's cover (the covers job and the artist's next song do the rest)."""
+    track the cover's search found, else asked). Never for an unreleased song (library/unreleased). While
+    Spotify asks to wait, a cover found without it (the picture Search showed, the SoundCloud artwork, the
+    video's), not noted done, and no artist picture: the covers job and the artist's next song do the rest."""
     from echolot.jobs import covers
 
     if want.key.startswith(f"{catalog.LOCAL}:"):
@@ -363,11 +364,12 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
     resting, rel, done = spotify.resting_until(con) > time.time(), dest.relative_to(run.paths.tracks).as_posix(), False
     try:
         song = tagging.lead(con, rel, want.key)
-        finder = covers.Covers(con, run) if song and not (cover and cover.is_file()) and not resting else None
-        jpg = cover.read_bytes() if cover and cover.is_file() else finder.of(song) if finder else None
+        given = cover.read_bytes() if cover and cover.is_file() else None
+        finder = covers.Covers(con, run, resting) if song and given is None else None
+        jpg = given or (finder.of(song) if finder else None)
         kept = jpg and covers.keeps(audio.picture(dest), jpg)  # the uploader's is the song's, larger
         with filing.LOCK:
-            done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True)))
+            done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True))) and not (resting and finder)
     except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
         log.info("cover of %s: %s", dest.name, e)
     if data := getattr(run, "data", None):  # (the covers job does it, also in place of a file done at its path)

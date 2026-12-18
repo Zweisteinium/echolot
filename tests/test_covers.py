@@ -134,7 +134,7 @@ def test_a_file_filed_with_its_cover_is_noted_done(settings: Settings, monkeypat
     p = settings.library_dir / "Artist N" / "Artist N - New Song.flac"
     p.parent.mkdir(exist_ok=True)
     shutil.copy(AUDIO / "silence.flac", p)
-    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run: None)
+    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: None)
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: SONG)
     monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: (_ for _ in ()).throw(spotify.SpotifyError("off")))
@@ -246,7 +246,7 @@ def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings
         self.found = {"n1": hit}  # as its search found it
         return SONG
 
-    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run: setattr(self, "sp", Sp()))
+    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: setattr(self, "sp", Sp()))
     monkeypatch.setattr(covers.Covers, "of", of)
     monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
     monkeypatch.setattr(spotify, "Spotify", Sp)
@@ -260,10 +260,12 @@ def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings
     assert asked == ["artist ar1"] and audio.picture(p) == SONG
 
 
-def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, monkeypatch) -> None:
-    """While Spotify asks to wait, a song filed gets neither cover nor artist picture (nor a log line for each):
-    the covers job and the artist's next song ask later, also for a file in place of one done (a fake FLAC's
-    upgrade at its path)."""
+@pytest.mark.parametrize(("song", "picture"), [("spotify:n1", UPLOADER), ("discover:abc", SONG)])
+def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, monkeypatch, song, picture) -> None:
+    """While Spotify asks to wait, a song filed asks it for neither cover nor artist picture (nor a log line for
+    each). A cover found without it replaces the uploader's: a song got in Search gets the picture Search showed,
+    not the compilation's its file came with. The covers job and the artist's next song ask later, also for a
+    file in place of one done (a fake FLAC's upgrade at its path)."""
     from echolot.jobs import acquire
     from echolot.library.filing import Want
     from echolot.services import spotify
@@ -272,16 +274,23 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
     p = settings.library_dir / "Artist N" / "Artist N - New Song.flac"
     p.parent.mkdir(exist_ok=True)
     shutil.copy(AUDIO / "silence.flac", p)
-    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
-    monkeypatch.setattr(covers, "Covers", lambda con, run: pytest.fail("asked for a cover"))
-    monkeypatch.setattr(spotify, "Spotify", lambda con, vault: pytest.fail("asked for the artist"))
+    audio.embed_cover(p, UPLOADER)
+    fetched: list[str] = []
+    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": song})
+    monkeypatch.setattr(covers, "download", lambda url: fetched.append(url) or SONG)
+    monkeypatch.setattr(spotify, "Spotify", lambda con, vault: pytest.fail("asked Spotify"))
     monkeypatch.setattr(spotify, "resting_until", lambda con: time.time() + 3600)
     for rel in ("Artist A/Artist A - First Song.mp3", "Artist N/Artist N - New Song.flac"):
         covers.note_done(settings.data_dir, rel)
     con = db.connect(settings.db_path)
-    acquire.pictures(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"), None)
+    shown = '{"cover": "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/250x250bb.jpg"}'
+    with con:
+        con.execute("INSERT INTO discover_songs (id, data, seen) VALUES ('ex-abc', ?, 'now')", (shown,))
+    acquire.pictures(run, con, p, Want("Artist N", "New Song", 200, song), None)
     con.close()
-    assert audio.picture(p) is None and not (p.parent / "artist.jpg").exists()
+    large = "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/1000x1000bb.jpg"  # (Search's, large)
+    assert audio.picture(p) == picture and not (p.parent / "artist.jpg").exists()
+    assert fetched == ([] if picture == UPLOADER else [large])
     assert covers.journal(settings.data_dir).read_text().splitlines() == ["Artist A/Artist A - First Song.mp3"]
 
 
@@ -571,7 +580,7 @@ def test_a_song_filed_is_tagged_as_its_own_release(
         covers.store(self.con, song["key"], _release("single", "2018-05-04", "New Song (Single)"), "isrc")
         return SONG
 
-    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run: setattr(self, "con", con))
+    monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: setattr(self, "con", con))
     monkeypatch.setattr(covers.Covers, "of", of)
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: (_ for _ in ()).throw(spotify.SpotifyError("off")))
     acquire.finish(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"))
