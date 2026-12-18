@@ -211,7 +211,7 @@ function pulse(kit) {
   const P = Object.fromEntries(Object.entries({ splat: SPLAT, stir: STIR, curl: CURL, swirl: SWIRL, spread: SPREAD, press: PRESS, settle: SETTLE, carry: CARRY, ink: INK }).map(([k, v]) => [k, kit.program(FULL, v)]));
   const vel = pair(), dye = pair(), press = pair(), div = sheet(kit, gl.NEAREST), curl = sheet(kit, gl.NEAREST);
   const at = new Float32Array(4 * MOST), add = new Float32Array(3 * MOST), pushes = [], inks = [];
-  let jet = Math.random() * TAU, spin = 1, flash = 0, duck = 0, wander = 0, turn = 0, part = -1, song = null;
+  let jet = Math.random() * TAU, spin = 1, flash = 0, duck = 0, flashed = 0, ducked = 0, wander = 0, turn = 0, part = -1, song = null;
   let sides = [0.5, 0.5];
   const snare = snares(heard), small = matchMedia("(pointer: coarse)").matches;  // (a phone: a finer ink would cost too much)
   const run = (prog, to, inputs, set) => {  // one pass over a sheet: its inputs on units 5 onwards
@@ -242,6 +242,7 @@ function pulse(kit) {
     draw(f) {
       // (paused, the water moves on slowly and keeps its ink)
       const { W, H, still } = f, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
+      const { speed, swing, lag, hits, glow, detail } = now.temper, quick = Math.max(lag, 0.75);  // (the style: a calm one pushes softly and wide, an intense one hard and in more jets)
       const [sw, sh] = windowed(kit, SIM);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
       dye.size(...windowed(kit, small ? 512 : 720));
@@ -249,7 +250,7 @@ function pulse(kit) {
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
       const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
       const drip = (x, y, colour, size) => inks.push({ ...spot(x, y), size, add: colour });
-      const live = (0.35 + 0.65 * lively) * still, force = (0.5 + 0.9 * I) * live;
+      const live = (0.35 + 0.65 * lively) * still, force = (0.5 + 0.9 * I) * live * swing, wide = 0.7 + 0.3 / swing;
       if (song !== now.song) {  // a new song: its colours let into the water, softly
         song = now.song;
         for (let i = 0; i < 5; i++) {
@@ -261,13 +262,13 @@ function pulse(kit) {
       if (now.part !== part) { part = now.part; spin = -spin; }
       // a kick: jets out of the middle, turned on by the golden angle each time, four on a bar's first beat
       if (kicked(heard, now) && heard.loud > 0.03) {
-        const hit = clamp(0.35 + 0.8 * heard.low) * force * clamp(now.beat.period / 0.47, 0.6, 1), n = now.beat.barHit && now.beat.lock > 0.5 ? 4 : 2;  // (less a kick when they come quick)
+        const hit = clamp(0.35 + 0.8 * heard.low) * force * clamp(now.beat.period / 0.47, 0.6, 1), n = Math.max(Math.round((now.beat.barHit && now.beat.lock > 0.5 ? 4 : 2) * detail), 1);  // (less a kick when they come quick)
         jet += 2.39996;
-        duck = Math.max(duck, 0.22 * lively * hit);  // (the ink already there dips for a moment, as a sidechain pumps a mix)
+        duck = Math.max(duck, 0.22 * lively * hit * hits);  // (the ink already there dips for a moment, as a sidechain pumps a mix)
         for (let j = 0; j < n; j++) {
           const a = jet + (j * TAU) / n, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.03, cy * 0.03, cx * (1.2 + 3.2 * hit), cy * (1.2 + 3.2 * hit), 0.035 + 0.02 * hit);
-          drip(cx * 0.04, cy * 0.04, scaled(j % 2 && n === 4 ? p.b : p.a, 0.25 + 0.9 * hit), 0.022 + 0.012 * hit);
+          push(cx * 0.03, cy * 0.03, cx * (1.2 + 3.2 * hit), cy * (1.2 + 3.2 * hit), (0.035 + 0.02 * hit) * wide);
+          drip(cx * 0.04, cy * 0.04, scaled(j % 2 && n > 3 ? p.b : p.a, 0.25 + 0.9 * hit), (0.022 + 0.012 * hit) * wide);
         }
       }
       // a snare: a ring that spins, in the song's second colour
@@ -281,7 +282,7 @@ function pulse(kit) {
         }
       }
       // the hi-hats: flecks of light near the edge, on the side that sounds louder (either, for a song much the same on both)
-      if (heard.sparked && heard.high > 0.15) {
+      if (heard.sparked && heard.high > 0.15 && Math.random() < detail) {  // (fewer in a calm style)
         const lean = sides[1] - sides[0], side = Math.abs(lean) > 0.04 ? Math.sign(lean) : Math.random() < 0.5 ? -1 : 1;
         const a = (Math.random() - 0.5) * Math.PI, r = 0.32 + 0.16 * Math.random(), x = side * Math.cos(a) * r, y = Math.sin(a) * r;
         drip(x, y, scaled(p.hot, 0.15 + 0.5 * heard.high * live), 0.012);
@@ -293,12 +294,12 @@ function pulse(kit) {
       const both = l2 + r2 || 1;
       sides = [follow(sides[0], l2 / both, dt, 0.3), follow(sides[1], r2 / both, dt, 0.3)];
       const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2);  // (a melody without words moves it too)
-      wander += dt * (0.25 + 1.1 * heard.mid) * still;
+      wander += dt * (0.25 + 1.1 * heard.mid) * still * speed;
       if (sung > 0.03) for (const [side, share] of [[-1, sides[0]], [1, sides[1]]]) {
         const x = side * (0.22 + 0.12 * Math.sin(wander * 0.7 + side)), y = 0.24 * Math.sin(wander * 1.13 + side * 2.1);
         const dx = side * 0.084 * Math.cos(wander * 0.7 + side), dy = 0.27 * Math.cos(wander * 1.13 + side * 2.1), d = Math.hypot(dx, dy) || 1;
         const by = sung * share * 2;  // (as much ink in a calm song, only slower)
-        const flow = 1.6 * by * (0.5 + 0.7 * lively) * dt * 60;  // (a push each frame: as strong at any frame rate)
+        const flow = 1.6 * by * (0.5 + 0.7 * lively) * Math.sqrt(speed) * dt * 60;  // (a push each frame: as strong at any frame rate)
         push(x, y, (dx / d) * flow, (dy / d) * flow, 0.03);
         drip(x, y, scaled(tint(p.a, p.b, 0.5 + 0.5 * Math.sin(wander * 0.4)), 2.2 * by * dt), 0.022);
       }
@@ -308,13 +309,15 @@ function pulse(kit) {
         flash = Math.max(flash, d);
         for (let j = 0; j < 12; j++) {
           const a = jet + (j * TAU) / 12, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.05, cy * 0.05, cx * 5.5 * d * still, cy * 5.5 * d * still, 0.05);
-          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2 * d), 0.035);
+          push(cx * 0.05, cy * 0.05, cx * 5.5 * d * still * swing, cy * 5.5 * d * still * swing, 0.05 * wide);
+          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2 * d), 0.035 * wide);
         }
       }
       flash *= Math.exp(-dt / 0.35);
       duck *= Math.exp(-dt / 0.18);
-      turn = follow(turn, spin * (0.05 * heard.low * lively + 0.45 * now.tension) * still, dt, 0.4);
+      flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * quick);  // (the light swells in, never within a frame)
+      ducked = follow(ducked, duck, dt, 0.03 * quick);
+      turn = follow(turn, spin * (0.05 * heard.low * lively + 0.45 * now.tension) * still * speed, dt, 0.4 * lag);
 
       gl.disable(gl.BLEND);
       if (pushes.length) splats(vel, pushes.splice(0));
@@ -323,7 +326,7 @@ function pulse(kit) {
       run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still, 0.5, 0.5); gl.uniform1f(u.u_dt, dt); });
       vel.swap();
       run(P.curl, curl, { u_vel: vel.a });
-      run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still); gl.uniform1f(u.u_dt, dt); });
+      run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed)); gl.uniform1f(u.u_dt, dt); });
       vel.swap();
       run(P.spread, div, { u_vel: vel.a });
       run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
@@ -344,9 +347,9 @@ function pulse(kit) {
       gl.uniform2f(P.ink.at.u_size, W, H);
       gl.uniform2f(P.ink.at.u_cell, 1 / dye.a.w, 1 / dye.a.h);
       gl.uniform3fv(P.ink.at.u_below, p.below); gl.uniform3fv(P.ink.at.u_above, p.above);
-      gl.uniform1f(P.ink.at.u_flash, 0.8 * flash - duck);
+      gl.uniform1f(P.ink.at.u_flash, 0.8 * flashed - ducked);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      return 0.55 + 0.5 * flash + 0.2 * I;
+      return (0.55 + 0.5 * flashed + 0.2 * I) * glow;
     },
   };
 }

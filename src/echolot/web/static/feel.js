@@ -150,11 +150,21 @@ export function fits(m, k, genre = "") {
   };
 }
 const CENTRES = ["gyro", "dancers", "chains", "mandala", "deep", "cubes", "bloom", "orbit", "speaker"];
-// a style's leaning: how lively the picture is (else the song's own), which pieces it favours, and lasers
+// a style's leaning: how lively the picture is (else the song's own), which pieces it favours, and lasers. And its
+// temper (now.temper): how fast the picture moves (speed), how far (swing), how long it takes to answer the sound (lag,
+// a factor on its smoothing), how hard a beat lands (hits), how bright it shines (glow) and how much detail it has
 const STYLES = {
-  calm: { lively: 0.12, deep: 0.3, bloom: 0.2, orbit: 0.15, gyro: 0.05, chains: -0.35, dancers: -0.2, speaker: -0.25, lasers: -1 },
-  lively: { lively: 0.6, dancers: 0.08, bloom: 0.05 },
-  intense: { lively: 0.95, chains: 0.15, speaker: 0.12, dancers: 0.1, deep: -0.3, bloom: -0.15, lasers: 0.2 },
+  calm: { lively: 0.12, deep: 0.3, bloom: 0.2, orbit: 0.15, gyro: 0.05, chains: -0.35, dancers: -0.2, speaker: -0.25, lasers: -1,
+    temper: { speed: 0.5, swing: 0.55, lag: 3, hits: 0.3, glow: 0.8, detail: 0.7 } },
+  lively: { lively: 0.6, dancers: 0.08, bloom: 0.05, temper: { speed: 1, swing: 1, lag: 1, hits: 1, glow: 1, detail: 1 } },
+  intense: { lively: 0.95, chains: 0.15, speaker: 0.12, dancers: 0.1, deep: -0.3, bloom: -0.15, lasers: 0.2,
+    temper: { speed: 1.5, swing: 1.4, lag: 0.6, hits: 1.5, glow: 1.2, detail: 1.3 } },
+};
+// the song's own temper: between calm and intense as lively as it is, never quite either
+const tempered = (out, lively) => {
+  const x = clamp(lively, 0.2, 0.85), [a, b, f] = x < 0.6 ? [STYLES.calm, STYLES.lively, (x - 0.12) / 0.48] : [STYLES.lively, STYLES.intense, (x - 0.6) / 0.35];
+  for (const k in a.temper) out[k] = a.temper[k] + (b.temper[k] - a.temper[k]) * f;
+  return out;
 };
 const best = (scores, held, lean = {}) => {  // (the piece that is there stays unless another fits clearly better)
   let top = held || "gyro";
@@ -201,6 +211,7 @@ export function create(heard, style) {
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
+    temper: { speed: 1, swing: 1, lag: 1, hits: 1, glow: 1, detail: 1 },
     // (c: a third colour, the picture's where it has one. shares: how much of the picture each of a, b and c is.
     // mixed: how far the colours go by those shares, 1 for a picture's, or from a to b as the sound goes, 0)
     palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), c: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], lead: colour(0.85, 0.15, TEAL - 50), warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068], shares: [0.5, 0.5, 0], mixed: 0 },
@@ -216,7 +227,7 @@ export function create(heard, style) {
   const flux = new Float32Array(SPAN), line = new Float32Array(SPAN), again = new Float32Array(FAR + 3);
   let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, came = -1, lastCount = null, decided = 0;
   const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};  // (glided: each colour on its way, in OKLCH)
-  const aimed = {};  // (the traits before smoothing)
+  const aimed = {}, its = {};  // (the traits before smoothing, and the song's own temper)
 
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
@@ -564,11 +575,13 @@ export function create(heard, style) {
     loudness.high = loud > loudness.high ? follow(loudness.high, loud, dt, 0.5) : loudness.high + (loud - loudness.high) * drift;
     const sounds = clamp((loud - loudness.low) / Math.max(loudness.high - loudness.low, 0.12));
     const strength = saved ? 0.6 * clamp((at(curves.energy, t) - calmest) / Math.max(loudest - calmest, 0.08)) + 0.4 * sounds : 0.7 * sounds + 0.3 * clamp(live.kicks / 2);
-    const intensity = clamp(Math.max(strength, now.drop) * (1 - 0.6 * now.hush) + 0.25 * now.tension);
-    now.intensity = follow(now.intensity, playing ? intensity : 0.2, dt, intensity > now.intensity ? 0.3 : 1.4);
-    // how lively the picture is: the song's own (a party, a dance, its anger, against its calm), or the style's
+    const intensity = clamp(Math.max(strength, now.drop) * (1 - 0.6 * now.hush) + 0.25 * now.tension), slow = Math.sqrt(now.temper.lag);  // (a calm style follows it more slowly)
+    now.intensity = follow(now.intensity, playing ? intensity : 0.2, dt, (intensity > now.intensity ? 0.3 : 1.4) * slow);
+    // how lively the picture is and its temper: the song's own (a party, a dance, its anger, against its calm), or the style's
     const m = traits, own = clamp(0.15 + 0.5 * m.party * m.dance + 0.25 * m.aggressive + 0.25 * m.energy - 0.35 * m.relaxed * (1 - m.party) - 0.2 * m.sad);
     now.lively = follow(now.lively, lean().lively ?? own, dt, age < 1.5 ? 0.1 : 2);
+    const temper = lean().temper || tempered(its, own);
+    for (const k in temper) now.temper[k] = follow(now.temper[k], temper[k], dt, age < 1.5 ? 0.1 : 2);
     tones(dt);
   };
 

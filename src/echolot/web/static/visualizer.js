@@ -485,6 +485,9 @@ export function create(canvas, ears, parts) {
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, turn = 1, turning = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
+  // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
+  const levels = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
+  let peaked = 0, glowing = 0, dropping = 0;
   const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
   // a colour between the song's two, brighter and whiter: into one of a few arrays in turn (a frame uses three)
   const shades = Array.from({ length: 4 }, () => new Float32Array(3));
@@ -496,8 +499,8 @@ export function create(canvas, ears, parts) {
   };
   // the pen the figures draw with: lines from point to point in the song's colours
   const pen = {
-    fade: 1, shake: 0,
-    ink(colour, by = 1, width = 3) { ink[0] = colour[0] * by; ink[1] = colour[1] * by; ink[2] = colour[2] * by; ink[3] = width; return pen; },
+    fade: 1, shake: 0, lit: 1, wide: 1,  // (lit, wide: how bright and how broad the style draws)
+    ink(colour, by = 1, width = 3) { const k = by * pen.lit; ink[0] = colour[0] * k; ink[1] = colour[1] * k; ink[2] = colour[2] * k; ink[3] = width * pen.wide; return pen; },
     line(ax, ay, az, bx, by, bz) {
       if (strokes >= STROKES || pen.fade <= 0.004) return;
       const j = pen.shake, o = 10 * strokes++;
@@ -622,10 +625,12 @@ export function create(canvas, ears, parts) {
     if (wants !== look) { shown = follow(shown, 0, dt, 0.25, 0.25); if (shown < 0.02) { look = wants; figures.reset(look); } }  // (the old piece goes, then the new one comes)
     else shown = follow(shown, 1, dt, 0.5, 0.5);
     Object.assign(aim, BASE, LOOKS[look], WEATHER[now.weather]);
-    const hush = now.hush, lift = 1 - 0.45 * hush, strong = now.intensity, lively = now.lively;
-    aim.rate *= (0.72 + 0.3 * t.energy + 0.3 * strong) * (0.85 + 0.3 * lively) * lift;
-    aim.gain *= (0.88 + 0.12 * t.energy + 0.2 * strong) * (1 + 0.12 * now.drop);  // (a loud part is wilder, a quiet one keeps its shape)
-    aim.ringLit *= 0.85 + 0.35 * strong;
+    const hush = now.hush, lift = 1 - 0.45 * hush, strong = now.intensity, lively = now.lively, { swing, glow } = now.temper, fast = now.temper.speed;  // (fast: the style's speed. speed is the view's)
+    aim.rate *= (0.72 + 0.3 * t.energy + 0.3 * strong) * (0.85 + 0.3 * lively) * lift * (0.55 + 0.45 * fast);
+    aim.gain *= (0.88 + 0.12 * t.energy + 0.2 * strong) * (1 + 0.12 * now.drop) * (0.6 + 0.4 * swing);  // (a loud part is wilder, a quiet one keeps its shape)
+    aim.ringLit *= (0.85 + 0.35 * strong) * glow;
+    aim.waveSwing *= 0.5 + 0.5 * swing;
+    aim.swirl *= fast;
     aim.sharp = clamp(aim.sharp + 0.7 * t.aggressive - 0.3 * t.relaxed);
     aim.poly = clamp(aim.poly + 0.5 * Math.max(t.hard - 0.5, 0));
     aim.twist += 0.5 * t.trip;
@@ -634,7 +639,7 @@ export function create(canvas, ears, parts) {
     aim.camFar += 0.4 * hush - 1.3 * now.tension + 0.5 * now.drop - 0.5 * (strong - 0.4);
     aim.camH += 0.3 * hush - 0.6 * now.tension;
     aim.camSpeed *= (0.55 + 0.6 * t.energy + 0.5 * strong) * (0.6 + 0.6 * lively);
-    if (!now.weather) { aim.rise *= (0.5 + 0.9 * t.energy + 0.6 * strong) * lift; aim.wobble += 0.25 * t.relaxed; aim.lit += 0.1 * hush; }
+    if (!now.weather) { aim.rise *= (0.5 + 0.9 * t.energy + 0.6 * strong) * lift * (0.4 + 0.6 * fast); aim.wobble += 0.25 * t.relaxed; aim.lit += 0.1 * hush; }
     for (const key in set) set[key] = key === "sides" || key === "steps" ? aim[key] : follow(set[key], aim[key], dt, 1.4, 1.4);
   };
 
@@ -653,7 +658,7 @@ export function create(canvas, ears, parts) {
     }
     if (theme) {  // a theme draws instead of the fountain, into the same sheet, with the same glow
       strokes = 0;
-      pen.fade = 1; pen.shake = 0;
+      pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
       return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still }) ?? 1);  // (real: for measures)
     }
@@ -662,15 +667,18 @@ export function create(canvas, ears, parts) {
     // (once the beat is sure only the clock's beats count, and in a quiet stretch only those with a kick. hush is smooth: never quite 0)
     const beat = now.beat.lock > 0.5 ? now.beat.hit && (now.hush < 0.3 || heard.kick > 0.5) : heard.beat;
 
-    // the floor's newest ring: the levels, and whether a beat fell into it
+    // the floor's newest ring: the levels, and whether a beat fell into it. A calm style smooths the levels further
+    // (each ring glides into the next), softens the hits and the beat's ping, an intense one makes the ping brighter
+    const { lag, hits, glow } = now.temper, soft = Math.max(lag - 1, 0) + 1e-4;
+    for (let c = 0; c < COLS; c++) levels[c] = follow(levels[c], heard.levels[c], dt, 0.02 * soft, 0.08 * soft);
     ping = Math.max(ping, heard.beat || now.dropped ? 1 : 0);
     scroll += dt * set.rate;
     gl.activeTexture(gl.TEXTURE0);
     while (scroll >= 1) {
       scroll -= 1;
       head = (head + 1) % ROWS;
-      for (let c = 0; c < COLS; c++) { ring[4 * c] = heard.levels[c]; ring[4 * c + 1] = heard.struck[c]; ring[4 * c + 2] = heard.leads[c]; }
-      ring[4 * COLS] = ping * still;
+      for (let c = 0; c < COLS; c++) { ring[4 * c] = levels[c]; ring[4 * c + 1] = heard.struck[c] * Math.min(hits, 1); ring[4 * c + 2] = heard.leads[c]; }
+      ring[4 * COLS] = ping * still * Math.min(hits, 1.5);
       ring[4 * COLS + 1] = loud;
       // (a strong moment throws it a little higher, a build holds it a little lower, a drop throws it up a little: the
       // rings' own heights tell the rest. The ring keeps it)
@@ -681,7 +689,12 @@ export function create(canvas, ears, parts) {
       ping = 0;
     }
     gl.activeTexture(gl.TEXTURE1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RG, gl.FLOAT, heard.wave);
+    const eased = 1 - Math.exp(-dt / (0.012 * soft));
+    for (let i = 0; i < 2 * WAVE; i++) waved[i] += (heard.wave[i] - waved[i]) * eased;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RG, gl.FLOAT, waved);
+    peaked = follow(peaked, heard.peak, dt, 0.02 * lag, 0.15 * lag);
+    glowing = follow(glowing, low, dt, 0.05 * lag, 0.3 * lag);
+    dropping = follow(dropping, now.drop, dt, 0.05 * Math.max(lag, 0.75), 0.3);
 
     // the view: circling slowly at the part's pace (its mids over some seconds), swaying with the mids by a fifth at
     // most, as fast as the listener asked (turn: 0 still, 1 the song's, 2 twice). Nearer when it is loud, further
@@ -720,6 +733,7 @@ export function create(canvas, ears, parts) {
     // the piece in the middle
     strokes = 0;
     pen.fade = shown;
+    pen.lit = glow; pen.wide = 0.5 + 0.5 * now.temper.detail;  // (finer lines in a calm style)
     pen.shake = now.eggs.sketch ? 0.035 : 0;
     const told = { dt: dt * still, time, heard, now, clock, beat, look, view: { eye, around, rx: cam[0], rz: cam[8], ux: cam[1], uy: cam[5], uz: cam[9] }, still, set };
     figures.draw(look, pen, told);
@@ -743,7 +757,7 @@ export function create(canvas, ears, parts) {
     gl.uniform3fv(u.u_tone, toned(lean * (1 - tones.mixed), 1, 0));  // (a picture's glow: its leading colour, never a mix that may turn to mud)
     gl.uniform3fv(u.u_below, tones.below);
     gl.uniform3fv(u.u_above, tones.above);
-    gl.uniform1f(u.u_glow, 0.03 + 0.08 * close + 0.07 * low + 0.05 * now.intensity + 0.1 * now.drop);
+    gl.uniform1f(u.u_glow, (0.03 + 0.08 * close + 0.07 * glowing + 0.05 * now.intensity + 0.1 * dropping) * glow);
     gl.uniform1f(u.u_time, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
@@ -767,7 +781,7 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(u.u_twinkle, twinkle);
     gl.uniform4f(u.u_drift, risen, swirled, pull, set.wobble);
     gl.uniform4f(u.u_kind, set.size, set.streak, set.hollow, set.lit);
-    gl.uniform4f(u.u_lit, airy, spark * still * flashy, set.glitter, 2 + 4 * lively);
+    gl.uniform4f(u.u_lit, airy, spark * still * flashy * Math.min(hits, 1.5), set.glitter, 2 + 4 * lively);
     const warm = now.weather === "embers" || now.weather === "storm";
     gl.uniform3fv(u.u_tone, warm ? tones.warm : toned(0.6, 0.9, 0.1));
     gl.uniform3fv(u.u_hot, tones.hot);
@@ -775,9 +789,9 @@ export function create(canvas, ears, parts) {
     gl.drawArrays(gl.POINTS, 0, SPECKS);
     u = use(draws.waves, draws.waveShape);
     gl.uniform1i(u.u_wave, 1);
-    gl.uniform4f(u.u_ringed, set.waveR + 0.14 * close, set.waveSwing * (0.2 + 0.8 * Math.min(heard.peak * 1.6, 1)), set.waveY, now.eggs.heart ? 0.85 * (0.6 + 0.4 * heard.kick) : 0);
+    gl.uniform4f(u.u_ringed, set.waveR + 0.14 * close, set.waveSwing * (0.2 + 0.8 * Math.min(peaked * 1.6, 1)), set.waveY, now.eggs.heart ? 0.85 * (0.6 + 0.4 * heard.kick) : 0);
     gl.uniform1f(u.u_face, around);
-    gl.uniform3fv(u.u_tone, toned(0.9, (0.25 + 0.6 * heard.peak) * set.waveLit, 0.3 * heard.peak * set.waveLit));
+    gl.uniform3fv(u.u_tone, toned(0.9, (0.25 + 0.6 * peaked) * set.waveLit * glow, 0.3 * peaked * set.waveLit));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 2 * WAVE);
     if (strokes) {
       u = use(draws.stroke, draws.strokeShape);
@@ -785,7 +799,7 @@ export function create(canvas, ears, parts) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, 10 * strokes);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, strokes);
     }
-    shine(0.95 + 0.45 * close);
+    shine((0.95 + 0.45 * close) * glow);
   };
   const shine = (much) => {  // the glow, and the sheet onto the screen
     gl.bindVertexArray(null);
