@@ -225,16 +225,35 @@ export function create(heard, style) {
   const loudness = { low: 0.3, high: 0.6 };
   const SLOTS = 24, slots = new Float32Array(SLOTS), RATE = 100, SPAN = 8 * RATE, SHORT = Math.round(RATE / 3), LONG = Math.round(0.75 * RATE), FAR = 4 * LONG;
   const flux = new Float32Array(SPAN), line = new Float32Array(SPAN), again = new Float32Array(FAR + 3);
-  let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, came = -1, lastCount = null, decided = 0;
+  let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, decided = 0;
   const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};  // (glided: each colour on its way, in OKLCH)
   const aimed = {}, its = {};  // (the traits before smoothing, and the song's own temper)
+  // what a build and a drop are heard by (step): the bass and the floor (the bass in the song's full parts), how long
+  // the floor or the kick has been gone and the bass's lowest since, and the signs of a build (the highs rising, all
+  // of it louder, a roll of hats or kicks)
+  const FRESH = { bass: 0, floor: 0, gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, kicks: 0, rise: 0, risen: 0, loud: 0, frames: 0, second: 0, seconds: 0 };
+  const watch = { ...FRESH, sums: new Float32Array(3), means: new Float32Array(15) };  // (means: of the signs, a second each, the newest first)
+  // the bar's first beat by ear (tally): the last two beats' sound, and per place in the bar its beats' votes
+  const meter = { sum: null, last: null, frames: 0, sub: 0, lastSub: 0, kick: 0, snare: 0, since: 9, heard: 0, votes: new Float32Array(4), cues: [0, 1, 2, 3].map(() => ({ mean: 0, spread: 0 })) };
 
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
-    slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; armed = -1; came = -1; lastCount = null; decided = 0; age = 0;
+    slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; moved = 0; lastCount = null; decided = 0; age = 0;
     Object.assign(live, { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 });
+    Object.assign(watch, FRESH);
+    watch.sums.fill(0); watch.means.fill(0);
+    Object.assign(meter, { frames: 0, since: 9, heard: 0 });
+    meter.votes.fill(0);
+    for (const cue of meter.cues) Object.assign(cue, { mean: 0, spread: 0 });
     Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0, intensity: 0.4 });
     Object.assign(loudness, { low: 0.3, high: 0.6 });
+  };
+  const seeked = () => {  // another place in the song: what was building there is gone, and its drop may come again
+    build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
+    Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
+    watch.sums.fill(0);
+    meter.frames = 0;
+    now.tension = 0; now.drop = 0;
   };
   const lean = () => STYLES[wish.style] || {};
   const strong = () => clamp((now.intensity - 0.45) * 3.5) * clamp((now.lively - 0.35) * 4);  // (where lasers may shine)
@@ -279,7 +298,9 @@ export function create(heard, style) {
   const part = (i) => slots[((i % SLOTS) + SLOTS) % SLOTS], near = (i) => part(i - 1) + part(i) + part(i + 1);
   const middle = (i) => (i + 0.5 + (part(i + 1) - part(i - 1)) / Math.max(near(i), 1e-6)) / SLOTS;  // (where around part i they pile up)
   const retime = (t, period, anew) => {  // another tempo: the beat stays where it is right now
-    const place = (t - ref) / beat.period;
+    const place = (t - ref) / beat.period, stretch = period / beat.period;
+    beat.anchor = t - (t - beat.anchor) * stretch;  // (and so does its count, else the bar's first beat moves with each new tempo)
+    if (beat.down != null) beat.down = t - (t - beat.down) * stretch;
     Object.assign(beat, { period, bpm: 60 / period });
     ref = t - (place - Math.floor(place)) * period;
     if (anew) { slots.fill(0); found = false; }
@@ -369,11 +390,64 @@ export function create(heard, style) {
     beat.pos = (t - beat.anchor) / beat.period;
     beat.count = Math.floor(beat.pos);
     beat.phase = beat.pos - beat.count;
-    const first = beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0;
-    beat.inBar = (((beat.count - first) % beat.bar) + beat.bar) % beat.bar;
     beat.hit = playing && lastCount !== null && beat.count === lastCount + 1;
-    beat.barHit = beat.hit && beat.inBar === 0;
     lastCount = beat.count;
+    tally(dt, playing);
+    beat.inBar = ofBar(beat.count - first());
+    beat.barHit = beat.hit && beat.inBar === 0;
+  };
+
+  // where the bar begins, by ear. Each beat's sound against the beat before: a bar's first beat brings the most change
+  // (in the spectrum and in the sub) and its kick hits hardest, a snare or clap falls on two and four (it counts for
+  // less: many songs clap on every beat). Each place in the bar gathers its beats' scores (each cue against its last
+  // 64 beats), forgetting over some 24 bars. A saved downbeat stays. Weighed on 25 songs of all kinds against a
+  // downbeat tracker (madmom)
+  const trusted = () => beat.fixed && saved && saved.down != null;
+  const first = () => (beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0);
+  const ofBar = (count) => ((count % beat.bar) + beat.bar) % beat.bar;
+  const decide = () => {  // (to another first beat only when its votes are clearly ahead)
+    if (trusted()) return;
+    const bar = beat.bar, mine = ofBar(first());
+    let top = mine;
+    for (let p = 0; p < bar; p++) if (meter.votes[p] > meter.votes[top]) top = p;
+    if (top !== mine && meter.votes[top] - meter.votes[mine] > 2) beat.down = beat.anchor + top * beat.period;
+  };
+  const tally = (dt, playing) => {
+    const n = heard.raw.length;
+    if (!meter.sum) { meter.sum = new Float32Array(n); meter.last = new Float32Array(n); }
+    if (!playing || !beat.bpm) return;
+    if (beat.hit) {
+      if (meter.frames > 2) {  // (the beat that just ended, against the one before it)
+        let change = 0;
+        for (let c = 0; c < n; c++) { const v = meter.sum[c] / meter.frames; change += Math.abs(v - meter.last[c]) / n; meter.last[c] = v; }
+        const sub = meter.sub / meter.frames, cues = [change, Math.abs(sub - meter.lastSub), meter.kick, -meter.snare], WEIGHTS = [1, 1, 1.5, 0.5];
+        meter.lastSub = sub;
+        meter.heard += 1;
+        let score = 0;
+        for (let k = 0; k < cues.length; k++) {
+          const cue = meter.cues[k], a = 1 / Math.min(meter.heard, 64);
+          cue.mean += (cues[k] - cue.mean) * a;
+          cue.spread += ((cues[k] - cue.mean) ** 2 - cue.spread) * a;
+          score += WEIGHTS[k] * clamp((cues[k] - cue.mean) / Math.sqrt(cue.spread + 1e-9), -4, 4);
+        }
+        for (let p = 0; p < 4; p++) meter.votes[p] *= Math.exp(-1 / 96);
+        if (meter.heard > 8) meter.votes[ofBar(beat.count - 1)] += score;
+        if (meter.heard > 24) decide();
+      }
+      meter.sum.fill(0);
+      meter.frames = 0; meter.sub = 0; meter.kick = 0; meter.snare = 0; meter.since = 0;
+    }
+    meter.since += dt;
+    meter.frames += 1;
+    meter.sub += heard.sub;
+    for (let c = 0; c < n; c++) meter.sum[c] += heard.raw[c];
+    if (meter.since < 0.12) {  // (the hits: the kick's jump, and the snare as new sound at 1.5 to 5 kHz of the listener's 36 Hz to 15 kHz)
+      let snare = 0;
+      const a = Math.round(0.62 * n), b = Math.round(0.82 * n);
+      for (let c = a; c < b; c++) snare += heard.struck[c] / (b - a);
+      meter.kick = Math.max(meter.kick, heard.jump || 0);
+      meter.snare = Math.max(meter.snare, snare);
+    }
   };
 
   // the picture's own colours as light on the dark (OKLCH aims): the colour that leads it (by its share, a vivid one
@@ -483,28 +557,67 @@ export function create(heard, style) {
   };
 
   const step = (dt, clock) => {
-    const t = clock.time || 0, playing = !clock.paused, steady = playing && Math.abs(t - was - dt) < 0.4;
+    const t = clock.time || 0, playing = !clock.paused, off = Math.abs(t - was - (playing ? dt : 0)), steady = playing && off < 0.4;
     was = t;
+    if (off > 1) seeked();  // (a frame late by more than its 0.1 s is a seek too)
+    moved += playing ? dt : 0;
     now.fresh = age === 0 && !!song;
     now.dropped = false;
     if (playing) age += dt;
     sinceKick = heard.beat ? 0 : sinceKick + (playing ? dt : 0);
-    const pace = 1 - Math.exp(-dt / clamp(age * 0.5, 1.5, 10));
+    const pace = 1 - Math.exp(-dt / clamp(age * 0.5, 1.5, 10)), rate = (on) => (on ? 1 / Math.max(dt, 0.004) : 0);
     live.loud += (heard.loud - live.loud) * pace;
-    live.kicks += ((heard.beat ? 1 / Math.max(dt, 0.004) : 0) - live.kicks) * pace;
-    live.sparks += ((heard.sparked ? 1 / Math.max(dt, 0.004) : 0) - live.sparks) * pace;
+    live.kicks += (rate(heard.beat) - live.kicks) * pace;
+    live.sparks += (rate(heard.sparked) - live.sparks) * pace;
     tick(t, dt, playing);
-    // how much the bass came back, or how much louder it got, against the last seconds: a drop is one only when it is
-    // heard (the bass some 10 to 28 dB up, or all of it 3 to 11 dB). The model's parts only say when one may come
+    // the floor: the bass in the song's full parts (it rises with them at once and sinks over some three minutes, over
+    // ten while it is gone). It is gone where the bass is some 16 dB under it (back within 10 dB), or where the kick is
+    // gone: a build grows there, and the drop is where it comes back
+    const w = watch, had = live.kicks > 0.7 || beat.known;
+    kickless = had && playing && heard.loud > 0.12 ? (sinceKick > Math.max(2.2, 4.5 * beat.period) ? kickless + dt : 0) : 0;
+    w.bass = follow(w.bass, heard.sub, dt, 0.4);
+    w.floor = follow(w.floor, w.bass, dt, w.bass > w.floor ? 0.5 : w.gone > 0 ? 600 : 180);
+    const out = (w.floor > 0.3 && w.bass < w.floor - (w.gone > 0 ? 0.2 : 0.33)) || kickless > 0;
+    if (playing) {
+      if (out && heard.loud > 0.05) { w.gone += dt; w.after = 0; }
+      else if (w.gone > 0) { w.last = w.gone; w.gone = 0; w.after = 0; }
+      else w.after += dt;
+    }
+    const span = w.gone || (w.after < 0.5 ? w.last : 0);  // (how long it was gone: the drop may be heard a moment after)
+    w.under = span > 0 ? Math.min(w.under, heard.sub) : 1;
+    w.low = w.gone > 0 ? Math.min(w.low, w.bass) : 1;
+    const bars = (n) => n * beat.bar * beat.period;
+    w.up = w.gone > 0 && w.bass > w.low + 0.3 ? w.up + dt : 0;
+    const landed = w.up > bars(1);  // (some of the bass back for a bar, 15 dB or more: a quieter part of its own, no build)
+    // the signs of a build, each for four seconds on end: the highs rising (a riser, a filter opening), all of it
+    // growing louder, hats rolling faster. And kicks rolling faster than the beat. (Not a sound growing brighter: it
+    // does so as the bass leaves)
+    let highs = 0;
+    for (let c = Math.round(0.75 * heard.raw.length); c < heard.raw.length; c++) highs += heard.raw[c] / (0.25 * heard.raw.length);
+    const signs = [highs, heard.loud, rate(heard.sparked)], SCALES = [0.02, 0.02, 1], K = signs.length;
+    if (playing) {
+      for (let k = 0; k < K; k++) w.sums[k] += signs[k];
+      w.frames += 1;
+      w.second += dt;
+      if (w.second >= 1) { w.means.copyWithin(K, 0, 4 * K); for (let k = 0; k < K; k++) w.means[k] = w.sums[k] / w.frames; w.sums.fill(0); w.frames = 0; w.second = 0; w.seconds += 1; }
+    }
+    const steps = (k) => { let least = 9; for (let s = 0; s < 4; s++) least = Math.min(least, w.means[s * K + k] - w.means[(s + 1) * K + k]); return least; };
+    w.kicks = follow(w.kicks, rate(heard.beat), dt, 1);
+    let rise = beat.bpm ? clamp((w.kicks * beat.period - 1.4) / 0.6) : 0;
+    if (w.seconds >= 5) for (let k = 0; k < K; k++) rise = Math.max(rise, clamp(steps(k) / SCALES[k]));
+    w.rise = w.gone > 0 ? rise : 0;
+    w.risen = Math.max(w.rise, w.risen * Math.exp(-dt / 4));
+    // how much the bass came back against its lowest since the floor went, or how much louder it all got against the
+    // last seconds: a drop is one only when it is heard (the bass some 10 to 28 dB up, or all of it 3 to 11 dB)
     live.settled = steady ? live.settled + dt : 0;
-    const back = Math.max((heard.sub - live.sub - 0.2) / 0.35, (heard.loud - live.before - 0.08) / 0.24);
-    const louder = live.settled > 1 ? clamp(back) : 0;  // (not as a song starts, nor after a seek)
+    const back = Math.max((heard.sub - Math.min(w.under, live.sub) - 0.2) / 0.35, (heard.loud - live.before - 0.08) / 0.24);
+    const louder = live.settled > 0.5 ? clamp(back) : 0;  // (not as a song starts, nor right after a seek)
     const settle = 1 - Math.exp(-dt / (live.settled > 1 ? 3 : 0.1));
     live.before += (heard.loud - live.before) * settle;
     live.sub += (heard.sub - live.sub) * settle;
 
     // the moods right now
-    let rise = 0, quiet = 0, ahead = 0;
+    let quiet = 0, ahead = 0, near = false;
     if (saved) {
       for (const name of MOODS) aimed[name] = 0.35 * saved.moods[name] + 0.65 * at(curves[name], t);
       aimed.energy = 0.6 * at(curves.energy, t) + 0.4 * heard.loud;
@@ -512,16 +625,18 @@ export function create(heard, style) {
       while (i + 1 < parts.length && parts[i + 1][0] <= t) i += 1;
       now.part = i;
       if (looks[i] && age > 0) { now.look = looks[i].look; now.lasers = follow(now.lasers, clamp((looks[i].lasers - 0.45) * 4) * strong(), dt, 1.5); }
-      if (i + 1 < parts.length) {
-        const [next, energy] = parts[i + 1], lead = Math.min(8, 16 * beat.period, 0.6 * (next - parts[i][0]));
-        rise = energy - parts[i][1];
-        if (rise >= 0.2) { ahead = clamp(1 - (next - t) / lead); if (next - t < 0.4 && armed !== i && came !== i) armed = i; }  // (once: the part's drop has come)
+      // (where the floor is gone, the next part may bring the drop. A part that begins two bars or more after the
+      // floor went is the build: it grows over its last eight bars. Elsewhere the signs of one alone let it grow over
+      // the last four bars before a part. It holds till the floor comes back. The parts' energies say little of a
+      // drop, and a drop comes only where a part begins)
+      if (i + 1 < parts.length && w.gone > 0 && !landed) {
+        const start = parts[i][0], next = parts[i + 1][0], from = Math.max(start, next - bars(8));
+        if (start > t - w.gone + bars(2)) ahead = t >= from ? 0.4 + 0.6 * clamp((t - from) / (next - from)) : 0;
+        else ahead = clamp(1 - (next - t) / Math.min(bars(4), 8, 0.6 * (next - start))) * w.risen;
       }
-      if (armed >= 0 && armed + 1 < parts.length) {
-        const late = t - parts[armed + 1][0];
-        if (steady && late > -0.4 && sinceKick < 0.4 && heard.low > 0.4 && louder >= 0.25) { now.dropped = true; came = armed; armed = -1; }
-        else if (late > 2 || late < -1) armed = -1;
-      }
+      w.ahead = w.gone > 0 && !landed ? Math.max(ahead, w.ahead) : 0;
+      ahead = w.ahead;
+      near = Math.abs(t - parts[i][0]) < 1.25 || (i + 1 < parts.length && parts[i + 1][0] - t < 1.25);
       quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
     } else {
       // by ear: a steady beat and how full and loud the sound is stand in for the model's moods
@@ -557,16 +672,35 @@ export function create(heard, style) {
     traits.hard = (now.kinds.hard || 0) * (0.45 + 0.55 * traits.aggressive);
     traits.trip = now.kinds.psy || 0;
 
-    // a quiet stretch, a drop building, the drop
-    const had = live.kicks > 0.7 || beat.known;
-    kickless = had && playing && heard.loud > 0.12 ? (sinceKick > Math.max(2.2, 4.5 * beat.period) ? kickless + dt : 0) : 0;
-    build = kickless > 0 ? clamp(build + dt * (0.05 + 0.03 * live.sparks)) : follow(build, 0, dt, 0.4);
-    if (kickless > 0 && heard.high > 0.5) build = clamp(build + dt * 0.08);
-    if (!now.dropped && steady && sinceKick < 0.4 && heard.low > 0.5 && build > 0.25 && t - fired > 5 && louder >= 0.25) now.dropped = true;
-    if (now.dropped) { fired = t; build = 0; kickless = 0; now.drop = louder; if (beat.down == null || !beat.fixed) beat.down = beat.anchor + Math.round((t - beat.anchor) / beat.period) * beat.period; }
+    // a quiet stretch, a drop building, the drop. While the floor is gone the build grows with the signs of one,
+    // while the kick is gone too, and in a sudden quiet after two bars (the pause before the drop). Without them it
+    // fades slowly, never under what the time without the floor gives (a third at most). The drop: the floor back
+    // with a kick (within some 10 dB of the song's full bass) and heard, after two bars without it (or less right
+    // after a seek into such a stretch), where a part begins (and on a saved bar's first beat). By ear, after four
+    // bars without it, at once after a build, else only when the bass is still there a beat later: a single boom in
+    // a breakdown sounds like a drop at first. Not where some of the bass has been back for a while
+    const pause = w.gone > bars(2) && heard.loud < w.loud - 0.12, grow = 0.12 * w.rise + (pause ? 0.5 : 0) + (kickless > 0 ? 0.05 + 0.03 * live.sparks : 0);
+    w.loud = follow(w.loud, heard.loud, dt, 3);
+    build = w.gone > 0 && !landed ? clamp(build + dt * (grow - 0.03 * (1 - w.risen)), Math.min(0.005 * w.gone, 0.3), 1) : follow(build, 0, dt, landed ? 1.5 : 0.6);
+    const ready = span >= Math.max(3, bars(2)) || (span >= 0.75 && span >= moved - 1), parted = saved && parts.length > 1;
+    const heardBack = sinceKick < 0.4 && heard.low > 0.5 && heard.sub > w.floor - 0.2 && louder >= 0.25;
+    let when = t;
+    if (steady && t - fired > 5 && ready && heardBack && !w.maybe && !landed) {
+      if (parted && near && (!trusted() || (beat.inBar === 0 && beat.phase < 0.5) || (beat.inBar === beat.bar - 1 && beat.phase > 0.8))) now.dropped = true;
+      else if (!parted && span >= bars(4)) { if (build >= 0.35) now.dropped = true; else w.maybe = t; }
+    }
+    if (w.maybe && t - w.maybe > 1.25 * beat.period) {
+      if (steady && heard.sub > w.floor - 0.25) { now.dropped = true; when = w.maybe; }
+      w.maybe = 0;
+    }
+    if (now.dropped) {
+      fired = t; build = 0; kickless = 0; w.gone = w.last = 0; now.drop = louder;
+      meter.votes[ofBar(Math.round((when - beat.anchor) / beat.period))] += 12;  // (a drop falls on a bar's first beat)
+      decide();
+    }
     if (t - fired < 0.6) now.drop = Math.max(now.drop, louder);  // (as big as the jump grows in its first moments)
     now.drop *= Math.exp(-dt / 2.2);
-    now.tension = follow(now.tension, Math.max(ahead, 0.8 * build), dt, 0.5);
+    now.tension = follow(now.tension, Math.max(ahead, build), dt, 0.35);
     now.hush = follow(now.hush, Math.max(quiet, kickless > 0 ? 1 : 0, playing ? 0 : 0.7) * (1 - now.tension * 0.5), dt, 1.2);
     // how strong this moment is within the song (0-1): its energy between the song's quiet and loud, and how loud it
     // sounds against the last half minute. It leaps with a drop and sinks with a hush
