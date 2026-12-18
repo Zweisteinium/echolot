@@ -180,7 +180,7 @@
         if (audio.paused || audio.seeking || audio.playbackRate !== 1) ahead = null;
         else if (ahead === null || Math.abs(by - ahead) > 0.12 || by > ahead) ahead = by;  // (a step is never early, and a jump is a seek)
         else ahead -= 0.00002;
-        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted };
+        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted, length: audio.duration || 0 };
       };
       graph = { ctx, gain, all, left, right, clock };
       audio.volume = 1;
@@ -190,10 +190,13 @@
       return graph;
     };
     const stage = () => document.getElementById("stage");
+    let themeWanted = "";
     const themed = (name) => {  // a theme instead of the fountain: its module comes the first time one is chosen (static/themes.js)
+      themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
-      import(stage().dataset.themes).then((module) => view?.theme(name, module)).catch((e) => console.error(e));
+      // (only if it is still the one wanted when the module comes: a choice made meanwhile wins)
+      import(stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => console.error(e));
     };
     const draw = async () => {  // the visualizer comes with the stage's first opening
       const dialog = stage();
@@ -447,6 +450,7 @@
     if (!visual || visual.hidden) return;
     const v = P.visual(), own = v.own?.length ? v.own : null;
     visual.elements.theme.value = v.theme || "";
+    if (visual.elements.theme.selectedIndex < 0) visual.elements.theme.value = "";  // (a theme that is no more: the fountain)
     visual.elements.look.value = v.look || "";
     visual.elements.style.value = v.style || "";
     visual.elements.colour.value = v.colour || "cover";

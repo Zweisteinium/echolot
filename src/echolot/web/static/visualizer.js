@@ -576,7 +576,7 @@ export function create(canvas, ears, parts) {
       strokes = 0;
       pen.fade = 1; pen.shake = 0;
       kit.screen();
-      return shine(made[theme].draw({ dt: dt * still, time, W: canvas.width, H: canvas.height, clock, still }) ?? 1);
+      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still }) ?? 1);  // (real: for measures)
     }
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
@@ -726,8 +726,7 @@ export function create(canvas, ears, parts) {
     strokes = 0;
   };
   const kit = {
-    gl, canvas, heard, now, pen, program, buffer, flush, perspective, lookAt, multiply, follow, clamp, wide: () => wide,
-    tone: (f, by, white) => tone(now.palette, f, by, white), COLS, WAVE,
+    gl, canvas, heard, now, pen, program, flush, COLS, wide: () => wide,
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
   let theme = "", themes = null, made = {};

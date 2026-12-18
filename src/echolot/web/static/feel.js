@@ -171,7 +171,7 @@ export function create(heard, style) {
   const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false };
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
-    weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, info: null, curves: null,
+    weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
     palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
   };
   // what the listener chose on the stage (player.js): a style ("": the song's own) and where the colours come from
@@ -484,6 +484,7 @@ export function create(heard, style) {
   const next = (info) => {
     if (song && info && song.key === info.key && song.v === info.v) return;
     song = info;
+    now.song = info;  // (which song: a theme starts over with each)
     reset();
     take(null);
     cover = { found: [], vivid: 0 };
