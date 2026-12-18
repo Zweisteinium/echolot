@@ -25,6 +25,7 @@ PREFIX = 3  # letters a word typed so far needs to count as the start of a longe
 HEAVY = 8  # letters from which a word weighs no more (a long word counts more than "a" or "dj")
 UNASKED = 0.05  # what a version the search does not ask for costs (a remix, a live take: the original first)
 PARTS = {"pt", "ii", "iii", "iv"}  # version words of a part, no version for ranking (a part is another song)
+SINGLE = re.compile(r"\s+-\s+(?:single|ep)$", re.I)  # what Apple Music adds to a single's name ("Paradise - Single")
 # a song's score: how well its names match counts by far the most; the rest only orders like matches
 MATCH, PLACES, KNOWN_WELL, IN_LIBRARY, FOLLOWED = 10.0, 0.8, 0.6, 0.4, 0.5
 
@@ -56,6 +57,11 @@ class Hit:
     @property
     def tkey(self) -> str:
         return rules.title_key(self.title)
+
+    @property
+    def single(self) -> bool:
+        """On the song's single: a release named as the song ("Paradise", "Paradise - Single")."""
+        return bool(self.album) and rules.title_key(SINGLE.sub("", self.album)) == self.tkey
 
 
 @dataclass
@@ -91,7 +97,9 @@ class Result:
 
     @property
     def cover(self) -> str:
-        return next((h.cover for h in self.hits if h.cover), "")
+        """The picture of a hit on the song's single (as the library's file gets it: jobs/covers), else the best
+        hit's."""
+        return next((h.cover for h in sorted(self.hits, key=lambda h: not h.single) if h.cover), "")
 
     @property
     def preview(self) -> str:

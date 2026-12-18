@@ -46,6 +46,18 @@ def test_a_source_naming_only_the_main_artist_is_the_same_song() -> None:
     assert [h.source for h in one.sources] == ["deezer", "apple"] and one.title.endswith("Eyes)")
 
 
+def test_a_result_shows_the_cover_of_its_single() -> None:
+    """The cover of a hit on the song's single (named as the song), as its file gets it, else the best hit's."""
+    hits = [
+        Hit("deezer", 0, "Vize", "Paradise", 156, "BRAVO Hits 111", cover="d/bravo"),
+        Hit("apple", 1, "VIZE, Joker Bra & Leony", "Paradise", 156, "Paradise - Single", cover="a/single"),
+    ]
+    (one,) = discover.merge(hits)
+    assert one.cover == "a/single" and one.album == "BRAVO Hits 111"
+    hits[1].album = "Kontor Sports"
+    assert discover.merge(hits)[0].cover == "d/bravo"
+
+
 def test_more_sources_rank_higher() -> None:
     """A song two catalogues list comes before one only the top of one list has."""
     hits = [Hit("deezer", 0, "A", "Solo", 100), Hit("deezer", 3, "B", "Both", 150), Hit("apple", 2, "B", "Both", 151)]
