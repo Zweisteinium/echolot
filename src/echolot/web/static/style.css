@@ -2082,7 +2082,7 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-queue { align-self: start; }
   .stage-names h2 { font-size: var(--fs-lg); }
 }
-@media (max-width: 400px) {  /* (a row's name over its control: the widest, Style's four parts, needs the panel's width) */
+@media (max-width: 350px) {  /* (a row's name over its control: When idle's parts need 194 px, beside the name are the window less 153 px) */
   .stage-row:not(:has(.switch)) { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
   .stage-colors { margin-left: 0; }
 }
