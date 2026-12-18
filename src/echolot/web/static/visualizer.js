@@ -41,7 +41,7 @@ const LOOKS = {
   dancers: { jet: 0.25, start: 2, waveY: 0.06, waveR: 1.8, waveSwing: 0.2, camH: 3.1, camFar: 8.4, aimY: 0.95 },
   chains: { poly: 0.85, sharp: 0.6, jet: 0.5, start: 2, waveY: 0.06, waveR: 1.7, waveSwing: 0.2, camH: 3.5, camFar: 10, aimY: 2 },
   mandala: { twist: 0.6, jet: 0.5, start: 2.2, waveLit: 0.25, waveY: 0.06, waveR: 2.1, waveSwing: 0.25, camH: 3.5, camFar: 9.8, aimY: 1.6 },
-  deep: { rate: 13, gain: 0.8, spread: 0.3, ringLit: 2.2, jet: 0.7, start: 2, reach: 0.16, waveY: 0.06, waveR: 2.4, waveSwing: 0.14, waveLit: 0.5, rise: 0.02, swirl: 0.02,
+  deep: { rate: 16, gain: 0.8, spread: 0.3, ringLit: 2.2, jet: 0.7, start: 2, reach: 0.16, waveY: 0.06, waveR: 2.4, waveSwing: 0.14, waveLit: 0.5, rise: 0.02, swirl: 0.02,
     hollow: 1, size: 1.7, lit: 0.2, glitter: 0.5, camH: 3.0, camFar: 10.4, camSpeed: 0.025, aimY: 1.6 },
   cubes: { steps: 7, sides: 4, poly: 0.6 },
   bloom: { rate: 18, gain: 0.9, jet: 0.4, start: 2.2, reach: 0.14, ringLit: 1.4, waveY: 0.06, waveR: 2.05, waveSwing: 0.2, waveLit: 0.6, size: 1.3, lit: 0.1, glitter: 0.6,
@@ -49,6 +49,13 @@ const LOOKS = {
   orbit: { twist: 0.3, jet: 0.5, start: 2, waveY: 0.06, waveR: 2.7, waveSwing: 0.2, waveLit: 0.5, rise: 0.006, swirl: 0.09, glitter: 1.2, camH: 3.9, camFar: 10.6, aimY: 2.15 },
   speaker: { sides: 4, poly: 0.3, sharp: 0.35, gain: 1.1, jet: 0.6, start: 2, waveY: 0.06, waveR: 2.3, waveSwing: 0.2, camH: 3.6, camFar: 10.4, aimY: 2.25 },
 };
+// How the floor flows. Whatever the tempo, the rings travel outwards at one easy pace the eye can follow: each lives
+// some three seconds (pace: a factor on the looks' rates). A strong moment, an energetic song and a lively style move
+// it only a little faster (scene()). The beats show in the rings at the song's tempo: as a ping on each beat (every
+// other one from `fast` beats a minute on) and in the rings' heights. A column's level glides into the next ring, so
+// that the rings make waves rather than flicker: it rises in `rise` seconds and falls in `low` (the bass, to keep the
+// kicks sharp) to `high` (the treble's hiss). Each ring keeps the loudest moment since the one before it
+const FLOW = { pace: 0.5, rise: 0.03, low: 0.04, high: 0.25, fast: 160 };
 const WEATHER = {  // what a title's words do to the specks
   rain: { rise: -0.55, swirl: 0, wobble: 0, streak: 1, lit: 0.34, glitter: 0.15 },
   snow: { rise: -0.05, swirl: 0.01, wobble: 0.5, size: 1.7, lit: 0.3, glitter: 0.15 },
@@ -495,11 +502,11 @@ export function create(canvas, ears, parts) {
   const feel = parts.feel.create(heard, getComputedStyle(canvas)), now = feel.now, figures = parts.figures.create();
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
-  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
+  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, pinged = 9, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
-  const levels = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
+  const levels = new Float32Array(COLS), loudest = new Float32Array(COLS), hardest = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
   let peaked = 0, glowing = 0, dropping = 0;
   const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
   // a colour between the song's two, brighter and whiter: into one of a few arrays in turn (a frame uses three)
@@ -639,7 +646,7 @@ export function create(canvas, ears, parts) {
     else shown = follow(shown, 1, dt, 0.5, 0.5);
     Object.assign(aim, BASE, LOOKS[look], WEATHER[now.weather]);
     const hush = now.hush, lift = 1 - 0.45 * hush, strong = now.intensity, lively = now.lively, { swing, glow } = now.temper, fast = now.temper.speed;  // (fast: the style's speed. speed is the view's)
-    aim.rate *= (0.72 + 0.3 * t.energy + 0.3 * strong) * (0.85 + 0.3 * lively) * lift * (0.55 + 0.45 * fast);
+    aim.rate *= FLOW.pace * (0.85 + 0.1 * t.energy + 0.15 * strong) * (1 - 0.2 * hush) * (0.6 + 0.4 * fast);
     aim.gain *= (0.88 + 0.12 * t.energy + 0.2 * strong) * (1 + 0.12 * now.drop) * (0.6 + 0.4 * swing);  // (a loud part is wilder, a quiet one keeps its shape)
     aim.ringLit *= (0.85 + 0.35 * strong) * glow;
     aim.waveSwing *= 0.5 + 0.5 * swing;
@@ -680,17 +687,27 @@ export function create(canvas, ears, parts) {
     // (once the beat is sure only the clock's beats count, and in a quiet stretch only those with a kick. hush is smooth: never quite 0)
     const beat = now.beat.lock > 0.5 ? now.beat.hit && (now.hush < 0.3 || heard.kick > 0.5) : heard.beat;
 
-    // the floor's newest ring: the levels, and whether a beat fell into it. A calm style smooths the levels further
-    // (each ring glides into the next), softens the hits and the beat's ping, an intense one makes the ping brighter
-    const { lag, hits, glow } = now.temper, soft = Math.max(lag - 1, 0) + 1e-4;
-    for (let c = 0; c < COLS; c++) levels[c] = follow(levels[c], heard.levels[c], dt, 0.02 * soft, 0.08 * soft);
-    ping = Math.max(ping, heard.beat || now.dropped ? 1 : 0);
+    // the floor's newest ring: the gliding levels at their loudest since the last ring, and whether a beat fell into it
+    // (FLOW). A calm style glides further, softens the hits and the beat's ping, an intense one makes the ping brighter
+    const { lag, hits, glow } = now.temper, soft = Math.max(lag - 1, 0) + 1e-4, glide = Math.sqrt(lag);
+    for (let c = 0; c < COLS; c++) {
+      levels[c] = follow(levels[c], heard.levels[c], dt, FLOW.rise * glide, (FLOW.low + ((FLOW.high - FLOW.low) * c) / COLS) * glide);
+      loudest[c] = Math.max(loudest[c], levels[c]);
+      hardest[c] = Math.max(hardest[c], heard.struck[c]);
+    }
+    // (a fast beat pings on every other beat. Before the beat is sure, a kick pings only some way past the last ping)
+    pinged += dt;
+    const racing = now.beat.bpm >= FLOW.fast, apart = 0.7 * now.beat.period * (racing ? 2 : 1);
+    const pings = now.beat.lock > 0.5 ? !racing || now.beat.inBar % 2 === 0 : pinged > apart;
+    if ((beat && pings) || now.dropped) { ping = 1; pinged = 0; }
     scroll += dt * set.rate;
     gl.activeTexture(gl.TEXTURE0);
     while (scroll >= 1) {
       scroll -= 1;
       head = (head + 1) % ROWS;
-      for (let c = 0; c < COLS; c++) { ring[4 * c] = levels[c]; ring[4 * c + 1] = heard.struck[c] * Math.min(hits, 1); ring[4 * c + 2] = heard.leads[c]; }
+      for (let c = 0; c < COLS; c++) { ring[4 * c] = loudest[c]; ring[4 * c + 1] = hardest[c] * Math.min(hits, 1); ring[4 * c + 2] = heard.leads[c]; }
+      loudest.set(levels);
+      hardest.set(heard.struck);
       ring[4 * COLS] = ping * still * Math.min(hits, 1.5);
       ring[4 * COLS + 1] = loud;
       // (a strong moment throws it a little higher, a build holds it a little lower, a drop throws it up a little: the
