@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import published
 from fastapi.testclient import TestClient
 
 from echolot import db
@@ -739,16 +740,15 @@ def test_the_buy_page_shows_each_gate_of_the_run_live(settings, login) -> None:
     client = login(app)
     r = _gates_run(settings)
     r.queue, r.fetching = ["soundcloud:1001"], {"soundcloud:1001": {"stage": "Downloading 28 MB"}}
-    app.state.worker.runs["hypeddit"] = r
+    published(settings, runs={"hypeddit": r})
     buy = client.get("/buy").text
     assert 'id="buy-live" class="buy-live" hx-get="/buy"' in buy and "Getting free downloads" in buy
     assert "Downloading 28 MB" in buy
     polled = client.get("/buy", headers={"HX-Request": "true"})
     assert polled.status_code == 200 and "<!doctype" not in polled.text and 'id="buy-actions"' in polled.text
 
-    del app.state.worker.runs["hypeddit"]
-    app.state.worker.last["hypeddit"] = r
     r.handled.add("soundcloud:1001")
+    published(settings, last={"hypeddit": r})
     polled = client.get("/buy", headers={"HX-Request": "true"})
     assert polled.status_code == 286 and 'id="buy-live" class="buy-live">' in polled.text  # (no more polling)
     presets = '<span class="gate-what"><span class="offer-note muted">20 Serum presets, no audio</span></span>'

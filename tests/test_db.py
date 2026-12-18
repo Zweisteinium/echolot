@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V64 = "DROP TABLE song_genres; DROP TABLE genre_labels; DROP TABLE genre_refs; "  # schema 64
+V65 = "DROP TABLE worker_requests; DROP TABLE worker_runs; DROP TABLE worker_log; "  # schema 65
+V64 = V65 + "DROP TABLE song_genres; DROP TABLE genre_labels; DROP TABLE genre_refs; "  # schema 64
 V63 = V64 + "".join(
     f"ALTER TABLE artist_settings DROP COLUMN {c}; " for c in ("mb_id", "mb_how", "mb_spotify", "mb_read")
 )
@@ -293,7 +294,23 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V64} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V65} PRAGMA user_version = {db.VERSION - 1};")
+
+
+def test_the_worker_bus(tmp_path: Path) -> None:
+    """Schema 66: the web server's asks to the worker and its published runs (jobs/bus.py)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO worker_requests (action, job, user_id, at) VALUES ('start', 'sync', NULL, 1.0)")
+    con.execute("INSERT INTO worker_runs VALUES ('sync', 1, '{}')")
+    con.execute("INSERT INTO worker_log VALUES ('sync', 1, '12:00:00', 'a line')")
+    assert con.execute("SELECT count(*) FROM worker_log").fetchone()[0] == 1
+    con.close()
 
 
 def test_a_free_download_that_was_a_zip_is_tried_again(tmp_path: Path) -> None:

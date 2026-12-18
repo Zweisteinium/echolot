@@ -5,6 +5,7 @@ import urllib.parse
 from collections.abc import Callable
 
 import pytest
+from conftest import published
 from fastapi.testclient import TestClient
 
 from echolot import __version__, db
@@ -28,10 +29,13 @@ def client(settings: Settings, login: Callable[..., TestClient]) -> TestClient:
 def test_healthz(client: TestClient) -> None:
     response = client.get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": __version__, "commit": ""}
+    assert response.json() == {"status": "ok", "version": __version__, "commit": "", "worker": "down"}  # (not started)
+    assert response.headers["server-timing"].startswith("app;dur=")  # (web/timing.py)
 
 
-def test_overview(client: TestClient) -> None:
+def test_overview(client: TestClient, settings: Settings) -> None:
+    assert "<b>Jobs stopped</b>" in client.get("/stats").text  # (no worker: the client starts none)
+    published(settings)
     html = client.get("/stats").text
     assert 'hx-get="/jobs/now"' in html and ">With lyrics</div>" not in html  # (no file looked at for lyrics)
     assert "<b>Jobs paused</b>" in html  # the sidebar's jobs line comes with the page
@@ -884,7 +888,7 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     long = "Artist – A Very Long Title (Extended Mix) [https://soundcloud.com/some/very/long/link/" + "x" * 120 + "]"
     run.say("12 of 250 songs: 2 upgrade, 10 not found", 12, 250)
     run.note(f"{long}: not found")
-    wk.runs["upgrade"] = run
+    published(settings, runs={"upgrade": run})
     html = client.get("/jobs").text
     headings = [f'<h2 class="job-group">{g}</h2>' for g in ("Files", "Upkeep")]
     assert all(label in html for label in ("New songs", "Missing songs", "FLAC upgrade", *headings))
@@ -895,6 +899,7 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     assert "<b>12</b><i>/250</i> <span>songs</span>" in html
     assert 'title="2 upgraded"' in html and 'title="10 not found"' in html and "<span>not found</span>" not in html
     run.say(f"13 of 250: {long}", 12, 250)
+    published(settings, runs={"upgrade": run})
     assert f'<span class="fact-text" title="{long}">' in client.get("/jobs").text  # cut in the tile, whole on hover
     assert (
         'name="names" value="upgrade"' in html
@@ -902,16 +907,18 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
         and 'Live log <span class="muted">1</span>' in html
     )
     run.fetching = {"spotify:s1": {"stage": "searching"}, "spotify:nope": {"stage": "searching"}}  # (one unknown)
+    published(settings, runs={"upgrade": run})
     searched = client.get("/jobs").text
     assert '<li title="Artist A – First Song">' in searched and searched.count("<li title=") == 1  # the song searched
     assert '<li title="Artist A' not in login(client.app, "guest", admin=False).get("/jobs").text  # admins only
-    assert client.post("/jobs/stop", data={"names": "upgrade"}).status_code in (200, 303) and run.stop.is_set()
-    del wk.runs["upgrade"]
+    assert client.post("/jobs/stop", data={"names": "upgrade"}).status_code in (200, 303)
+    assert wk.state()[0]["upgrade"].stop.is_set() and "Stopping" in client.get("/jobs").text  # (asked, not taken yet)
     run.say("SoundCloud: listing Likes")  # the step name is not repeated
-    wk.runs["soundcloud"] = run
+    run.job = schedule.BY_NAME["soundcloud"]
+    published(settings, runs={"soundcloud": run})
     html = client.get("/jobs").text
     assert 'title="SoundCloud"' not in html and 'title="listing Likes"' in html
-    del wk.runs["soundcloud"]
+    published(settings)
     client.post("/jobs/start", data={"names": "sync,soundcloud"})
     assert {"sync", "soundcloud"} <= set(wk.requested)
     assert client.post("/jobs/start", data={"names": "nope"}).status_code == 404

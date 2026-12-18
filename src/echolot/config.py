@@ -12,7 +12,7 @@ class Settings:
     host: str
     port: int
     daemon_dir: Path | None = None  # the Sockseek daemon's login file (daemon.conf) goes here
-    worker: bool = True  # ECHOLOT_WORKER=off: no jobs (a development copy)
+    worker: bool = True  # ECHOLOT_WORKER=off: the web server starts no worker (a development copy)
 
     def __post_init__(self) -> None:
         # inbox/ and playlists/ are taken from beside tracks/: another name would split pages and jobs
@@ -22,6 +22,16 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "echolot.db"
+
+    def env(self) -> dict[str, str]:
+        """These settings as the ECHOLOT_* variables from_env reads (for the worker's process)."""
+        env = {"ECHOLOT_DATA_DIR": str(self.data_dir), "ECHOLOT_HOST": self.host, "ECHOLOT_PORT": str(self.port)}
+        env["ECHOLOT_WORKER"] = "on" if self.worker else "off"
+        if self.library_dir is not None:
+            env["ECHOLOT_LIBRARY_DIR"] = str(self.library_dir)
+        if self.daemon_dir is not None:
+            env["ECHOLOT_DAEMON_DIR"] = str(self.daemon_dir)
+        return env
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":

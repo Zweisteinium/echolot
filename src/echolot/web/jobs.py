@@ -1,8 +1,9 @@
 """Jobs: the page (polled by htmx), the sidebar's jobs line, start/stop/pause, JSON."""
 
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -19,7 +20,8 @@ def status(request: Request, con: sqlite3.Connection) -> dict:
     now = datetime.now()
     rules = schedule.rules(con)
     last = {r["name"]: r for r in con.execute("SELECT * FROM jobs")}
-    runs, requested = request.app.state.worker.state()
+    snapshot = request.app.state.worker.snapshot()
+    runs, requested = snapshot.runs, snapshot.requested
     holding = sorted(runs.values(), key=lambda r: not r.give_way.is_set())  # a run giving way loses its resource
     busy = {r.job.resource: r.job.label for r in holding}
     rows = []
@@ -35,9 +37,11 @@ def status(request: Request, con: sqlite3.Connection) -> dict:
         rows.append({"job": j, "rule": rules[j.name], "last": r, "run": run, "songs": songs} | state)
     changing = any(r["starting"] or r["stopping"] for r in rows)  # the page then polls every second
     paused = options.get(con, options.Jobs).paused
-    tasks = _tasks(rows, request.app.state.worker.finished())
+    tasks = _tasks(rows, snapshot.last)
+    health = snapshot.health
+    changing = changing or health.word == "starting"
     state = {"jobs": rows, "tasks": tasks, "steps": schedule.STEPS, "groups": schedule.GROUPS, "paused": paused}
-    return state | {"running": bool(runs), "changing": changing}
+    return state | {"running": bool(runs), "changing": changing, "health": health}
 
 
 def _songs(con: sqlite3.Connection, run) -> list[dict]:
@@ -74,10 +78,23 @@ def _tasks(rows: list[dict], finished: dict) -> list[dict]:
                 "last": last,
                 "waiting": waiting,
                 "next": min(upcoming) if upcoming else None,
-                "log": list(reversed(shown.log)) if shown else [],
+                "log": Newest(shown) if shown else [],
             }
         )
     return out
+
+
+class Newest:
+    """A run's log, newest first, read when a page shows it (the sidebar never does)."""
+
+    def __init__(self, run: Any) -> None:
+        self.run = run
+
+    def __len__(self) -> int:
+        return len(self.run.log)
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        return reversed(list(self.run.log))
 
 
 def answer(request: Request, con: sqlite3.Connection, ok: str) -> Response:

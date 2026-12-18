@@ -69,7 +69,7 @@ def test_jobs_pause_waits_for_the_running_ones(
             "INSERT OR REPLACE INTO jobs (name, started, finished) VALUES ('upgrade', '2026-10-01T21:30:00', NULL)"
         )
     assert main(["jobs", "status"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["paused: no", "running: upgrade"]
+    assert capsys.readouterr().out.splitlines() == ["paused: no", "worker: down", "running: upgrade"]
     assert main(["jobs", "pause", "--wait", "--timeout", "0"]) == 1  # still running
     assert "Still running after 0 min: upgrade." in capsys.readouterr().out
     assert options.get(con, options.Jobs).paused

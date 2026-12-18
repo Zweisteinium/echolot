@@ -387,7 +387,7 @@ the basics:
 | `ECHOLOT_NAVIDROME_URL` | `http://navidrome:4533` | Navidrome's address, unless Server settings has another |
 | `ECHOLOT_DATA_DIR` | `/data` | the database and Echolot's own files |
 | `ECHOLOT_SECRET_KEY`, `ECHOLOT_SECRET_KEY_FILE` | | the key for stored passwords and tokens. Without one, Echolot creates `secret.key` in its data folder, so a backup of `data/` holds both. Set it before the first start: a new key can't read what the old one stored. |
-| `ECHOLOT_WORKER` | `on` | `off` runs no jobs, for a test copy |
+| `ECHOLOT_WORKER` | `on` | `on`: the web server starts the jobs in a process of their own and starts it again if it stops. `off`: no jobs, for a test copy, or run them apart with `echolot worker`. |
 | `ECHOLOT_LOSSPRINT` | `on` | `on`: lossprint and the spectrum check decide together on every FLAC. `off`: the spectrum check alone. |
 | `ECHOLOT_HOST`, `ECHOLOT_PORT` | `0.0.0.0`, `8490` | where it listens inside the container. `ECHOLOT_PORT` in `.env` is the host's port. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | the reverse proxy whose `X-Forwarded-*` headers count |
@@ -456,11 +456,11 @@ uv run echolot serve    # http://127.0.0.1:8490
 
 | `src/echolot/` | |
 |---|---|
-| `cli.py`, `config.py`, `db.py` | the command line, the environment, the database |
+| `cli.py`, `config.py`, `db.py`, `locks.py` | the command line, the environment, the database, the locks the web server and the worker share |
 | `settings/` | settings, stored secrets, logins and tokens, the synced lists, `echolot.yml` |
 | `services/` | Spotify, SoundCloud, YouTube, Deezer, Bandcamp and free downloads, Discogs, Beatport, Navidrome, the Soulseek clients, yt-dlp |
 | `library/` | the matching rules, the audio check, tags, the catalog, filing, review, uploads, recording, lyrics, playlists, statistics |
-| `jobs/` | the worker and its schedule, finding songs, reading lists |
+| `jobs/` | the worker in its own process and its schedule, finding songs, reading lists |
 | `web/` | the pages and the API |
 
 The website and its demo (`site/`, `tools/site/`) are built from the app's own pages with sample data, and CI

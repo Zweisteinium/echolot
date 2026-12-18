@@ -72,7 +72,7 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
         now = jobs.status(request, con)
     finally:
         con.close()
-    jobs_now = {"tasks": now["tasks"], "paused": now["paused"]}
+    jobs_now = {"tasks": now["tasks"], "paused": now["paused"], "health": now["health"]}
     services = request.app.state.service_lines.get(user.id)
     return {"nav_counts": counts, "jobs_now": jobs_now, "services_line": services}
 

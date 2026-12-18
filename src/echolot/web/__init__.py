@@ -1,4 +1,4 @@
-"""The web UI and HTTP API: create_app wires the routers, the login check, the templates and the worker."""
+"""The web UI and HTTP API: create_app wires the routers, the login check, the templates and the worker's process."""
 
 import logging
 from collections.abc import AsyncIterator
@@ -13,9 +13,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from echolot import COMMIT, __version__, db
+from echolot import COMMIT, __version__, db, locks
 from echolot.config import Settings
-from echolot.jobs.worker import Worker
+from echolot.jobs.bus import WorkerClient
+from echolot.jobs.supervisor import Supervisor
 from echolot.library import filing
 from echolot.services import soulseek
 from echolot.settings import auth, vault
@@ -46,6 +47,7 @@ from echolot.web import (
 )
 from echolot.web.common import Assets, asset_urls, came_from, page
 from echolot.web.format import FILTERS, pct, share
+from echolot.web.timing import Timing
 
 HERE = Path(__file__).parent
 log = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ ROUTERS = (
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
+    locks.setup(settings.data_dir)
     db.init(settings.db_path)
     secrets = vault.Vault.from_env(settings.data_dir)  # a wrong key stops Echolot here
     con = db.connect(settings.db_path)
@@ -97,14 +100,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log.warning("no Soulseek account made: %s", e)
     finally:
         con.close()
-    worker = Worker(settings, secrets)
+    worker = WorkerClient(settings)  # the jobs run in a process of their own (jobs/supervisor.py)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if settings.worker:
-            worker.start()
+        supervisor = Supervisor(settings) if settings.worker else None
+        if supervisor:
+            supervisor.start()
         yield
-        worker.stop()
+        if supervisor:
+            await run_in_threadpool(supervisor.stop)
 
     csrf = [Depends(access.csrf_protect), Depends(access.allowed)]
     docs = {"docs_url": "/api/docs", "redoc_url": None}
@@ -115,8 +120,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.service_lines = {}  # user id -> the sidebar's last services line (accounts.connection_line)
     app.middleware("http")(access.authenticate)
     app.middleware("http")(access.secure_headers)
-    # added last so it wraps everything; Starlette skips audio, images, streams and ranges
+    # around the app's middlewares; Starlette skips audio, images, streams and ranges
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+    app.add_middleware(Timing)  # around everything
     app.mount("/static", Assets(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters.update(FILTERS)
@@ -147,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        return {"status": "ok", "version": __version__, "commit": COMMIT}
+        """The web server answers (the container's health); the worker's state beside it."""
+        return {"status": "ok", "version": __version__, "commit": COMMIT, "worker": worker.health().word}
 
     return app

@@ -26,6 +26,7 @@ from echolot.jobs import (
     acquire,
     availability,
     bandcamp,
+    bus,
     covers,
     discogs,
     filetags,
@@ -58,7 +59,9 @@ class Run:
         self.stop = threading.Event()
         self.progress = ""  # one line: what it does now
         self.done = self.total = 0  # for the progress bar; total 0: unknown
-        self.log: collections.deque[tuple[str, str]] = collections.deque(maxlen=200)  # (time, line), newest last
+        self.log: collections.deque[tuple[str, str]] = collections.deque(maxlen=bus.LOG_LINES)  # (time, line)
+        self.lines = 0  # noted so far (the bus publishes the new ones)
+        self._noted = threading.Lock()
         self.started = _now()
         self.after: set[str] = set()  # jobs to start when this one ends
         self.give_way = threading.Event()  # end after the songs in progress: a more urgent job is due, or paused
@@ -122,7 +125,14 @@ class Run:
 
     def note(self, line: str) -> None:
         """A line for the run's live log on the jobs page."""
-        self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), line))
+        with self._noted:
+            self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), line))
+            self.lines += 1
+
+    def noted(self) -> tuple[int, list[tuple[str, str]]]:
+        """How many lines were noted, and the newest of them (log), at one moment."""
+        with self._noted:
+            return self.lines, list(self.log)
 
 
 def upkeep(run: Run) -> str:
@@ -261,6 +271,7 @@ class Worker:
         self.last: dict[str, Run] = {}  # each job's last finished run (its log stays on the jobs page)
         self._lock = threading.Lock()
         self._wake = threading.Event()
+        self.changed = threading.Event()  # a run started or ended (the bus publishes at once)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.new_files = genres.NewFiles(settings, vault)  # (Genres and BPM: new files heard outside the jobs)
@@ -295,11 +306,7 @@ class Worker:
         if name not in FUNCTIONS:
             return False
         with self._lock:
-            self.followups.discard(name)
-            if only is None or self.requested.get(name, set()) is None:
-                self.requested[name] = None
-            else:
-                self.requested[name] = (self.requested.get(name) or set()) | {only}
+            bus.ask(self.requested, self.followups, "start", name, only)
         self._wake.set()
         return True
 
@@ -311,6 +318,16 @@ class Worker:
         """The runs in progress and the jobs asked for, at one moment."""
         with self._lock:
             return dict(self.runs), set(self.requested)
+
+    def published(self) -> tuple[dict[str, Run], bus.Asked, set[str]]:
+        """What the bus publishes: the runs in progress, the jobs asked for with their users, the follow-ups."""
+        with self._lock:
+            asked = {k: set(v) if v is not None else None for k, v in self.requested.items()}
+            return dict(self.runs), asked, set(self.followups)
+
+    def wake(self) -> None:
+        """Look at the schedule now (a pause or resume)."""
+        self._wake.set()
 
     def finished(self) -> dict[str, Run]:
         """Since Echolot started."""
@@ -394,6 +411,7 @@ class Worker:
                 run.claim_resource, run.start_job = self._claim, self._follow
                 self.runs[job.name] = running[job.resource] = run
                 threading.Thread(target=self._run, args=(run,), name=job.name, daemon=True).start()
+                self.changed.set()
 
     def _claim(self, run: Run) -> None:
         """Run.claim."""
@@ -410,9 +428,7 @@ class Worker:
 
     def _request_after(self, name: str) -> None:
         """A job another one asked for, for everyone, as scheduled; with the lock held."""
-        if name not in self.requested:  # one asked for by hand stays so
-            self.followups.add(name)
-        self.requested[name] = None
+        bus.ask(self.requested, self.followups, "follow", name)  # (one asked for by hand stays so)
 
     def _run(self, run: Run) -> None:
         name = run.job.name
@@ -449,6 +465,7 @@ class Worker:
                     self.resume[name] = (run.left, run.trigger, run.skip | run.handled)
                 self._save_resume()
             self._wake.set()
+            self.changed.set()
 
     def _save_resume(self) -> None:
         """Store self.resume for a restart; with the lock held."""

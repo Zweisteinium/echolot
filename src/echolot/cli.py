@@ -1,4 +1,5 @@
-"""Command line: `echolot serve`, users, configuration file, secrets, jobs, tags, genres, `echolot version`."""
+"""Command line: `echolot serve` (and its `worker`), users, configuration file, secrets, jobs, tags, genres,
+`echolot version`."""
 
 import argparse
 import getpass
@@ -7,6 +8,8 @@ from pathlib import Path
 
 from echolot import COMMIT, __version__
 from echolot.config import Settings
+
+LOG_FORMAT = "%(levelname)s:     %(name)s: %(message)s"
 
 
 def _user(args: argparse.Namespace, settings: Settings) -> int:
@@ -161,6 +164,7 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
     import time
 
     from echolot import db
+    from echolot.jobs import bus
     from echolot.settings import options
 
     con = db.connect(settings.db_path)
@@ -171,6 +175,7 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
             print("Jobs paused." if args.action == "pause" else "Jobs resumed.")
         else:
             print(f"paused: {'yes' if options.get(con, options.Jobs).paused else 'no'}")
+            print(f"worker: {bus.WorkerClient(settings).health().word}")
         end, said = time.monotonic() + args.timeout * 60, None
         while True:
             running = [r[0] for r in con.execute("SELECT name FROM jobs WHERE finished IS NULL ORDER BY name")]
@@ -228,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", help="listen address (default: ECHOLOT_HOST or 127.0.0.1)")
     serve.add_argument("--port", type=int, help="listen port (default: ECHOLOT_PORT or 8490)")
     commands.add_parser("version", help="print the version")
+    commands.add_parser("worker", help="run the jobs in this process (serve starts it by itself)")
 
     user = commands.add_parser("user", help="the users (Navidrome's accounts) and their rights")
     user_actions = user.add_subparsers(dest="action", required=True)
@@ -286,21 +292,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{__version__} ({COMMIT})" if COMMIT else __version__)
         return 0
     settings = Settings.from_env()
-    if args.command != "serve":
-        from echolot import db
+    import logging
 
+    if args.command == "worker":
+        from echolot.jobs import supervisor
+
+        logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+        return supervisor.run(settings)
+    if args.command != "serve":
+        from echolot import db, locks
+
+        locks.setup(settings.data_dir)
         db.init(settings.db_path)
         handlers = {"user": _user, "config": _config, "secret": _secret, "jobs": _jobs, "tags": _tags}
         handler = (handlers | {"library": _library, "genres": _genres})[args.command]
         return handler(args, settings)
 
-    import logging
-
     import uvicorn
 
     from echolot.web import create_app
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     uvicorn.run(
         create_app(settings), host=args.host or settings.host, port=args.port or settings.port, proxy_headers=True
     )

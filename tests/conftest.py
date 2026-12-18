@@ -1,6 +1,7 @@
 import datetime
 import socket
 import sqlite3
+import types
 from collections.abc import Callable
 from pathlib import Path
 
@@ -231,3 +232,17 @@ def logged_in(app: FastAPI, name: str = "owner", admin: bool = True) -> TestClie
 @pytest.fixture
 def login() -> Callable[..., TestClient]:
     return logged_in
+
+
+def published(settings: Settings, runs: dict | None = None, last: dict | None = None) -> None:
+    """What the worker's process publishes (jobs/bus.py) while these runs go on (runs) or have ended (last)."""
+    from echolot.jobs import bus
+
+    stub = types.SimpleNamespace(published=lambda: (runs or {}, {}, set()), finished=lambda: last or {})
+    con = db.connect(settings.db_path)
+    try:
+        with con:
+            con.execute("DELETE FROM worker_runs")
+        bus.Bus(stub, settings)._publish(con)  # type: ignore[arg-type]
+    finally:
+        con.close()

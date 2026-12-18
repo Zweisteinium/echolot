@@ -1,11 +1,14 @@
 """SQLite database: the schema (its version: PRAGMA user_version) and the migration steps (13 onwards)."""
 
+import contextlib
 import re
 import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 65
+from echolot import locks
+
+VERSION = 66
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -393,6 +396,25 @@ CREATE TABLE jobs (                 -- last run of each scheduled job
     ok INTEGER,
     message TEXT
 );
+CREATE TABLE worker_requests (      -- the web server's asks to the worker (jobs/bus.py)
+    id INTEGER PRIMARY KEY,
+    action TEXT NOT NULL,           -- start, follow, stop
+    job TEXT NOT NULL,
+    user_id INTEGER,                -- start: for this user's songs (NULL: everyone's)
+    at REAL NOT NULL                -- time.time()
+);
+CREATE TABLE worker_runs (          -- per job its run in progress or its last one, as the worker published it
+    job TEXT PRIMARY KEY,
+    running INTEGER NOT NULL,
+    state TEXT NOT NULL             -- JSON (bus.RunView)
+) WITHOUT ROWID;
+CREATE TABLE worker_log (           -- those runs' lines, the newest bus.LOG_LINES per job
+    job TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    at TEXT NOT NULL,               -- HH:MM:SS
+    line TEXT NOT NULL,
+    PRIMARY KEY (job, seq)
+) WITHOUT ROWID;
 CREATE TABLE sources (              -- the lists each user follows, as configured (lists: as fetched)
     id INTEGER PRIMARY KEY,
     user_id INTEGER REFERENCES users(id),  -- NULL: from before users had lists, until an admin adopts it
@@ -850,6 +872,14 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS genre_refs (key TEXT PRIMARY KEY, discogs TEXT, spotify TEXT, tempo TEXT, "
         "at TEXT NOT NULL) WITHOUT ROWID",
     ],
+    66: [  # the worker in its own process (jobs/bus.py)
+        "CREATE TABLE IF NOT EXISTS worker_requests (id INTEGER PRIMARY KEY, action TEXT NOT NULL, job TEXT NOT NULL, "
+        "user_id INTEGER, at REAL NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS worker_runs (job TEXT PRIMARY KEY, running INTEGER NOT NULL, state TEXT NOT NULL) "
+        "WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS worker_log (job TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, "
+        "line TEXT NOT NULL, PRIMARY KEY (job, seq)) WITHOUT ROWID",
+    ],
 }
 
 
@@ -881,11 +911,13 @@ def connect(path: Path) -> sqlite3.Connection:
     return con
 
 
+_MIGRATING = locks.Lock("migrate")
+
+
 def init(path: Path) -> None:
     """Create the database, or bring it to this schema (from version 12 on)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = connect(path)
-    try:
+    with _MIGRATING, contextlib.closing(connect(path)) as con:  # (the web server and the worker start together)
         con.execute("PRAGMA journal_mode = WAL")  # readers don't wait for the jobs' writes
         version = con.execute("PRAGMA user_version").fetchone()[0]
         if version == 0 and not con.execute("SELECT 1 FROM sqlite_master").fetchone():
@@ -897,8 +929,6 @@ def init(path: Path) -> None:
             backup(con, path, version)
         for step in range(version + 1, VERSION + 1):
             con.executescript(f"BEGIN; {'; '.join(MIGRATIONS[step])}; PRAGMA user_version = {step}; COMMIT;")
-    finally:
-        con.close()
 
 
 BACKUPS = 10  # the newest schema backups kept (backup); older ones of that name go
