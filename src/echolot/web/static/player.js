@@ -20,6 +20,7 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) {} };
+  const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
   // a song from elsewhere has no key: its own address and picture
   const id = (song) => (song.key ? song.key + song.v : song.src);
@@ -214,8 +215,8 @@
             view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
             const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;  // (the piece last chosen with L)
             if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
-            view?.want(read(localStorage, VISUAL) || {});  // (the theme, style and colors chosen on the stage)
-            themed((read(localStorage, VISUAL) || {}).theme);
+            view?.want(visuals());  // (the theme, style and colors chosen on the stage)
+            themed(visuals().theme);
             show();
           });
           await making;
@@ -311,7 +312,7 @@
       },
       visual(choice) {  // the picture's theme, style, colors and rotation ({theme, style, colour, own, turn}): kept, and told to the visualizer
         if (choice) write(localStorage, VISUAL, choice);
-        const kept = read(localStorage, VISUAL) || {};
+        const kept = visuals();
         if (choice && view) { view.want(kept); themed(kept.theme); }
         return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
       },

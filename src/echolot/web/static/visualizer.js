@@ -23,6 +23,7 @@
 
 const COLS = 64, ROWS = 40, SEGS = 256, WAVE = 256, SPECKS = 900, STROKES = 6000;
 const F_LOW = 36, F_HIGH = 15000;    // Hz: the spectrum's ends
+const WIDE = 80;                     // columns from 20 Hz to 20 kHz, all the ears have: the Lab theme's spectrum (themes.js)
 const FLOOR = -70, RANGE = 50;       // dB: a level's zero and its span
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
 const QUALITY = { late: 22, fine: 17.5, least: 0.5, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
@@ -305,12 +306,19 @@ function listener(ears) {
     to[c] = (F_LOW * (F_HIGH / F_LOW) ** ((c + 1) / COLS)) / hz;
     tilt[c] = Math.min(Math.max(TILT * Math.log2((0.5 * (from[c] + to[c]) * hz) / 1000), -9), 15);
   }
+  const wideFrom = new Float32Array(WIDE), wideTo = new Float32Array(WIDE), wideTilt = new Float32Array(WIDE);
+  for (let c = 0; c < WIDE; c++) {
+    wideFrom[c] = (20 * 1000 ** (c / WIDE)) / hz;
+    wideTo[c] = (20 * 1000 ** ((c + 1) / WIDE)) / hz;
+    wideTilt[c] = Math.min(Math.max(TILT * Math.log2((0.5 * (wideFrom[c] + wideTo[c]) * hz) / 1000), -9), 15);
+  }
   const span = (lo, hi) => [Math.max(0, Math.round((COLS * Math.log(lo / F_LOW)) / Math.log(F_HIGH / F_LOW))), Math.min(COLS, Math.round((COLS * Math.log(hi / F_LOW)) / Math.log(F_HIGH / F_LOW)))];
   const LOWS = span(F_LOW, 160), MIDS = span(300, 3000), HIGHS = span(5000, F_HIGH), SUB = span(F_LOW, 90);
   const mean = (a, b) => { let sum = 0, top = 0; for (let c = a; c < b; c++) { sum += raw[c]; top = Math.max(top, raw[c]); } return (0.5 * top + (0.5 * sum) / (b - a)) / ceiling; };
   const heard = {
     levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw, left: sideL, right: sideR,
     struck: new Float32Array(COLS), leads: new Float32Array(COLS), lead: 0, leadAt: 0, held: 0, sub: 0,  // (sub: the lows below 90 Hz as loud as they are, not ranged)
+    wide: new Float32Array(WIDE),
     low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, beat: false, sparked: false,
   };
   // the layers: what holds a note (a voice, keys, pads, the bass line) against what strikes (the drums), much as
@@ -344,6 +352,14 @@ function listener(ears) {
     heard.jump = Math.max(thump - thumpWas, 0) / thumpTop;
     thumpWas = thump;
   };
+  // a column's level from the bins between a and b (never the first: it holds the wave's offset), its highs raised
+  // by tilt: 0 (FLOOR) to 1.2
+  const levelOf = (a, b, tilt) => {
+    let level = -200;
+    if (b - a < 1) { const at = Math.max(0.5 * (a + b), 1), i = Math.min(Math.floor(at), dB.length - 2), f = at - i; level = dB[i] + (dB[i + 1] - dB[i]) * f; }
+    else for (let i = Math.max(Math.floor(a), 1); i < Math.min(Math.ceil(b), dB.length); i++) level = Math.max(level, dB[i]);
+    return Number.isFinite(level) ? Math.min(Math.max((level + tilt - FLOOR) / RANGE, 0), 1.2) : 0;
+  };
   const start = (side) => {  // a rising crossing of zero to draw from, so the wave stands still
     for (let i = 1; i < side.length - 3 * WAVE; i++) if (side[i - 1] < 0 && side[i] >= 0) return i;
     return 0;
@@ -354,14 +370,11 @@ function listener(ears) {
     right.getFloatTimeDomainData(sideR);
     let top = 0, weight = 0, centre = 0;
     for (let c = 0; c < COLS; c++) {
-      const a = from[c], b = to[c];
-      let level = -200;
-      if (b - a < 1) { const i = Math.min(Math.floor(0.5 * (a + b)), dB.length - 2), f = 0.5 * (a + b) - i; level = dB[i] + (dB[i + 1] - dB[i]) * f; }
-      else for (let i = Math.floor(a); i < Math.min(Math.ceil(b), dB.length); i++) level = Math.max(level, dB[i]);
-      raw[c] = Number.isFinite(level) ? Math.min(Math.max((level + tilt[c] - FLOOR) / RANGE, 0), 1.2) : 0;
+      raw[c] = levelOf(from[c], to[c], tilt[c]);
       top = Math.max(top, raw[c]);
     }
     ceiling = Math.max(ceiling * Math.exp(-dt / 8), top, 0.3);  // a quiet song fills the picture too
+    for (let c = 0; c < WIDE; c++) heard.wide[c] = follow(heard.wide[c], Math.min(levelOf(wideFrom[c], wideTo[c], wideTilt[c]) / ceiling, 1) ** 1.5, dt, 0.018, 0.16);
     let sub = 0;
     for (let c = SUB[0]; c < SUB[1]; c++) sub += raw[c] / (SUB[1] - SUB[0]);
     heard.sub = follow(heard.sub, sub, dt, 0.02, 0.3);  // (held between the kicks, however many frames come)
