@@ -40,13 +40,13 @@ const LOOKS = {
   gyro: {},
   dancers: { jet: 0.25, start: 2, waveY: 0.06, waveR: 1.8, waveSwing: 0.2, camH: 3.1, camFar: 8.4, aimY: 0.95 },
   chains: { poly: 0.85, sharp: 0.6, jet: 0.5, start: 2, waveY: 0.06, waveR: 1.7, waveSwing: 0.2, camH: 3.5, camFar: 10, aimY: 2 },
-  mandala: { twist: 1, jet: 0.5, start: 2.2, waveLit: 0.25, waveY: 0.06, waveR: 2.1, waveSwing: 0.25, camH: 3.5, camFar: 9.8, aimY: 1.6 },
+  mandala: { twist: 0.6, jet: 0.5, start: 2.2, waveLit: 0.25, waveY: 0.06, waveR: 2.1, waveSwing: 0.25, camH: 3.5, camFar: 9.8, aimY: 1.6 },
   deep: { rate: 13, gain: 0.8, spread: 0.3, ringLit: 2.2, jet: 0.7, start: 2, reach: 0.16, waveY: 0.06, waveR: 2.4, waveSwing: 0.14, waveLit: 0.5, rise: 0.02, swirl: 0.02,
     hollow: 1, size: 1.7, lit: 0.2, glitter: 0.5, camH: 3.0, camFar: 10.4, camSpeed: 0.025, aimY: 1.6 },
   cubes: { steps: 7, sides: 4, poly: 0.6 },
   bloom: { rate: 18, gain: 0.9, jet: 0.4, start: 2.2, reach: 0.14, ringLit: 1.4, waveY: 0.06, waveR: 2.05, waveSwing: 0.2, waveLit: 0.6, size: 1.3, lit: 0.1, glitter: 0.6,
     camH: 2.9, camFar: 7.6, aimY: 1.75 },
-  orbit: { twist: 0.45, jet: 0.5, start: 2, waveY: 0.06, waveR: 2.7, waveSwing: 0.2, waveLit: 0.5, rise: 0.006, swirl: 0.09, glitter: 1.2, camH: 3.9, camFar: 10.6, aimY: 2.15 },
+  orbit: { twist: 0.3, jet: 0.5, start: 2, waveY: 0.06, waveR: 2.7, waveSwing: 0.2, waveLit: 0.5, rise: 0.006, swirl: 0.09, glitter: 1.2, camH: 3.9, camFar: 10.6, aimY: 2.15 },
   speaker: { sides: 4, poly: 0.3, sharp: 0.35, gain: 1.1, jet: 0.6, start: 2, waveY: 0.06, waveR: 2.3, waveSwing: 0.2, camH: 3.6, camFar: 10.4, aimY: 2.25 },
 };
 const WEATHER = {  // what a title's words do to the specks
@@ -496,7 +496,7 @@ export function create(canvas, ears, parts) {
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
-  let around = 0.6, speed = 0, turn = 1, turning = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
   const levels = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
@@ -646,7 +646,7 @@ export function create(canvas, ears, parts) {
     aim.swirl *= fast;
     aim.sharp = clamp(aim.sharp + 0.7 * t.aggressive - 0.3 * t.relaxed);
     aim.poly = clamp(aim.poly + 0.5 * Math.max(t.hard - 0.5, 0));
-    aim.twist += 0.5 * t.trip;
+    aim.twist += 0.3 * t.trip;
     aim.bowl += 0.3 * now.tension;  // (a drop builds: the floor rises around the fountain, which sinks)
     aim.spread *= 1 - 0.22 * now.tension;
     aim.camFar += 0.4 * hush - 1.3 * now.tension + 0.5 * now.drop - 0.5 * (strong - 0.4);
@@ -673,7 +673,7 @@ export function create(canvas, ears, parts) {
       strokes = 0;
       pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
-      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still }) ?? 1);  // (real: for measures)
+      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral }) ?? 1);  // (real: for measures)
     }
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
@@ -779,7 +779,7 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(u.u_head, head);
     gl.uniform1f(u.u_scroll, scroll);
     gl.uniform1f(u.u_bright, clamp((heard.bright - 0.3) * 2.5, 0, 0.6));
-    gl.uniform4f(u.u_form, set.sides, set.poly, set.twist * still, set.bowl);
+    gl.uniform4f(u.u_form, set.sides, set.poly, set.twist * still * spiral, set.bowl);  // (spiral: as strong as the listener asked)
     gl.uniform4f(u.u_ring, set.spread, set.gain, set.steps, set.sharp);
     gl.uniform1f(u.u_much, set.ringLit);
     gl.uniform1f(u.u_start, set.start);
@@ -865,9 +865,10 @@ export function create(canvas, ears, parts) {
     song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
     looks: () => ["", ...Object.keys(LOOKS)],
     force: (name) => { forced = name in LOOKS ? name : ""; return forced; },  // one piece whatever the song ("": the song's own)
-    want(choice) {                                          // a style and the colours (feel.js), the rotation's speed
-      const asked = Number(choice.turn ?? 1);
+    want(choice) {                                          // a style and the colours (feel.js), the rotation's speed, the spiral's strength
+      const asked = Number(choice.turn ?? 1), twisted = Number(choice.spiral ?? 1);
       turn = Number.isFinite(asked) ? clamp(asked, 0, 2) : 1;
+      spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
       feel.want(choice);
     },
     theme(name, module) {                                   // a whole other scene (themes.js: `module`), or the fountain ("")

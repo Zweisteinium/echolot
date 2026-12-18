@@ -241,7 +241,7 @@ function pulse(kit) {
   return {
     draw(f) {
       // (paused, the water moves on slowly and keeps its ink)
-      const { W, H, still } = f, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
+      const { W, H, still } = f, spiral = f.spiral ?? 1, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
       const { speed, swing, lag, hits, glow, detail } = now.temper, quick = Math.max(lag, 0.75);  // (the style: a calm one pushes softly and wide, an intense one hard and in more jets)
       const [sw, sh] = windowed(kit, SIM);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
@@ -323,10 +323,10 @@ function pulse(kit) {
       if (pushes.length) splats(vel, pushes.splice(0));
       if (inks.length) splats(dye, inks.splice(0));
       const middle = (u) => gl.uniform2f(u.u_scale, sw / SIM, sh / SIM);
-      run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still, 0.5, 0.5); gl.uniform1f(u.u_dt, dt); });
+      run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still * spiral, 0.5, 0.5); gl.uniform1f(u.u_dt, dt); });
       vel.swap();
       run(P.curl, curl, { u_vel: vel.a });
-      run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed)); gl.uniform1f(u.u_dt, dt); });
+      run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed) * spiral); gl.uniform1f(u.u_dt, dt); });  // (spiral: the whirls as strong as asked)
       vel.swap();
       run(P.spread, div, { u_vel: vel.a });
       run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
