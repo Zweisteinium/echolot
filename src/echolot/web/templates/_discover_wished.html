@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon, echo %}{% from "_discover_macros.html" import play_button, wish_badge, get_action %}
+{% from "_icons.html" import icon %}{% from "_discover_macros.html" import play_button, wish_badge, get_action %}
 {# the user's wished songs (discover._wished) and where each is. The page's one poll: every 2 s while one is fetched,
    every 5 s while one waits for its job, and at once when the tab comes back. It brings the state of the results
    on their way along (their "shown" ids), out of band. (#wished has no input: it only spares htmx an empty match) #}
@@ -19,10 +19,10 @@
         {% if s.phase == 'missing' %}
         <p class="wish-line small muted"><button type="button" class="link-button" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" hx-swap="innerHTML" title="What was tried">{{ s.why }}</button> · {{ s.again }}</p>
         {% elif s.phase != 'here' %}
-        <p class="wish-line small{{ ' muted' if s.phase != 'fetching' }}">{% if s.phase == 'fetching' %}{{ echo() }} {% endif %}{{ s.text }}</p>
+        <p class="wish-line small{{ ' muted' if s.phase != 'fetching' }}">{{ s.text }}</p>
         {% endif %}
         {% if s.pace %}
-        <div class="wish-progress{{ ' busy' if s.phase == 'fetching' and s.percent is none }}" role="progressbar" aria-label="{{ s.text }}"{% if s.percent is not none %} aria-valuenow="{{ s.percent }}" aria-valuemin="0" aria-valuemax="100"{% endif %}>
+        <div class="wish-progress{{ ' sweep' if s.phase == 'fetching' and s.percent is none }}" role="progressbar" aria-label="{{ s.text }}"{% if s.percent is not none %} aria-valuenow="{{ s.percent }}" aria-valuemin="0" aria-valuemax="100"{% endif %}>
           <span style="width: {{ s.percent or 0 }}%"></span>
         </div>
         {% endif %}

@@ -444,8 +444,9 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     requested.discard("search_new")
     runs["search_new"] = types.SimpleNamespace(fetching={key: {"stage": "searching", "done": 0, "total": 0}})
     wished = poll(sid)
-    assert "Searching Soulseek" in wished and "every 2s" in wished and "wish-progress busy" in wished
-    assert "Searching" in oob(wished, sid) and 'class="echo"' in oob(wished, sid)  # fetched now: the echo
+    assert "Searching Soulseek" in wished and "every 2s" in wished and "wish-progress sweep" in wished
+    assert 'class="echo' not in wished and " busy" not in wished  # (a plain bar: no mark, no spinner)
+    assert "Searching" in oob(wished, sid) and 'class="echo' not in oob(wished, sid)  # (a plain badge)
     runs["search_new"].fetching[key] = {"stage": "downloading", "done": 2_000_000, "total": 8_000_000}
     wished = poll(sid)
     assert "Downloading · 2 MB of 8 MB" in wished and 'aria-valuenow="25"' in wished

@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon, play_marks, echo %}
+{% from "_icons.html" import icon, play_marks %}
 {# ▶ on a cover, in the player line (static/player.js): the library's song plays its file (song: its key), else a
    preview or SoundCloud's player (p: discover.play) #}
 {% macro play_button(p, title, artist, cover, song=none) -%}
@@ -7,13 +7,13 @@
   data-title="{{ title }}" data-artist="{{ artist }}" data-cover="{{ cover or '' }}" aria-label="Play {{ artist }} – {{ title }}"
   title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}">{{ play_marks(18) }}</button>{% endif %}
 {%- endmacro %}
-{# where a wished song is (discover._states), as the badge at its row's end: one fetched now shows the echo, a
-   download its share as the badge fills #}
+{# where a wished song is (discover._states), as the badge at its row's end: a download shows its share as the
+   badge fills #}
 {% macro wish_badge(s) -%}
 {% if s.phase == 'here' %}<span class="pill ok-pill"{% if s.file %} title="{{ s.file }}"{% endif %}>{{ icon('check', 13) }} In your library</span>
 {%- elif s.phase == 'review' %}<a class="pill warn-pill" href="/review" title="{{ s.text }}">{{ s.badge }}</a>
 {%- elif s.phase in ('missing', 'waiting') %}<span class="pill" title="{{ s.text }}">{{ s.badge }}</span>
-{%- else %}<span class="pill accent-pill wish-pill" style="--done: {{ s.percent or 0 }}%" title="{{ s.text }}">{% if s.phase == 'fetching' %}{{ echo() }}{% endif %}{{ s.badge }}</span>{% endif %}
+{%- else %}<span class="pill accent-pill wish-pill" style="--done: {{ s.percent or 0 }}%" title="{{ s.text }}">{{ s.badge }}</span>{% endif %}
 {%- endmacro %}
 {# a result's Get, or where its song is. One on its way carries its id ("shown"): the Wished list's poll asks
    for it and answers with this again, out of band (oob) #}

@@ -1470,9 +1470,9 @@ a.chip:hover { text-decoration: none; }
 .discover-forget:hover { color: var(--bad); }
 .wish-progress { height: 4px; margin-top: 0.4rem; border-radius: 2px; background: var(--track); overflow: hidden; max-width: 22rem; }
 .wish-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 2s linear; }  /* (the poll's pace) */
-.wish-progress.busy span { width: 35% !important; animation: wish-busy 1.4s ease-in-out infinite; }
+.wish-progress.sweep span { width: 35% !important; animation: wish-busy 1.4s ease-in-out infinite; }
 @keyframes wish-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
-@media (prefers-reduced-motion: reduce) { .wish-progress.busy span { animation: none; width: 100% !important; opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .wish-progress.sweep span { animation: none; width: 100% !important; opacity: 0.5; } }
 @media (max-width: 640px) { .discover-item { grid-template-columns: 3rem 1fr; } .discover-facts { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; } .get-state { min-width: 0; } }
 
 .link-card { display: grid; grid-template-columns: 4.5rem 1fr auto; gap: 1rem; align-items: center; padding: 0.85rem; margin-bottom: 0.5rem;
