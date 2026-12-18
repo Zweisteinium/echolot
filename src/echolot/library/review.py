@@ -302,7 +302,12 @@ def local_file(path: str, music_dir: Path) -> Path | None:
     else:
         return None
     p = p.resolve()
-    return p if p.is_relative_to(base.resolve()) else None
+    return p if p.is_relative_to(_resolved(base)) else None
+
+
+@lru_cache(maxsize=8)
+def _resolved(base: Path) -> Path:
+    return base.resolve()
 
 
 # reasons by a download's names (identify), judged again by the rules as they are now (judged)
