@@ -234,7 +234,7 @@ export function create(heard, style) {
   const FRESH = { bass: 0, floor: 0, gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, kicks: 0, rise: 0, risen: 0, loud: 0, frames: 0, second: 0, seconds: 0 };
   const watch = { ...FRESH, sums: new Float32Array(3), means: new Float32Array(15) };  // (means: of the signs, a second each, the newest first)
   // the bar's first beat by ear (tally): the last two beats' sound, and per place in the bar its beats' votes
-  const meter = { sum: null, last: null, frames: 0, sub: 0, lastSub: 0, kick: 0, snare: 0, since: 9, heard: 0, votes: new Float32Array(4), cues: [0, 1, 2, 3].map(() => ({ mean: 0, spread: 0 })) };
+  const meter = { sum: null, last: null, frames: 0, sub: 0, lastSub: 0, kick: 0, snare: 0, since: 9, heard: 0, landed: 0, votes: new Float32Array(4), cues: [0, 1, 2, 3].map(() => ({ mean: 0, spread: 0 })) };
 
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
@@ -242,7 +242,7 @@ export function create(heard, style) {
     Object.assign(live, { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 });
     Object.assign(watch, FRESH);
     watch.sums.fill(0); watch.means.fill(0);
-    Object.assign(meter, { frames: 0, since: 9, heard: 0 });
+    Object.assign(meter, { frames: 0, since: 9, heard: 0, landed: 0 });
     meter.votes.fill(0);
     for (const cue of meter.cues) Object.assign(cue, { mean: 0, spread: 0 });
     Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0, intensity: 0.4 });
@@ -252,7 +252,7 @@ export function create(heard, style) {
     build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
     Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
     watch.sums.fill(0);
-    meter.frames = 0;
+    meter.frames = 0; meter.landed = 0;
     now.tension = 0; now.drop = 0;
   };
   const lean = () => STYLES[wish.style] || {};
@@ -411,6 +411,13 @@ export function create(heard, style) {
     let top = mine;
     for (let p = 0; p < bar; p++) if (meter.votes[p] > meter.votes[top]) top = p;
     if (top !== mine && meter.votes[top] - meter.votes[mine] > 2) beat.down = beat.anchor + top * beat.period;
+  };
+  const landOn = (when) => {  // a drop falls on a bar's first beat: the votes turn with it (the count may have slipped in a breakdown)
+    const bar = beat.bar, place = ofBar(Math.round((when - beat.anchor) / beat.period)), was = Array.from(meter.votes.subarray(0, bar));
+    let top = 0;
+    for (let p = 1; p < bar; p++) if (was[p] > was[top]) top = p;
+    for (let p = 0; p < bar; p++) meter.votes[(p + place - top + bar) % bar] = was[p];
+    beat.down = beat.anchor + place * beat.period;
   };
   const tally = (dt, playing) => {
     const n = heard.raw.length;
@@ -695,9 +702,9 @@ export function create(heard, style) {
     }
     if (now.dropped) {
       fired = t; build = 0; kickless = 0; w.gone = w.last = 0; now.drop = louder;
-      meter.votes[ofBar(Math.round((when - beat.anchor) / beat.period))] += 12;  // (a drop falls on a bar's first beat)
-      decide();
+      if (!trusted()) { landOn(when); meter.landed = when; }
     }
+    if (meter.landed && t - meter.landed > bars(2)) { landOn(meter.landed); meter.landed = 0; }  // (again once the beat is found after the breakdown)
     if (t - fired < 0.6) now.drop = Math.max(now.drop, louder);  // (as big as the jump grows in its first moments)
     now.drop *= Math.exp(-dt / 2.2);
     now.tension = follow(now.tension, Math.max(ahead, build), dt, 0.35);
