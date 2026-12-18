@@ -108,7 +108,8 @@ def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
     """A song of the (user's) lists that has a library file, as the player needs it."""
     mine, args = _mine(con, uid)
     sql = (
-        "SELECT s.key, s.artist, s.title, s.length, s.file, f.quality, f.kbps FROM songs s JOIN files f ON f.path = s.file "
+        "SELECT s.key, s.artist, s.title, s.length, s.file, f.size, f.mtime, f.quality, f.kbps FROM songs s "
+        "JOIN files f ON f.path = s.file "
         f"WHERE s.key = ? AND {mine}"
     )
     return con.execute(sql, (key, *args)).fetchone()
@@ -555,7 +556,8 @@ def list_songs(con: Connection, key: str) -> list[Row]:
     return con.execute(
         "SELECT ls.position, s.key, s.service, s.artist, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
-        "s.file, s.close_match, f.quality, f.tier, f.kbps, a.state FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        "s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state FROM list_songs ls "
+        "JOIN songs s ON s.key = ls.song_key "
         "LEFT JOIN files f ON f.path = s.file LEFT JOIN availability a ON a.song_key = s.key "
         "WHERE ls.list_key = ? ORDER BY ls.position",
         (key,),

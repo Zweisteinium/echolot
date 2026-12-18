@@ -42,6 +42,19 @@ def test_a_list_plays_its_songs_that_have_a_file(client: TestClient) -> None:
     assert client.get("/player/queue", params={"song": "spotify:s3"}).status_code == 404
 
 
+def test_a_file_changed_in_place_gets_a_new_address(client: TestClient, settings: Settings) -> None:
+    """A song has one address in a list and alone. A file changed at its path (the covers job replaced the
+    uploader's compilation cover) gets a new one once the library's scan sees it: the browser kept the old
+    picture a day, and the old waveform a year, by the address."""
+    listed = client.get("/player/queue", params={"list": LIKES}).json()["songs"][0]
+    alone = client.get("/player/queue", params={"song": "spotify:s1"}).json()["songs"][0]
+    assert listed["key"] == "spotify:s1" and listed["v"] == alone["v"]
+    with db.connect(settings.db_path) as con:
+        con.execute("UPDATE files SET mtime = mtime + 60 WHERE path = 'Artist A/Artist A - First Song.mp3'")
+    again = client.get("/player/queue", params={"song": "spotify:s1"}).json()["songs"][0]
+    assert again["v"] != alone["v"]
+
+
 def test_a_song_plays_from_its_file_and_seeks_in_it(client: TestClient) -> None:
     whole = client.get("/player/audio", params={"song": "spotify:s1"})
     assert whole.status_code == 200 and whole.content == b"0123456789"

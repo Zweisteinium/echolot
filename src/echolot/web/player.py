@@ -25,10 +25,12 @@ LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until t
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
-    """A song as the player takes it. `v` changes with the file, so another copy is another address."""
+    """A song as the player takes it. `v` changes with the file, so another copy is another address, and so is
+    the same file once changed (its cover replaced, as the library's scan sees it)."""
     lossy = f"{s['kbps']} kbps" if s["kbps"] else "Lossy"
     names = {"key": s["key"], "artist": s["artist"], "title": s["title"], "length": s["length"] or 0}
-    return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(s['file'].encode()):x}"}
+    file = f"{s['file']}:{s['size']}:{s['mtime']}"
+    return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(file.encode()):x}"}
 
 
 @router.get("/player/queue")
