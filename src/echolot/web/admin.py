@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from starlette.concurrency import run_in_threadpool
 
 from echolot.jobs import schedule
-from echolot.library import sense
+from echolot.library import existing, sense
 from echolot.services import discogs, navidrome
 from echolot.services import sense as container
 from echolot.settings import configfile, options
@@ -34,6 +34,8 @@ def _settings_page(
     soulseek |= {k: typed[k] for k in soulseek if k in typed}
     downloads, review = options.get(con, options.Exports).model_dump(), options.get(con, options.Review).model_dump()
     review["versions"] = typed.get("versions", review["versions"])
+    yours = options.get(con, options.Existing).model_dump()
+    yours |= {k: typed[f"existing_{k}"] for k in yours if f"existing_{k}" in typed}
     if typed:
         files |= {"gate_email": typed.get("gate_email", ""), "keep_hires": typed.get("keep_hires") == "1"}
         files["covers_as_listed"] = typed.get("covers_as_listed") == "1"
@@ -56,6 +58,8 @@ def _settings_page(
         files=files,
         downloads=downloads,
         review=review,
+        yours=yours,
+        yours_found=existing.counts(con),
         metrics=options.get(con, options.Metrics),
         auth_options=options.get(con, options.Auth),
         navidrome=options.get(con, options.Navidrome),
@@ -121,6 +125,11 @@ async def settings_save(request: Request, con: DB) -> Response:
         switched = files.covers_as_listed != was.covers_as_listed
         versions = str(form.get("versions", options.get(con, options.Review).versions))
         review = options.validate(options.Review, {"versions": versions})
+        was_yours = yours = options.get(con, options.Existing)
+        if "existing_folder" in form:  # (the Your library card)
+            bad = "existing_folder"
+            sent = {"folder": str(form["existing_folder"]), "mode": str(form.get("existing_mode", was_yours.mode))}
+            yours, bad = options.validate(options.Existing, sent), ""
         downloads = options.get(con, options.Exports)
         if "export_cpu" in form:  # (the Downloads card)
             sent = {k: form[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in form}
@@ -131,10 +140,16 @@ async def settings_save(request: Request, con: DB) -> Response:
             options.put(con, files)
             options.put(con, downloads)
             options.put(con, review)
+            options.put(con, yours)
     except (ConfigError, options.OptionsError) as err:  # (the page asks the services: not on the event loop)
         return await run_in_threadpool(_settings_page, request, con, typed, str(err), bad)
     if switched:  # the files whose cover comes from another release now (jobs/covers.resync)
         request.app.state.worker.trigger("covers_release")
+    if yours != was_yours:  # (guarded here at once: library/existing.setup)
+        if (library := request.app.state.settings.library_dir) is not None:
+            existing.setup(con, library.parent)
+        request.app.state.worker.trigger("existing")
+        return back("/settings", ok="Settings saved. Your library is read next, under Jobs.")
     if files.tags != was.tags:  # (jobs/filetags)
         request.app.state.worker.trigger("filetags")
         return back("/settings", ok=f"Settings saved. {TAGS_NEXT[files.tags]}, under Jobs.")

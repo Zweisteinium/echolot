@@ -87,7 +87,8 @@ def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:
         "l.song_key AS seen_key, l.checked "
         "FROM files f JOIN songs s ON s.file = f.path LEFT JOIN song_releases r ON r.song_key = s.key "
         "LEFT JOIN lyrics l ON l.path = f.path "
-        f"WHERE ({kinds}) AND s.service != ? AND f.duration > 0 AND NOT s.close_match AND (l.path IS NULL "
+        f"WHERE ({kinds}) AND s.service != ? AND f.duration > 0 AND NOT s.close_match AND f.path NOT LIKE '../%' "
+        "AND (l.path IS NULL "
         "OR l.size != f.size OR l.mtime != f.mtime OR (l.state IN ('none', 'unreadable') AND l.checked < ?) "
         f"OR (l.state = 'failed' AND l.checked < ?)){one} ORDER BY f.mtime DESC, s.service != 'spotify', s.key",
         (catalog.LOCAL, again, datetime.date.today().isoformat(), *([path] if path else [])),

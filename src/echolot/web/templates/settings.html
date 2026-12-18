@@ -93,6 +93,29 @@
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>
 
+<section class="card" id="your-library">
+  <div class="section-head"><h2>Your library</h2></div>
+  <div class="fields">
+    <div class="field">
+      <label for="existing-folder">Folder<span class="hint">Music you already have, in a folder of the music directory. Echolot only reads it. Mount it read-only.</span></label>
+      <div class="control"><span class="muted">{{ settings.library_dir.parent if settings.library_dir else '/music' }}/</span><input id="existing-folder" type="text" name="existing_folder" value="{{ yours.folder }}" placeholder="library" class="half" autocomplete="off"{% if bad == 'existing_folder' %} aria-invalid="true" autofocus{% endif %}></div>
+    </div>
+    <div class="field">
+      <div class="label" id="existing-mode-label">Songs found<span class="hint">Songs of your lists found there are not downloaded.</span></div>
+      <div class="control tags-modes">
+        <span class="seg" role="radiogroup" aria-labelledby="existing-mode-label">
+          <label><input type="radio" name="existing_mode" value="beside" {% if yours.mode == 'beside' %}checked{% endif %}> Play from there</label>
+          <label><input type="radio" name="existing_mode" value="copy" {% if yours.mode == 'copy' %}checked{% endif %}> Copy in</label>
+        </span>
+        <p class="tags-about" data-mode="beside">Their playlists play your files. For a lossy one, Echolot still looks for a FLAC and keeps it in its own folder.</p>
+        <p class="tags-about" data-mode="copy">Echolot copies them into its own folder and keeps them like downloads, with its names, tags, covers, lyrics and FLAC upgrades. Your files stay as they are. Navidrome shows such a song twice while it reads both folders.</p>
+      </div>
+    </div>
+    {% if yours.folder %}<p class="muted small">{{ "{:,}".format(yours_found[0]) }} files read · {{ "{:,}".format(yours_found[1]) }} songs play from them</p>{% endif %}
+  </div>
+  <div class="section-actions"><button class="primary">Save</button></div>
+</section>
+
 <section class="card" id="downloads">
   <div class="section-head"><h2>Downloads</h2></div>
   <div class="fields">

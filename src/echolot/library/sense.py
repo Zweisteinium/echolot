@@ -224,10 +224,10 @@ def waiting(
     full mode, the tempo), the newest files first. A file whose length changed is another audio: heard again from
     the start."""
     stored = "SELECT path, coalesce(asked, duration) AS length, maest IS NOT NULL AS maest, tempo IS NOT NULL AS tempo, error FROM heard"
-    files, args = "SELECT path, duration FROM files", list(paths or ())
+    files, args = "SELECT path, duration FROM files WHERE path NOT LIKE '../%'", list(paths or ())  # (Echolot's own)
     if paths is not None:
-        among = f" WHERE path IN ({', '.join('?' * len(args))})"
-        stored, files = stored + among, files + among
+        among = f"path IN ({', '.join('?' * len(args))})"
+        stored, files = f"{stored} WHERE {among}", f"{files} AND {among}"
     heard = {r["path"]: r for r in side.execute(stored, args)}
     want_maest, out = opts.mode == "full", []
     for f in con.execute(files + " ORDER BY mtime DESC", args):

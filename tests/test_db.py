@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V66 = (  # schema 66
+V67 = "DROP TABLE existing; "  # schema 67
+V66 = V67 + (  # schema 66
     "DROP TABLE song_facts; DROP TABLE user_songs; DROP TABLE facts_dirty; ALTER TABLE snapshots RENAME TO s66; "
     "CREATE TABLE snapshots (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL "
     "NOT NULL, PRIMARY KEY (ts, metric, key)); INSERT INTO snapshots SELECT * FROM s66; DROP TABLE s66; "
@@ -300,7 +301,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V66} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V67} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -326,13 +327,28 @@ def test_figures_kept_ready_and_snapshots_without_rowid(tmp_path: Path) -> None:
     con = db.connect(path)
     with con:
         con.execute("INSERT INTO snapshots VALUES ('2026-12-01T10:00:00Z', 'songs', '', 3)")
-    _undo_last_step(con)
+    con.executescript(f"{V66} PRAGMA user_version = 66;")
     con.close()
     db.init(path)
     con = db.connect(path)
     assert [tuple(r) for r in con.execute("SELECT * FROM snapshots")] == [("2026-12-01T10:00:00Z", "songs", "", 3.0)]
     assert "WITHOUT ROWID" in con.execute("SELECT sql FROM sqlite_master WHERE name = 'snapshots'").fetchone()[0]
     assert con.execute("SELECT count(*) FROM song_facts").fetchone()[0] == 0
+    con.close()
+
+
+def test_your_own_library(tmp_path: Path) -> None:
+    """Schema 68: the names of your own library's files (library/existing.py)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    with con:
+        con.execute("INSERT INTO existing (path, artists, title) VALUES ('../music/a.flac', '[\"A\"]', 'B')")
+    assert con.execute("SELECT isrc FROM existing").fetchone()[0] == ""
     con.close()
 
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from echolot.library import cleaning, originals, rules
+from echolot.library import audio, cleaning, originals, rules
 from echolot.settings import options
 
 SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundCloud", "manual": "by hand"}
@@ -419,6 +419,7 @@ def _ours(kind: str) -> Callable[[str], bool]:
 def write(path: Path, tags: Tags) -> None:
     """Write the tags; the comment, the cover and other fields stay (but STALE, FACT_STALE when the song has facts,
     and what the File tags setting cleans: tags.mode)."""
+    audio.guard(path)
     m = _raw(path)
     if m is None:
         raise ValueError(f"not an audio file mutagen knows: {path.name}")
@@ -432,6 +433,7 @@ def write(path: Path, tags: Tags) -> None:
 
 def restore(path: Path, snap: dict[str, Any]) -> list[str]:
     """Put back what cleaning took from a file Echolot doesn't tag any more (originals.put_back): the keys."""
+    audio.guard(path)
     if not snap.get("kind"):  # (none saved: a file without tags, or one mutagen can't read)
         return []
     m = _raw(path)
@@ -508,6 +510,7 @@ def write_unreleased(
     has none for it): its names as given (`artists`: each one, `artist` the shown name), the album (empty: the
     title, as a single's), the download source "by hand", the comment "Unreleased · <note>", the year and the
     genre (None: the file's stay; '': none); the cover stays."""
+    audio.guard(path)
     write(path, Tags(artists or [artist], artist, title, album or title, [], SOURCES["manual"]))
     m = _raw(path)
     t, text = m.tags, " · ".join(p for p in (UNRELEASED, note.strip()) if p)

@@ -122,6 +122,8 @@ def event(con: sqlite3.Connection, paths: Paths, action: str, p: Path, **info: o
 
 def _place(src: Path, dest: Path) -> None:
     """Move src to dest without ever replacing an existing file (exclusive hard link, then unlink)."""
+    audio.guard(src)
+    audio.guard(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.link(src, dest)  # FileExistsError instead of overwriting

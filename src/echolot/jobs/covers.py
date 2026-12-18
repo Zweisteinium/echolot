@@ -26,7 +26,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from echolot import db
-from echolot.library import audio, filing, rules, tagging
+from echolot.library import audio, existing, filing, rules, tagging
 from echolot.services import soundcloud as sc_api
 from echolot.services import spotify
 
@@ -380,7 +380,8 @@ def run(run: "Run") -> str:
     con = run.connect()
     try:
         covers = Covers(con, run)
-        todo = run.todo([r[0] for r in con.execute("SELECT path FROM files ORDER BY path") if r[0] not in done], str)
+        files = [r[0] for r in con.execute(f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path")]
+        todo = run.todo([rel for rel in files if rel not in done], str)
         counts = {"replaced": 0, "right already": 0, "no cover found": 0, "failed": 0, "retagged": 0}
         with done_list.open("a", encoding="utf-8") as log_done:
             for n, rel in enumerate(todo, 1):
@@ -446,7 +447,8 @@ def switched(con: sqlite3.Connection) -> list[str]:
         own = tagging.release_of(con, song, listed) if song is not None else None
         return (song["key"], own["album_id"] if own else "") if song is not None else None
 
-    return [rel for (rel,) in con.execute("SELECT path FROM files ORDER BY path") if way(rel, True) != way(rel, False)]
+    files = con.execute(f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path")
+    return [rel for (rel,) in files if way(rel, True) != way(rel, False)]
 
 
 def fill_listed(con: sqlite3.Connection, covers: Covers) -> int:

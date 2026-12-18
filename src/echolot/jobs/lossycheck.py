@@ -22,8 +22,10 @@ def run(run: "Run") -> str:
     con = run.connect()
     try:
         checks = {r["path"]: r for r in con.execute("SELECT * FROM lossy_checks")}
-        flacs = (  # (an unreleased song's file was checked once, when it was uploaded: library/unreleased)
-            "SELECT path, size, mtime FROM files WHERE lower(path) LIKE '%.flac' AND path NOT LIKE ? ORDER BY path"
+        flacs = (  # (an unreleased song's file was checked once, when it was uploaded: library/unreleased; of your
+            # own library only the songs' copies: library/existing)
+            "SELECT path, size, mtime FROM files WHERE lower(path) LIKE '%.flac' AND path NOT LIKE ? AND (path NOT "
+            "LIKE '../%' OR path IN (SELECT file FROM songs)) ORDER BY path"
         )
         stale = [r for r in con.execute(flacs, (f"{catalog.UNRELEASED}/%",)) if _stale(r, checks.get(r["path"]))]
         todo = run.todo(stale, lambda r: r["path"])

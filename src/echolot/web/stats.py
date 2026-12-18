@@ -319,8 +319,8 @@ REJECTED = ("wrong-song", "mismatch", "damaged")
 def overview(con: Connection, uid: int | None = None) -> dict[str, Any]:
     songs_of, _ = facts.tables(con)
     mine, args = _mine(con, uid, "f.key")
-    library = con.execute("SELECT count(*), coalesce(sum(size), 0) FROM files").fetchone()
-    files_of = "1" if uid is None else f"path IN (SELECT f.file FROM {songs_of} f WHERE {mine})"
+    library = con.execute(f"SELECT count(*), coalesce(sum(size), 0) FROM files f WHERE {catalog.COUNTED}").fetchone()
+    files_of = catalog.COUNTED if uid is None else f"path IN (SELECT f.file FROM {songs_of} f WHERE {mine})"
     tiers_sql = f"SELECT {_TIER}, count(*), sum(f.quality = 'fake'), sum(size) FROM files f WHERE {files_of} GROUP BY 1"
     tiered = con.execute(tiers_sql, args).fetchall()
     files, size = sum(r[1] for r in tiered), sum(r[3] or 0 for r in tiered)

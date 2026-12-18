@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from echolot.library.audio import AUDIO, LOSSLESS, LOSSPRINT_FAKE, probe
-from echolot.library.rules import artist_keys, mix_cut, same_feat, same_length, title_key
+from echolot.library.rules import artist_keys, mix_cut, same_feat, same_length, title_key, version_words
 
 # files.quality, best first: (key, label); a fake FLAC is a tier of its own here (upgrades, review and recording
 # decide by it)
@@ -49,6 +49,9 @@ def source_tier(source: str | None) -> str | None:
 
 
 LOCAL = "local"  # the unreleased songs' service (songs.service; their lists' too)
+YOURS = "../"  # how files.path names a file of your own library (library/existing): relative to tracks/
+OWN = f"NOT path LIKE '{YOURS}%'"  # SQL: a files row of Echolot's own (path: the files column)
+COUNTED = f"({OWN} OR path IN (SELECT file FROM songs))"  # the library's figures: yours only as a song's copy
 UNRELEASED = "Unreleased"  # the folder of the unreleased songs' files (library/unreleased)
 
 
@@ -76,11 +79,14 @@ class Entry:
     kbps: int
     fake: bool  # made from a lossy file (lossy_sourced); only a lossless format can be
     source: str = ""  # a fake's source as the checks estimate it (source_tier)
+    isrc: str = ""  # a file of your own library: its ISRC tag (name)
     ext: str = field(init=False)
     stem: str = field(init=False)
     title: str = field(init=False)
     akeys: set[str] = field(init=False)
     tkey: str = field(init=False)
+    tkeys: set[str] = field(init=False)  # the title keys it is found by: its own name's, or its tag's and file name's
+    vwords: set[str] | None = field(init=False)  # a file of your own library: the version words of both its names
 
     def __post_init__(self) -> None:
         folder, _, name = self.path.rpartition("/")
@@ -91,6 +97,21 @@ class Entry:
         self.title = title_part(base, folder)
         self.akeys = artist_keys(folder)
         self.tkey = title_key(self.title)
+        self.tkeys, self.vwords = {self.tkey}, None
+
+    def name(self, artists: list[str], titles: list[str], isrc: str = "") -> None:
+        """Match it by these names, not by its path (a file of your own library, library/existing: its tags and
+        its file name). A song must have the version words of both (a remix tagged with the original's title,
+        "Despacito - Remix.flac" titled "Despacito", is no file of the original)."""
+        self.title, self.tkey, self.isrc = titles[0], title_key(titles[0]), isrc
+        self.tkeys = {k for t in titles if (k := title_key(t))}
+        self.vwords = {w for t in titles for w in version_words(t)}
+        self.akeys = {k for a in artists for k in artist_keys(a)}
+
+    @property
+    def own(self) -> bool:
+        """Echolot's file (else one of your own library, read-only: library/existing)."""
+        return not self.path.startswith(YOURS)
 
     @property
     def genuine(self) -> bool:
@@ -109,8 +130,11 @@ class Entry:
         """The tier the pages count it in: a fake FLAC's source's (medium if unknown)."""
         return (source_tier(self.source) or "lossy-mid") if self.fake else self.quality
 
-    def rank(self) -> tuple[int, int, int]:
-        return (int(self.genuine), 0 if self.fake else self.kbps, -AUDIO.index(self.ext))
+    def rank(self) -> tuple[int, int, int, int, int]:
+        """Genuine lossless first, Echolot's own before yours among those (a copy it made of yours, even
+        downsampled from hi-res), then the bitrate (yours first only when it is higher)."""
+        own, kbps = int(self.own), 0 if self.fake else self.kbps
+        return (int(self.genuine), own if self.genuine else 0, kbps, own, -AUDIO.index(self.ext))
 
 
 class Catalog:
@@ -118,31 +142,43 @@ class Catalog:
         self.entries = entries
         self.by_key: dict[tuple[str, str], list[Entry]] = {}
         self.by_stem: dict[str, Entry] = {}
-        self.folders: dict[str, dict[str, int]] = {}  # artist key -> {folder: files}
+        self.folders: dict[str, dict[str, int]] = {}  # artist key -> {folder: files} (Echolot's own)
+        self.by_isrc: dict[str, list[Entry]] = {}  # (your own library's files: their tags)
         for e in entries:
             if not unreleased(e.path):  # (named by its song, never found by names)
                 self._index(e)
+            if not e.own:
+                if e.isrc:
+                    self.by_isrc.setdefault(e.isrc, []).append(e)
+                continue
             other = self.by_stem.get(e.stem)
             if other is None or AUDIO.index(e.ext) < AUDIO.index(other.ext):
                 self.by_stem[e.stem] = e
 
     def _index(self, e: "Entry") -> None:
         for k in e.akeys:
-            self.by_key.setdefault((k, e.tkey), []).append(e)
+            for tk in e.tkeys:
+                self.by_key.setdefault((k, tk), []).append(e)
+            if not e.own:
+                continue
             folders = self.folders.setdefault(k, {})
             folder = e.path.partition("/")[0]
             folders[folder] = folders.get(folder, 0) + 1
 
     @classmethod
-    def from_db(cls, con: sqlite3.Connection) -> "Catalog":
+    def from_db(cls, con: sqlite3.Connection, theirs: bool = False) -> "Catalog":
+        """Echolot's own files; `theirs`: your own library's too (only to match songs: nothing else may act on
+        them)."""
+        from echolot.library import existing
+
         fakes = dict(con.execute("SELECT stem, source FROM lossy_sourced").fetchall())
-        rows = con.execute("SELECT path, duration, kbps FROM files ORDER BY path")
+        rows = con.execute(f"SELECT path, duration, kbps FROM files WHERE {OWN} ORDER BY path")
         checked = _estimates(con)
         entries = [
             Entry(p, d, k, (stem := p.rpartition(".")[0]) in fakes, fakes.get(stem) or checked.get(p, ""))
             for p, d, k in rows
         ]
-        return cls([e for e in entries if e.ext in AUDIO])
+        return cls([e for e in entries if e.ext in AUDIO] + (existing.entries(con) if theirs else []))
 
     def song(
         self,
@@ -151,16 +187,21 @@ class Catalog:
         length: float = 0,
         artists: list[str] | None = None,
         link: list[str] | None = None,
+        isrc: str = "",
     ) -> list[Entry]:
         """Library files for a wanted song: a review link wins, then the song's artist, then its other artists
-        (a collaboration listed with the artists swapped). A link's length tells a close match from the song:
-        "Megator (Original Mix)" 6:59 and "Megator" 5:30 share a title key."""
+        (a collaboration listed with the artists swapped), then its ISRC in your own library's tags. A link's
+        length tells a close match from the song: "Megator (Original Mix)" 6:59 and "Megator" 5:30 share a
+        title key."""
         if link and (hits := self.find(link[0], link[1], link[2] if len(link) > 2 else 0)):
             return hits
         for a in dict.fromkeys([artist, *(artists or [])]):
             if hits := self.find(a, title, length):
                 return hits
-        return []
+        same = self.by_isrc.get(re.sub(r"[^0-9A-Z]", "", (isrc or "").upper()), []) if self.by_isrc else []
+        versions = version_words(title)
+        same = [e for e in same if same_length(e.duration, length) and e.vwords == versions]
+        return sorted(same, key=Entry.rank, reverse=True)
 
     def find(self, artist: str, title: str, length: float = 0) -> list[Entry]:
         """Library files that are the same song, best quality first (any length for a DJ-mix cut)."""
@@ -169,11 +210,12 @@ class Catalog:
             return []
         if mix_cut(title):
             length = 0
+        versions = version_words(title)
         hits = {
             e.path: e
             for k in artist_keys(artist)
             for e in self.by_key.get((k, tk), [])
-            if same_length(e.duration, length) and same_feat(e.title, title)
+            if same_length(e.duration, length) and same_feat(e.title, title) and e.vwords in (None, versions)
         }
         return sorted(hits.values(), key=Entry.rank, reverse=True)
 
@@ -210,7 +252,7 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
     playlist places, and be searched again. `accept`: a real deletion of that many (echolot library rescan)."""
     if not root.is_dir():
         raise FileNotFoundError(f"library not found: {root}")
-    rows = {r[0]: (r[1], r[2]) for r in con.execute("SELECT path, size, mtime FROM files")}
+    rows = {r[0]: (r[1], r[2]) for r in con.execute("SELECT path, size, mtime FROM files WHERE path NOT LIKE '../%'")}
     known = known or {}
     seen: set[str] = set()
     changed: list[tuple[str, int, int, float, int]] = []
@@ -266,16 +308,17 @@ def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
 def match_songs(con: sqlite3.Connection) -> str:
     """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
     what changed is written (the upkeep matches every few minutes, mostly to the same)."""
-    cat = Catalog.from_db(con)
-    songs = con.execute("SELECT key, service, artist, title, length, stem, artists, link, file FROM songs").fetchall()
+    cat = Catalog.from_db(con, theirs=True)
+    sql = "SELECT key, service, artist, title, length, stem, artists, link, file, isrc FROM songs"
+    songs = con.execute(sql).fetchall()
     found: list[tuple[str | None, str]] = []
     changed: list[tuple[str | None, str]] = []
-    for key, service, artist, title, length, stem, artists, link, had in songs:
+    for key, service, artist, title, length, stem, artists, link, had, isrc in songs:
         if service == LOCAL:
             best = cat.by_stem.get(stem or "")
             best = best if best and unreleased(best.path) else None
         else:
-            hits = cat.song(artist, title, length, json.loads(artists or "[]"), json.loads(link or "null"))
+            hits = cat.song(artist, title, length, json.loads(artists or "[]"), json.loads(link or "null"), isrc)
             best = hits[0] if hits else cat.by_stem.get(stem or "")  # SoundCloud: its own download
             best = None if best and unreleased(best.path) else best
         found.append((path := best.path if best else None, key))

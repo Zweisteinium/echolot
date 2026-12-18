@@ -13,6 +13,7 @@ too; no other file or playlist is ever touched.
 import contextlib
 import json
 import logging
+import posixpath
 import re
 import sqlite3
 import urllib.request
@@ -47,13 +48,13 @@ def _write(path: Path, text: str) -> bool:
 
 def _m3u(folder: Path, name: str, title: str, files: list[str]) -> bool:
     """Write <name>.m3u in a user's folder (paths relative to it, ../../tracks/..., as the music server
-    expects)."""
+    expects; a file of your own library ../../<its folder>/...)."""
     lines = ["#EXTM3U", f"#PLAYLIST:{title}"]  # the name a newly imported playlist gets
     seen: set[str] = set()
     for f in files:
         if f not in seen:
             seen.add(f)
-            lines.append(f"../../tracks/{f}")
+            lines.append(posixpath.normpath(f"../../tracks/{f}"))
     return _write(folder / f"{name}.m3u", "\n".join(lines) + "\n")
 
 

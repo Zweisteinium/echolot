@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
-from echolot.library.catalog import TIERS
+from echolot.library.catalog import COUNTED, TIERS
 
 SNAPSHOT_SECONDS = 3600
 KEEP_HOURLY_DAYS = 30
@@ -58,7 +58,8 @@ def _tries(n: int) -> str:
 def collect(con: sqlite3.Connection) -> list[tuple[str, str, float]]:
     """(metric, key, value) for the current state."""
     rows: list[tuple[str, str, float]] = []
-    files = con.execute("SELECT path, size, coalesce(tier, quality), quality FROM files").fetchall()
+    counted = f"SELECT path, size, coalesce(tier, quality), quality FROM files WHERE {COUNTED}"
+    files = con.execute(counted).fetchall()
     rows += [("library_files", "", len(files)), ("library_bytes", "", sum(f[1] for f in files))]
     tiers = Counter(f[2] or "unknown" for f in files)
     rows += [("library_files_by_quality", q, tiers.get(q, 0)) for q, _ in TIERS]

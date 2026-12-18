@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from echolot.library import artists as followed
-from echolot.library import catalog, discover, rules, tagging
+from echolot.library import catalog, discover, existing, rules, tagging
 from echolot.library.discover import Hit
 from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
@@ -243,7 +243,8 @@ def find_artists(con: sqlite3.Connection, user_id: int, query: str) -> list[dict
 
 def library_artists(con: sqlite3.Connection) -> set[str]:
     """The artist keys of the library's folders (catalog.Entry.akeys)."""
-    folders = con.execute("SELECT DISTINCT substr(path, 1, instr(path, '/') - 1) FROM files WHERE path LIKE '%/%'")
+    sql = f"SELECT DISTINCT substr(path, 1, instr(path, '/') - 1) FROM files WHERE path LIKE '%/%' AND {existing.OWN}"
+    folders = con.execute(sql)
     return {k for (folder,) in folders for k in rules.artist_keys(folder)}
 
 

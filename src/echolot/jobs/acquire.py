@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot.library import artists as followed
-from echolot.library import audio, catalog, filing, identity, origin, recordings, review, rules, tagging
+from echolot.library import audio, catalog, existing, filing, identity, origin, recordings, review, rules, tagging
 from echolot.library.filing import Want
 from echolot.services import slskd, soulseek, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
@@ -454,6 +454,10 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     lists' songs before those only followed artists have (ARTIST_BATCH of them a run), and a miss starts the
     fallback at once."""
     room = [ARTIST_BATCH]  # (new) songs only followed artists have, still taken this run
+    yours = _your_library(run) if purpose == "search" else None
+    if yours and (found := [r for r in songs if _in_yours(run, _want(r), yours)]):
+        run.note(f"{len(found)} songs found in your own library")
+        songs = [r for r in songs if r not in found]
     songs = _admit(run.todo(songs), room) if new else run.todo(songs)
     if not songs:
         return "nothing to search"
@@ -490,7 +494,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
         want = _want(row)
         track(run, want.key, "searching")
         try:
-            outcome = _in_library(run, want, index) if purpose == "search" else None
+            outcome = _in_yours(run, want, yours) or (_in_library(run, want, index) if purpose == "search" else None)
             outcome = outcome or fetcher.song(want, row["tries"])
         except soulseek.Lost:
             outcome = Outcome("interrupted", "the daemon restarted")
@@ -566,6 +570,30 @@ def _admit(rows: list[sqlite3.Row], room: list[int]) -> list[sqlite3.Row]:
             room[0] -= 1
         out.append(r)
     return out
+
+
+def _your_library(run: "Run") -> catalog.Catalog | None:
+    """The files of your own library as songs match them (library/existing); None without one."""
+    con = run.connect()
+    try:
+        found = existing.entries(con)
+    finally:
+        con.close()
+    return catalog.Catalog(found) if found else None
+
+
+def _in_yours(run: "Run", want: Want, yours: catalog.Catalog | None) -> Outcome | None:
+    """The song is a file of your own library: that is its copy (as catalog.match_songs finds it), not searched."""
+    hits = yours.song(want.artist, want.title, want.length, want.artists, isrc=want.isrc) if yours else []
+    if not hits:
+        return None
+    con = run.connect()
+    try:
+        with con:
+            con.execute("UPDATE songs SET file = ? WHERE key = ? AND file IS NULL", (hits[0].path, want.key))
+    finally:
+        con.close()
+    return Outcome("linked", hits[0].path)
 
 
 def _in_library(run: "Run", want: Want, index: recordings.Index) -> Outcome | None:

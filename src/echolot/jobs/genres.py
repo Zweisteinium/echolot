@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from echolot import db
 from echolot.config import Settings
-from echolot.library import genres, originals, sense
+from echolot.library import existing, genres, originals, sense
 from echolot.services import sense as container
 from echolot.services import spotify
 from echolot.settings import options
@@ -324,7 +324,8 @@ class NewFiles:
         mdl = sense.model(data) if opts.mode == "full" else None
         if library is None or (opts.mode == "full" and mdl is None):
             return 0
-        new = [r[0] for r in con.execute("SELECT path FROM files WHERE rowid > ? AND rowid <= ?", (self.mark, top))]
+        sql = f"SELECT path FROM files WHERE rowid > ? AND rowid <= ? AND {existing.OWN}"
+        new = [r[0] for r in con.execute(sql, (self.mark, top))]
         side, heard = sense.connect(data), []
         try:
             sense.carry(con, side)

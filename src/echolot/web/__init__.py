@@ -17,7 +17,7 @@ from echolot import COMMIT, __version__, db, locks
 from echolot.config import Settings
 from echolot.jobs.bus import WorkerClient
 from echolot.jobs.supervisor import Supervisor
-from echolot.library import facts, filing
+from echolot.library import existing, facts, filing
 from echolot.services import soulseek
 from echolot.settings import auth, vault
 from echolot.settings.sources import adopt
@@ -89,6 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("folders not created: %s", e)
     try:
         facts.check(con)
+        if settings.library_dir is not None:
+            existing.setup(con, settings.library_dir.parent)  # (your own library: never written)
         with con:
             secrets.claim(con)
         if not secrets.owns(con):

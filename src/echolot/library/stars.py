@@ -28,19 +28,22 @@ UNTIMED = (
 ORDER = "liked"  # the hearts' order (meta stars_order:<user id>): when the songs were liked
 
 
-def _index(svc: "navidrome.Service", tracks: str) -> dict[str, str]:
+def _index(svc: "navidrome.Service", tracks: str, yours: str = "") -> dict[str, str]:
     """Navidrome's song ids by file (relative to the library folder, named `tracks`, wherever that is in
-    Navidrome's library)."""
+    Navidrome's library; a file of your own library in its folder `yours` as ../<yours>/...)."""
     out: dict[str, str] = {}
     for s in svc.songs():
         path = "/" + (s.get("path") or "")
-        at = path.find(f"/{tracks}/")
-        if at >= 0 and not s.get("missing"):
+        if s.get("missing"):
+            continue
+        if (at := path.find(f"/{tracks}/")) >= 0:
             out.setdefault(path[at + len(tracks) + 2 :], s["id"])
+        elif yours and (at := path.find(f"/{yours}/")) >= 0:
+            out.setdefault(f"../{yours}/{path[at + len(yours) + 2 :]}", s["id"])
     return out
 
 
-def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str) -> str:
+def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: str = "") -> str:
     """Give and take back the hearts of what changed in the likes lists since; what it did."""
     followed: dict[int, set[str]] = defaultdict(set)
     for uid, key in con.execute(FOLLOWED):
@@ -68,7 +71,7 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str) -> str:
         on: list[str] = []  # in the order the songs were liked
         rows = []
         if new or off or redo:
-            index = _index(svc, tracks) if index is None else index
+            index = _index(svc, tracks, yours) if index is None else index
             starred = svc.starred(name)
             for k, f in mine.items():
                 nid = index.get(f)

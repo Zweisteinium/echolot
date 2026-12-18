@@ -8,10 +8,11 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 67
+VERSION = 68
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
-    path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
+    path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
+                                    -- file of your own library beside it, read-only (library/existing.py)
     size INTEGER NOT NULL,
     mtime INTEGER NOT NULL,
     duration REAL NOT NULL,         -- seconds, 0 = unknown
@@ -414,6 +415,12 @@ CREATE TABLE user_songs (           -- the songs on the lists each user follows 
 ) WITHOUT ROWID;
 CREATE TABLE facts_dirty (          -- songs to work out again into song_facts and user_songs (facts.TRIGGERS)
     key TEXT PRIMARY KEY
+) WITHOUT ROWID;
+CREATE TABLE existing (             -- the names of each file of your own library (library/existing.py)
+    path TEXT PRIMARY KEY,          -- files.path: ../<folder>/...
+    artists TEXT NOT NULL,          -- JSON list: its artist tags, else the artist its path names
+    title TEXT NOT NULL,            -- its title tag, else the title its file name names
+    isrc TEXT NOT NULL DEFAULT ''   -- upper case, no dashes
 ) WITHOUT ROWID;
 CREATE TABLE worker_requests (      -- the web server's asks to the worker (jobs/bus.py)
     id INTEGER PRIMARY KEY,
@@ -912,6 +919,10 @@ MIGRATIONS = {
         "DROP TABLE snapshots",
         "ALTER TABLE snapshots_new RENAME TO snapshots",
         "CREATE INDEX snapshots_metric ON snapshots(metric, ts)",
+    ],
+    68: [  # your own library beside Echolot's (library/existing.py)
+        "CREATE TABLE IF NOT EXISTS existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
+        "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID"
     ],
 }
 

@@ -38,6 +38,20 @@ CODECS = {  # extension -> codecs a file with it may hold
 }  # fmt: skip
 
 
+READ_ONLY: set[Path] = set()  # folders Echolot only reads: your own library (library/existing.setup)
+
+
+class ReadOnly(PermissionError):
+    """A change to a file in a folder Echolot only reads (READ_ONLY)."""
+
+
+def guard(path: Path) -> None:
+    """Refuse to change, move or delete a file in a folder Echolot only reads (the last line: the jobs pass
+    such files by, and the folder should be mounted read-only too)."""
+    if READ_ONLY and any(path.resolve().is_relative_to(r) for r in READ_ONLY):
+        raise ReadOnly(f"{path} is in your own library, which Echolot only reads")
+
+
 class Rejected(Exception):
     """No usable audio (the message says why)."""
 
@@ -511,6 +525,7 @@ def write_tags(path: Path, **values: str) -> None:
     """Set tags (artist=..., title=..., album=...); <tag>_if_empty=... only where the tag is empty."""
     from mutagen import File
 
+    guard(path)
     try:
         m = File(path, easy=True)
         if m is None:
@@ -561,6 +576,7 @@ def write_lyrics(path: Path, text: str) -> bool:
     Opus), USLT (MP3), ©lyr (M4A); True if they read back as written. In place only where the tags fit the
     file's padding (no audio moves); else into a copy that replaces the file whole, so a crash or a full disk
     mid-write never leaves half a file. A full or read-only disk raises OSError: no file's fault."""
+    guard(path)
     from mutagen import File
 
     try:
@@ -687,6 +703,7 @@ def picture(path: Path) -> bytes | None:
 
 def embed_cover(path: Path, jpg: bytes, replace: bool = False) -> bool:
     """Embed a JPEG as front cover unless the file has a picture (replace: in place of its pictures)."""
+    guard(path)
     from mutagen import File
     from mutagen.aiff import AIFF
     from mutagen.flac import FLAC, Picture

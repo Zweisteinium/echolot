@@ -43,18 +43,25 @@ def _user(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _library(args: argparse.Namespace, settings: Settings) -> int:
-    """`library rescan`: the scan the library job makes, at once; --accept-missing takes one that sees far
-    fewer files than the last (refused otherwise: a library half mounted)."""
+    """`library rescan`: the scans the library jobs make (Echolot's folder, your own library's), at once;
+    --accept-missing takes one that sees far fewer files than the last (refused otherwise: a library half
+    mounted)."""
     from echolot import db
-    from echolot.library import catalog
+    from echolot.library import catalog, existing
+    from echolot.settings import options
 
     if settings.library_dir is None:
         print("No library configured (ECHOLOT_LIBRARY_DIR).")
         return 1
     con = db.connect(settings.db_path)
     try:
+        if folder := options.get(con, options.Existing).folder:
+            existing.setup(con, settings.library_dir.parent)
+            print(
+                f"your library: {existing.scan(con, settings.library_dir.parent, folder, accept=args.accept_missing)}"
+            )
         print(catalog.refresh(con, settings.library_dir, accept=args.accept_missing))
-    except RuntimeError as e:
+    except (RuntimeError, FileNotFoundError) as e:
         print(e)
         return 1
     finally:

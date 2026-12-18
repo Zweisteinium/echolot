@@ -876,7 +876,8 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .secret[data-changing] > :is(.secret-dots, .secret-change) { display: none; }
 .tags-about { display: none; flex-basis: 100%; max-width: 38rem; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .tags-modes:has([value="keep"]:checked) [data-mode="keep"], .tags-modes:has([value="clean"]:checked) [data-mode="clean"],
-.tags-modes:has([value="reset"]:checked) [data-mode="reset"] { display: block; }
+.tags-modes:has([value="reset"]:checked) [data-mode="reset"], .tags-modes:has([value="beside"]:checked) [data-mode="beside"],
+.tags-modes:has([value="copy"]:checked) [data-mode="copy"] { display: block; }
 .mode-about { display: none; flex-basis: 100%; max-width: 38rem; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .genre-modes:has([value="off"]:checked) [data-mode="off"], .genre-modes:has([value="standard"]:checked) [data-mode="standard"],
 .genre-modes:has([value="full"]:checked) [data-mode="full"] { display: block; }

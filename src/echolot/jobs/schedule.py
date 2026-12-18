@@ -121,6 +121,11 @@ JOBS = [
             "Rescans the library, applies Review decisions, writes the playlists.",
             "Reads new and changed files, applies decisions once their undo time is over, matches songs to files and "
             "writes one playlist per list. Hearts liked songs in Navidrome. Deletes replaced files after 30 days."),
+    JobInfo("existing", "Your library", "existing", 60,
+            "Reads your own library and finds your songs in it.",
+            "Reads the new and changed files in the folder set in Server settings, by their tags. Echolot never "
+            "changes a file there. A song found there is not downloaded. Beside Echolot, its playlist plays your "
+            "file. Copy, Echolot files a copy of its own and keeps it like a download. Off until a folder is set."),
     JobInfo("lossy", "Lossy check", "audio", None,
             "Checks your FLACs for a lossy source. Start it with Check FLACs.",
             "Runs the two checks every download gets: the spectrum and lossprint. A few seconds per file, at low "
@@ -208,6 +213,7 @@ PACE = {
     "availability": Pace(360, QUOTA, 10080, "Songs that stopped playing show up to {gap} late."),
     "covers_all": Pace(10080, COVERS),
     "lyrics": Pace(slow=10080, late="Songs without lyrics wait up to {gap} for them."),
+    "existing": Pace(slow=1440, late="New files in your library wait up to {gap} to be found."),
 }
 STEPS = {  # each job's short name inside its task
     "sync": "Spotify",
@@ -227,6 +233,7 @@ STEPS = {  # each job's short name inside its task
     "filetags": "",
     "availability": "",
     "lossy": "Lossy check",
+    "existing": "",
     "genres": "",
     "lyrics": "",
 }
@@ -287,6 +294,15 @@ TASKS = [
         (("Run now", ("library",), "Rescan the library now"),),
         group="upkeep",
         about="Keeps Echolot in step with the music folder, applies Review decisions and writes a playlist for every list.",
+    ),
+    Task(
+        "existing",
+        "Your library",
+        "Reads your own library and finds your songs in it.",
+        ("existing",),
+        (("Run now", ("existing",), "Read your library now"),),
+        group="upkeep",
+        about="Reads the folder set in Server settings by the files' tags, and never changes a file there. A song of your lists found there is not downloaded. It plays from your file, or Echolot copies it into its own folder, as set.",
     ),
     Task(
         "availability",

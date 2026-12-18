@@ -26,7 +26,7 @@ from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
 from echolot.library import artists as followed
-from echolot.library import audio, catalog, filing, recordings, rules, spotify_links, tagging, takes
+from echolot.library import audio, catalog, existing, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
 from echolot.services import musicbrainz, spotify, ytdlp
@@ -1543,7 +1543,7 @@ def _file_pages(con: sqlite3.Connection, tracks: Path) -> dict[str, list[str]]:
     again only from a file that changed since (a restart reads nothing again); a file changed after the last
     library scan is read, not kept (the scan notes the change first)."""
     out, keep = {}, []
-    for path, mtime, pages in con.execute("SELECT path, mtime, pages FROM files").fetchall():
+    for path, mtime, pages in con.execute(f"SELECT path, mtime, pages FROM files WHERE {existing.OWN}").fetchall():
         try:
             now = int((tracks / path).stat().st_mtime)
         except OSError:

@@ -69,6 +69,26 @@ class Files(Section):
         return v
 
 
+OWN_FOLDERS = ("tracks", "playlists", "inbox")  # Echolot's folders in the music directory (filing.Paths)
+
+
+class Existing(Section):
+    SECTION = "existing"
+    folder: str = Field("", description="your own library: a folder in the music directory, read-only (empty: none)")
+    mode: Literal["beside", "copy"] = Field(
+        "beside", description="beside (its songs play from your files) or copy (Echolot files its own copies)"
+    )
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        v = v.strip().removeprefix("/music/").strip("/")
+        parts = v.split("/") if v else []
+        if any(p in ("", ".", "..") or p.startswith(".") for p in parts) or (parts and parts[0] in OWN_FOLDERS):
+            raise ValueError("a folder in the music directory beside Echolot's own, like library")
+        return v
+
+
 class Genres(Section):
     SECTION = "genres"
     mode: Literal["off", "standard", "full"] = Field(
@@ -142,6 +162,7 @@ SECTIONS: list[type[Section]] = [
     Auth,
     Navidrome,
     Files,
+    Existing,
     Genres,
     Jobs,
     Spotify,

@@ -29,6 +29,7 @@ from echolot.jobs import (
     bus,
     covers,
     discogs,
+    existing,
     filetags,
     genres,
     lists,
@@ -180,7 +181,8 @@ def upkeep(run: Run) -> str:
             except navidrome.NavidromeError as e:
                 log.info("Navidrome's playlists: %s", e)
             try:
-                if hearts := stars.sync(con, svc, run.paths.tracks.name):
+                yours = options.get(con, options.Existing).folder
+                if hearts := stars.sync(con, svc, run.paths.tracks.name, yours):
                     parts.append(hearts)
             except navidrome.NavidromeError as e:
                 log.info("Navidrome's hearts: %s", e)
@@ -252,6 +254,7 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "availability": availability.check,
     "library": upkeep,
     "lossy": lossycheck.run,
+    "existing": existing.run,
     "genres": genres.run,
     "lyrics": lyrics.run,
     "bandcamp": bandcamp.run,

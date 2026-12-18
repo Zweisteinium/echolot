@@ -19,7 +19,7 @@ import time
 
 from echolot import db, locks
 from echolot.config import Settings
-from echolot.library import facts
+from echolot.library import existing, facts
 
 log = logging.getLogger(__name__)
 ANOTHER = 3  # run()'s exit code when another worker runs on the same data folder
@@ -44,6 +44,8 @@ def run(settings: Settings) -> int:
     db.init(settings.db_path)
     with contextlib.closing(db.connect(settings.db_path)) as con:
         facts.check(con)
+        if settings.library_dir is not None:
+            existing.setup(con, settings.library_dir.parent)  # (your own library: never written)
     worker = Worker(settings, Vault.from_env(settings.data_dir))
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
