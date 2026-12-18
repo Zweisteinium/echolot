@@ -1880,8 +1880,8 @@ html.has-player { --playbar: 5rem; }
 html.has-player main { padding-bottom: calc(3rem + var(--playbar)); }
 html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 2rem); right: 2rem; bottom: 0.75rem; max-width: calc(var(--page) - 4rem);
   height: 4.25rem; margin: 0 auto; padding: 0 0.75rem 0 0.6rem; display: grid; align-items: center; gap: 1.25rem;
-  grid-template-columns: minmax(0, 1fr) minmax(min-content, 2fr) minmax(max-content, 1fr);  /* (the middle twice the sides, the right never cut) */
-  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
+  grid-template-columns: minmax(0, 1fr) minmax(min-content, 1.5fr) minmax(max-content, 1fr);  /* (the middle wider than the sides, the right never cut) */
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); container: playbar / inline-size; }
 .player-toggle { width: var(--h); height: var(--h); padding: 0; border-radius: 50%; display: grid; place-items: center;
   background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .player-toggle:is(:hover, :focus-visible) { background: var(--accent); border-color: var(--accent); filter: brightness(1.08); }  /* (not a button's grey) */
@@ -1921,12 +1921,16 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .playbar-more { justify-content: flex-end; gap: 0.4rem; }
 .playbar-volume { gap: 0.2rem; }
 .playbar-volume .seek-range { flex: none; width: 6.5rem; }
-/* the glimpse: the stage's land, small and live (player.js glance), dark like the stage in either theme */
-.playbar-glimpse { position: relative; flex: none; width: 3.5rem; height: 2.5rem; margin: 0 0.15rem; padding: 0; overflow: hidden; color: #fff;
+/* the glimpse: the stage's land, small and live (player.js glance), dark like the stage in either theme. It ends the
+   song's side, next to the keys */
+.playbar-glimpse { position: relative; flex: none; width: 3.5rem; height: 2.5rem; margin-left: auto; padding: 0; overflow: hidden; color: #fff;
   background: #04070d; border: 1px solid rgb(106 169 242 / 0.22); border-radius: var(--radius-sm); }
 .playbar-glimpse:is(:hover, :focus-visible) { background: #04070d; border-color: rgb(106 169 242 / 0.6); }
 .playbar-glimpse:disabled { display: none; }
 .playbar-glimpse canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* a narrower line leaves the stage to the cover, so that the names keep 8rem. A side, a 3.5th of the room beside the
+   two gaps, then holds the cover, the names, the glimpse and their gaps (16rem): 3.5 × 16rem + 2 × 1.25rem */
+@container playbar (max-width: 58.5rem) { .playbar-glimpse { display: none; } }
 .playbar-done { display: none; }
 .seek-range { flex: 1; min-width: 0; height: 4px; margin: 0; border-radius: 2px; cursor: pointer; -webkit-appearance: none; appearance: none;
   background: linear-gradient(var(--accent), var(--accent)) 0 / var(--v, 0%) 100% no-repeat, var(--track); }

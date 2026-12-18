@@ -430,7 +430,7 @@
   const all = (selector) => document.querySelectorAll(selector);
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
-  const wide = matchMedia("(min-width: 721px)");  // (where the line shows its glimpse)
+  const wide = matchMedia("(min-width: 721px)");  // (not a phone: the line can show its glimpse)
   const others = new Set();  // the page's other players (Review's): one sound at a time
   const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes", bloom: "Flower", orbit: "Orbits", speaker: "Speaker" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";

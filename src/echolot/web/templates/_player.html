@@ -36,6 +36,7 @@
   <div class="playbar-now">
     <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
     <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
+    <button type="button" class="playbar-glimpse" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><canvas aria-hidden="true"></canvas><span class="playbar-open">{{ icon('fullscreen', 18) }}</span></button>
   </div>
   <div class="playbar-middle">
     <div class="playbar-keys">{{ keys(18, 20) }}</div>
@@ -43,7 +44,6 @@
   </div>
   <div class="playbar-more">
     {{ volume() }}
-    <button type="button" class="playbar-glimpse" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><canvas aria-hidden="true"></canvas><span class="playbar-open">{{ icon('fullscreen', 18) }}</span></button>
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
