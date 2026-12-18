@@ -1,14 +1,24 @@
 """Covers from your lists: a library file carries its song's cover, not the one its uploader embedded (a
-compilation, a remaster): on Spotify the list's release's when that is its artist's own single or album and
-covers are as listed (options.Files, the default), else its own release's (own_release: its original single,
-else its album, by its ISRC, else by its names; else the list's release), stored with the album, date and
-track its file is tagged with and what the list's release is beside it (song_releases, tagging.release_of);
-the SoundCloud artwork; a YouTube video's picture as a square. New files get it when filed (acquire.pictures)
-and are noted done; `run` gives it to the files not done yet, keeping the old picture in
-<data>/cover-backups/<file>.jpg and noting the files done in done.txt, so a stopped run goes on where it was;
-`run_all` to every file again; `resync` to the files a switch of the setting changes. A file changed in the
-last 10 minutes waits. Pictures come as uploaded where the site keeps that (largest), and a file's picture
-that is the same one, larger, stays (keeps).
+compilation, a remaster). One rule (Covers.of), the first of these that applies:
+1. A SoundCloud song: its artwork.
+2. Its own release on Spotify (own_release: by its ISRC, else by its names): its artist's single, else album,
+   out with the recording, the earliest. Covers as listed (options.Files, the default): the list's release
+   when that is its artist's own single or album.
+3. A Spotify song whose list's release is its artist's own (one the searches did not find as such): that one.
+4. Its own release on Deezer, by its ISRC (Deezer's pick, judged as on Spotify, not years after the list's): a
+   single or EP; an album only where Spotify knows no release of the ISRC (Deezer calls a best-of an album).
+5. A Discover song: the picture Search showed.
+6. The list's release on Spotify (a compilation, another artist's), or another service's song's first release
+   of its ISRC there.
+7. A YouTube song: its video's picture as a square.
+8. None: the file keeps its own.
+The own release is stored with the album, date and track its file is tagged with and what the list's release
+is beside it (song_releases, tagging.release_of). New files get it when filed (acquire.pictures) and are noted
+done; `run` gives it to the files not done yet, keeping the old picture in <data>/cover-backups/<file>.jpg and
+noting the files done in done.txt, so a stopped run goes on where it was; `run_all` to every file again;
+`resync` to the files a switch of the setting changes. A file changed in the last 10 minutes waits. Pictures
+come as uploaded where the site keeps that (largest), and a file's picture that is the same one, larger, stays
+(keeps).
 """
 
 import datetime
@@ -26,9 +36,9 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from echolot import db
-from echolot.library import audio, existing, filing, rules, tagging
+from echolot.library import audio, discover, existing, filing, rules, tagging
+from echolot.services import deezer, spotify
 from echolot.services import soundcloud as sc_api
-from echolot.services import spotify
 
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
@@ -51,6 +61,9 @@ VIDEO = re.compile(r"[\w-]{11}")
 ORIGINALS = (("ab67616d0000b273", "ab67616d000082c1"), ("-t500x500.", "-original."))
 MAX_PICTURE = 6 << 20  # bytes: an original larger than this (a print scan) is left for the usual size
 SAME_PICTURE = 4  # mean difference (0-255) of two pictures' 16x16 grey pixels up to which they are one picture
+SEARCHED = ("spotify", "youtube", "deezer", "discover")  # the songs whose releases are looked up
+NO_RELEASE = {"id": "", "name": "", "image": ""}  # (listed_kind without an own release: own or other)
+DEEZER_KINDS = {"single": "single", "ep": "single", "album": "album"}  # Deezer's record types as Spotify's
 
 
 def journal(data: Path) -> Path:
@@ -142,31 +155,57 @@ class Covers:
         except spotify.SpotifyError:
             self.sp = None
 
-    def of(self, song: sqlite3.Row) -> bytes | None:
-        """The song's cover: on Spotify its own release's (release), else (or covers as listed, when the list's
-        release is its artist's own) the list's release's; its SoundCloud artwork; a YouTube or Discover song's
-        own release's too (a Deezer song's), else the first release of its ISRC, else a Discover song's picture Discover showed
-        (large), a YouTube song's video picture (thumbnail); None if it has none."""
-        service, _, sid = song["key"].partition(":")
-        if service in ("spotify", "youtube", "deezer", "discover") and self.sp:
+    def of(self, song: sqlite3.Row | dict) -> bytes | None:
+        """The song's cover by the module's rule: its SoundCloud artwork; its own release's on Spotify (release),
+        or the list's release's (covers as listed, or its artist's own); its own release's on Deezer (on_deezer); a
+        Discover song's picture Search showed (large); the list's release's, another service's song's first
+        release of its ISRC on Spotify; a YouTube song's video picture (thumbnail); None if it has none. Without
+        Spotify (resting) the own release found before, else Deezer's."""
+        key = song["key"]
+        service, _, sid = key.partition(":")
+        if service == "soundcloud":
+            return self._fetch(key, sc_api.artwork(self.token, sid)) if self.token else None
+        if service not in SEARCHED:
+            return None
+        hits: list[dict] = []
+        listed: dict = {}
+        if self.sp:
             own, hits = self.release(song)
             if own and not (self.as_listed and own["listed"] == "own"):
                 return self._fetch(own["album_id"], own["image"])
-            if service != "spotify" and hits:
-                service, sid = "spotify", hits[0]["id"]
-        if service == "spotify" and self.sp:
-            album = self.track(sid).get("album") or {}
-            images = album.get("images") or []
-            return self._fetch(album.get("id") or sid, images[0]["url"] if images else None)
-        if service == "soundcloud" and self.token:
-            return self._fetch(song["key"], sc_api.artwork(self.token, sid))
-        if service == "discover":
-            return self._fetch(song["key"], self._discovered(sid))
+            listed = (self.track(sid).get("album") or {}) if service == "spotify" else {}
+            if listed and (own or listed_kind(listed, song, NO_RELEASE) == "own"):
+                return self._album(listed, sid)
+        else:  # without Spotify (resting, not set up): the own release found before
+            kept = self.con.execute("SELECT album_id, image FROM song_releases WHERE song_key = ?", (key,)).fetchone()
+            if kept:
+                return self._fetch(kept[0], kept[1])
+        if found := self.on_deezer(song, listed, albums=not hits):
+            return self._fetch(found["album_id"], found["image"])
+        if service == "discover" and (url := self._discovered(sid)):
+            return self._fetch(key, url)
+        if album := listed or (self.track(hits[0]["id"]).get("album") or {} if hits else {}):
+            return self._album(album, sid)
         if service == "youtube" and VIDEO.fullmatch(sid):
-            if song["key"] not in self.cache:
-                self.cache[song["key"]] = thumbnail(sid)
-            return self.cache[song["key"]]
+            if key not in self.cache:
+                self.cache[key] = thumbnail(sid)
+            return self.cache[key]
         return None
+
+    def on_deezer(self, song: sqlite3.Row | dict, listed: dict, albums: bool) -> dict | None:
+        """The song's own release on Deezer, by its ISRC: the one release Deezer gives it, when pick takes it (its
+        artist's single or EP, or album: `albums`, where Spotify knows no release of the ISRC to judge it by) and
+        it is not OWN_YEARS after the list's; stored as its own release (what the list's release `listed` on
+        Spotify is beside it: other, as it is not its artist's own). None without one, or when it is the list's
+        release by its name (Spotify's picture of it then)."""
+        field = dict(song)
+        found = deezer.by_isrc(field["isrc"]) if field.get("isrc") else None
+        track, named = pick([as_track(found)], field) if found else (None, False)
+        if track is None or (named and listed) or (found["album"].get("record_type") == "album" and not albums):
+            return None
+        if _year(track["album"]) - _year({"release_date": field.get("released")}) > OWN_YEARS:
+            return None  # a re-release, years after the list's
+        return store(self.con, field["key"], track, "deezer", "other" if listed else None)
 
     def release(self, song: sqlite3.Row) -> tuple[dict | None, list[dict]]:
         """(the song's own release (own_release: by its ISRC, else by its names) as stored in song_releases,
@@ -224,6 +263,11 @@ class Covers:
             self.cache[key] = largest(url) if url else None
         return self.cache[key]
 
+    def _album(self, album: dict, sid: str) -> bytes | None:
+        """A Spotify release's cover."""
+        images = album.get("images") or []
+        return self._fetch(album.get("id") or sid, images[0]["url"] if images else None)
+
 
 def own_release(tracks: list[dict], song: sqlite3.Row | dict, names: bool = False) -> dict | None:
     """The track of the song's own release (pick); None: the list's release."""
@@ -239,7 +283,7 @@ def pick(tracks: list[dict], song: sqlite3.Row | dict, names: bool = False) -> t
     release: the list's release. And whether the list's release is the song's own (then nothing else is looked
     for). By its names, a release crediting an artist the song does not have is another version."""
     field = dict(song)  # (a row or a dict, some without artists or album)
-    artists = {rules.fold(a) for a in [field.get("artist"), *json.loads(field.get("artists") or "[]")] if a}
+    artists = _artists(field)
     isrc, core, length = (field.get("isrc") or "").upper(), _core(field.get("title")), field.get("length") or 0
 
     def same_song(t: dict) -> bool:
@@ -281,6 +325,27 @@ def pick(tracks: list[dict], song: sqlite3.Row | dict, names: bool = False) -> t
     if best == 1 and _year({"release_date": field.get("released")}) < _year(earliest["album"]):
         return None, True  # the list's release came first (the search shows one release of several): the album
     return earliest, False
+
+
+def _artists(field: dict) -> set[str]:
+    """A song's artists, folded: its name and its list of them, else (a Discover song's "VIZE, Joker Bra & Leony")
+    each artist its name has."""
+    listed = json.loads(field.get("artists") or "[]")
+    parts = [] if listed else discover.ARTISTS.split(field.get("artist") or "")
+    return {rules.fold(a) for a in [field.get("artist"), *listed, *parts] if a}
+
+
+def as_track(t: dict) -> dict:
+    """A Deezer song (deezer.by_isrc) as a Spotify track, for pick and store: its release's id is deezer:<id>, a
+    compilation is neither single nor album."""
+    a, credits = t.get("album") or {}, t.get("contributors") or [t.get("artist") or {}]
+    cover = a.get("cover_xl") or a.get("cover_big")
+    album = {"id": f"deezer:{a.get('id')}", "name": a.get("title") or "", "release_date": a.get("release_date")}
+    album |= {"album_type": DEEZER_KINDS.get(a.get("record_type")), "total_tracks": a.get("nb_tracks")}
+    album |= {"artists": [a.get("artist") or {}], "images": [{"url": cover}] if cover else []}
+    track = {"id": str(t.get("id")), "name": t.get("title") or "", "artists": credits, "album": album}
+    track |= {"external_ids": {"isrc": t.get("isrc") or ""}, "duration_ms": (t.get("duration") or 0) * 1000}
+    return track | {"track_number": t.get("track_position"), "disc_number": t.get("disk_number")}
 
 
 def by_names(song: sqlite3.Row | dict) -> str:
@@ -339,8 +404,7 @@ def listed_kind(album: dict, song: sqlite3.Row | dict, own: dict) -> str:
     artist's: never)."""
     if album.get("id") == own["id"]:
         return "same"
-    field = dict(song)
-    artists = {rules.fold(a) for a in [field.get("artist"), *json.loads(field.get("artists") or "[]")] if a}
+    artists = _artists(dict(song))
     by = {rules.fold(a.get("name")) for a in album.get("artists") or []}
     if album.get("album_type") not in ("single", "album") or not artists & by:
         return "other"
@@ -577,7 +641,7 @@ def _one(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backups:
         jpg = covers.of(song)
     except spotify.SpotifyResting:  # Spotify asked to wait: the run ends (run, run_all)
         raise
-    except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
+    except (spotify.SpotifyError, sc_api.SoundCloudError, deezer.DeezerError, OSError) as e:
         log.info("cover of %s: %s", rel, e)
         return "failed"
     if not jpg:

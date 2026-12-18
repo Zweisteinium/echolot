@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 from echolot.library import artists as followed
 from echolot.library import audio, catalog, existing, filing, identity, origin, recordings, review, rules, tagging
 from echolot.library.filing import Want
-from echolot.services import slskd, soulseek, spotify, ytdlp
+from echolot.services import deezer, slskd, soulseek, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options
 
@@ -361,8 +361,9 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
     """The song's cover in place of the uploader's (`cover`: a SoundCloud download's artwork, else
     covers.Covers), noted done for the covers job, and the artist picture from Spotify (its artist from the
     track the cover's search found, else asked). Never for an unreleased song (library/unreleased). While
-    Spotify asks to wait, a cover found without it (the picture Search showed, the SoundCloud artwork, the
-    video's), not noted done, and no artist picture: the covers job and the artist's next song do the rest."""
+    Spotify asks to wait, a cover found without it (its own release found before or on Deezer, the picture
+    Search showed, the SoundCloud artwork, the video's), not noted done, and no artist picture: the covers job
+    and the artist's next song do the rest."""
     from echolot.jobs import covers
 
     if want.key.startswith(f"{catalog.LOCAL}:"):
@@ -378,7 +379,7 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
         kept = jpg and covers.keeps(audio.picture(dest), jpg)  # the uploader's is the song's, larger
         with filing.LOCK:
             done = bool(jpg and (kept or audio.embed_cover(dest, jpg, replace=True))) and not (resting and finder)
-    except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
+    except (spotify.SpotifyError, sc_api.SoundCloudError, deezer.DeezerError, OSError) as e:
         log.info("cover of %s: %s", dest.name, e)
     if data := getattr(run, "data", None):  # (the covers job does it, also in place of a file done at its path)
         (covers.note_done if done else covers.forget_done)(data, rel)

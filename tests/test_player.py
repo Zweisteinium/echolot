@@ -77,7 +77,7 @@ def test_a_songs_picture_is_its_files(client: TestClient, monkeypatch: pytest.Mo
 
 
 def test_a_file_without_a_picture_shows_the_pages_one(client: TestClient, settings: Settings) -> None:
-    """Its own release's cover, or the picture Search showed of a song got there, by its address: the browser
+    """Its own release's cover, else the picture Search showed of a song got there, by its address: the browser
     has it already. For an hour: the covers job may give the file its own."""
     with db.connect(settings.db_path) as con:
         release = "INSERT INTO song_releases (song_key, album_id, album, image, how, checked) VALUES (?, ?, ?, ?, ?, ?)"
@@ -85,6 +85,8 @@ def test_a_file_without_a_picture_shows_the_pages_one(client: TestClient, settin
         found = "INSERT INTO discover_songs (id, data, seen) VALUES ('ex-f00', ?, '2026-12-17')"
         con.execute(found, (json.dumps(FOUND),))
         assert player.shown(con, "discover:f00") == FOUND["cover"] and player.shown(con, "discover:other") is None
+        con.execute(release, ("discover:f00", "deezer:7", "Found Song", "https://cdn/f.jpg", "deezer", "2026-12-18"))
+        assert player.shown(con, "discover:f00") == "https://cdn/f.jpg"  # (its file's, not the one Search showed)
     lent = client.get("/player/cover", params={"song": "spotify:s2"}, follow_redirects=False)
     assert lent.status_code == 307 and lent.headers["location"] == "https://i.scdn.co/image/a1"
     assert lent.headers["cache-control"] == "private, max-age=3600"

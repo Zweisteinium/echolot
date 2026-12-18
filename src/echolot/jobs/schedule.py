@@ -98,9 +98,9 @@ JOBS = [
             "goes on after them. Off on the schedule."),
     JobInfo("covers", "Covers from your lists", "pictures", None,
             "Gives files their song's cover. Start it with Add missing.",
-            "New files get their cover when they are filed. This does the rest: on Spotify the cover of the release "
-            "on your lists or the original one (Server settings, Files), the SoundCloud artwork, or the YouTube "
-            "video's picture. Old pictures and tags are kept in cover-backups. Off on the schedule."),
+            "New files get their cover when they are filed. This does the rest: the cover of the release on your "
+            "lists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or the "
+            "YouTube video's picture. Old pictures and tags are kept in cover-backups. Off on the schedule."),
     JobInfo("covers_all", "Covers, all files", "pictures", None,
             "Gives every file its song's cover again. Start it with Replace all.",
             "Like Add missing, for every file. One request per song, so it takes hours. Off on the schedule."),
@@ -332,7 +332,7 @@ TASKS = [
             ("Replace all", ("covers_all",), "Every file again. Takes hours."),
         ),
         group="files",
-        about="The cover of the release on your lists or the original one on Spotify (Server settings, Files), the SoundCloud artwork, or the YouTube video's picture, in place of the uploader's. The old pictures are kept.",
+        about="The cover of the release on your lists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or the YouTube video's picture, in place of the uploader's. The old pictures are kept.",
         confirm={
             "Replace all": "Check the cover of every file again? This takes hours. Covers that are right already stay."
         },

@@ -123,7 +123,7 @@ CREATE TABLE song_uploads (         -- what a YouTube or SoundCloud song is as a
     kind TEXT,                      -- release, official, version, known, upload (none of these); NULL: not judged
     video_title TEXT                -- YouTube: the title of the video (the song names are read from it)
 );
-CREATE TABLE song_releases (       -- a song's own release on Spotify (jobs/covers.own_release): its cover, and the
+CREATE TABLE song_releases (       -- a song's own release on Spotify, else Deezer (jobs/covers): its cover, and the
                                     -- album, date and track its file is tagged with; none: the list's release
     song_key TEXT PRIMARY KEY,
     album_id TEXT NOT NULL,
@@ -133,7 +133,8 @@ CREATE TABLE song_releases (       -- a song's own release on Spotify (jobs/cove
     tracks INTEGER,
     disc INTEGER,
     image TEXT NOT NULL,            -- its cover's address
-    how TEXT NOT NULL,              -- isrc, or names (no own release under its ISRC: one by its names and length)
+    how TEXT NOT NULL,              -- isrc, names (no own release under its ISRC: one by its names and length), or
+                                    -- deezer (none on Spotify: Deezer's by its ISRC, album_id deezer:<id>)
     checked TEXT NOT NULL,          -- date
     listed TEXT                     -- the list's release beside it: same, own (its artist's single or album: covers
                                     -- as listed take that one, options.Files), other (a compilation); NULL: not known

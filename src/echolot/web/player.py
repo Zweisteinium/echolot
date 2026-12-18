@@ -73,12 +73,15 @@ def play(request: Request, con: DB, song: str) -> FileResponse:
 
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:
-    """The picture the pages show of a song: Search's of a song got there, else its own release's (jobs/covers)."""
+    """The picture the pages show of a song, as its file gets it (jobs/covers): its own release's, else Search's of a
+    song got there."""
     song = stats.file_song(con, song)  # (a file's own key: a song that has it)
+    row = con.execute("SELECT image FROM song_releases WHERE song_key = ?", (song,)).fetchone()
+    if row:
+        return row[0]
     if song.startswith("discover:") and (found := wishes.song(con, wishes.PREFIX + song.removeprefix("discover:"))):
         return found.get("cover") or None
-    row = con.execute("SELECT image FROM song_releases WHERE song_key = ?", (song,)).fetchone()
-    return row[0] if row else None
+    return None
 
 
 @router.get("/player/cover")

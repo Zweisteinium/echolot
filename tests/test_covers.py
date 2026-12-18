@@ -24,6 +24,14 @@ AUDIO = Path(__file__).parent / "fixtures" / "audio"
 UPLOADER, SONG = b"\xff\xd8\xff\xe0uploader's compilation", b"\xff\xd8\xff\xe0the album on Spotify"
 
 
+@pytest.fixture(autouse=True)
+def deezer_knows(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict]:
+    """What Deezer has of each ISRC (deezer.by_isrc): nothing, unless a test puts it here."""
+    known: dict[str, dict] = {}
+    monkeypatch.setattr(covers.deezer, "by_isrc", known.get)
+    return known
+
+
 @pytest.mark.parametrize("ext", ["flac", "mp3", "m4a", "opus"])
 def test_a_cover_is_replaced_only_when_asked(tmp_path: Path, ext: str) -> None:
     p = tmp_path / f"song.{ext}"
@@ -295,21 +303,20 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
 
 
 def test_a_discover_songs_cover(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A song hearted in a player: the album of the Spotify track with its ISRC; without one (or Spotify
-    knows none), the picture Discover showed, large."""
+    """A song hearted in a player, with no own release on Spotify or Deezer: the picture Discover showed, large,
+    before a release of its ISRC Spotify has (one of many, a compilation as likely); that one without it."""
     run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     con = db.connect(settings.db_path)
+    shown = "INSERT INTO discover_songs (id, data, seen) VALUES ('ex-abc', ?, 'now')"
     with con:
-        con.execute(
-            "INSERT INTO discover_songs (id, data, seen) VALUES ('ex-abc', ?, 'now')",
-            ('{"cover": "https://cdn-images.dzcdn.net/images/cover/x/250x250-000000-80-0-0.jpg"}',),
-        )
+        con.execute(shown, ('{"cover": "https://cdn-images.dzcdn.net/images/cover/x/250x250-000000-80-0-0.jpg"}',))
     fetched: list[str] = []
     monkeypatch.setattr(covers, "download", lambda url: fetched.append(url) or SONG)
     c = covers.Covers(con, run)
     c.sp = None  # no Spotify: Discover's picture
     song = {"key": "discover:abc", "isrc": "GB2LD0901580"}
-    assert c.of(song) == SONG and fetched == ["https://cdn-images.dzcdn.net/images/cover/x/1000x1000-000000-80-0-0.jpg"]
+    large = "https://cdn-images.dzcdn.net/images/cover/x/1000x1000-000000-80-0-0.jpg"
+    assert c.of(song) == SONG and fetched == [large]
 
     class Sp:
         def search(self, q: str, limit: int) -> list[dict]:
@@ -320,7 +327,83 @@ def test_a_discover_songs_cover(settings: Settings, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(covers.time, "sleep", lambda s: None)
     c.sp, c.cache = Sp(), {}
+    assert c.of(song) == SONG and fetched[-1] == large
+    with con:
+        con.execute("UPDATE discover_songs SET data = '{}'")
+    c.cache = {}
     assert c.of(song) == SONG and fetched[-1] == "https://i.scdn.co/a1"
+    con.close()
+
+
+PARADISE = {"key": "discover:p1", "artist": "VIZE, Joker Bra & Leony", "title": "Paradise", "artists": None}
+PARADISE |= {"album": "Paradise - Single", "isrc": "DEN062004339", "length": 156, "released": None}
+
+
+def _deezer(kind: str, date: str, name: str, artist: str = "Vize", isrc: str = "DEN062004339") -> dict:
+    """A song as deezer.by_isrc gives it, on a release of `kind` (single, ep, album, compile)."""
+    album = {"id": 165779722, "title": name, "record_type": kind, "release_date": date, "nb_tracks": 1}
+    album |= {"artist": {"name": artist}, "cover_xl": f"https://cdn-images.dzcdn.net/images/cover/{name}/1000x1000.jpg"}
+    track = {"id": 1045549862, "title": "Paradise", "isrc": isrc, "duration": 156, "track_position": 1}
+    return track | {"disk_number": 1, "contributors": [{"name": "Vize"}, {"name": "Joker Bra"}], "album": album}
+
+
+def test_a_song_got_in_search_gets_its_singles_cover(settings: Settings, lookups: list[str]) -> None:
+    """A song got in Search names its artists as one ("VIZE, Joker Bra & Leony"): each counts, so its single by
+    them is its own release, not the compilation Spotify lists first."""
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    bravo = _release("compilation", "2020-10-16", "BRAVO Hits 111", "Various Artists", "DEN062004339", "Paradise")
+    single = _release("single", "2020-08-21", "Paradise", "VIZE", "DEN062004339", "Paradise", 156000)
+    single["album"]["artists"] = [{"name": "VIZE"}, {"name": "Joker Bra"}, {"name": "Leony"}]
+    Sp.isrc = [bravo, single]
+    con = db.connect(settings.db_path)
+    assert covers.Covers(con, run).of(PARADISE) == SONG and lookups == ["u/Paradise"]
+    assert con.execute("SELECT album, how, listed FROM song_releases").fetchone()[:] == ("Paradise", "isrc", None)
+    con.close()
+
+
+def test_the_own_release_on_deezer(settings: Settings, lookups: list[str], deezer_knows, monkeypatch) -> None:
+    """Without Spotify (it rests), or when it has only compilations of the song: Deezer's release of its ISRC,
+    when that is its artist's single or EP (or album, where Spotify knows none of the ISRC's releases: Deezer
+    calls a best-of an album), stored as its own (its file is tagged so). Not a compilation, nor a re-release
+    years after the list's, nor the list's own release (Spotify's picture of it then)."""
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("INSERT INTO discover_songs (id, data, seen) VALUES ('ex-p1', '{\"cover\": \"s/search\"}', 'now')")
+    c = covers.Covers(con, run, resting=True)
+    deezer_knows["DEN062004339"] = _deezer("single", "2020-08-21", "Paradise")
+    assert c.of(PARADISE) == SONG and lookups == ["https://cdn-images.dzcdn.net/images/cover/Paradise/1000x1000.jpg"]
+    row = con.execute("SELECT album_id, album, released, track, tracks, how, listed FROM song_releases").fetchone()
+    assert tuple(row) == ("deezer:165779722", "Paradise", "2020-08-21", 1, 1, "deezer", None)
+    deezer_knows.clear()  # resting again: the own release found before, Deezer not asked
+    assert covers.Covers(con, run, resting=True).of(PARADISE) == SONG and lookups[-1] == lookups[0]
+    with con:
+        con.execute("DELETE FROM song_releases")
+    deezer_knows["DEN062004339"] = _deezer("compile", "2020-10-16", "BRAVO Hits 111", "Various Artists")
+    assert covers.Covers(con, run, resting=True).of(PARADISE) == SONG and lookups[-1] == "s/search"
+    deezer_knows["DEN062004339"] = _deezer("album", "2020-11-20", "Playlist")  # (Spotify not asked: an album too)
+    resting = covers.Covers(con, run, resting=True)
+    assert resting.of(PARADISE) == SONG and lookups[-1].endswith("/Playlist/1000x1000.jpg")
+    with con:
+        con.execute("DELETE FROM song_releases")
+
+    song = SONG_ROW | {"key": "spotify:t1", "isrc": "ISRC1", "album": "Hits", "released": "2016", "length": 200}
+    Sp.isrc = [_release("compilation", "2016-01-01", "Hits", "Various Artists")]  # compilations only on Spotify
+    listed = {"album": Sp.isrc[0]["album"] | {"id": "listed"}}
+    monkeypatch.setattr(Sp, "track", lambda self, sid: listed)
+    deezer_knows["ISRC1"] = _deezer("ep", "2015-03-01", "The EP", "Artist A", "ISRC1")
+    assert covers.Covers(con, run).of(song) == SONG and lookups[-1].endswith("/The EP/1000x1000.jpg")
+    assert con.execute("SELECT album, how, listed FROM song_releases").fetchone()[:] == ("The EP", "deezer", "other")
+    deezer_knows["ISRC1"] = _deezer("album", "2015-03-01", "Best Of", "Artist A", "ISRC1")  # a best-of, likely
+    assert covers.Covers(con, run).of(song) == SONG and lookups[-1] == "u/Hits"
+    deezer_knows["ISRC1"] = _deezer("single", "2015-03-01", "Hits", "Artist A", "ISRC1")  # the list's, by its name
+    assert covers.Covers(con, run).of(song) == SONG and lookups[-1] == "u/Hits"
+    deezer_knows["ISRC1"] = _deezer("single", "2021-10-29", "Anniversary", "Artist A", "ISRC1")  # years later
+    assert covers.Covers(con, run).of(song) == SONG and lookups[-1] == "u/Hits"
+    assert con.execute("SELECT count(*) FROM song_releases").fetchone()[0] == 0
+    listed["album"] = _release("album", "2023-05-05", "Hits", "Artist A")["album"]  # its artist's own: no Deezer
+    deezer_knows["ISRC1"] = _deezer("single", "2015-03-01", "The Single", "Artist A", "ISRC1")
+    assert covers.Covers(con, run).of(song) == SONG and lookups[-1] == "u/Hits"
     con.close()
 
 

@@ -29,6 +29,10 @@ class DeezerError(Exception):
     """A list or profile Deezer does not hand out (private, deleted, a wrong link) or a failed request."""
 
 
+class NoData(DeezerError):
+    """Deezer has nothing under that id (also a private list)."""
+
+
 def _link(url: str, kind: str) -> str | None:
     m = LINK.search(url)
     return m.group(2) if m and m.group(1) == kind else None
@@ -76,7 +80,7 @@ def _get(url: str) -> dict[str, Any]:
             time.sleep(WAIT)
             continue
         if error.get("code") == NO_DATA:
-            raise DeezerError("Deezer has nothing there. It is private, deleted or the link is wrong.")
+            raise NoData("Deezer has nothing there. It is private, deleted or the link is wrong.")
         raise DeezerError(f"Deezer said: {error.get('message') or error}.")
     raise DeezerError("Deezer is busy. Try again in a minute.")
 
@@ -235,6 +239,16 @@ def track(tid: str) -> dict[str, Any]:
     song |= {"length": t.get("duration") or 0, "isrc": t.get("isrc") or None, "position": t.get("track_position")}
     song |= {"disc": t.get("disk_number"), "release": str(album.get("id", "")), "album": album.get("title") or ""}
     return song | {"released": t.get("release_date") or album.get("release_date") or None}
+
+
+def by_isrc(isrc: str) -> dict[str, Any] | None:
+    """The song of an ISRC on one of its releases (Deezer's pick), with that whole release as its album:
+    record_type, artist (its main artist), nb_tracks, cover_xl. None if Deezer does not know the ISRC."""
+    try:
+        t = _get(f"{API}/track/isrc:{urllib.parse.quote(isrc)}")
+        return t | {"album": _get(f"{API}/album/{t['album']['id']}")}
+    except NoData:
+        return None
 
 
 def albums(aid: str) -> list[dict[str, Any]]:

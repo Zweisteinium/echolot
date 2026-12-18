@@ -80,6 +80,24 @@ def test_the_api_pages_retries_and_says_what_failed(monkeypatch: pytest.MonkeyPa
         deezer.playlist("1")
 
 
+def test_a_song_by_its_isrc_with_its_whole_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The song of an ISRC with its release as the album asks give it (its kind, main artist, cover); none for an
+    ISRC Deezer does not know."""
+    short = {"id": 7, "title": "Paradise"}
+    album = short | {"record_type": "single", "artist": {"name": "Vize"}, "nb_tracks": 1, "cover_xl": "c/1000"}
+    no_data = {"error": {"type": "DataException", "message": "no data", "code": deezer.NO_DATA}}
+    answers(
+        monkeypatch,
+        {
+            f"{deezer.API}/track/isrc:DEN062004339": [{"id": 1, "isrc": "DEN062004339", "album": short}],
+            f"{deezer.API}/album/7": [album],
+            f"{deezer.API}/track/isrc:XX0000000000": [no_data],
+        },
+    )
+    assert deezer.by_isrc("DEN062004339") == {"id": 1, "isrc": "DEN062004339", "album": album}
+    assert deezer.by_isrc("XX0000000000") is None
+
+
 SONG_A = {
     "id": "11",
     "title": "Song A",
