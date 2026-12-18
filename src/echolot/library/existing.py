@@ -16,12 +16,14 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
+from echolot import db
 from echolot.library import audio, catalog
 from echolot.settings import options
 
 log = logging.getLogger(__name__)
 PREFIX, OWN, COUNTED = catalog.YOURS, catalog.OWN, catalog.COUNTED
 VARIOUS = {"various artists", "various", "va"}  # album artists that name no artist
+COPIED = "existing_copied"  # meta: {path: size} of your files Copy mode filed a copy of (jobs/existing.take_in)
 _NUMBER = re.compile(r"^\d{1,3}(?:[-.]\d{1,3})?\s*[-._)]?\s+")  # "01 ", "01 - ", "1-02. ": a track number
 
 
@@ -149,12 +151,17 @@ def forget(con: sqlite3.Connection, paths: list[str]) -> None:
 
 
 def entries(con: sqlite3.Connection) -> list[catalog.Entry]:
-    """Your library's files as the catalog matches them: by the names in existing, not by their path."""
+    """Your library's files as the catalog matches them: by the names in existing, not by their path. In Copy
+    mode without the files copied in: their copy stands in for them, whatever the ranks say (a copy found a
+    fake FLAC, or converted, must not send its song back to your file), until the file changes."""
     fakes = dict(con.execute(f"SELECT stem, source FROM lossy_sourced WHERE stem LIKE '{PREFIX}%'").fetchall())
-    named = "SELECT f.path, f.duration, f.kbps, e.artists, e.title, e.isrc FROM files f JOIN existing e USING (path)"
-    rows = con.execute(named)
+    copy = options.get(con, options.Existing).mode == "copy"
+    copied = json.loads(db.get_meta(con, COPIED) or "{}") if copy else {}
+    sql = "SELECT f.path, f.size, f.duration, f.kbps, e.artists, e.title, e.isrc FROM files f JOIN existing e USING (path)"
     out = []
-    for path, duration, kbps, artists, title, isrc in rows:
+    for path, size, duration, kbps, artists, title, isrc in con.execute(sql):
+        if copied.get(path) == size:
+            continue
         stem = path.rpartition(".")[0]
         e = catalog.Entry(path, duration, kbps, stem in fakes, fakes.get(stem) or "")
         if e.ext in audio.AUDIO:  # (by its tags, and by its file name: tags of another release are common)

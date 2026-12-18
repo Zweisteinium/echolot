@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from mutagen.easyid3 import EasyID3
+from mutagen.flac import FLAC
 
 from echolot import db
 from echolot.config import Settings
@@ -30,6 +31,21 @@ def mp3(path: Path, seconds: float, **tags: str) -> Path:
         t = EasyID3()
         t.update({k: [v] for k, v in tags.items()})
         t.save(path)
+    return path
+
+
+def flac(path: Path, seconds: int, **tags: str) -> Path:
+    """A 44.1 kHz FLAC of that length as its STREAMINFO tells it (then zeros, about 1,000 kbps), with these tags."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rate, samples = 44100, 44100 * seconds
+    info = (4096).to_bytes(2) * 2 + bytes(6) + ((rate << 44) | (1 << 41) | (15 << 36) | samples).to_bytes(8) + bytes(16)
+    with path.open("wb") as f:
+        f.write(b"fLaC" + bytes([0x80]) + len(info).to_bytes(3) + info)
+        f.truncate(seconds * 125_000)
+    if tags:
+        f = FLAC(path)
+        f.update({k: [v] for k, v in tags.items()})
+        f.save()
     return path
 
 
@@ -185,21 +201,50 @@ def test_copy_takes_your_files_in_and_leaves_them(settings: Settings, yours: Pat
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Existing, mode="copy")
+        twin = "INSERT INTO songs (key, service, artist, title, length) VALUES ('youtube:t4', 'youtube', ?, ?, 30)"
+        con.execute(twin, ("Artist D", "Fourth Song (Official Video)"))  # (sorted first by key, copied once as s4)
+        con.execute(
+            "INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', 20, 'youtube:t4')"
+        )
     con.close()
     before = {p: p.read_bytes() for p in yours.rglob("*.mp3")}
     said = job.run(worker_run(settings))
-    assert "copied in: 3 new" in said, said
+    assert said.endswith("; copied in: 3 new"), said
     con = db.connect(settings.db_path)
     assert files_of(con) == {
         "spotify:s4": "Artist D/Artist D - Fourth Song.mp3",
         "spotify:s5": "Artist E/Artist E - Fifth Song.mp3",
         "spotify:s6": "Artist F/Artist F - Song.mp3",
     }
+    assert con.execute("SELECT file FROM songs WHERE key = 'youtube:t4'").fetchone()[0] == files_of(con)["spotify:s4"]
     sources = {r[0] for r in con.execute("SELECT source FROM events WHERE action = 'new' AND song LIKE 'spotify:s_'")}
     assert "library" in sources
     con.close()
     assert {p: p.read_bytes() for p in yours.rglob("*.mp3")} == before  # (yours as they were)
     assert job.run(worker_run(settings)).endswith("nothing to copy")
+
+
+def test_a_copy_found_fake_stands_in_for_your_file(settings: Settings, yours: Path, monkeypatch) -> None:
+    """A copy whose check hears a lossy source ranks below your unchecked file, but its song keeps it: copied
+    once, not every hour (existing.COPIED). A changed file of yours is a candidate again."""
+    fake = audio.Prepared
+    monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: fake(p, True, {"source": "MP3 ~320 kbps"}))
+    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)
+    con = db.connect(settings.db_path)
+    with con:
+        options.update(con, options.Existing, mode="copy")
+        con.execute("UPDATE songs SET file = NULL")
+    con.close()
+    (yours / "Artist D" / "An Album" / "01 Whatever.mp3").unlink()
+    lossless = flac(yours / "Artist D" / "An Album" / "01 Whatever.flac", 30, artist="Artist D", title="Fourth Song")
+    assert job.run(worker_run(settings)).endswith("copied in: 3 new")
+    con = db.connect(settings.db_path)
+    assert all(not f.startswith("../") for f in files_of(con).values())
+    con.close()
+    assert job.run(worker_run(settings)).endswith("nothing to copy")
+    with lossless.open("ab") as f:
+        f.write(b"\0" * 4096)
+    assert job.run(worker_run(settings)).endswith("copied in: 1 upgrade")
 
 
 def test_the_folder_setting() -> None:
