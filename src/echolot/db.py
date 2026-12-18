@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 66
+VERSION = 67
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>
@@ -387,7 +387,7 @@ CREATE TABLE snapshots (            -- metrics over time (history.py), hourly
     key TEXT NOT NULL DEFAULT '',   -- label value: quality tier, format, service, list key, ...
     value REAL NOT NULL,
     PRIMARY KEY (ts, metric, key)
-);
+) WITHOUT ROWID;
 CREATE INDEX snapshots_metric ON snapshots(metric, ts);
 CREATE TABLE jobs (                 -- last run of each scheduled job
     name TEXT PRIMARY KEY,
@@ -396,6 +396,25 @@ CREATE TABLE jobs (                 -- last run of each scheduled job
     ok INTEGER,
     message TEXT
 );
+CREATE TABLE song_facts (           -- what each song counts as on the pages, kept ready (library/facts.py)
+    key TEXT PRIMARY KEY,
+    wanted INTEGER NOT NULL,        -- on a list
+    file TEXT,                      -- songs.file
+    tier TEXT,                      -- its file's tier (the quality until the library job set it)
+    fake INTEGER NOT NULL,          -- its file is a fake FLAC
+    close INTEGER NOT NULL,         -- its file is a close match
+    best INTEGER NOT NULL,          -- at the best quality there is
+    wiped INTEGER NOT NULL,         -- gone from Spotify and searched out, or unreleased
+    recording TEXT NOT NULL         -- one per recording (ISRC): missing songs count once
+) WITHOUT ROWID;
+CREATE TABLE user_songs (           -- the songs on the lists each user follows (library/facts.py)
+    user_id INTEGER NOT NULL,
+    song_key TEXT NOT NULL,
+    PRIMARY KEY (user_id, song_key)
+) WITHOUT ROWID;
+CREATE TABLE facts_dirty (          -- songs to work out again into song_facts and user_songs (facts.TRIGGERS)
+    key TEXT PRIMARY KEY
+) WITHOUT ROWID;
 CREATE TABLE worker_requests (      -- the web server's asks to the worker (jobs/bus.py)
     id INTEGER PRIMARY KEY,
     action TEXT NOT NULL,           -- start, follow, stop
@@ -879,6 +898,20 @@ MIGRATIONS = {
         "WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS worker_log (job TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, "
         "line TEXT NOT NULL, PRIMARY KEY (job, seq)) WITHOUT ROWID",
+    ],
+    67: [  # figures kept ready (library/facts.py: its triggers come with check); snapshots without a second key
+        "CREATE TABLE IF NOT EXISTS song_facts (key TEXT PRIMARY KEY, wanted INTEGER NOT NULL, file TEXT, tier TEXT, "
+        "fake INTEGER NOT NULL, close INTEGER NOT NULL, best INTEGER NOT NULL, wiped INTEGER NOT NULL, recording TEXT "
+        "NOT NULL) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS user_songs (user_id INTEGER NOT NULL, song_key TEXT NOT NULL, PRIMARY KEY "
+        "(user_id, song_key)) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS facts_dirty (key TEXT PRIMARY KEY) WITHOUT ROWID",
+        "CREATE TABLE snapshots_new (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL "
+        "NOT NULL, PRIMARY KEY (ts, metric, key)) WITHOUT ROWID",
+        "INSERT INTO snapshots_new SELECT ts, metric, key, value FROM snapshots",
+        "DROP TABLE snapshots",
+        "ALTER TABLE snapshots_new RENAME TO snapshots",
+        "CREATE INDEX snapshots_metric ON snapshots(metric, ts)",
     ],
 }
 

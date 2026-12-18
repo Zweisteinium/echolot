@@ -128,9 +128,8 @@ def test_best_ring(client: TestClient, settings: Settings) -> None:
     con = db.connect(settings.db_path)
     try:
         tiers = dict((k, n) for k, _, n in stats.best_tiers(con, OWNER))
-        wanted, have = con.execute(
-            f"SELECT count(*), count(file) FROM wanted s WHERE {stats._mine(OWNER)[0]}", (OWNER,)
-        ).fetchone()
+        mine, args = stats._mine(con, OWNER)
+        wanted, have = con.execute(f"SELECT count(*), count(file) FROM wanted s WHERE {mine}", args).fetchone()
     finally:
         con.close()
     assert sum(tiers.values()) == wanted and tiers["best"] + tiers["better"] == have
@@ -425,9 +424,9 @@ def test_soundcloud_likes_have_their_cover(client: TestClient, monkeypatch) -> N
 def test_lyrics_page(client: TestClient, settings: Settings) -> None:
     """The Library's lyrics figure leads to the songs whose file has lyrics, by kind, found by name."""
     con = db.connect(settings.db_path)
-    mine = f"s.key IN ({stats.MINE}) AND s.file IN (SELECT path FROM files)"  # (the page shows the user's)
-    on_file = f"SELECT s.key, s.file, s.title FROM songs s WHERE {mine} ORDER BY s.key LIMIT 3"
-    (k1, f1, t1), (k2, f2, t2), (k3, f3, t3) = con.execute(on_file, (1,)).fetchall()
+    mine, args = stats._mine(con, 1)
+    on_file = f"SELECT s.key, s.file, s.title FROM songs s WHERE {mine} AND s.file IN (SELECT path FROM files)"
+    (k1, f1, t1), (k2, f2, t2), (k3, f3, t3) = con.execute(f"{on_file} ORDER BY s.key LIMIT 3", args).fetchall()
     add = "INSERT INTO lyrics (path, song_key, state, size, mtime, checked) VALUES (?, ?, ?, 1, 1, '2026-11-27')"
     with con:
         con.executemany(add, [(f1, k1, "synced"), (f2, k2, "own"), (f3, k3, "none")])

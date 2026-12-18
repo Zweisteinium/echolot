@@ -13,13 +13,13 @@ from echolot import db
 from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
-from echolot.library import audio, catalog, identity, origin, recording, recordings, review, rules, unreleased
+from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
 from echolot.web.format import mmss, sentence
 
 TIERS = [*catalog.TIERS, ("missing", "Missing")]  # best first; a fake FLAC counts in its source's tier
-_TIER = "coalesce(f.tier, f.quality)"  # tier is set by the library job; until then the quality
+_TIER = facts.TIER
 
 
 def _limits(i: int) -> str:
@@ -36,10 +36,6 @@ TIER_HINTS = {  # hover texts of the rings' legends
     "missing": "Not in the library yet, still searched for.",
     "gone": "Gone from Spotify, and searched for everywhere in vain: Soulseek at its loosest, YouTube and SoundCloud.",
 }
-MINE = (  # a user's songs: on the lists they follow
-    "SELECT ls.song_key FROM list_songs ls JOIN sources src ON src.key = ls.list_key "
-    "WHERE src.user_id = ? AND src.enabled"
-)
 
 
 def scope(user: Any) -> int | None:
@@ -47,9 +43,9 @@ def scope(user: Any) -> int | None:
     return None if user.everyone else user.id
 
 
-def _mine(uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
-    """(SQL condition, args) for rows of the user's songs; always true for None."""
-    return (f"{column} IN ({MINE})", (uid,)) if uid is not None else ("1", ())
+def _mine(con: Connection, uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
+    """(SQL condition, args) for rows of the user's songs (on the lists they follow); always true for None."""
+    return facts.mine(con, uid, column)
 
 
 def _their_lists(uid: int | None) -> tuple[str, tuple]:
@@ -60,7 +56,7 @@ def _their_lists(uid: int | None) -> tuple[str, tuple]:
 def _song_words(con: Connection, uid: int | None) -> list[tuple[str, str]]:
     """(the words of a song's artists and title, folded; its key) for each song of the (user's) lists: what
     find searches, shared by every search (web/cache)."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     rows = con.execute(f"SELECT s.key, s.artist, s.artists, s.title, s.artist_alias FROM wanted s WHERE {mine}", args)
     out = []
     for r in rows:
@@ -110,7 +106,7 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
 
 def playable(con: Connection, key: str, uid: int | None = None) -> Row | None:
     """A song of the (user's) lists that has a library file, as the player needs it."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.title, s.length, s.file, f.quality, f.kbps FROM songs s JOIN files f ON f.path = s.file "
         f"WHERE s.key = ? AND {mine}"
@@ -123,7 +119,7 @@ def playing_files(con: Connection, paths: Iterable[str], uid: int | None = None)
     paths = list(dict.fromkeys(paths))
     if not paths:
         return {}
-    marks, (mine, args) = ", ".join("?" * len(paths)), _mine(uid)
+    marks, (mine, args) = ", ".join("?" * len(paths)), _mine(con, uid)
     sql = f"SELECT f.path, min(s.key) FROM songs s JOIN files f ON f.path = s.file WHERE f.path IN ({marks}) AND {mine}"
     return dict(con.execute(sql + " GROUP BY f.path", (*paths, *args)).fetchall())
 
@@ -135,7 +131,7 @@ def song(
     songs it is the same recording as, lyrics (their text read from the file), what Spotify plays of it and
     whether Mitschnitt records it (for `user_id`), what the searches of a missing song tried, and its history;
     None if it is no song of the user's."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     row = con.execute(
         f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.duration AS file_length "
         f"FROM songs s LEFT JOIN files f ON f.path = s.file WHERE s.key = ? AND {mine}",
@@ -165,7 +161,7 @@ def song(
 
 def _same_recording(con: Connection, row: Row, uid: int | None) -> list[Row]:
     """The user's other songs that are the same recording: one file, or one ISRC (a release listed twice)."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     isrc = recordings.isrc_key(row["isrc"])
     same = "(s.file IS NOT NULL AND s.file = ?) OR (? != '' AND upper(replace(s.isrc, '-', '')) = ?)"
     sql = f"SELECT s.key, s.artist, s.title FROM wanted s WHERE s.key != ? AND ({same}) AND {mine} LIMIT 5"
@@ -321,38 +317,35 @@ REJECTED = ("wrong-song", "mismatch", "damaged")
 
 
 def overview(con: Connection, uid: int | None = None) -> dict[str, Any]:
-    mine, args = _mine(uid)
+    songs_of, _ = facts.tables(con)
+    mine, args = _mine(con, uid, "f.key")
     library = con.execute("SELECT count(*), coalesce(sum(size), 0) FROM files").fetchone()
-    files_of = "1" if uid is None else f"path IN (SELECT s.file FROM songs s WHERE {mine})"
-    files, size = con.execute(f"SELECT count(*), coalesce(sum(size), 0) FROM files WHERE {files_of}", args).fetchone()
-    tiers_sql = f"SELECT {_TIER}, count(*), sum(f.quality = 'fake') FROM files f WHERE {files_of} GROUP BY 1"
+    files_of = "1" if uid is None else f"path IN (SELECT f.file FROM {songs_of} f WHERE {mine})"
+    tiers_sql = f"SELECT {_TIER}, count(*), sum(f.quality = 'fake'), sum(size) FROM files f WHERE {files_of} GROUP BY 1"
     tiered = con.execute(tiers_sql, args).fetchall()
+    files, size = sum(r[1] for r in tiered), sum(r[3] or 0 for r in tiered)
     found = "count(*), coalesce(sum(state IN ('synced', 'plain', 'own')), 0), coalesce(sum(state = 'synced'), 0)"
     on_file = f"path IN (SELECT path FROM files) AND {files_of}"  # (rows of gone files go at the next Lyrics run)
     looked, lyrics, synced = con.execute(f"SELECT {found} FROM lyrics WHERE {on_file}", args).fetchone()
     by_tier, file_fakes = {r[0]: r[1] for r in tiered}, sum(r[2] or 0 for r in tiered)
-    counts = "count(*), count(file), count(DISTINCT file), coalesce(sum(file IS NOT NULL AND close_match), 0)"
-    wanted, have, in_lists, close = con.execute(f"SELECT {counts} FROM wanted s WHERE {mine}", args).fetchone()
     since = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
-    mine_events, _ = _mine(uid, "song")
+    mine_events, events_args = _mine(con, uid, "song")
     sql = f"SELECT action, count(*), sum(bytes) FROM events WHERE ts >= ? AND {mine_events} GROUP BY action"
-    day = {action: (n, b or 0) for action, n, b in con.execute(sql, (since, *args))}
-    sums = f"{_TIER_SUMS}, coalesce(sum(f.quality = 'fake'), 0) AS fakes, coalesce(sum(s.file IS NULL AND {_WIPED}), 0) AS gone"
-    songs = con.execute(
-        f"SELECT count(*) AS songs, count(s.file) AS have, {sums} FROM wanted s LEFT JOIN files f ON f.path = s.file "
-        f"LEFT JOIN availability av ON av.song_key = s.key WHERE {mine}",
-        args,
-    ).fetchone()
-    theirs = "1" if uid is None else "l.key IN (SELECT key FROM sources WHERE user_id = ? AND enabled)"
-    missing = f"count(DISTINCT CASE WHEN s.file IS NULL THEN {_RECORDING} END)"  # (as the lists count them)
+    day = {action: (n, b or 0) for action, n, b in con.execute(sql, (since, *events_args))}
+    counts = "count(*) AS songs, count(f.file) AS have, count(DISTINCT f.file) AS in_lists, coalesce(sum(f.close), 0)"
+    sums = f"{counts} AS close, {_TIER_SUMS}, coalesce(sum(f.fake), 0) AS fakes, {_GONE_SUM} AS gone"
+    songs = con.execute(f"SELECT {sums} FROM {songs_of} f WHERE f.wanted AND {mine}", args).fetchone()
+    theirs = "1" if uid is None else f"l.key IN ({_FOLLOWS})"
+    missing = "count(DISTINCT CASE WHEN f.file IS NULL THEN f.recording END)"  # (as the lists count them)
     services = {
         r[0]: {"songs": r[1], "missing": r[2]}
         for r in con.execute(
-            f"SELECT {GROUP} AS grp, count(DISTINCT s.key), {missing} FROM lists l JOIN list_songs ls "
-            f"ON ls.list_key = l.key JOIN songs s ON s.key = ls.song_key WHERE {theirs} GROUP BY grp",
-            args,
+            f"SELECT {GROUP} AS grp, count(DISTINCT f.key), {missing} FROM lists l JOIN list_songs ls "
+            f"ON ls.list_key = l.key JOIN {songs_of} f ON f.key = ls.song_key WHERE {theirs} GROUP BY grp",
+            (uid,) if uid is not None else (),
         )
     }
+    wanted, have, in_lists, close = songs["songs"], songs["have"], songs["in_lists"], songs["close"]
     return {
         "scoped": uid is not None,
         "library_files": library[0],  # always the whole library
@@ -378,7 +371,9 @@ def overview(con: Connection, uid: int | None = None) -> dict[str, Any]:
     }
 
 
-_TIER_SUMS = ", ".join(f"coalesce(sum({_TIER} = '{k}'), 0) AS \"{k}\"" for k, _ in catalog.TIERS)
+# sums over the facts `f` of songs (library/facts.py)
+_TIER_SUMS = ", ".join(f"coalesce(sum(f.tier = '{k}'), 0) AS \"{k}\"" for k, _ in catalog.TIERS)
+_GONE_SUM = "coalesce(sum(f.file IS NULL AND f.wiped), 0)"  # missing and seemingly wiped off the internet
 
 
 def tier_counts(row: Row | dict) -> list[tuple[str, str, int]]:
@@ -402,26 +397,8 @@ def tiers_of(songs: list[Row]) -> list[tuple[str, str, int]]:
     return [(k, label, n.get(k, 0)) for k, label in TIERS]
 
 
-# as recording._mark sees a song (keep in step with recording.marks and origin.marks)
-_OWN = "(s.file IS NOT NULL AND NOT s.close_match)"  # its own copy, not only a close match
-_GONE = f"(s.unavailable IS NOT NULL OR av.state IN {UNPLAYABLE})"  # Spotify no longer plays it
-_HELD = f"s.key IN ({recording.HELD})"  # Spotify has nothing better of it
-_ORIGINAL = f"s.key IN ({origin.BEST})"  # its file is the artist's own release
-_THE_ONLY = f"s.service = '{catalog.LOCAL}'"  # an unreleased song: its file is the only copy there is
-# at the best quality there is: genuine lossless, held, gone from Spotify, the artist's own release, unreleased
-_BEST = (
-    f"coalesce(sum({_OWN} AND (f.quality = 'lossless' OR {_HELD} OR {_ORIGINAL} OR {_THE_ONLY} "
-    f"OR (s.key LIKE 'spotify:%' AND {_GONE}))), 0) AS best"
-)
-# searched everywhere in vain: Soulseek at its loosest (acquire.LOOSEN), YouTube and SoundCloud too (not cut short)
-_SEARCHED_OUT = (
-    f"s.key IN (SELECT song_key FROM attempts WHERE tries >= {acquire.LOOSEN[0][0]} AND last_fallback > 0 "
-    "AND coalesce(fallback_result, '') NOT LIKE '%\"failed\":%')"
-)
-# gone from Spotify (or Spotify has nothing better) and searched out: left out of the Best share
-# (an unreleased song whose file is gone: nothing searches it, there is no other copy)
-_WIPED = f"((({_GONE} OR {_HELD}) AND {_SEARCHED_OUT}) OR {_THE_ONLY})"
-_UNOBTAINABLE = f"coalesce(sum(NOT {_OWN} AND {_WIPED}), 0) AS unobtainable"
+_WIPED = facts.WIPED  # (as the facts see a song: library/facts.py)
+_ORIGINAL = facts.ORIGINAL
 
 
 BEST_TIERS = [  # (key, label, hover text), best first
@@ -434,13 +411,10 @@ BEST_TIERS = [  # (key, label, hover text), best first
 
 def best_tiers(con: Connection, uid: int | None = None) -> list[tuple[str, str, int]]:
     """(tier, label, songs) on BEST_TIERS, counted as the lists' Best column."""
-    mine, args = _mine(uid)
-    gone = f"coalesce(sum(s.file IS NULL AND {_WIPED}), 0)"
-    best, gone, have, songs = con.execute(
-        f"SELECT {_BEST}, {gone}, count(s.file), count(*) FROM wanted s LEFT JOIN files f ON f.path = s.file "
-        f"LEFT JOIN availability av ON av.song_key = s.key WHERE {mine}",
-        args,
-    ).fetchone()
+    songs_of, _ = facts.tables(con)
+    mine, args = _mine(con, uid, "f.key")
+    sql = f"SELECT coalesce(sum(f.best), 0), {_GONE_SUM}, count(f.file), count(*) FROM {songs_of} f WHERE f.wanted"
+    best, gone, have, songs = con.execute(f"{sql} AND {mine}", args).fetchone()
     counts = {"best": best, "better": have - best, "missing": songs - have - gone, "gone": gone}
     return [(k, label, counts[k]) for k, label, _ in BEST_TIERS]
 
@@ -458,19 +432,19 @@ def lists(con: Connection, uid: int | None = None) -> list[Row]:
     else:
         mode = "(SELECT playlist FROM sources WHERE key = l.key AND user_id = ?)"
         playlist, where, args = f"{mode} AS playlist", f"WHERE l.key IN ({_FOLLOWS})", (uid, uid)
+    songs_of, _ = facts.tables(con)
+    figures = f"count(ls.song_key) AS songs, count(f.file) AS have, {_TIER_SUMS}, {_LIST_SUMS}"
     return con.execute(
-        f"SELECT l.key, l.service, {GROUP} AS grp, l.title, l.url, {playlist}, l.fetched, {owners}, "
-        f"count(ls.song_key) AS songs, count(s.file) AS have, {_TIER_SUMS}, {_BEST}, {_UNOBTAINABLE}, {_MISSING} "
-        "FROM lists l LEFT JOIN list_songs ls ON ls.list_key = l.key "
-        "LEFT JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
-        f"LEFT JOIN availability av ON av.song_key = s.key {where} "
-        "GROUP BY l.key ORDER BY l.position",
+        f"SELECT l.key, l.service, {GROUP} AS grp, l.title, l.url, {playlist}, l.fetched, {owners}, {figures} "
+        f"FROM lists l LEFT JOIN list_songs ls ON ls.list_key = l.key LEFT JOIN {songs_of} f ON f.key = ls.song_key "
+        f"{where} GROUP BY l.key ORDER BY l.position",
         args,
     ).fetchall()
 
 
-_RECORDING = "coalesce(nullif(upper(replace(s.isrc, '-', '')), ''), s.key)"  # one per ISRC, as recordings.twins
-_MISSING = f"count(DISTINCT CASE WHEN s.file IS NULL THEN {_RECORDING} END) AS missing"
+_UNOBTAINABLE = "coalesce(sum(NOT (f.file IS NOT NULL AND NOT f.close) AND f.wiped), 0) AS unobtainable"
+_MISSING = "count(DISTINCT CASE WHEN f.file IS NULL THEN f.recording END) AS missing"
+_LIST_SUMS = f"coalesce(sum(f.best), 0) AS best, {_UNOBTAINABLE}, {_MISSING}"
 _FOLLOWS = "SELECT key FROM sources WHERE user_id = ? AND enabled"
 # the group a list is shown in: its service's, Echolot's own (Wished, the Unreleased lists) together
 GROUP = "CASE WHEN l.service IN ('discover', 'local') THEN 'echolot' ELSE l.service END"
@@ -487,10 +461,17 @@ def links(con: Connection) -> dict[str, Row]:
     return {r["song_key"]: r for r in con.execute("SELECT * FROM free_links WHERE url > ''")}
 
 
+# the wanted songs with an offer or a free link: the few Buy starts from, not every song
+_OFFERED = (
+    "JOIN (SELECT song_key FROM bandcamp WHERE url > '' AND (price IS NOT NULL OR free) UNION SELECT song_key FROM "
+    "free_links WHERE url > '') o ON o.song_key = s.key AND EXISTS (SELECT 1 FROM list_songs WHERE song_key = s.key)"
+)
+
+
 def buy(con: Connection, uid: int | None = None) -> list[Row]:
     """The Buy page: songs without a genuine lossless copy that Bandcamp sells or gives away (a free download
     that did not come in), or with a free download elsewhere; free ones first, then the cheapest."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     theirs, their_args = _their_lists(uid)
     return con.execute(
         "SELECT s.key, s.artist, s.title, s.length, s.file, f.quality, f.kbps, b.url AS offer, b.artist AS offer_artist, "
@@ -498,7 +479,7 @@ def buy(con: Connection, uid: int | None = None) -> list[Row]:
         "link_site, fl.label AS link_label, fl.fetch AS link_fetch, fl.result AS link_result, "
         "(SELECT group_concat(l.title, ' · ') FROM list_songs ls JOIN lists l ON l.key = ls.list_key "
         f" WHERE ls.song_key = s.key{theirs}) AS in_lists "
-        "FROM wanted s LEFT JOIN files f ON f.path = s.file "
+        f"FROM songs s LEFT JOIN files f ON f.path = s.file {_OFFERED} "
         "LEFT JOIN bandcamp b ON b.song_key = s.key AND b.url > '' AND (b.price IS NOT NULL OR b.free) "
         "LEFT JOIN free_links fl ON fl.song_key = s.key AND fl.url > '' AND NOT EXISTS (SELECT 1 FROM origins o "
         f"WHERE o.song_key = s.key AND o.kind = 'free') AND NOT {_ORIGINAL} "  # the gate gave what it has
@@ -615,7 +596,7 @@ def missing(
     con: Connection, list_key: str | None = None, paths: Paths | None = None, uid: int | None = None, song: str = ""
 ) -> list[dict[str, Any]]:
     """Missing songs (of a list, or the one `song`) with their lists, what the searches saw and their badges."""
-    mine, mine_args = _mine(uid)
+    mine, mine_args = _mine(con, uid)
     theirs, their_args = _their_lists(uid)
     where, args = f"s.file IS NULL AND {mine}", [*their_args, *mine_args]
     if list_key:
@@ -649,7 +630,7 @@ def upload_songs(con: Connection, uid: int | None = None, key: str | None = None
     """The songs an uploaded file can be (`key`: only that one), with their copy (quality, kbps, a fake
     FLAC's source, close match, shared: other songs with that file); not the unreleased songs (their file is
     the song). Shares are counted in one pass."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     one = " AND s.key = ?" if key is not None else ""
     return con.execute(
         "SELECT s.key, s.service, s.artist, s.artists, s.title, s.length, s.isrc, s.file, s.link, s.close_match, "
@@ -664,7 +645,7 @@ def upload_songs(con: Connection, uid: int | None = None, key: str | None = None
 
 def close_matches(con: Connection, uid: int | None = None) -> list[Row]:
     """Wanted songs covered by a close match."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     return con.execute(
         f"SELECT key, service, artist, title, length, {db.play_url()} AS url, file, f.duration FROM wanted s "
         f"JOIN files f ON f.path = s.file WHERE s.close_match AND {mine} "
@@ -746,7 +727,7 @@ def activity(
     as are a link and the same-audio file it replaced. `query`: those whose artist, title or file hold every
     word of it, from all of them."""
     actions = (*EVENT_FILTERS[kind], "retired") if kind in EVENT_FILTERS else None
-    where, args = _mine(uid, "e.song")
+    where, args = _mine(con, uid, "e.song")
     if uid is not None:  # a replaced file's event has no song: fetched to pair it with its upgrade
         where = f"({where} OR (e.action = 'retired' AND e.song IS NULL))"
     if actions:
@@ -940,7 +921,7 @@ CHANGE_FILTERS = {
 def unavailable_now(con: Connection, uid: int | None = None) -> tuple[list[Row], int]:
     """Songs that do not play now (taken down, blocked, gone, preview only), latest first; and how many play
     as another release (Spotify relinks them)."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     rows = con.execute(
         "SELECT a.state, a.since, a.detail, s.key, s.service, s.artist, s.title, s.url, s.file FROM availability a "
         f"JOIN wanted s ON s.key = a.song_key WHERE a.state NOT IN ('available', 'replaced') AND {mine} "
@@ -961,10 +942,10 @@ def with_lyrics(
     """The files with lyrics, as the Library's figure counts them, by artist (a song each, for a user one of
     theirs): those of `kind` whose song's artist and title hold every word of `query`; and how many files have
     each kind."""
-    mine, args = _mine(uid)
+    mine, args = _mine(con, uid)
     files_of = "1" if uid is None else f"l.path IN (SELECT s.file FROM songs s WHERE {mine})"
     where = f"l.state IN {LYRICS_FOUND} AND l.path IN (SELECT path FROM files) AND {files_of}"
-    theirs, theirs_args = _mine(uid, "o.key")  # (the song it was looked up as may be someone else's)
+    theirs, theirs_args = _mine(con, uid, "o.key")  # (the song it was looked up as may be someone else's)
     first = "substr(min((o.key != l.song_key) || o.key), 2)"  # the song it was looked up as, else the first one
     own = f"SELECT {first} FROM songs o WHERE o.file = l.path AND {theirs}"
     found = f"FROM lyrics l JOIN songs s ON s.key = ({own})"
@@ -988,7 +969,8 @@ def changes(con: Connection, uid: int | None = None, kind: str = "", limit: int 
     title or list hold every word of it."""
     where, args = "1", ()
     if uid is not None:
-        where, args = f"(c.song_key IN ({MINE}) OR c.list_key IN ({_FOLLOWS}))", (uid, uid)
+        mine, mine_args = _mine(con, uid, "c.song_key")
+        where, args = f"({mine} OR c.list_key IN ({_FOLLOWS}))", (*mine_args, uid)
     if kinds := CHANGE_FILTERS.get(kind):
         where += f" AND c.change IN ({', '.join('?' * len(kinds))})"
         args = (*args, *kinds)

@@ -24,7 +24,13 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V65 = "DROP TABLE worker_requests; DROP TABLE worker_runs; DROP TABLE worker_log; "  # schema 65
+V66 = (  # schema 66
+    "DROP TABLE song_facts; DROP TABLE user_songs; DROP TABLE facts_dirty; ALTER TABLE snapshots RENAME TO s66; "
+    "CREATE TABLE snapshots (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL "
+    "NOT NULL, PRIMARY KEY (ts, metric, key)); INSERT INTO snapshots SELECT * FROM s66; DROP TABLE s66; "
+    "CREATE INDEX snapshots_metric ON snapshots(metric, ts); "
+)
+V65 = V66 + "DROP TABLE worker_requests; DROP TABLE worker_runs; DROP TABLE worker_log; "  # schema 65
 V64 = V65 + "DROP TABLE song_genres; DROP TABLE genre_labels; DROP TABLE genre_refs; "  # schema 64
 V63 = V64 + "".join(
     f"ALTER TABLE artist_settings DROP COLUMN {c}; " for c in ("mb_id", "mb_how", "mb_spotify", "mb_read")
@@ -294,7 +300,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V65} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V66} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -302,7 +308,7 @@ def test_the_worker_bus(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V65} PRAGMA user_version = 65;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -310,6 +316,23 @@ def test_the_worker_bus(tmp_path: Path) -> None:
     con.execute("INSERT INTO worker_runs VALUES ('sync', 1, '{}')")
     con.execute("INSERT INTO worker_log VALUES ('sync', 1, '12:00:00', 'a line')")
     assert con.execute("SELECT count(*) FROM worker_log").fetchone()[0] == 1
+    con.close()
+
+
+def test_figures_kept_ready_and_snapshots_without_rowid(tmp_path: Path) -> None:
+    """Schema 67: song_facts, user_songs and facts_dirty (library/facts.py); the snapshots keep their rows."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    with con:
+        con.execute("INSERT INTO snapshots VALUES ('2026-12-01T10:00:00Z', 'songs', '', 3)")
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert [tuple(r) for r in con.execute("SELECT * FROM snapshots")] == [("2026-12-01T10:00:00Z", "songs", "", 3.0)]
+    assert "WITHOUT ROWID" in con.execute("SELECT sql FROM sqlite_master WHERE name = 'snapshots'").fetchone()[0]
+    assert con.execute("SELECT count(*) FROM song_facts").fetchone()[0] == 0
     con.close()
 
 

@@ -17,7 +17,7 @@ from echolot import COMMIT, __version__, db, locks
 from echolot.config import Settings
 from echolot.jobs.bus import WorkerClient
 from echolot.jobs.supervisor import Supervisor
-from echolot.library import filing
+from echolot.library import facts, filing
 from echolot.services import soulseek
 from echolot.settings import auth, vault
 from echolot.settings.sources import adopt
@@ -88,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except OSError as e:  # a read-only test copy
             log.warning("folders not created: %s", e)
     try:
+        facts.check(con)
         with con:
             secrets.claim(con)
         if not secrets.owns(con):

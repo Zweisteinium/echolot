@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ import time
 
 from echolot import db, locks
 from echolot.config import Settings
+from echolot.library import facts
 
 log = logging.getLogger(__name__)
 ANOTHER = 3  # run()'s exit code when another worker runs on the same data folder
@@ -25,6 +27,7 @@ SUPERVISED = "ECHOLOT_SUPERVISED"  # set for the child: it stops when the web se
 STOP_SECONDS = 8  # the worker's runs get this long to end before it is killed (docker stop allows 10 s)
 FIRST_DELAY, LONGEST_DELAY = 1, 60  # s before a stopped worker starts again: doubling while it keeps stopping
 STEADY_SECONDS = 600  # a worker that ran this long starts again after FIRST_DELAY
+FOLD_SECONDS = 2  # between looks for songs to fold into the figures
 
 
 def run(settings: Settings) -> int:
@@ -39,6 +42,8 @@ def run(settings: Settings) -> int:
         log.error("another worker runs on %s: this one stops", settings.data_dir)
         return ANOTHER
     db.init(settings.db_path)
+    with contextlib.closing(db.connect(settings.db_path)) as con:
+        facts.check(con)
     worker = Worker(settings, Vault.from_env(settings.data_dir))
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -47,6 +52,7 @@ def run(settings: Settings) -> int:
     bus = Bus(worker, settings)
     worker.start()
     bus.start()
+    threading.Thread(target=_fold, args=(settings, stop), name="facts", daemon=True).start()
     log.info("worker started (process %d)", os.getpid())
     while not stop.wait(1):
         if parent is not None and os.getppid() != parent:
@@ -56,6 +62,21 @@ def run(settings: Settings) -> int:
     bus.stop()
     log.info("worker stopped")
     return 0
+
+
+def _fold(settings: Settings, stop: threading.Event) -> None:
+    """Fold the songs noted as changed into the figures kept ready (library/facts.py), a batch at a time with a
+    breath between for the other writers."""
+    con = db.connect(settings.db_path)
+    try:
+        while not stop.wait(FOLD_SECONDS):
+            try:
+                while facts.fold(con) and not stop.wait(0.05):
+                    pass
+            except sqlite3.Error as e:  # (busy with a long write: the next round)
+                log.warning("facts: %s", e)
+    finally:
+        con.close()
 
 
 def _now() -> str:
