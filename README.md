@@ -132,7 +132,7 @@ manages albums from Usenet. Echolot keeps your lists, song by song, and checks e
 | Several users with their own playlists | ✓ in Navidrome | ✓ | ✓ profiles | – | ✓ listener accounts | – |
 | Finds new music for you | – | ✓ discovery and flows | ✓ discovery and mixes | ◐ new albums of your artists | – mixes from your library | ✓ Discover |
 | Plays it | through Navidrome | ✓ its player, Subsonic apps | ✓ its player, Subsonic apps | – | ✓ its player, Subsonic apps | ◐ in the browser |
-| Works with the library you have | – its own folder (planned) | ✓ also read-only folders | ✓ | ✓ | ✓ | ✓ |
+| Works with the library you have | ✓ read-only, or copied into its own folder | ✓ also read-only folders | ✓ | ✓ | ✓ | ✓ |
 | Keeps | songs | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
 | License | AGPL-3.0 | MIT | MIT | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
 
@@ -184,13 +184,12 @@ planned yet, is Echolot as the whole app: its own Subsonic server and player tha
 
 | Status | Plan | |
 |---|---|---|
+| In progress | 100,000 songs | The pages stay quick at 117,000 songs. The upkeep jobs come next. |
 | In progress | Genre and BPM from the audio | Tags are often missing or wrong, Spotify's too. A pipeline on the audio models MAEST and EffNet works them out from the sound itself. Its benchmark, genre-bench, is private, access on request. |
-| Next | Existing libraries | Bring a library you already have, read-only beside Echolot or fully managed by it. |
 | Next | Apple Music | Public and shared playlists, read from their page without a login. Your own library would need a developer account at 99 dollars a year. |
 | Next | SoundCloud with Mitschnitt | SoundCloud songs that are also on Spotify become recordable, as YouTube songs already are. |
 | Later | Notifications | A message when downloads wait in Review, a login expires or a job keeps failing. |
 | Later | Faster YouTube search | YouTube's JavaScript challenge takes about half of the 16 s each song needs. A faster JavaScript runtime should cut most of that. |
-| Later | 100,000 songs | Pages and jobs that stay quick far beyond today's library. |
 | Later | Tidal | Another source. |
 | Later | Plex and Jellyfin | Navidrome fits this stack best. The others need a lot of compatibility work. |
 
@@ -278,10 +277,32 @@ Docker network of their own with Echolot at a fixed address, as the bundled `com
 <details>
 <summary><b>With a music library you already have</b></summary>
 
-Give Echolot a folder of its own and let it be the only one writing there. It only understands
-`tracks/<Artist>/<Artist> - <Title>.<ext>`. A library in another layout is invisible to it, so everything would
-be downloaded again. In its own layout it replaces files with better copies and renames them. Both folders can
-go into the same Navidrome.
+Echolot keeps its own files in `tracks/` and can read a library you already have beside it, without ever
+changing it. The library goes into a folder of the music folder, read-only for Echolot. Mount it there in a
+`compose.override.yaml`, for Navidrome too if it lies elsewhere:
+
+```yaml
+services:
+  echolot:
+    volumes:
+      - /srv/music/library:/music/library:ro
+  navidrome:
+    volumes:
+      - /srv/music/library:/music/library:ro
+```
+
+Then enter the folder, `library` here, under **Server settings → Your library**. The Your library job reads its
+files by their tags right away and then every hour. A song of your lists found there is not downloaded. It is
+matched as strictly as Echolot's own files: by artist, title, version and length, or by ISRC. Choose what
+happens to such a song:
+
+- **Play from there:** its playlists play your file, and its heart goes to it. For a lossy one, Echolot still
+  looks for a FLAC and keeps that in its own folder.
+- **Copy in:** Echolot copies it into `tracks/` and keeps it like a download, with its names, tags, covers,
+  lyrics and FLAC upgrades. Your file stays as it is. While Navidrome reads both folders, such a song shows
+  twice.
+
+Songs on none of your lists stay where they are. Echolot keeps the songs of your lists.
 </details>
 
 <details>
@@ -424,6 +445,7 @@ the basics:
 | FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
 | Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
 | Library upkeep | every 5 min | rescans the files, applies review decisions, writes the playlists |
+| Your library | every hour | reads your own library, off until a folder is set |
 | Lyrics | every hour | lyrics from LRCLIB for the files that have none |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
 | FLAC upgrade for all songs, Covers, Lossy check | off | started by hand |
