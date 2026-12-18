@@ -20,16 +20,16 @@ import json
 import os
 import shutil
 import sqlite3
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from echolot import locks
 from echolot.library import audio, catalog, identity, originals, rules, tagging
 from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
 from echolot.settings import options
 
-LOCK = threading.RLock()
+LOCK = locks.Lock("library")  # one filing at a time, of the web server or the worker
 KEEP_DAYS = 30
 FAKE_RULE = "2026-09-01"  # fakes count from here (rejected_before): a new spectrum rule restarts them
 MUSIC = "/music/"  # how events name files outside the library (independent of the mount point)

@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from echolot import locks
 from echolot.library import audio, rules
 from echolot.library.discover import Hit
 from echolot.services import catalogs
@@ -34,8 +35,7 @@ CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check righ
 _clips: dict[str, tuple[float, bytes]] = {}  # isrc -> (fetched at, the preview's MP3)
 _clips_lock = threading.Lock()  # (files are checked two at a time)
 APPLE_GAP = 3.5  # s between two Apple Music searches (it answers about 20 a minute)
-_apple_lock = threading.Lock()
-_apple_next = 0.0  # (monotonic) when the next search may start
+_APPLE = locks.Pace("apple")  # (files are checked two at a time, by the web and the worker)
 _TO_FINGERPRINT = ["-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-"]  # ffmpeg output options
 _BITS = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 
@@ -155,10 +155,7 @@ def _song(hit: Hit) -> dict:
 
 def _apple_search(query: str, country: str) -> list[Hit]:
     """catalogs.apple, APPLE_GAP after the last search (files are checked two at a time)."""
-    global _apple_next
-    with _apple_lock:
-        time.sleep(max(0.0, _apple_next - time.monotonic()))
-        _apple_next = time.monotonic() + APPLE_GAP
+    _APPLE.wait(APPLE_GAP)
     return catalogs.apple(query, country, 10)
 
 

@@ -7,20 +7,17 @@ import html
 import json
 import re
 import subprocess
-import threading
-import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from echolot import __version__
+from echolot import __version__, locks
 
 USER_AGENT = f"Echolot/{__version__} (+https://github.com/Zweisteinium/echolot)"
 PAUSE = 2.0  # seconds between two requests
 LINK = re.compile(r"https?://[\w-]+\.bandcamp\.com/(?:track|album)/[\w-]+")
 HOSTS = re.compile(r"https://(?:[\w-]+\.)*(?:bandcamp\.com|bcbits\.com)(?:[/?]|$)")  # what is asked
-_LAST = [0.0]
-_LOCK = threading.Lock()
+_PACE = locks.Pace("bandcamp")
 
 
 class BandcampError(RuntimeError):
@@ -77,11 +74,7 @@ def _get(url: str, dest: Path | None = None, timeout: int = 60) -> bytes:
     """One curl request after the pause: the body, or into `dest`. Gone: 404/410; Challenged: 403/429;
     BandcampError: any other non-2xx."""
     _safe(url)
-    with _LOCK:
-        wait = _LAST[0] + PAUSE - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _LAST[0] = time.monotonic()
+    _PACE.wait(PAUSE)
     try:
         returncode, code, err, body = curl(url, timeout, dest, (1 << 30) if dest else (20 << 20))
     except (OSError, subprocess.TimeoutExpired) as e:

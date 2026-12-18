@@ -4,14 +4,12 @@ its data is Refused: Echolot does not get around a bot check."""
 
 import json
 import re
-import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
-from echolot import __version__
+from echolot import __version__, locks
 
 SITE = "https://www.beatport.com"
 USER_AGENT = f"Echolot/{__version__} (+https://github.com/Zweisteinium/echolot)"
@@ -21,8 +19,7 @@ TIMEOUT = 30
 # release); best first, MP3 at 320 kbps
 FORMATS = ("FLAC", "WAV", "AIFF", "MP3")
 DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
-_LAST = [0.0]
-_LOCK = threading.Lock()
+_PACE = locks.Pace("beatport")
 
 
 class BeatportError(RuntimeError):
@@ -35,11 +32,7 @@ class Refused(BeatportError):
 
 def _queries(url: str) -> list[dict[str, Any]]:
     """The page's data queries (each with queryKey and state.data)."""
-    with _LOCK:
-        wait = _LAST[0] + PAUSE - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _LAST[0] = time.monotonic()
+    _PACE.wait(PAUSE)
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=TIMEOUT) as r:

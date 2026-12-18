@@ -6,12 +6,13 @@ apart, and an answer of too many requests waits and asks again."""
 
 import json
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from typing import Any
+
+from echolot import locks
 
 API = "https://api.deezer.com"
 PAGE = 1000  # items per request
@@ -21,8 +22,7 @@ WAIT = 5  # s before asking again after too many requests
 SHORT_HOSTS = ("link.deezer.com", "deezer.page.link")  # the app's share links, which lead to the full one
 LINK = re.compile(r"(?:www\.)?deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|profile|artist)/(\d+)")
 GAP = 0.11  # s between two requests: a followed artist's first read asks hundreds (one per release)
-_paced = threading.Lock()
-_last = 0.0  # time.monotonic() of the last request
+_PACE = locks.Pace("deezer")
 
 
 class DeezerError(Exception):
@@ -61,18 +61,9 @@ def full_link(url: str) -> str:
         raise DeezerError(f"The share link did not open ({e}).") from e
 
 
-def _pace() -> None:
-    """Wait until GAP has passed since the last request (of any thread)."""
-    global _last
-    with _paced:
-        if (wait := _last + GAP - time.monotonic()) > 0:
-            time.sleep(wait)
-        _last = time.monotonic()
-
-
 def _get(url: str) -> dict[str, Any]:
     for attempt in range(3):
-        _pace()
+        _PACE.wait(GAP)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=30) as r:
                 data = json.load(r)

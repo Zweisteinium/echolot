@@ -9,12 +9,13 @@ import json
 import logging
 import math
 import sqlite3
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any
+
+from echolot import locks
 
 if TYPE_CHECKING:
     from echolot.library.discover import Hit
@@ -29,7 +30,7 @@ RETRY_AFTER = 900  # s after a renewal failed (SoundCloud not reachable) before 
 LIKES_IMAGE = "/static/soundcloud-likes.png"  # the likes' cover (SoundCloud has none: tools/icons.py draws it)
 
 log = logging.getLogger(__name__)
-_renewing = threading.Lock()  # one renewal at a time: a second with the same refresh token would be refused
+_renewing = locks.Lock("soundcloud-renewal")  # one at a time, of any process: a second refresh would be refused
 _failed: dict[int, float] = {}  # user id -> when a renewal last failed
 
 

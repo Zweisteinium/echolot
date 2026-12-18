@@ -4,7 +4,6 @@ minute with one, so requests are PAUSE apart. Nothing is ever submitted: Discogs
 
 import json
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -12,15 +11,14 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from echolot import __version__
+from echolot import __version__, locks
 
 API = "https://api.discogs.com"
 TOKEN = "discogs.token"  # vault
 USER_AGENT = f"Echolot/{__version__} +https://github.com/Zweisteinium/echolot"
 PAUSE = 1.1  # seconds between two requests
 TIMEOUT = 20
-_LAST = [0.0]
-_LOCK = threading.Lock()
+_PACE = locks.Pace("discogs")
 
 
 class DiscogsError(RuntimeError):
@@ -54,11 +52,7 @@ def _get(token: str, path: str, **query: Any) -> dict[str, Any]:
     url = f"{API}{path}?{urllib.parse.urlencode(query)}" if query else API + path
     headers = {"Authorization": f"Discogs token={token}", "User-Agent": USER_AGENT}
     for attempt in range(2):
-        with _LOCK:
-            wait = _LAST[0] + PAUSE - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            _LAST[0] = time.monotonic()
+        _PACE.wait(PAUSE)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
                 return json.load(r)

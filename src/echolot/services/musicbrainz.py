@@ -5,14 +5,13 @@ itself (USER_AGENT), so requests are PAUSE apart; when busy it answers 503, and 
 Retry-After, TRIES times at most."""
 
 import json
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
-from echolot import __version__
+from echolot import __version__, locks
 
 API = "https://musicbrainz.org/ws/2"
 USER_AGENT = f"Echolot/{__version__} ( https://github.com/Zweisteinium/echolot )"
@@ -20,8 +19,7 @@ PAUSE = 1.1  # seconds between two requests
 TRIES = 4  # a request made at most this often while MusicBrainz is busy
 LONGEST = 10  # seconds: the longest wait a Retry-After gets
 TIMEOUT = 20
-_LAST = [0.0]
-_LOCK = threading.Lock()
+_PACE = locks.Pace("musicbrainz")
 
 
 class MusicBrainzError(RuntimeError):
@@ -33,10 +31,7 @@ def _get(path: str, query: list[tuple[str, str]]) -> dict[str, Any] | None:
     url = f"{API}/{path}?{urllib.parse.urlencode([*query, ('fmt', 'json')])}"
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     for _ in range(TRIES):
-        with _LOCK:
-            if (wait := _LAST[0] + PAUSE - time.monotonic()) > 0:
-                time.sleep(wait)
-            _LAST[0] = time.monotonic()
+        _PACE.wait(PAUSE)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
                 return json.load(r)

@@ -18,6 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from echolot import locks
 from echolot.settings import options
 from echolot.settings.vault import Vault
 
@@ -41,8 +42,7 @@ SHORT_WAIT = 60  # s: a Retry-After this short is waited out; a longer one stops
 SPACING = 0.3  # s at least between two requests of this Echolot (Spotify counts per 30 s: no bursts)
 ME_SECONDS = 3600  # an account's own details (/me) are asked again after this long
 _rest = {"until": 0.0}
-_pace = {"last": 0.0}
-_pace_lock = threading.Lock()
+_PACE = locks.Pace("spotify")
 _me: dict[str, tuple[float, dict[str, Any]]] = {}  # refresh token hash -> (when, /me)
 CAPPED = 10  # results a request gets at most for an app Spotify made in development mode since 2026 (HTTP 400 above)
 _LIMIT = re.compile(r"([?&]limit=)(\d+)")
@@ -77,11 +77,7 @@ def rest(con: sqlite3.Connection, seconds: float) -> float:
 
 
 def _space() -> None:
-    with _pace_lock:
-        wait = _pace["last"] + SPACING - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _pace["last"] = time.monotonic()
+    _PACE.wait(SPACING)
 
 
 def release_facts(t: dict[str, Any]) -> dict[str, Any]:
