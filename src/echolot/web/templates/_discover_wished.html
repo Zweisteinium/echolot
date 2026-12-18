@@ -1,7 +1,8 @@
-{% from "_icons.html" import icon %}{% from "_discover_macros.html" import play_button, wish_badge, get_action %}
+{% from "_icons.html" import icon %}{% from "_discover_macros.html" import play_button, wish_badge, get_action, play_here %}
 {# the user's wished songs (discover._wished) and where each is. The page's one poll: every 2 s while one is fetched,
-   every 5 s while one waits for its job, and at once when the tab comes back. It brings the state of the results
-   on their way along (their "shown" ids), out of band. (#wished has no input: it only spares htmx an empty match) #}
+   every 5 s while one waits for its job or for its file to play, and at once when the tab comes back. It brings the
+   state of the results on their way along (their "shown" ids) and their ▶ once here, out of band. (#wished has no
+   input: it only spares htmx an empty match) #}
 {% set every = {'fast': '2s', 'slow': '5s'}.get(pace) %}
 <section class="card discover discover-wished" id="wished" hx-get="/discover/wished" hx-swap="morph" hx-include="#discover-results [name=shown], #wished"
          hx-trigger="wished from:body{% if every %}, every {{ every }}[document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document{% endif %}"{% if not wished %} hidden{% endif %}>
@@ -21,14 +22,14 @@
         {% elif s.phase != 'here' %}
         <p class="wish-line small{{ ' muted' if s.phase != 'fetching' }}">{{ s.text }}</p>
         {% endif %}
-        {% if s.pace %}
+        {% if s.phase in ('queued', 'fetching') %}
         <div class="wish-progress{{ ' sweep' if s.phase == 'fetching' and s.percent is none }}" role="progressbar" aria-label="{{ s.text }}"{% if s.percent is not none %} aria-valuenow="{{ s.percent }}" aria-valuemin="0" aria-valuemax="100"{% endif %}>
           <span style="width: {{ s.percent or 0 }}%"></span>
         </div>
         {% endif %}
       </div>
       <div class="discover-facts">
-        {% if not s.pace %}{{ wish_badge(s) }}{% endif %}
+        {% if s.phase not in ('queued', 'fetching') %}{{ wish_badge(s) }}{% endif %}
         <span class="discover-sources">{% for h in s.hits %}<a class="src-{{ h.source }}" href="{{ h.url }}" target="_blank" rel="noopener" title="{{ names[h.source] }}" aria-label="{{ names[h.source] }}">{{ icon(h.source, 15) }}</a>{% endfor %}</span>
         <button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="morph"
                 title="{{ 'Take it off Wished. The file stays.' if s.phase == 'here' else 'Do not get it' }}" aria-label="Remove {{ s.title }} from Wished">{{ icon('close', 15) }}</button>
@@ -37,4 +38,4 @@
     {% endfor %}
   </ol>
 </section>
-{% for s in shown %}{{ get_action(s, oob=true) }}{% endfor %}
+{% for s in shown %}{{ get_action(s, oob=true) }}{{ play_here(s) }}{% endfor %}

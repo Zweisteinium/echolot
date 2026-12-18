@@ -3,6 +3,7 @@
 import json
 import time
 import types
+from datetime import datetime
 
 import pytest
 
@@ -425,10 +426,15 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     def poll(*shown: str) -> str:
         return client.get("/discover/wished", params={"shown": list(shown)}).text
 
-    def oob(html: str, sid: str) -> str:
-        """The out-of-band answer for a result, after the Wished list."""
-        answers = html.split("</section>", 1)[1].split('<span class="get-state" ')
-        return next(a for a in answers if a.startswith(f'id="get-{sid}" hx-swap-oob="morph"'))
+    def oob(html: str, sid: str, what: str = "get") -> str:
+        """The out-of-band answer for a result (its Get state, or its ▶: play), after the Wished list: up to the
+        next answer."""
+        rest = html.split("</section>", 1)[1].split(f'id="{what}-{sid}" hx-swap-oob="morph"', 1)[1]
+        return rest.split(' hx-swap-oob="morph"', 1)[0]
+
+    def item(html: str, sid: str) -> str:
+        """A song's row on the Wished list."""
+        return html.split(f'id="wished-{sid}"', 1)[1].split("</li>", 1)[0]
 
     got = client.post(f"/discover/{sid}/get")
     assert got.headers["HX-Trigger"] == "wished" and requested == {"search_new", "library"}
@@ -457,21 +463,43 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     runs["search_new"].fetching[key] = {"stage": "filing", "done": 0, "total": 0}
     assert "Adding it to your library" in poll(sid) and "Adding" in oob(poll(sid), sid)
 
-    runs.clear()  # filed between two polls, the run over: in the library at once, by its filing
-    path = "New Artist/New Artist - New Song.flac"
-    with con:
+    path, now = "New Artist/New Artist - New Song.flac", datetime.now().isoformat(timespec="seconds")
+    with con:  # filed (filing.file_into: its files row and event) while the run tags it, then matches (acquire.filed)
         con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, 1, 1, 215, 900)", (path,))
-        con.execute("INSERT INTO events (ts, action, path, song) VALUES ('2026-12-18', 'new', ?, ?)", (path, key))
+        con.execute("INSERT INTO events (ts, action, path, song) VALUES (?, 'new', ?, ?)", (now, path, key))
     wished = poll(sid)
-    assert "In your library" in wished and "every" not in wished  # nothing on its way: no more asking
-    assert "In your library" in oob(wished, sid) and 'name="shown"' not in oob(wished, sid)  # nor for the result
-    assert "data-player-song" not in wished  # (not matched yet)
+    assert "Adding it to your library" in wished and "every 2s" in wished  # (not in the library before it plays)
+    runs.clear()  # the run over, the file not matched yet: in the library, and its ▶ once it plays the file
+    wished = poll(sid)
+    assert "In your library" in item(wished, sid) and "every 5s" in wished  # (it asks until the file plays)
+    assert "data-player-s" not in item(wished, sid) and "wish-progress" not in item(wished, sid)  # (no preview)
+    assert "In your library" in oob(wished, sid) and f'name="shown" value="{sid}"' in oob(wished, sid)
+    assert "data-player-s" not in oob(wished, sid, "play")  # nor the result's ▶
+    found = client.get("/discover/results", params={"q": "new song"}).text
+    assert "In your library" in found and "data-player-s" not in found.split(f'id="play-{sid}"')[1].split("</span>")[0]
     catalog.match_song(con, key)  # (acquire.filed)
     assert con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()[0] == path
-    assert f'data-player-song="{key}"' in poll()  # its file plays, not the preview
+    wished = poll(sid)
+    assert f'data-player-song="{key}"' in item(wished, sid) and "every" not in wished  # its file plays: done
+    assert f'data-player-song="{key}"' in oob(wished, sid, "play") and 'name="shown"' not in oob(wished, sid)
     found = client.get("/discover/results", params={"q": "new song"}).text
     in_library = "In your library" in found and f'data-player-song="{key}"' in found
     assert in_library and 'data-player-src="https://p/9"' not in found
+    assert f'data-player-song="{key}"' in client.post(f"/discover/{sid}/get").text  # (Get again: its ▶ too)
+    requested.clear()
+    with con:  # an upgrade filed at another path, the old file retired, not matched yet: no ▶ until it is
+        con.execute("UPDATE files SET path = 'New Artist/New Artist - New Song.opus' WHERE path = ?", (path,))
+    wished = poll(sid)
+    assert "In your library" in item(wished, sid) and "data-player-s" not in item(wished, sid) and "every 5s" in wished
+    catalog.match_song(con, key)
+    assert "New Song.opus" in con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()[0]
+    assert f'data-player-song="{key}"' in item(poll(sid), sid)
+    with con:  # a Library upkeep after the filing did not match it: not in the library after all, no more asking
+        con.execute("UPDATE songs SET file = NULL WHERE key = ?", (key,))
+        sql = "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('library', ?, ?, 1, '')"
+        con.execute(sql, ("2999-01-01T00:00:00", "2999-01-01T00:00:01"))
+    wished = poll(sid)
+    assert "In your library" not in item(wished, sid) and "every" not in wished
 
     client.post(f"/discover/{other}/get")
     with con:

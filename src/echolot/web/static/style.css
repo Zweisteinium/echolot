@@ -1437,6 +1437,7 @@ a.chip:hover { text-decoration: none; }
 .discover-cover { position: relative; width: 3.25rem; height: 3.25rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--track); display: grid; place-items: center; color: var(--muted); }
 .discover-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .discover-cover:has(> img) > .icon { visibility: hidden; }  /* (shown again when the picture does not load: base.html) */
+.play-slot { display: contents; }  /* (a result's ▶, answered again out of band: no box of its own) */
 .discover-play { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; color: #fff;
   background: rgb(4 7 13 / 0.5); opacity: 0; transition: opacity 0.15s; }
 .discover-play:hover { background: rgb(4 7 13 / 0.5); border-color: transparent; }  /* (not a button's grey) */

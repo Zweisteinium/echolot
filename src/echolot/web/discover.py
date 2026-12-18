@@ -197,16 +197,17 @@ def _answer(request: Request, con: DB, q: str, states: dict[str, dict[str, Any]]
     cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
     for n, r in enumerate(results):
         out["plays"][n] = play(r.sources)
-        if entries := cat.song(r.artist, r.title, r.seconds):
+        wished = states.get(wishes.sid_of(wishes.record(r)))  # (its state until its file plays: just filed)
+        if (wished is None or wished["song"]) and (entries := cat.song(r.artist, r.title, r.seconds)):
             out["have"][n] = entries[0]
         else:
             out["ids"][n] = sid = wishes.keep(con, r, now)[0]
             out["states"][n] = states.get(sid) or _new(sid)
-    uid = stats.scope(user)
-    files = stats.playing_files(con, [e.path for e in out["have"].values()], uid)
+    files = stats.playing_files(con, [e.path for e in out["have"].values()], stats.scope(user))
     out["songs"] = {n: files[e.path] for n, e in out["have"].items() if e.path in files}
-    wished = {n: wishes.song_key(sid) for n, sid in out["ids"].items() if out["states"][n]["phase"] == "here"}
-    out["songs"] |= {n: key for n, key in wished.items() if stats.playable(con, key, uid)}
+    for n, s in out["states"].items():  # (got here: its file plays, or nothing until it does, as on Wished)
+        if s["phase"] == "here":
+            out["songs"][n], out["plays"][n] = s["song"], s["play"]
     wishes.forget_old(con)
     con.commit()
     out["coming"] = [NAMES[n] for n in got.coming]
@@ -442,18 +443,21 @@ def _wished(states: dict[str, dict[str, Any]], shown: Sequence[str] = ()) -> dic
 
 def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     """Where each of the user's wished songs is, newest first, with its badge, its line on the Wished list (text)
-    and how soon that may change (pace): in the library (here; song: the one that plays its file, once matched),
-    fetched now (_stage), or else _after says. All but the stage comes from the database, so a song that moved
-    on between two polls shows where it is now."""
+    and how soon that may change (pace): in the library (here; song: the one that plays its file), fetched now
+    (_stage), or else _after says. All but the stage comes from the database, so a song that moved on between
+    two polls shows where it is now. A song here whose file does not play yet (filed, not matched; its file
+    replaced) has no ▶ (play: not the preview as if it were the song) and is asked for again until it plays."""
     runs, requested = request.app.state.worker.state()
     jobs, fetching = set(runs) | requested, {k: f for run in runs.values() for k, f in dict(run.fetching).items()}
+    upkeep = con.execute("SELECT started FROM jobs WHERE name = 'library' AND finished IS NOT NULL").fetchone()
     filed = f"SELECT 1 FROM events e JOIN files f ON f.path = e.path WHERE e.song = so.key AND e.action IN {FILED}"
+    filed += " AND e.ts >= ?"  # (not matched yet: a Library upkeep since would have matched it)
     rows = con.execute(
         f"SELECT s.id, s.data, l.liked, so.file, a.tries, a.last_try, a.last_fallback, a.result, EXISTS ({filed}) "
         "AS filed FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so ON so.key = "
         "'discover:' || substr(s.id, 4) LEFT JOIN attempts a ON a.song_key = so.key WHERE l.user_id = ? "
         "ORDER BY l.liked DESC",
-        (request.state.user.id,),
+        (upkeep[0] if upkeep else "", request.state.user.id),
     ).fetchall()
     files = stats.playing_files(con, [r["file"] for r in rows if r["file"]], stats.scope(request.state.user))
     failed = con.execute("SELECT finished FROM jobs WHERE name = 'search_new' AND NOT ok").fetchone()
@@ -461,10 +465,11 @@ def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, An
     for r in rows:
         d, key = json.loads(r["data"]), wishes.song_key(r["id"])
         s = {**d, "id": r["id"], "key": key, "play": play(d["hits"]), "file": r["file"], "song": files.get(r["file"])}
-        s["percent"] = None
-        if r["file"] or r["filed"]:
-            s |= {"phase": "here", "badge": "In your library", "text": "", "pace": ""}
-        elif f := fetching.get(key):
+        s["percent"], f = None, fetching.get(key)
+        if r["file"] or (r["filed"] and not f):  # (filed while its run still tags and matches it: its stage)
+            s |= {"phase": "here", "badge": "In your library", "text": "", "pace": "" if s["song"] else "slow"}
+            s["play"] = s["play"] if s["song"] else None
+        elif f:
             s |= _stage(f)
         else:
             s |= _after(r, jobs, failed[0] if failed else None)

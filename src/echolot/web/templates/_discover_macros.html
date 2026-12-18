@@ -7,6 +7,14 @@
   data-title="{{ title }}" data-artist="{{ artist }}" data-cover="{{ cover or '' }}" aria-label="Play {{ artist }} – {{ title }}"
   title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}">{{ play_marks(18) }}</button>{% endif %}
 {%- endmacro %}
+{# a result's ▶. Once its song is here (s), Get's answer and the Wished list's poll bring it again, out of band
+   (play_here): it plays the library's file, or nothing until it can #}
+{% macro play_slot(id, p, title, artist, cover, song=none, oob=false) -%}
+<span class="play-slot" id="play-{{ id }}"{% if oob %} hx-swap-oob="morph"{% endif %}>{{ play_button(p, title, artist, cover, song) }}</span>
+{%- endmacro %}
+{% macro play_here(s) -%}
+{% if s.phase == 'here' %}{{ play_slot(s.id, s.play, s.title, s.artist, s.cover, s.song, true) }}{% endif %}
+{%- endmacro %}
 {# where a wished song is (discover._states), as the badge at its row's end: a download shows its share as the
    badge fills #}
 {% macro wish_badge(s) -%}

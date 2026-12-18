@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon, sprite %}{% from "_macros.html" import quality %}{% from "_discover_macros.html" import play_button, get_action %}
+{% from "_icons.html" import icon, sprite %}{% from "_macros.html" import quality %}{% from "_discover_macros.html" import play_button, play_slot, get_action %}
 {% set follow = link.follow if link else none %}
 {% set asking = coming|join(' and ') %}
 {# a source still answering: the page asks again, and its songs join (discover.FIRST) #}
@@ -25,7 +25,7 @@
   {% set mine = have.get(loop.index0) %}
   <li class="discover-item{{ ' in-library' if mine }}">
     <div class="discover-cover">{{ icon('songs', 22) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-      {{ play_button(plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}
+      {% if mine %}{{ play_button(plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}{% else %}{{ play_slot(ids[loop.index0], plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}{% endif %}
     </div>
     <div class="discover-body">
       <div class="discover-title">{{ r.title }}</div>
