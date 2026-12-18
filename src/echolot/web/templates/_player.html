@@ -73,6 +73,7 @@
         <option value="orbit">Orbits</option><option value="speaker">Speaker</option><option value="chains">Chains</option><option value="mandala">Mandala</option>
         <option value="deep">Deep sea</option><option value="cubes">Cubes</option>
       </select></label>
+      <label class="stage-row" data-for="fountain"><span>Rotation</span><span class="stage-turn"><input type="range" class="seek-range" name="turn" min="0" max="2" step="0.1" value="1" aria-label="Rotation speed"><output class="num muted small" data-show="turn">1×</output></span></label>
       <div class="stage-row"><span>Style</span>{{ choices('style', [('', 'Auto'), ('calm', 'Calm'), ('lively', 'Lively'), ('intense', 'Intense')]) }}</div>
       <div class="stage-row"><span>Colors</span>{{ choices('colour', [('cover', 'Cover'), ('mood', 'Mood'), ('own', 'Your own')]) }}</div>
       <div class="stage-colors" hidden>

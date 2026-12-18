@@ -309,7 +309,7 @@
         write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
       },
-      visual(choice) {  // the picture's theme, style and colors ({theme, style, colour, own}): kept, and told to the visualizer
+      visual(choice) {  // the picture's theme, style, colors and rotation ({theme, style, colour, own, turn}): kept, and told to the visualizer
         if (choice) write(localStorage, VISUAL, choice);
         const kept = read(localStorage, VISUAL) || {};
         if (choice && view) { view.want(kept); themed(kept.theme); }
@@ -459,7 +459,10 @@
   const shades = () => {  // (the row of their own colors: shown for Your own, with a button to add one and one to take one away)
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
-    visual.querySelector('[data-for="fountain"]').hidden = !!visual.elements.theme.value;  // (the looks are the fountain's)
+    visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks and the rotation are the fountain's)
+    const turn = visual.elements.turn;
+    turn.style.setProperty("--v", `${50 * turn.value}%`);
+    visual.querySelector('[data-show="turn"]').textContent = Number(turn.value) ? `${turn.value}×` : "Still";
     visual.querySelector('[data-player="colour-add"]').hidden = shown >= 3;
     visual.querySelector('[data-player="colour-drop"]').hidden = shown <= 1;
   };
@@ -470,11 +473,12 @@
     visual.elements.look.value = v.look || "";
     pick(visual.elements.style, v.style || "");
     pick(visual.elements.colour, v.colour || "cover");
+    visual.elements.turn.value = v.turn ?? 1;
     colours().forEach((el, i) => { if (own?.[i]) el.value = own[i]; el.hidden = i >= (own ? own.length : 2); });
     shades();
   };
   const choose = () => {
-    P.visual({ theme: visual.elements.theme.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value) });
+    P.visual({ theme: visual.elements.theme.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), turn: Number(visual.elements.turn.value) });
     shades();
   };
   const changed = (change) => { const { look, ...kept } = P.visual(); P.visual({ ...kept, ...change }); fill(); };  // (a key's change, as the form's)

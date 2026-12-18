@@ -468,7 +468,7 @@ export function create(canvas, ears, parts) {
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
-  let around = 0.6, speed = 0, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  let around = 0.6, speed = 0, turn = 1, turning = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
   // a colour between the song's two, brighter and whiter: into one of a few arrays in turn (a frame uses three)
@@ -668,9 +668,14 @@ export function create(canvas, ears, parts) {
     gl.activeTexture(gl.TEXTURE1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE, 1, gl.RG, gl.FLOAT, heard.wave);
 
-    // the view: circling slowly (faster with the mids), nearer when it is loud, further back on a tall screen
-    speed = follow(speed, set.camSpeed * (1 + 2.6 * mid), dt, 0.6, 0.6);
-    around += dt * speed * still;
+    // the view: circling slowly at the part's pace (its mids over some seconds), swaying with the mids by a fifth at
+    // most, as fast as the listener asked (turn: 0 still, 1 the song's, 2 twice). Nearer when it is loud, further
+    // back on a tall screen
+    mids = follow(mids, mid, dt, 6, 6);
+    const sway = clamp((mid - mids) / Math.max(mids, 0.1), -1, 1);
+    speed = follow(speed, set.camSpeed * (1 + 2.6 * mids) * (1 + 0.2 * sway), dt, 1.5, 1.5);
+    turning = follow(turning, turn, dt, 0.4, 0.4);
+    around += dt * speed * turning * still;
     close = follow(close, loud, dt, 0.8, 1.6);
     const tall = 1 + 0.6 * Math.max(1 / aspect - 1, 0), far = (set.camFar - 1.1 * close) * tall;
     eye[0] = Math.sin(around) * far; eye[1] = (set.camH + 0.3 * Math.sin(time * 0.13)) * tall; eye[2] = Math.cos(around) * far;
@@ -815,7 +820,11 @@ export function create(canvas, ears, parts) {
     song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
     looks: () => ["", ...Object.keys(LOOKS)],
     force: (name) => { forced = name in LOOKS ? name : ""; return forced; },  // one piece whatever the song ("": the song's own)
-    want: (choice) => feel.want(choice),                    // a style and the colours (feel.js)
+    want(choice) {                                          // a style and the colours (feel.js), the rotation's speed
+      const asked = Number(choice.turn ?? 1);
+      turn = Number.isFinite(asked) ? clamp(asked, 0, 2) : 1;
+      feel.want(choice);
+    },
     theme(name, module) {                                   // a whole other scene (themes.js: `module`), or the fountain ("")
       if (module) themes = module;
       const was = theme;
