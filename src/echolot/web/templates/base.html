@@ -10,10 +10,11 @@
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
   {# the player (static/player.js): its line has its room before the page is drawn; a page without the menu (the
-     login) leaves the player's frame for the whole window #}
+     login) leaves the player's frame for the whole window and forgets the queue, so the next user does not get it #}
   <script>try {
     {% if user %}if (sessionStorage.getItem("echolot:player")) document.documentElement.classList.add("has-player");
-    {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);{% endif %}
+    {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
+    else { sessionStorage.removeItem("echolot:player"); sessionStorage.removeItem("echolot:player:at"); }{% endif %}
   } catch (e) {}</script>
   <script src="{{ asset('htmx.min.js') }}" defer></script>
   <script src="{{ asset('idiomorph-ext.min.js') }}" defer></script>
