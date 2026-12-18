@@ -172,7 +172,7 @@ export function create(heard, style) {
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
-    palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
+    palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], lead: colour(0.85, 0.15, TEAL - 50), warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068] },
   };
   // what the listener chose on the stage (player.js): a style ("": the song's own) and where the colours come from
   // (cover: the song's picture and mood, mood: the mood alone, own: their own colours, one or more as a gradient)
@@ -182,14 +182,14 @@ export function create(heard, style) {
   const loudness = { low: 0.3, high: 0.6 };
   const SLOTS = 24, slots = new Float32Array(SLOTS), RATE = 100, SPAN = 8 * RATE, SHORT = Math.round(RATE / 3), LONG = Math.round(0.75 * RATE), FAR = 4 * LONG;
   const flux = new Float32Array(SPAN), line = new Float32Array(SPAN), again = new Float32Array(FAR + 3);
-  let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, lastCount = null, decided = 0;
-  const live = { loud: 0, kicks: 0, sparks: 0 }, hue = { a: BLUE, b: TEAL, la: 0.74, ca: 0.14, lb: 0.8, cb: 0.12 };
+  let base = 0, ref = 0, spot = 0, found = false, fitted = 0, astray = 0, fluxAt = 0, filled = 0, timed = 0, agreed = 0, wanted = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, armed = -1, came = -1, lastCount = null, decided = 0;
+  const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, hue = { a: BLUE, b: TEAL, la: 0.74, ca: 0.14, lb: 0.8, cb: 0.12 };
   const aimed = {};  // (the traits before smoothing)
 
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
-    slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; armed = -1; lastCount = null; decided = 0; age = 0;
-    Object.assign(live, { loud: 0, kicks: 0, sparks: 0 });
+    slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; armed = -1; came = -1; lastCount = null; decided = 0; age = 0;
+    Object.assign(live, { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 });
     Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0, intensity: 0.4 });
     Object.assign(loudness, { low: 0.3, high: 0.6 });
   };
@@ -383,6 +383,7 @@ export function create(heard, style) {
     p.a = colour(hue.la + 0.12 * sunA, hue.ca, hue.a);
     p.b = colour(hue.lb + 0.08 * sunB, hue.cb, hue.b);
     p.hot = colour(0.95, 0.045 * pale, hue.b);
+    p.lead = colour(0.85, 0.16 * pale, hue.b + clamp(0.8 * turn(hue.a, hue.b), -60, 60));  // (the melody: one step on from the first colour past the second)
     p.warm = colour(0.78, 0.15, now.weather === "storm" ? 75 : 50);
     p.below = colour(0.11, 0.03 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
     p.above = colour(0.185, 0.045 * pale * (1 - 0.4 * sunA), hue.a - 40 * sunA);
@@ -400,6 +401,14 @@ export function create(heard, style) {
     live.kicks += ((heard.beat ? 1 / Math.max(dt, 0.004) : 0) - live.kicks) * pace;
     live.sparks += ((heard.sparked ? 1 / Math.max(dt, 0.004) : 0) - live.sparks) * pace;
     tick(t, dt, playing);
+    // how much the bass came back, or how much louder it got, against the last seconds: a drop is one only when it is
+    // heard (the bass some 10 to 28 dB up, or all of it 3 to 11 dB). The model's parts only say when one may come
+    live.settled = steady ? live.settled + dt : 0;
+    const back = Math.max((heard.sub - live.sub - 0.2) / 0.35, (heard.loud - live.before - 0.08) / 0.24);
+    const louder = live.settled > 1 ? clamp(back) : 0;  // (not as a song starts, nor after a seek)
+    const settle = 1 - Math.exp(-dt / (live.settled > 1 ? 3 : 0.1));
+    live.before += (heard.loud - live.before) * settle;
+    live.sub += (heard.sub - live.sub) * settle;
 
     // the moods right now
     let rise = 0, quiet = 0, ahead = 0;
@@ -413,11 +422,11 @@ export function create(heard, style) {
       if (i + 1 < parts.length) {
         const [next, energy] = parts[i + 1], lead = Math.min(8, 16 * beat.period, 0.6 * (next - parts[i][0]));
         rise = energy - parts[i][1];
-        if (rise >= 0.2) { ahead = clamp(1 - (next - t) / lead); if (next - t < 0.4 && armed !== i) armed = i; }
+        if (rise >= 0.2) { ahead = clamp(1 - (next - t) / lead); if (next - t < 0.4 && armed !== i && came !== i) armed = i; }  // (once: the part's drop has come)
       }
       if (armed >= 0 && armed + 1 < parts.length) {
         const late = t - parts[armed + 1][0];
-        if (steady && late > -0.4 && ((heard.beat && heard.low > 0.4) || late > 0.7)) { now.dropped = true; armed = -1; }
+        if (steady && late > -0.4 && sinceKick < 0.4 && heard.low > 0.4 && louder >= 0.25) { now.dropped = true; came = armed; armed = -1; }
         else if (late > 2 || late < -1) armed = -1;
       }
       quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
@@ -460,8 +469,9 @@ export function create(heard, style) {
     kickless = had && playing && heard.loud > 0.12 ? (sinceKick > Math.max(2.2, 4.5 * beat.period) ? kickless + dt : 0) : 0;
     build = kickless > 0 ? clamp(build + dt * (0.05 + 0.03 * live.sparks)) : follow(build, 0, dt, 0.4);
     if (kickless > 0 && heard.high > 0.5) build = clamp(build + dt * 0.08);
-    if (!now.dropped && steady && heard.beat && heard.low > 0.5 && build > 0.25 && t - fired > 5) now.dropped = true;
-    if (now.dropped) { fired = t; build = 0; kickless = 0; now.drop = 1; if (beat.down == null || !beat.fixed) beat.down = beat.anchor + Math.round((t - beat.anchor) / beat.period) * beat.period; }
+    if (!now.dropped && steady && sinceKick < 0.4 && heard.low > 0.5 && build > 0.25 && t - fired > 5 && louder >= 0.25) now.dropped = true;
+    if (now.dropped) { fired = t; build = 0; kickless = 0; now.drop = louder; if (beat.down == null || !beat.fixed) beat.down = beat.anchor + Math.round((t - beat.anchor) / beat.period) * beat.period; }
+    if (t - fired < 0.6) now.drop = Math.max(now.drop, louder);  // (as big as the jump grows in its first moments)
     now.drop *= Math.exp(-dt / 2.2);
     now.tension = follow(now.tension, Math.max(ahead, 0.8 * build), dt, 0.5);
     now.hush = follow(now.hush, Math.max(quiet, kickless > 0 ? 1 : 0, playing ? 0 : 0.7) * (1 - now.tension * 0.5), dt, 1.2);

@@ -304,11 +304,12 @@ function pulse(kit) {
       }
       // the drop: a burst all around, in the warm colour and white
       if (now.dropped) {
-        flash = 1;
+        const d = now.drop;  // (as big as the drop)
+        flash = Math.max(flash, d);
         for (let j = 0; j < 12; j++) {
           const a = jet + (j * TAU) / 12, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.05, cy * 0.05, cx * 5.5 * still, cy * 5.5 * still, 0.05);
-          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2), 0.035);
+          push(cx * 0.05, cy * 0.05, cx * 5.5 * d * still, cy * 5.5 * d * still, 0.05);
+          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2 * d), 0.035);
         }
       }
       flash *= Math.exp(-dt / 0.35);

@@ -4,7 +4,7 @@
 //   around for the eight bands
 // - dancers (dance, disco, hip-hop, rock): one or two stick figures on the beat, their moves by the kind of music
 // - chains (hard techno and its kin): a weight on chains that drops with each kick
-// - mandala (psy, goa, acid): a flower of the bands, turning
+// - mandala (psy, goa, acid): a kaleidoscope of the bands, the spectrum and the melody, turning slowly
 // - deep (ambient, classical, ballads): a jellyfish, its bell pulsing with the lows, a tentacle per band
 // - cubes (chiptune): the cubes the visualizer began with
 // - bloom (sung pop, soul, reggae): a flower that opens with the song
@@ -377,7 +377,7 @@ function dancers() {
       const style = now.style === "rave" && (beat.bpm >= 156 || now.traits.hard > 0.5) ? "hard" : now.style, set = SETS[style] || SETS.house;
       const bar = Math.floor(b / 4), phrase = Math.floor(bar / 8);
       // how hard they dance: quietly, as usual or all out, decided as a bar begins (a drop: all out at once)
-      if (now.dropped) level = 2;
+      if (now.dropped && now.drop > 0.5) level = 2;
       else if (bar !== leveled) level = level === 2 ? (strong < 0.62 ? 1 : 2) : level === 0 ? (strong > 0.42 ? 1 : 0) : strong > 0.8 ? 2 : strong < 0.28 ? 0 : 1;
       leveled = bar;
       const peaks = PEAKS[style] || PEAKS.house;
@@ -527,34 +527,92 @@ function chains() {
 }
 
 function mandala() {
-  let turn = 0, bloom = 0, pulse = 0;
+  const SHARDS = 16, shard = new Float32Array(SHARDS), even = new Float32Array(SHARDS);
+  let turn = 0, bloom = 0, pulse = 0, glint = 0;
   return {
     poke() { bloom = 1; },
     draw(pen, s) {
-      const { heard, now, dt, view } = s, { low, mid, bands, wave } = heard, p = now.palette, Y = 1.75;
-      const petals = 3 + pick(now.seed + now.part * 5, 6), LAYERS = 5, N = 128;
-      pulse = Math.max(pulse * Math.exp(-dt / 0.2), s.beat ? 1 : 0);
-      if (now.dropped) bloom = 1;
-      bloom *= Math.exp(-dt / 1.1);
-      turn += dt * (0.12 + 0.7 * mid) * (1 + 2 * now.tension);
-      // a disc that faces the view, tipping a little this way and that
-      const tipX = 0.3 * Math.sin(s.time * 0.21), tipY = 0.25 * Math.cos(s.time * 0.17);
-      const nx = Math.sin(view.around), nz = Math.cos(view.around);  // (towards the view, along the floor)
-      const ux = view.rx + nx * tipX, uy = 0, uz = view.rz + nz * tipX, vx = view.ux + nx * tipY, vy = view.uy, vz = view.uz + nz * tipY;
-      const grow = (1 - 0.45 * now.tension) * (1 + 0.35 * bloom + 0.06 * pulse);
-      for (let l = 0; l < LAYERS; l++) {
-        const k = petals * (l < 2 ? 1 : l < 4 ? 2 : 3), level = bands[Math.min(l + 1, 7)], R = (0.32 + 0.31 * l) * grow, amp = 0.1 + 0.42 * level + 0.2 * bloom;
-        const spin = turn * (l & 1 ? -1 : 1) * (0.6 + 0.3 * l), deep = 0.22 * low * (l & 1 ? 1 : -1);
-        pen.ink(blend(l & 1 ? p.b : p.a, p.hot, 0.25 * pulse + 0.3 * bloom), 0.18 + 0.9 * level + 0.3 * pulse, 2.4);
-        for (let i = 0; i <= N; i++) {
-          const a = (i / N) * TAU, w = wave[2 * Math.floor((i / N) * 255) + (l & 1)] || 0, r = R * (1 + amp * Math.cos(k * (a + spin))) + 0.07 * w * (l + 1) * 0.4;
-          const c = Math.cos(a) * r, sn = Math.sin(a) * r, d = deep * Math.sin(k * (a + spin));
-          const x = ux * c + vx * sn + nx * d, y = Y + uy * c + vy * sn, z = uz * c + vz * sn + nz * d;
-          if (i) pen.to(x, y, z); else pen.at(x, y, z);
-        }
+      const { heard, now, dt, view } = s, { low, mid, high, levels, struck, lead, leadAt } = heard, p = now.palette, Y = 1.75;
+      const S = [6, 8, 10, 12][pick(now.seed + now.part * 5, 4)], wedge = TAU / S, half = wedge / 2;
+      pulse = Math.max(pulse * Math.exp(-dt / 0.25), s.beat ? 1 : 0);
+      if (now.dropped) bloom = Math.max(bloom, now.drop);
+      bloom *= Math.exp(-dt / 1.4);
+      let hats = 0;
+      for (let c = 44; c < 64; c++) hats += struck[c] * levels[c] / 20;
+      glint = Math.max(glint * Math.exp(-dt / 0.15), Math.min(hats * 3, 1));
+      turn += dt * (0.05 + 0.2 * mid) * (1 + 1.5 * now.tension);
+      for (let i = 0; i < SHARDS; i++) {  // (60 Hz to 8 kHz, each the most of its few columns, calmed)
+        let most = 0;
+        for (let c = Math.round(6 + i * 3.6); c < Math.round(6 + (i + 1) * 3.6); c++) most = Math.max(most, levels[c]);
+        shard[i] = follow(shard[i], most, dt, 0.08);
       }
-      pen.ink(p.hot, 0.4 + 0.9 * low + pulse, 2.6);
-      loop(pen, 0, Y, 0, ux, uy, uz, vx, vy, vz, (0.07 + 0.08 * low) * grow, 12);
+      for (let i = 0; i < SHARDS; i++) even[i] = 0.25 * shard[Math.max(i - 1, 0)] + 0.5 * shard[i] + 0.25 * shard[Math.min(i + 1, SHARDS - 1)];
+      const spline = (x) => {  // the shards' level at x (0 to SHARDS - 1), a smooth curve through them
+        const i = Math.min(Math.floor(x), SHARDS - 2), f = x - i, a = even[Math.max(i - 1, 0)], b = even[i], c = even[i + 1], d = even[Math.min(i + 2, SHARDS - 1)];
+        return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+      };
+      // a disc that faces the view, tipping a little this way and that
+      const tipX = 0.25 * Math.sin(s.time * 0.21), tipY = 0.2 * Math.cos(s.time * 0.17);
+      const nx = Math.sin(view.around), nz = Math.cos(view.around);  // (towards the view, along the floor)
+      const ux = view.rx + nx * tipX, uz = view.rz + nz * tipX, vx = view.ux + nx * tipY, vy = view.uy, vz = view.uz + nz * tipY;
+      const g = 0.85 * (1 - 0.35 * now.tension) * (1 + 0.18 * bloom + 0.04 * pulse);  // (inside the fountain's first ring)
+      const put = (X, V, d) => { put.x = ux * X + vx * V + nx * d; put.y = Y + vy * V; put.z = uz * X + vz * V + nz * d; };
+      const line = (i, X, V, d = 0) => { put(X, V, d); if (i) pen.to(put.x, put.y, put.z); else pen.at(put.x, put.y, put.z); };
+      const polar = (i, r, a, d = 0) => line(i, Math.cos(a) * r, Math.sin(a) * r, d);
+      // a petal: an almond from r0 to r1 along angle a, w its widest half, cupped towards the view
+      const petal = (a, r0, r1, w, cup) => {
+        const ex = Math.cos(a), ey = Math.sin(a);
+        for (const side of [1, -1]) for (let i = 0; i <= 18; i++) {
+          const t = i / 18, r = r0 + (r1 - r0) * t, h = side * w * Math.sin(Math.PI * t) ** 0.85;
+          line(i, ex * r - ey * h, ey * r + ex * h, cup * Math.sin(Math.PI * t));
+        }
+      };
+      // the core: a star of S points around a ring, struck by each beat
+      pen.ink(p.hot, 0.45 + 0.7 * low + 0.6 * pulse, 2.6);
+      for (let i = 0; i <= 2 * S; i++) polar(i, (i & 1 ? 0.07 : 0.15 + 0.04 * pulse) * g, turn + (i * half), 0);
+      loop(pen, 0, Y, 0, ux, 0, uz, vx, vy, vz, (0.05 + 0.03 * low) * g, 16);
+      // two rows of petals: the back row wide and faint, the front row between them, breathing with the lows
+      const back = (0.95 + 0.12 * mid + 0.15 * bloom) * g, front = (0.62 + 0.2 * low + 0.12 * bloom) * g;
+      for (let k = 0; k < S; k++) {
+        const a = turn + k * wedge;
+        pen.ink(blend(p.b, p.a, 0.3), 0.22 + 0.4 * mid, 2.2);
+        petal(a + half, 0.22 * g, back, 0.8 * Math.tan(half) * back * 0.5, -0.08 * low);
+        pen.ink(blend(p.a, p.hot, 0.2 + 0.3 * pulse), 0.35 + 0.7 * low + 0.35 * pulse, 2.8);
+        petal(a, 0.16 * g, front, 0.85 * Math.tan(half) * front * 0.5, 0.16 * low);
+        pen.ink(p.a, 0.18 + 0.35 * low, 1.6);
+        petal(a, 0.24 * g, front * 0.8, 0.5 * Math.tan(half) * front * 0.4, 0.12 * low);
+      }
+      // the lace: two scalloped rings, one's arches between the other's, rippling with the mids
+      const R = 1.08 * g, ripple = (0.05 + 0.07 * mid) * g;
+      for (const shift of [0, Math.PI]) {
+        pen.ink(blend(p.b, p.a, shift ? 0.6 : 0), 0.2 + 0.45 * mid, 2.2);
+        for (let i = 0; i <= 8 * S; i++) { const a = turn + (i / (8 * S)) * TAU; polar(i, R + ripple * Math.cos(S * (a - turn) + shift), a); }
+      }
+      // a star web across the lace's points, every point joined to the ones a few arms on: faint glass behind it all
+      const hop = Math.max(2, Math.floor(S / 2) - 1);
+      pen.ink(blend(p.a, p.b, 0.5), 0.1 + 0.18 * mid + 0.15 * pulse, 1.4);
+      for (let k = 0; k < S; k++) { polar(0, R, turn + k * wedge); polar(1, R, turn + (k + hop) * wedge); }
+      // the shards: the spectrum on every arm (low notes inside, high ones outside), mirrored as in a kaleidoscope.
+      // The melody is an arc across each arm in its own colour, all of them a ring that is wider the higher the note
+      const r0 = 1.2 * g, r1 = 1.78 * g, STEPS = 3 * (SHARDS - 1), width = (x, by) => half * (0.06 + by * spline(x));
+      for (let k = 0; k < S; k++) for (const side of [1, -1]) {
+        const axis = turn + k * wedge;
+        pen.ink(blend(p.a, p.b, 0.5), 0.22 + 0.35 * high + 0.25 * mid, 2.2);
+        for (let i = 0; i <= STEPS; i++) { const x = (i / STEPS) * (SHARDS - 1); polar(i, r0 + ((r1 - r0) * i) / STEPS, axis + side * width(x, 0.8)); }
+        pen.ink(p.b, 0.12 + 0.2 * high, 1.4);
+        for (let i = 0; i <= STEPS; i++) { const x = (i / STEPS) * (SHARDS - 1); polar(i, r0 + ((r1 - r0) * i) / STEPS, axis + side * width(x, 0.4)); }
+      }
+      if (lead > 0.1) {
+        const at = clamp((leadAt - 26) / 34), r = r0 + (r1 - r0) * at, off = width(at * (SHARDS - 1), 0.8) + 0.08 * half;
+        pen.ink(p.lead, 0.5 + 1.3 * lead, 3);
+        for (let k = 0; k < S; k++) { const axis = turn + k * wedge; for (let j = 0; j <= 8; j++) polar(j, r, axis - off + (2 * off * j) / 8); }
+      }
+      // the rim: a ring with a drop hanging out between each two arms, glittering with the hi-hats
+      const rim = 1.9 * g, drop = (0.16 + 0.08 * high + 0.1 * glint) * g;
+      pen.ink(p.b, 0.2 + 0.3 * high, 1.8);
+      for (let i = 0; i <= 12 * S; i++) polar(i, rim, turn + (i / (12 * S)) * TAU);
+      pen.ink(blend(p.b, p.hot, 0.6 * glint), 0.25 + 0.5 * high + 0.8 * glint, 2.2);
+      for (let k = 0; k < S; k++) petal(turn + k * wedge + half, rim, rim + drop, 0.055 * g, 0);
     },
   };
 }
@@ -631,7 +689,7 @@ function flower() {
       const petals = 5 + pick(now.seed, 4);
       const wants = clamp(0.2 + 0.6 * strong + 0.15 * mid - 0.4 * now.hush - 0.3 * now.tension);
       open = follow(open, wants, dt, wants > open ? 0.45 : 1.6);
-      if (now.dropped) burst = 1;
+      if (now.dropped) burst = Math.max(burst, now.drop);  // (as big as the drop)
       burst *= Math.exp(-dt / 1.4);
       const breath = beat.lock > 0.45 ? on(beat.pos) : 0.5 + 0.5 * Math.sin(s.time * 1.4);
       turn += dt * (0.06 + 0.2 * strong + 0.8 * burst);
@@ -670,7 +728,7 @@ function flower() {
       }
       // pollen: a few on each strong beat, a cloud on a drop, drifting up and away
       since += dt;
-      const many = now.dropped ? 16 : beat.hit && strong > 0.55 && since > 0.25 ? 1 + Math.round(2 * strong) : 0;
+      const many = now.dropped ? Math.round(4 + 12 * now.drop) : beat.hit && strong > 0.55 && since > 0.25 ? 1 + Math.round(2 * strong) : 0;
       for (let i = 0; i < many && pollen.length < 40; i++) { since = 0; pollen.push({ a: Math.random() * TAU, r: 0.1, y: Y + 0.3, out: 0.3 + Math.random() * (0.6 + 1.6 * burst), up: 0.25 + 0.5 * Math.random(), age: 0 }); }
       for (let i = pollen.length - 1; i >= 0; i--) {
         const g = pollen[i];
@@ -688,7 +746,7 @@ function flower() {
 // ones in two or four, each with a comet's tail that grows with the song's strength. A build draws them in and
 // hurries them on, a drop flings them out wide
 function orbits() {
-  const rings = [[0.95, 0.35, 0.2, 1, 1], [1.35, -0.55, 1.4, 1, -1], [1.8, 0.75, 2.6, 2, 1], [2.3, -0.25, 3.9, 2, -1], [2.85, 0.5, 5.1, 4, 1]];  // radius, tilt, node, bars a lap, way round
+  const rings = [[0.6, 0.35, 0.2, 1, 1], [0.86, -0.55, 1.4, 1, -1], [1.14, 0.75, 2.6, 2, 1], [1.44, -0.25, 3.9, 2, -1], [1.72, 0.5, 5.1, 4, 1]];  // radius, tilt, node, bars a lap, way round (inside the fountain's first ring)
   let own = 0, ahead = 0, spread = 1, flare = 0, drift = 0, core = 0, knock = 0;
   return {
     poke() { flare = 1; },
@@ -697,10 +755,10 @@ function orbits() {
       const locked = beat.lock > 0.45;
       own += dt * 0.12;
       ahead += dt * (2.5 * now.tension + 1.2 * flare);  // (a build hurries them on, past the beat)
-      if (now.dropped) flare = 1;
+      if (now.dropped) flare = Math.max(flare, now.drop);
       flare *= Math.exp(-dt / 1.6);
       knock = Math.max(knock * Math.exp(-dt / 0.18), s.beat ? 1 : 0);
-      spread = follow(spread, (1 - 0.35 * now.tension) * (1 + 0.5 * flare + 0.15 * (strong - 0.5)), dt, 0.3);
+      spread = follow(spread, (1 - 0.35 * now.tension) * (1 + 0.15 * flare + 0.1 * (strong - 0.5)), dt, 0.3);
       drift += dt * (0.03 + 0.05 * strong);
       const bars = locked ? beat.pos / beat.bar : own, tail = 0.5 + 1.9 * strong + 1.2 * flare;
       for (let i = 0; i < rings.length; i++) {
@@ -720,11 +778,11 @@ function orbits() {
         }
         P(a);
         pen.ink(p.hot, 0.8 + 0.8 * level + 0.6 * flare, 2.4);
-        loop(pen, P.x, P.y, P.z, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.05 + 0.05 * level + 0.03 * flare, 8);
+        loop(pen, P.x, P.y, P.z, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.04 + 0.04 * level + 0.03 * flare, 8);
       }
       // the core: three rings in a ball, turning, swelling with the lows and each beat
       core += dt * (0.3 + 0.8 * strong + 2 * flare);
-      const size = (0.3 + 0.07 * low + 0.05 * knock) * (1 - 0.2 * now.tension) * (1 + 0.3 * flare);
+      const size = (0.22 + 0.05 * low + 0.04 * knock) * (1 - 0.2 * now.tension) * (1 + 0.3 * flare);
       for (let k = 0; k < 3; k++) {
         const a = core + (k * Math.PI) / 3, ux = Math.cos(a), uz = -Math.sin(a);
         pen.ink(blend(p.a, p.hot, 0.3 * knock + 0.4 * flare), 0.35 + 0.8 * low + 0.6 * knock + flare, 2.6);
@@ -746,7 +804,7 @@ function speaker() {
       const { heard, now, dt, view } = s, { low, bands } = heard, p = now.palette, beat = now.beat, strong = now.intensity;
       const swell = beat.lock > 0.5 ? Math.exp(-frac(beat.pos) * 6) * ease(frac(beat.pos) / 0.05) * heard.low : 0;
       knock = beat.lock > 0.5 ? swell : follow(knock, heard.kick, dt, 0.025);
-      if (now.dropped) { flare = 1; waves.push({ age: 0, power: 1.6 }, { age: -0.12, power: 1.2 }, { age: -0.24, power: 0.9 }); }
+      if (now.dropped) { const d = now.drop; flare = Math.max(flare, d); waves.push({ age: 0, power: 1.6 * d }, { age: -0.12, power: 1.2 * d }, { age: -0.24, power: 0.9 * d }); }
       flare *= Math.exp(-dt / 1.3);
       airy = follow(airy, heard.high, dt, 0.08);
       const push = 0.05 + 0.3 * low + (0.35 + 0.3 * strong) * knock + 0.5 * flare;
