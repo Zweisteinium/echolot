@@ -283,7 +283,7 @@ class Fetcher:
                     peer=peer,
                 )  # fmt: skip
                 if dest and action in ("new", "upgrade"):
-                    finish(self.run, con, dest, want)
+                    filed(self.run, con, dest, want)
             finally:
                 con.close()
             return Outcome(action, str(dest.relative_to(self.run.paths.tracks)) if dest else "")
@@ -326,6 +326,14 @@ def track(run: "Run", key: str, stage: str | None, done: int = 0, total: int = 0
         run.fetching.pop(key, None)
     else:
         run.fetching[key] = {"stage": stage, "done": done, "total": total}
+
+
+def filed(run: "Run", con: sqlite3.Connection, dest: Path, want: Want) -> None:
+    """A search's download just filed: its cover, tags and lyrics (finish), then the song has its file at once
+    (catalog.match_song), so the pages show it in the library and the player plays it."""
+    track(run, want.key, "filing")
+    finish(run, con, dest, want)
+    catalog.match_song(con, want.key)
 
 
 def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: Path | None = None) -> None:
@@ -501,6 +509,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
         except soulseek.Lost:
             outcome = Outcome("interrupted", "the daemon restarted")
         except soulseek.Cancelled:
+            track(run, want.key, None)
             return
         except soulseek.DaemonError as e:  # (not reachable: below it waits for the daemon)
             log.warning("%s: %s - %s: %s", purpose, want.artist, want.title, e)
@@ -508,10 +517,9 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
         except Exception as e:  # one song's trouble never stops the others
             log.exception("%s: %s - %s", purpose, want.artist, want.title)
             outcome = Outcome("failed", str(e))
-        finally:
-            track(run, want.key, None)
         if outcome.action not in FOUND and not _logged_in(fetcher.daemon):
             # not the song's fault: no try counted; the rest waits until Soulseek is back, or the next run
+            track(run, want.key, None)
             outcome = Outcome("interrupted", "Soulseek not logged in")
             if not _soulseek_back(run, fetcher.daemon, waiting) and not run.give_way.is_set():
                 run.note("Soulseek not logged in for 20 min: the rest waits for the next run")
@@ -526,6 +534,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
                 run.handled.add(row["key"])
             if new and outcome.action not in FOUND:
                 run.start("fallback")
+        track(run, want.key, None)  # (only now: the pages never see it searched and neither counted nor found)
         log.info("%s: %s - %s: %s %s", purpose, want.artist, want.title, outcome.action, outcome.detail)
         run.note(f"{want.artist} – {want.title}: {outcome.action}" + (f" · {outcome.detail}" if outcome.detail else ""))
         with lock:
@@ -855,7 +864,7 @@ def fallback(run: "Run") -> str:
         con = run.connect()
         try:
             listed = row["url"] if row["service"] == "youtube" else None
-            track(run, want.key, "other sources")
+            track(run, want.key, "youtube")  # (its first site)
             try:
                 action, report = _fallback_song(
                     run, con, ydl, want, row["tries"], row["service"] != "soundcloud", listed, down
@@ -863,8 +872,6 @@ def fallback(run: "Run") -> str:
             except Exception:
                 _stamp_fallback(con, want.key, None)  # (else it comes first in every run, and fails it)
                 raise
-            finally:
-                track(run, want.key, None)
             if run.stop.is_set():
                 break  # (stopped mid-search: the report is not what the sites said)
             whole = not any(isinstance(v, dict) and v.get("failed") for v in report.values())
@@ -872,6 +879,7 @@ def fallback(run: "Run") -> str:
             _stamp_fallback(con, want.key, report)  # cut short: its failed site makes it due in a day
         finally:
             con.close()
+            track(run, want.key, None)  # (after the stamp, as in _search)
         run.handled.add(want.key)
         if not done:
             continue  # a search a failing site cut short: tried again a day later
@@ -932,7 +940,7 @@ def _fallback_song(
         dest = run.paths.inbox("fallback") / want.key.replace(":", "-")
         got, error = ydl.fetch(r["url"], dest, run.stop, r.get("info"))
         if not got:
-            track(run, want.key, "other sources")
+            track(run, want.key, site)
             return "download failed", error
         track(run, want.key, "checking")
         try:
@@ -967,7 +975,7 @@ def _fallback_song(
         checks = {"strict": True, "probable": strict_probable, "tries": tries}
         action, dest = filing.file_into(con, run.paths, prepared.path, want, source, **found, **checks)
         if dest and action in ("new", "upgrade"):
-            finish(run, con, dest, want)
+            filed(run, con, dest, want)
             with con:  # lossy: the FLAC upgrade's first search 12 h from now (Soulseek just had nothing)
                 sql = "INSERT OR REPLACE INTO upgrades (song_key, tries, last_try) VALUES (?, 1, ?)"
                 con.execute(sql, (want.key, int(time.time())))
@@ -997,6 +1005,7 @@ def _fallback_song(
         if site in down:
             report[site] = {"failed": "its search failed earlier in this run"}
             continue
+        track(run, want.key, site)
         try:
             found = [r for q in queries[site] for r in ydl.search(q, site, run.stop)]
         except ytdlp.SearchFailed as e:

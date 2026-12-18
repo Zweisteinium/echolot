@@ -208,6 +208,38 @@ def test_filed_and_attempts_cleared(run: Run) -> None:
     assert not any((run.paths.inbox("soulseek")).iterdir())  # nothing left in the inbox
 
 
+def test_a_find_has_its_file_at_once_and_a_song_keeps_its_stage_until_counted(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pages follow a song through acquire.track's stages: adding to the library after the download, and the
+    stage stays until its search is counted (and a miss handed to the fallback), so no page sees it searched and
+    neither counted nor found. A find has its file at once, without waiting for Library upkeep."""
+    seen: list[tuple[str, str | None]] = []
+    count, finish = acquire._count, acquire.finish
+
+    def counting(con, purpose: str, key: str, action: str, report: dict | None = None) -> None:
+        seen.append((action, run.fetching.get(key, {}).get("stage")))
+        count(con, purpose, key, action, report)
+
+    def finishing(r: Run, con, dest: Path, want: Want, cover: Path | None = None) -> None:
+        seen.append(("finish", r.fetching.get(want.key, {}).get("stage")))
+        finish(r, con, dest, want, cover)
+
+    monkeypatch.setattr(acquire, "_count", counting)
+    monkeypatch.setattr(acquire, "finish", finishing)
+    rows = [r for r in missing(run) if r["key"] == "spotify:s3"]
+    assert acquire._search(run, rows, "search", new=True) == "1 of 1 songs: 1 not found"
+    assert seen == [("not found", "searching")] and "fallback" in run.after and run.fetching == {}
+    FakeDaemon.files["Gone Song"] = [("u2", "Music\\Artist C\\Artist C - Gone Song.flac", 180, "ok")]
+    seen.clear()
+    assert acquire._search(run, missing(run), "search") == "1 of 1 songs: 1 new"
+    assert seen == [("finish", "filing"), ("new", "filing")] and run.fetching == {}
+    con = run.connect()
+    file = con.execute("SELECT file FROM songs WHERE key = 'spotify:s3'").fetchone()[0]
+    con.close()
+    assert file == "Artist C/Artist C - Gone Song.flac"  # (before any Library upkeep)
+
+
 def test_through_slskd(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """slskd backend: its downloads folder (echolot/<name>) is the inbox, the search is closed afterwards."""
     downloads = run.paths.music / "inbox" / "slskd"

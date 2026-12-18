@@ -309,21 +309,13 @@ def match_songs(con: sqlite3.Connection) -> str:
     """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
     what changed is written (the upkeep matches every few minutes, mostly to the same)."""
     cat = Catalog.from_db(con, theirs=True)
-    sql = "SELECT key, service, artist, title, length, stem, artists, link, file, isrc FROM songs"
-    songs = con.execute(sql).fetchall()
+    songs = con.execute(f"SELECT {_MATCHED} FROM songs").fetchall()
     found: list[tuple[str | None, str]] = []
     changed: list[tuple[str | None, str]] = []
-    for key, service, artist, title, length, stem, artists, link, had, isrc in songs:
-        if service == LOCAL:
-            best = cat.by_stem.get(stem or "")
-            best = best if best and unreleased(best.path) else None
-        else:
-            hits = cat.song(artist, title, length, json.loads(artists or "[]"), json.loads(link or "null"), isrc)
-            best = hits[0] if hits else cat.by_stem.get(stem or "")  # SoundCloud: its own download
-            best = None if best and unreleased(best.path) else best
-        found.append((path := best.path if best else None, key))
-        if path != had:
-            changed.append((path, key))
+    for song in songs:
+        found.append((path := _best(cat, song), song["key"]))
+        if path != song["file"]:
+            changed.append((path, song["key"]))
     tiers = {path: (quality, tier) for path, quality, tier in con.execute("SELECT path, quality, tier FROM files")}
     retiered = [(e.quality, e.tier, e.path) for e in cat.entries if tiers.get(e.path) != (e.quality, e.tier)]
     with con:
@@ -331,6 +323,31 @@ def match_songs(con: sqlite3.Connection) -> str:
         con.executemany("UPDATE songs SET file = ? WHERE key = ?", changed)
     have = sum(1 for path, _ in found if path)
     return f"{have} of {len(songs)} songs in the library"
+
+
+# what _best needs of a song, and its file
+_MATCHED = "key, service, artist, title, length, stem, artists, link, file, isrc"
+
+
+def _best(cat: Catalog, song: sqlite3.Row) -> str | None:
+    """A song's best library copy (an unreleased song: its own file)."""
+    stem = song["stem"] or ""
+    if song["service"] == LOCAL:
+        best = cat.by_stem.get(stem)
+        return best.path if best and unreleased(best.path) else None
+    artists, link = json.loads(song["artists"] or "[]"), json.loads(song["link"] or "null")
+    hits = cat.song(song["artist"], song["title"], song["length"], artists, link, song["isrc"])
+    best = hits[0] if hits else cat.by_stem.get(stem)  # SoundCloud: its own download
+    return best.path if best and not unreleased(best.path) else None
+
+
+def match_song(con: sqlite3.Connection, key: str) -> None:
+    """match_songs for one song just found: it has its file at once (the pages show it, the player plays it),
+    not only after the next Library upkeep."""
+    song = con.execute(f"SELECT {_MATCHED} FROM songs WHERE key = ?", (key,)).fetchone()
+    if song is not None and (path := _best(Catalog.from_db(con, theirs=True), song)) != song["file"]:
+        with con:
+            con.execute("UPDATE songs SET file = ? WHERE key = ?", (path, key))
 
 
 def refresh(con: sqlite3.Connection, root: Path, accept: bool = False) -> str:
