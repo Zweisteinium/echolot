@@ -4,7 +4,7 @@
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] %}
 <article class="link-card artist-card{{ ' on' if on }}">
-  <a class="discover-cover link-cover" href="{{ artist_page }}" tabindex="-1" aria-hidden="true">{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 22) }}{% endif %}</a>
+  <a class="discover-cover link-cover" href="{{ artist_page }}" tabindex="-1" aria-hidden="true">{{ icon('artist', 22) }}{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% endif %}</a>
   <div class="discover-body">
     <div class="muted small">{{ icon('artist', 14) }} Artist</div>
     <div class="discover-title"><a href="{{ artist_page }}">{{ c.name }}</a></div>

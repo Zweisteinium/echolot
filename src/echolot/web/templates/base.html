@@ -106,6 +106,18 @@
   </dialog>{% endif %}
   {% include "_toasts.html" %}
   <script>
+    // a cover from elsewhere that does not load (its site down, or blocked by the browser): SoundCloud's once more in
+    // its small size, then the icon under it shows (style.css .discover-cover). Each failed address is kept: a morph
+    // swap that brings the picture back gets the small one, or no picture, at once
+    const coverTried = new Map();
+    document.addEventListener("error", (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.closest(".discover-cover")) return;
+      const src = img.getAttribute("src") || "", small = src.replace(/-t\d+x\d+\./, "-large.");
+      if (!coverTried.has(src)) coverTried.set(src, small !== src && !coverTried.has(small) ? small : "");
+      const next = coverTried.get(src);
+      if (next) img.src = next; else img.remove();
+    }, true);
     // toasts (_toasts.html): each slides in, and out after TOAST_MS (an error stays longer); pointing at it or
     // focusing it holds it, × closes it. The address loses ?ok= and ?error=, so a reload does not show it again
     const TOAST_MS = { ok: 5000, error: 9000 };

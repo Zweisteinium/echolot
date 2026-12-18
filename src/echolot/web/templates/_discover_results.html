@@ -24,7 +24,7 @@
   {% for r in results %}
   {% set mine = have.get(loop.index0) %}
   <li class="discover-item{{ ' in-library' if mine }}">
-    <div class="discover-cover">{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ icon('songs', 22) }}{% endif %}
+    <div class="discover-cover">{{ icon('songs', 22) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
       {{ play_button(plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}
     </div>
     <div class="discover-body">

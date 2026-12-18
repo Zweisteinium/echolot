@@ -10,7 +10,7 @@
   <ol class="discover-list">
     {% for s in wished %}
     <li class="discover-item{{ ' in-library' if s.phase == 'here' }}" id="wished-{{ s.id }}">
-      <div class="discover-cover">{% if s.cover %}<img src="{{ s.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}{{ icon('songs', 22) }}{% endif %}
+      <div class="discover-cover">{{ icon('songs', 22) }}{% if s.cover %}<img src="{{ s.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
         {{ play_button(s.play, s.title, s.artist, s.cover, s.song) }}
       </div>
       <div class="discover-body">
