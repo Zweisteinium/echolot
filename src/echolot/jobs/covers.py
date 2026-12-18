@@ -383,6 +383,7 @@ def run(run: "Run") -> str:
         files = [r[0] for r in con.execute(f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path")]
         todo = run.todo([rel for rel in files if rel not in done], str)
         counts = {"replaced": 0, "right already": 0, "no cover found": 0, "failed": 0, "retagged": 0}
+        resting = ""
         with done_list.open("a", encoding="utf-8") as log_done:
             for n, rel in enumerate(todo, 1):
                 if run.ending(n, len(todo)):
@@ -392,6 +393,9 @@ def run(run: "Run") -> str:
                     outcome = _one(run, con, covers, rel, backups)
                     if outcome not in ("failed", "just changed") and _retag(run, con, rel, backups):
                         counts["retagged"] += 1
+                except spotify.SpotifyResting as e:  # (every file after it would wait too)
+                    resting = f"Spotify asked to wait until {e.when}: the rest waits"
+                    break
                 except Exception:  # one file's trouble (a cut-off download, a tag mutagen can't read) ends no run
                     log.exception("cover of %s", rel)
                     outcome = "failed"
@@ -404,8 +408,9 @@ def run(run: "Run") -> str:
                     log_done.flush()
     finally:
         con.close()
+    said = [f"{v} {k}" for k, v in counts.items() if v] + ([resting] if resting else [])
     left = f"; {run.left} left" if run.left else ""
-    return ", ".join(f"{v} {k}" for k, v in counts.items() if v) + left if any(counts.values()) else "nothing to do"
+    return ", ".join(said) + left if said else "nothing to do"
 
 
 def run_all(job: "Run") -> str:
@@ -505,7 +510,7 @@ def resync(run: "Run") -> str:
             journal_path.write_text(mode + "\n", encoding="utf-8")
         todo = run.todo([rel for rel in switched(con) if rel not in set(lines[1:])], str)
         counts: Counter[str] = Counter()
-        failed, through = 0, False
+        failed, through, resting = 0, False, ""
         with journal_path.open("a", encoding="utf-8") as noted:
             for n, rel in enumerate(todo, 1):
                 if run.ending(n, len(todo)):
@@ -514,6 +519,9 @@ def resync(run: "Run") -> str:
                 try:
                     outcome = _one(run, con, covers, rel, backups)
                     retagged = outcome not in ("failed", "just changed") and _retag(run, con, rel, backups)
+                except spotify.SpotifyResting as e:
+                    resting = f"Spotify asked to wait until {e.when}: the rest waits"
+                    break
                 except Exception:  # one file's trouble ends no run
                     log.exception("cover of %s", rel)
                     outcome, retagged = "failed", False
@@ -537,7 +545,8 @@ def resync(run: "Run") -> str:
     finally:
         con.close()
     looked = [f"{asked} songs' list releases looked up"] if asked else []
-    parts = [f"{v} {k}" for k, v in counts.items() if v] + looked + ([f"{run.left} left"] if run.left else [])
+    after = looked + ([resting] if resting else []) + ([f"{run.left} left"] if run.left else [])
+    parts = [f"{v} {k}" for k, v in counts.items() if v] + after
     return ", ".join(parts) or "no file changes"
 
 
@@ -566,6 +575,8 @@ def _one(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backups:
         return "just changed"  # just filed or retagged: the next run
     try:
         jpg = covers.of(song)
+    except spotify.SpotifyResting:  # Spotify asked to wait: the run ends (run, run_all)
+        raise
     except (spotify.SpotifyError, sc_api.SoundCloudError, OSError) as e:
         log.info("cover of %s: %s", rel, e)
         return "failed"

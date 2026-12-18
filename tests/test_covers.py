@@ -83,6 +83,47 @@ def test_the_covers_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> 
     assert covers.run(run) == "nothing to do" and asked == []  # and noted done again
 
 
+def test_a_spotify_wait_ends_the_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spotify asked to wait (429): the run ends at the first file and says until when. No file counts as failed, and
+    all of them come again in the next run."""
+    from echolot.services import spotify
+
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    run.stop = threading.Event()
+    lib = settings.library_dir
+    for fake in [p for p in lib.rglob("*.*") if p.suffix != ".flac"]:
+        fake.unlink()
+    for artist, name in (("Artist A", "First Song"), ("Artist B", "Second Song")):
+        p = lib / artist / f"{artist} - {name}.flac"
+        p.parent.mkdir(exist_ok=True)
+        shutil.copy(AUDIO / "silence.flac", p)
+        os.utime(p, (time.time() - 3600, time.time() - 3600))
+    con = db.connect(settings.db_path)
+    catalog.scan(con, lib)
+    with con:
+        con.execute("UPDATE files SET duration = 200 WHERE path LIKE 'Artist A/%'")
+        con.execute("UPDATE files SET duration = 300 WHERE path LIKE 'Artist B/%'")
+    catalog.match_songs(con)
+    con.close()
+    asked = []
+
+    def resting(self, song) -> bytes:
+        asked.append(song["key"])
+        raise spotify.SpotifyResting(time.time() + 3600)
+
+    monkeypatch.setattr(covers.Covers, "of", resting)
+    message = covers.run(run)
+    assert message.startswith("Spotify asked to wait until") and "failed" not in message and len(asked) == 1
+    monkeypatch.setattr(covers.Covers, "of", lambda self, song: SONG)
+    assert covers.run(run).startswith("2 replaced")  # (none was noted done)
+    for f in lib.rglob("*.flac"):
+        os.utime(f, (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setattr(covers.Covers, "of", resting)
+    run_all = Run(BY_NAME["covers_all"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    run_all.stop = threading.Event()
+    assert "Spotify asked to wait until" in covers.run_all(run_all)
+
+
 def test_a_file_filed_with_its_cover_is_noted_done(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     """A song filed gets its cover (acquire.pictures) and is noted done: Add missing does not ask for it again."""
     from echolot.jobs import acquire
