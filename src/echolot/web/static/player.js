@@ -246,13 +246,13 @@
         return r.ok ? "format" : "server";
       }, () => "offline");
     };
-    const TROUBLE = {
-      gone: (t) => `“${t}” is no longer in the library.`,
-      server: (t) => `The server could not send “${t}”.`,
-      format: (t) => `This browser cannot play the file of “${t}”.`,
-      login: () => "Your login has ended. Log in again to play on.",
-      preview: () => "This preview did not play.",
-      soundcloud: () => "SoundCloud’s player did not load.",
+    const TROUBLE = {  // (what happened, and what to do when no next song plays)
+      gone: [(t) => `“${t}” is no longer in the library.`, ""],
+      server: [(t) => `The server could not send “${t}”.`, "Try it again later."],
+      format: [(t) => `This browser cannot play the file of “${t}”.`, "Try it in another browser."],
+      login: [() => "Your login has ended.", "Log in again to play on."],
+      preview: [() => "This preview did not play.", "Try it again later."],
+      soundcloud: [() => "SoundCloud’s player did not load.", "Try it again later."],
     };
     const OFFLINE = "The connection is gone. The song plays on once it is back.";
     // the connection is gone: the song goes on where it was once it is back (the browser says so, or the server
@@ -287,7 +287,8 @@
         if (what === "offline") return away(s);
         failed += 1;
         const next = asked.play && what !== "login" && failed < 3 && !!upcoming() && id(upcoming()) !== name;
-        tell("error", `${TROUBLE[what](s.title)} ${next ? "The next song plays." : what === "login" ? "" : "Try it again later."}`.trim());
+        const [said, todo] = TROUBLE[what];
+        tell("error", `${said(s.title)} ${next ? "The next song plays." : todo}`.trim());
         if (next) return player.forth();
         asked.play = false;
         media.pause();
@@ -803,7 +804,11 @@
         upNext(true);
         waveform();
       } else if (what === "queue") upNext();
-      show("from", (el) => { el.textContent = note || (s.from ? `From ${s.from}` : ""); });
+      show("from", (el) => {  // (a word for a while, each sentence kept whole while it fits: style.css .noted)
+        el.classList.toggle("noted", !!note);
+        if (!note) el.textContent = s.from ? `From ${s.from}` : "";
+        else el.replaceChildren(...note.split(/(?<=[.!?])\s+/).flatMap((text, i) => (i ? [" ", make("span", "s", text)] : [make("span", "s", text)])));
+      });
       for (const el of [document.getElementById("playbar"), stage]) {
         el?.classList.toggle("playing", !s.paused);
         el?.classList.toggle("muted-now", s.muted || s.level === 0);
