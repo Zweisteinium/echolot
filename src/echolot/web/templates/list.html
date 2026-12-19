@@ -1,63 +1,91 @@
 {% extends "base.html" %}
-{% from "_macros.html" import legend, qbar, song_heads %}
-{% from "_icons.html" import icon %}
+{% from "_macros.html" import legend, qbar %}
+{% from "_icons.html" import echo, icon, sprite, use %}
 {% block title %}{{ lst.title }} · Echolot{% endblock %}
 {% block content %}
 {% set missing = tiers[-1][2] %}
 {% set local = lst.service == 'local' %}{# an Unreleased list (library/unreleased): of unreleased songs only, managed by its owner (mine) #}
+{% set owner = local and mine and user.can('upload') %}
+{% set upload = user.can('upload') and (mine or not local) %}
+{% set held_any = not local and (held_groups or left_total or checking) %}
+{% set platform = lst.service in ('spotify', 'soundcloud', 'youtube', 'deezer') and lst.url %}
+{{ sprite(['play', 'pause', 'more', 'songs', 'block', 'upload']) }}
+<script>
+  // a cover that does not load (gone at its site, a file without one): the icon under it shows
+  document.addEventListener("error", (e) => { if (e.target.matches?.(".lp-cover img, .row-cover img")) e.target.remove(); }, true);
+</script>
 <a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
-<div class="page-head">
-  <div class="page-title"><h1>{{ lst.title }} <span class="count">{{ total|num }}</span></h1></div>
-    <div class="actions">
-      {% if have %}<button type="button" data-player-list="{{ lst.key }}" title="Play the songs that are in the library"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>{% endif %}
-      {% if local and mine and user.can('upload') %}<form method="post" action="/unreleased/{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Also a playlist in the music server"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Playlist</label></form>
-      <button type="button" hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body" title="Add songs that exist nowhere else">{{ icon('upload', 14) }} Upload unreleased</button>
-      <button type="button" data-open="rename-dialog">Rename</button>
-      <button type="button" class="danger" data-open="delete-dialog">Delete</button>
-      {% elif not local and user.can('upload') %}<button type="button" hx-get="/missing/upload" hx-target="#upload-body" title="Add files you got elsewhere: missing songs or better copies">{{ icon('upload', 14) }} Upload files</button>{% endif %}
-      {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" title="Record this list's songs with Mitschnitt">{{ icon('record', 14) }} Record</button>{% endif %}
-      {% if lst.service == 'artist' %}<a class="button" href="/artists/{{ lst.key.rsplit(':', 1)[-1] }}" title="Their releases on each platform, and which of their songs come in">{{ icon('artist', 14) }} Artist page</a>
-      {% elif has_rule %}<button type="button" data-open="rule-dialog" title="Which of its songs come into the library">Which songs</button>{% endif %}
-      {% if have %}<button type="button" data-export-open title="Download the list's songs as a zip">{{ icon('download', 14) }} Download</button>{% endif %}
-      {% if not local and lst.service != 'artist' %}<a class="button" href="{{ lst.url }}" target="_blank" rel="noopener" title="Open the list at its source">{{ icon(lst.service, 14) }} Open on {{ lst.service|source }} ↗</a>{% endif %}
+{# the head as a music app has it: the cover, the kind and how fresh it is, the name, the facts and the quality,
+   Play, Shuffle, Download and the More menu with everything that curates it #}
+<header class="lp-hero">
+  <div class="lp-hero-in">
+    <div class="lp-cover{{ ' mosaic' if cover.mosaic|length > 1 }}{{ ' round' if lst.service == 'artist' }}" aria-hidden="true">{{ icon(kind[1], 56) }}
+      {%- if cover.url %}<img src="{{ cover.url }}" alt="" decoding="async" referrerpolicy="no-referrer">
+      {%- else %}{% for m in cover.mosaic %}<img src="{{ m|thumb(300) }}" alt="" decoding="async" referrerpolicy="no-referrer">{% endfor %}{% endif %}</div>
+    <div class="lp-body">
+      <p class="lp-kind"><span>{{ icon(kind[1], 15) }}{{ kind[0] }}{% if lst.creator and lst.service != 'artist' %} by {{ lst.creator }}{% endif %}</span>
+        {%- if synced %}<span class="lp-sync{{ ' ' ~ synced.tone if synced.tone }}">{% if synced.tone == 'now' %}{{ echo() }}{% else %}{{ icon('info' if synced.tone == 'warn' else 'clock', 14) }}{% endif %}{{ synced.text }}</span>{% endif %}</p>
+      <h1>{{ lst.title|breakable }}</h1>
+      <p class="lp-facts">{{ total|num }} song{{ 's' if total != 1 }}{% if seconds %} · {{ seconds|playtime }}{% endif %}
+        {%- if local %} · kept as uploaded{% if missing %} · <span class="bad-text">{{ missing|num }} {{ 'file is' if missing == 1 else 'files are' }} gone</span>{% endif %}
+        {%- elif total %} · {{ 'all' if have == total else have|num }} in your library{% if missing %} · <a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} to get</a>{% endif %}
+        {%- if asked %} · <button type="button" class="link" data-dialog="held-dialog">{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you</button>{% endif %}{% endif %}
+        {%- if not lst.playlist %} · no Navidrome playlist{% endif %}</p>
+      {% if total %}<div class="lp-quality">{{ qbar(tiers, large=True) }}{{ legend(tiers|rejectattr('2', 'equalto', 0)|list) }}</div>{% endif %}
+      {% set menu %}
+        {% if owner %}<form method="post" action="/unreleased/{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Navidrome shows it as a playlist too"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label></form>
+        <button type="button" hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body" popovertarget="list-more" popovertargetaction="hide">{{ icon('upload', 18) }}<span><b>Upload unreleased</b><span>Songs that exist nowhere else</span></span></button>
+        {% elif not local and user.can('upload') %}<button type="button" hx-get="/missing/upload" hx-target="#upload-body" popovertarget="list-more" popovertargetaction="hide">{{ icon('upload', 18) }}<span><b>Upload files</b><span>Missing songs or better copies</span></span></button>{% endif %}
+        {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" popovertarget="list-more" popovertargetaction="hide">{{ icon('record', 18) }}<span><b>Record</b><span>From Spotify with Mitschnitt, bit-exact</span></span></button>{% endif %}
+        {% if has_rule and lst.service != 'artist' %}<button type="button" data-dialog="rule-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('tune', 18) }}<span><b>Which songs come in</b><span>{{ {'songs': 'Songs, and ask me about the rest', 'strict': 'Songs only', 'all': 'Everything'}[rule.takes] }}</span></span></button>{% endif %}
+        {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('block', 18) }}<span><b>Held back</b><span>{% if asked %}{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you{% if left_total %} · {% endif %}{% endif %}{% if left_total %}{{ left_total|num }} left out{% endif %}{% if checking and not (asked or left_total) %}{{ checking|num }} {{ 'waits' if checking == 1 else 'wait' }} for a check{% endif %}</span></span></button>{% endif %}
+        {% if lst.service == 'artist' %}<a href="/artists/{{ lst.key.rsplit(':', 1)[-1] }}">{{ icon('artist', 18) }}<span><b>Artist page</b><span>Their releases and which songs come in</span></span></a>
+        {% elif platform %}<a href="{{ lst.url }}" target="_blank" rel="noopener">{{ icon(lst.service, 18) }}<span><b>Open on {{ lst.service|source }} ↗</b></span></a>{% endif %}
+        {% if owner %}<div class="sep"></div>
+        <button type="button" data-dialog="rename-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('edit', 18) }}<span><b>Rename</b></span></button>
+        <button type="button" class="danger" data-dialog="delete-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('delete', 18) }}<span><b>Delete</b></span></button>{% endif %}
+      {% endset %}
+      <div class="actions lp-actions">
+        {% if have %}<button type="button" class="primary" data-player-list="{{ lst.key }}" title="Play the songs that are in your library"><span class="when-paused">{{ use('play', 16) }} Play</span><span class="when-playing">{{ use('pause', 16) }} Pause</span></button>
+        <button type="button" data-shuffle="{{ lst.key }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>
+        <button type="button" data-export-open title="Download the songs as a zip" aria-label="Download">{{ icon('download', 16) }}<span class="lp-label">Download</span></button>{% endif %}
+        {% if menu|trim %}<button type="button" class="lp-more" popovertarget="list-more" aria-haspopup="true" aria-label="More actions" title="More">{{ use('more', 18) }}</button>
+        <div class="pop-menu lp-menu" id="list-more" popover aria-label="More actions">{{ menu }}</div>{% endif %}
+      </div>
     </div>
-</div>
-<section class="card">
-  {% if local %}<p class="lead">Unreleased songs, kept exactly as uploaded{% if missing %} · <span class="bad-text">{{ missing|num }} {{ 'file is' if missing == 1 else 'files are' }} gone</span>{% endif %}{% if not lst.playlist %} · no playlist in the music server{% endif %}</p>
-  {% else %}<p class="lead">{{ have|num }} in the library{% if missing %} · <a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} missing</a>{% endif %}{% if asked %} · <a href="#held">{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you</a>{% endif %}{% if not lst.playlist %} · no playlist in the music server{% endif %}</p>{% endif %}
-  {{ qbar(tiers, large=True) }}
-  {{ legend(tiers) }}
-</section>
+  </div>
+</header>
 {% if recordable and user.can('upload') %}<div id="recording" hx-get="/recordings/panel?list={{ lst.key|urlencode }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
-{% if not local %}{% from "_icons.html" import sprite %}{{ sprite(['block']) }}{% include "_held.html" %}{% endif %}
 {% include "_exports.html" %}
 
-<section class="card">
+<section class="card lp-songs">
   {% if filter %}
   <form class="list-filter" role="search" action="/lists/{{ lst.key|urlencode }}" hx-get="/lists/{{ lst.key|urlencode }}" hx-target="#list-rows"
         hx-trigger="input changed delay:250ms from:input[type=search], change from:input[type=radio], submit" hx-replace-url="true" hx-sync="this:replace">
-    <input type="search" name="q" value="{{ q }}" placeholder="Find in this list: artist or title" aria-label="Find in this list" autocomplete="off">
+    <input type="search" name="q" value="{{ q }}" placeholder="Find in this playlist: artist or title" aria-label="Find in this playlist" autocomplete="off">
     <span class="segmented small-seg" role="radiogroup" aria-label="Show">
       <label><input type="radio" name="show" value=""{% if not show %} checked{% endif %}> All</label>
       {% for value, label in shows.items() %}<label><input type="radio" name="show" value="{{ value }}"{% if show == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </span>
   </form>
   {% endif %}
+  {% if total %}
   <table class="rows songs list-songs">
-    {% set upload = user.can('upload') and (mine or not local) %}
-    <thead><tr><th class="num">#</th>{{ song_heads() }}<th>Quality</th><th class="hide-narrow file-cell">File</th>{% if upload or not local %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th class="num">#</th><th>Title</th><th class="hide-narrow">Artist</th><th class="num hide-narrow">Length</th><th class="hide-narrow file-cell">File</th>{% if offers or links %}<th class="offers-cell"></th>{% endif %}{% if upload or not local %}<th class="row-action"></th>{% endif %}<th class="quality-cell">Quality</th></tr></thead>
     <tbody id="list-rows">
     {% include "_list_rows.html" %}
     </tbody>
   </table>
+  {% elif owner %}<div class="lp-empty"><p class="muted">No songs yet. Upload songs that exist nowhere else.</p><button type="button" hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body">{{ icon('upload', 16) }} Upload unreleased</button></div>
+  {% else %}<p class="muted">No songs yet. {{ 'Its owner uploads them.' if local else 'They come with its next check.' }}</p>{% endif %}
 </section>
 {% if upload %}{% include "_upload_dialog.html" %}{% endif %}
-{% if upload and local %}{% from "_icons.html" import sprite %}{{ sprite(['drag', 'edit', 'delete', 'songs', 'close']) }}
+{% if upload and local %}{{ sprite(['drag', 'edit', 'delete', 'close']) }}
 <dialog id="song-dialog" class="modal" data-light aria-label="Edit the song"><div id="song-body"></div></dialog>
 <dialog id="rename-dialog" class="modal box" data-light aria-labelledby="rename-title">
   <form method="post" action="/unreleased/{{ lst.key }}/rename">{{ csrf_input }}
-    <h2 id="rename-title">Rename the list</h2>
-    <p class="muted small">Its playlist in the music server is renamed too.</p>
+    <h2 id="rename-title">Rename the playlist</h2>
+    <p class="muted small">Its Navidrome playlist is renamed too.</p>
     <input type="text" name="name" value="{{ lst.title }}" maxlength="80" required aria-label="New name" class="wide-input">
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Rename</button></div>
   </form>
@@ -65,13 +93,13 @@
 <dialog id="delete-dialog" class="modal box" data-light aria-labelledby="delete-title">
   <form method="post" action="/unreleased/{{ lst.key }}/delete">{{ csrf_input }}
     <h2 id="delete-title">Delete {{ lst.title }}?</h2>
-    {% if alone %}<p>Its playlist goes too. {{ alone|length|num }} of its songs {{ 'is' if alone|length == 1 else 'are' }} on no other list of yours.</p>
+    {% if alone %}<p>Its Navidrome playlist goes too. {{ alone|length|num }} of its songs {{ 'is' if alone|length == 1 else 'are' }} on no other playlist of yours.</p>
     <div class="choices">
       {% for l in others %}<label class="check"><input type="radio" name="songs_to" value="{{ l.key }}"{% if loop.first %} checked{% endif %}> <span>Move {{ 'it' if alone|length == 1 else 'them' }} into <b>{{ l.title }}</b></span></label>{% endfor %}
       <label class="check"><input type="radio" name="songs_to" value="{{ drop }}"{% if not others %} checked{% endif %}> <span>Delete {{ 'it' if alone|length == 1 else 'them' }} too <span class="muted">· kept 30 days in inbox/replaced</span></span></label>
     </div>
-    {% else %}<input type="hidden" name="songs_to" value=""><p>Its playlist goes too. Its songs stay on your other lists.</p>{% endif %}
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="danger">Delete the list</button></div>
+    {% else %}<input type="hidden" name="songs_to" value=""><p>Its Navidrome playlist goes too. Its songs stay on your other playlists.</p>{% endif %}
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="danger">Delete the playlist</button></div>
   </form>
 </dialog>
 <dialog id="remove-dialog" class="modal box" data-light aria-labelledby="remove-title">
@@ -89,16 +117,14 @@
     const csrf = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || "";
     const open = (id) => document.getElementById(id).showModal();
     document.addEventListener("click", (e) => {
-      const opener = e.target.closest("[data-open]");
-      if (opener) return open(opener.dataset.open);
       const remove = e.target.closest("[data-remove]");
       if (remove) {
         const d = document.getElementById("remove-dialog"), alone = remove.hasAttribute("data-alone");
         d.querySelector("[name=song]").value = remove.dataset.remove;
         d.querySelector("[name=to]").value = alone ? "{{ drop }}" : "remove";
-        d.querySelector("h2").textContent = alone ? `Delete ${remove.dataset.name}?` : `Take ${remove.dataset.name} out of this list?`;
+        d.querySelector("h2").textContent = alone ? `Delete ${remove.dataset.name}?` : `Take ${remove.dataset.name} out of this playlist?`;
         d.querySelector("[data-text]").textContent = alone
-          ? "It is on none of your other lists, so the song goes: its file is kept 30 days in inbox/replaced, then deleted."
+          ? "It is on none of your other playlists, so the song goes: its file is kept 30 days in inbox/replaced, then deleted."
           : "It stays on your other lists and in the library.";
         d.querySelector("[data-go]").textContent = alone ? "Delete the song" : "Take it out";
         return open("remove-dialog");
@@ -190,9 +216,14 @@
 </dialog>
 {% endif %}
 {% if not local %}
+<dialog id="held-dialog" class="modal held-dialog" data-light aria-labelledby="held-title">
+  <div class="dialog-head"><h2 id="held-title">Held back</h2><button type="button" class="icon-button" data-close aria-label="Close">{{ icon('close', 18) }}</button></div>
+  {% include "_held.html" %}
+</dialog>
 <script>
-  // a list's held songs: play one (its library copy, else its video or upload in a player under it; one at a
-  // time, a second click stops it), find the library song one is; the rule dialog opens from its button
+  // a list's held songs, in their dialog (opened from More, the facts line, or an address ending in #held): play
+  // one (its library copy, else its video or upload in a player under it; one at a time, a second click or
+  // closing the dialog stops it), find the library song one is
   (() => {
     const audio = new Audio();
     let current = null;
@@ -206,8 +237,6 @@
     };
     audio.addEventListener("ended", stop);
     document.addEventListener("click", (e) => {
-      const opener = e.target.closest("[data-open]");
-      if (opener) return document.getElementById(opener.dataset.open)?.showModal();
       const find = e.target.closest("[data-held-find]");
       if (find) {
         const box = find.closest(".held-row").querySelector(".held-find");
@@ -232,6 +261,14 @@
       }
     });
     document.body.addEventListener("htmx:beforeSwap", (e) => { if (e.detail.target.id === "held") stop(); });
+    const dialog = document.getElementById("held-dialog");
+    dialog.addEventListener("close", () => {
+      stop();
+      if (location.hash === "#held") history.replaceState(history.state, "", location.pathname + location.search);
+    });
+    const asked = () => { if (location.hash === "#held" && !dialog.open) dialog.showModal(); };
+    addEventListener("hashchange", asked);
+    asked();
   })();
 </script>
 {% endif %}
@@ -287,6 +324,32 @@
         dialog.close();
         document.getElementById("exports")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
+    });
+  })();
+</script>
+<script>
+  // Shuffle: the playlist's songs in a random order, from a random one (the player's queue, static/player.js);
+  // a double click on a row plays it, as its number does
+  (() => {
+    document.addEventListener("click", async (e) => {
+      const button = e.target.closest("[data-shuffle]"), P = window.EcholotPlayer;
+      if (!button || !P) return;
+      const list = button.dataset.shuffle;
+      P.prime();  // (within the click: a browser lets the audio start later)
+      if (matchMedia("(min-width: 721px)").matches) P.listen?.();
+      try {
+        const r = await fetch(`/player/queue?${new URLSearchParams({ list })}`, { headers: { Accept: "application/json" } });
+        const found = await r.json().catch(() => ({}));
+        if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
+        P.play(found.songs, Math.floor(Math.random() * found.songs.length), found.title, list);
+        if (!P.state().shuffle) P.shuffle();  // (the song stays, the rest comes in a random order)
+      } catch (err) { window.toast?.(err.said || "That did not play. Try it again.", "error"); }
+    });
+    document.getElementById("list-rows")?.addEventListener("dblclick", (e) => {
+      const play = !e.target.closest("a, button, input, label, form") && e.target.closest("tr")?.querySelector(".row-play");
+      if (!play) return;
+      getSelection()?.removeAllRanges();
+      play.click();
     });
   })();
 </script>

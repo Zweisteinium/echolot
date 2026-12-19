@@ -609,7 +609,7 @@ def test_the_order_and_the_playlist(settings: Settings, login: Callable[..., Tes
     con = db.connect(settings.db_path)
     assert con.execute("SELECT playlist FROM lists WHERE key = ?", (key,)).fetchone()[0] == 0
     con.close()
-    assert "no playlist in the music server" in client.get(f"/lists/{key}").text
+    assert "no Navidrome playlist" in client.get(f"/lists/{key}").text
     client.post(f"/unreleased/{key}/playlist", data={"show": "on"})
     con = db.connect(settings.db_path)
     assert con.execute("SELECT playlist FROM lists WHERE key = ?", (key,)).fetchone()[0] == 1

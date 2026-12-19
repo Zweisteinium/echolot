@@ -1,4 +1,4 @@
-"""Library pages: overview and its graphs, Missing, Buy, a list, History (the activity)."""
+"""Library pages: overview and its graphs, Missing, Buy, History (the activity)."""
 
 import sqlite3
 from datetime import datetime, timedelta
@@ -7,12 +7,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from echolot.library import artists as followed
-from echolot.library import catalog, filing, history, origin, recording, review, rules, unreleased
+from echolot.library import catalog, filing, history, recording, review, rules
 from echolot.services import bandcamp, short_links
 from echolot.settings import options
-from echolot.web import cache, charts, discogs, exports, held, stats
-from echolot.web.common import DB, Back, back, came_from, page
+from echolot.web import cache, charts, discogs, stats
+from echolot.web.common import DB, back, came_from, page
 from echolot.web.format import num, size
 
 router = APIRouter(include_in_schema=False)
@@ -292,48 +291,6 @@ def buy_gates(request: Request) -> RedirectResponse:
     if not request.app.state.worker.trigger("hypeddit"):
         return back("/buy", error="Getting the free downloads could not start.")
     return back("/buy", ok="Getting the free downloads. Each song shows here as it is done.")
-
-
-ROWS = 300  # a list's songs on its page at first and per scroll (an unreleased list, ordered by dragging: all)
-From = Annotated[int, Query(alias="from", ge=0)]
-SHOW = {"missing": "Missing", "lossy": "Lossy"}  # a list page's filters besides the words: ?show=
-FILTER_FROM = 20  # songs: a longer list's page has the filter
-
-
-@router.get("/lists/{key:path}", response_class=HTMLResponse)
-def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "", show: str = "") -> HTMLResponse:
-    """A list's page with its first ROWS songs; ?from=: the next ROWS rows (htmx, as the page scrolls); ?q= and
-    ?show= filter them (words of the artist or title, SHOW), the rows alone for the filter's htmx request."""
-    lst = stats.get_list(con, key, stats.scope(request.state.user))
-    if lst is None:  # or not theirs
-        raise HTTPException(404, "No such list.")
-    songs = cache.get(con, stats.list_songs, key)
-    same = stats.same_as(songs)  # counted once in the quality bar
-    chosen = stats.filter_songs(songs, q, show if show in SHOW else "")
-    stop = len(chosen) if lst["service"] == "local" else start + ROWS
-    shown = chosen[start:stop]
-    marks = recording.marks(con, request.state.user.id, shown)
-    marks |= {k: recording.Mark("original", why) for k, why in origin.marks(con, [s["key"] for s in shown]).items()}
-    offers = stats.offers(con) if lst["service"] == "soundcloud" else {}
-    links = stats.links(con) if lst["service"] == "soundcloud" else {}
-    mine = unreleased.owns(con, request.state.user.id, key)  # an Unreleased list of theirs: they manage it
-    alone = set(unreleased.only_here(con, request.state.user.id, key)) if mine else set()
-    rows = {"lst": lst, "songs": shown, "same": same, "marks": marks, "offers": offers, "links": links, "mine": mine}
-    rows["recordable"] = bool(recording.recordable(con, [key]))  # Record: songs Spotify plays
-    filters = {"q": q, "show": show if show in SHOW else "", "shows": SHOW, "filter": len(songs) > FILTER_FROM}
-    rows |= {"alone": alone, "more": stop if stop < len(chosen) else None, **filters}
-    if start or request.headers.get("hx-target") == "list-rows":
-        return page(request, "_list_rows.html", **rows)
-    tiers = stats.tiers_of([s for s in songs if s["position"] not in same])
-    others = [r for r in unreleased.lists(con, request.state.user.id) if r["key"] != key] if mine else []
-    have = sum(1 for s in songs if s["file"])
-    extra = {"total": len(songs), "have": have, "tiers": tiers, "others": others, "drop": unreleased.DROP}
-    artist = followed.artist_of(key) if lst["service"] == followed.SERVICE else None
-    home = Back(lst["title"], f"/artists/{artist}", "artists") if artist else "/library"
-    crumb = came_from(request, home)  # (Library lists every list, Unreleased ones too; an artist's: their page)
-    held_songs = held.context(request, con, lst) if lst["service"] != "local" else {}
-    downloads = exports.context(request, con, lst)
-    return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra, **held_songs, **downloads)
 
 
 @router.get("/lyrics", response_class=HTMLResponse)

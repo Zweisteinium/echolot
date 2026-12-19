@@ -15,7 +15,7 @@ from echolot.library import filing, history, recording, spotify_links
 from echolot.library.filing import Paths
 from echolot.services import soundcloud, spotify
 from echolot.settings import options
-from echolot.web import cache, create_app, pages, stats
+from echolot.web import cache, create_app, playlist, stats
 from echolot.web import sources as sources_web
 
 OWNER = 1  # conftest: the owner of the small collection
@@ -215,10 +215,10 @@ def test_a_page_opened_from_another_leads_back_there(client: TestClient) -> None
     lst, here = "/lists/spotify:playlist:AAA111", "http://testserver"
     html = client.get(lst, headers={"Referer": f"{here}/library"}).text
     assert crumb(html) == 'href="/library" data-back>Library' and 'href="/library" aria-current="page"' in html
-    assert 'href="/playlists" aria-current' not in html
+    assert 'href="/sync" aria-current' not in html
     html = client.get(lst, headers={"Referer": f"{here}/missing?list=x&show=wiped"}).text
     assert crumb(html) == 'href="/missing?list=x&amp;show=wiped" data-back>Missing'
-    assert crumb(client.get(lst, headers={"Referer": f"{here}/playlists"}).text).endswith(">Playlists")
+    assert crumb(client.get(lst, headers={"Referer": f"{here}/sync"}).text).endswith(">Sync")
     assert crumb(client.get(lst, headers={"Referer": "https://example.com/playlists"}).text).endswith(">Library")
     assert crumb(client.get(lst).text).endswith(">Library")
     song = client.get("/song", params={"key": "spotify:s1"}, headers={"Referer": f"{here}/review"}).text
@@ -247,13 +247,13 @@ def test_a_song_listed_twice_is_missing_once(client: TestClient, settings: Setti
     link = '<a class="bad-text" href="/missing?list=spotify%3Alikes%3A1">1'
     assert f"{link}</a>" in client.get("/library").text and ">Liked Songs (1)</option>" in client.get("/missing").text
     page = client.get("/lists/spotify:likes:1").text
-    assert "2 in the library" in page and f"{link} missing</a>" in page
+    assert "2 in your library" in page and f"{link} to get</a>" in page
 
 
 def test_a_long_list_loads_its_rows_as_the_page_scrolls(
     client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pages, "ROWS", 2)
+    monkeypatch.setattr(playlist, "ROWS", 2)
     con = db.connect(settings.db_path)
     with con:  # a fourth row, another release of the first song: marked in the second part too
         file = con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]
@@ -263,7 +263,7 @@ def test_a_long_list_loads_its_rows_as_the_page_scrolls(
         con.execute(f"INSERT INTO list_songs {member}")
     con.close()
     html = client.get("/lists/spotify:likes:1").text
-    assert '<span class="count">4</span>' in html and "First Song" in html and "Second Song" in html
+    assert "4 songs" in html and "First Song" in html and "Second Song" in html
     assert "Gone Song" not in html and 'hx-get="/lists/spotify:likes:1?from=2" hx-trigger="revealed"' in html
     rows = client.get("/lists/spotify:likes:1?from=2").text
     assert "Gone Song" in rows and "same song as #1, another release" in rows and "<html" not in rows
@@ -273,8 +273,8 @@ def test_a_long_list_loads_its_rows_as_the_page_scrolls(
 def test_a_list_page_finds_its_songs(client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     """A list's filter searches all of its songs (not just the rows shown): words at a word's start, any case,
     or its missing or lossy songs; the filter's own request gets the rows alone, and scrolling keeps it."""
-    monkeypatch.setattr(pages, "ROWS", 1)
-    monkeypatch.setattr(pages, "FILTER_FROM", 0)
+    monkeypatch.setattr(playlist, "ROWS", 1)
+    monkeypatch.setattr(playlist, "FILTER_FROM", 0)
     html = client.get("/lists/spotify:likes:1", params={"q": "second"}).text
     assert 'class="list-filter"' in html and 'value="second"' in html and "Second Song" in html
     rows = client.get("/lists/spotify:likes:1", params={"q": "SECOND"}, headers={"HX-Target": "list-rows"}).text
@@ -511,7 +511,7 @@ def test_add_by_link(client: TestClient, monkeypatch) -> None:
 
 def test_accounts_page(client: TestClient, settings: Settings) -> None:
     """Connecting the accounts (Spotify on the Playlists page)."""
-    html = client.get("/playlists").text
+    html = client.get("/sync").text
     assert "developer.spotify.com/dashboard" in html and "http://127.0.0.1:0/accounts/spotify/callback" in html
     r = client.post("/accounts/spotify/app", data={"client_id": "short"}, follow_redirects=False)
     assert "32+characters" in r.headers["location"]
@@ -956,12 +956,12 @@ def test_spotify_403_says_to_check_the_users_email(client: TestClient, monkeypat
 
     error = "Spotify: HTTP 403 for https://api.spotify.com/v1/me"
     monkeypatch.setattr(accounts, "_spotify_status", lambda state, uid: {"connected": False, "error": error})
-    html = client.get("/playlists").text
+    html = client.get("/sync").text
     assert "must add its email under User Management" in html
     monkeypatch.setattr(
         accounts, "_spotify_status", lambda state, uid: {"connected": False, "error": "Spotify: timeout"}
     )
-    html = client.get("/playlists").text
+    html = client.get("/sync").text
     assert "must add its email" not in html and "lost Premium" in html
 
 
@@ -975,7 +975,7 @@ def test_spotify_asking_to_wait_is_no_login_error(client: TestClient, monkeypatc
     until = time.time() + 3600
     monkeypatch.setattr(spotify.Credentials, "load", lambda con, vault, uid=None: spotify.Credentials("i", "s", "r", 1))
     monkeypatch.setattr(spotify.Spotify, "me", lambda self: (_ for _ in ()).throw(spotify.SpotifyResting(until)))
-    html = client.get("/playlists").text
+    html = client.get("/sync").text
     when = time.strftime("%H:%M", time.localtime(until))
     assert f"wait until {when} after too many requests" in html and "Your login is fine" in html
     assert "Connect again below" not in html and "Premium needed" not in html and "Save app" not in html
@@ -1016,7 +1016,7 @@ def test_connection_line_answers_from_the_last_check(client: TestClient, monkeyp
             t.join(5)
     monkeypatch.setattr(accounts, "ONLINE_SECONDS", 600)
     assert len(calls) == 2 and "connected as account2" in client.get("/accounts/line").text
-    client.get("/playlists")
+    client.get("/sync")
     assert len(calls) == 3
 
 

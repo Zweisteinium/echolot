@@ -212,7 +212,7 @@ def test_an_upload_is_the_same_song_as_one_the_library_has(
 
 def test_leave_out_any_song_of_a_list(settings: Settings, login: Callable[..., TestClient]) -> None:
     client = login(create_app(settings))
-    assert "Leave Artist A – First Song out of this list" in client.get("/lists/spotify:likes:1").text
+    assert "Leave Artist A – First Song out of this playlist" in client.get("/lists/spotify:likes:1").text
     client.post("/held/choose", data={"key": "spotify:likes:1", "choice": "out", "song": "spotify:s1"})
     con = db.connect(settings.db_path)
     assert placed(con, "spotify:likes:1") == (["s2", "s3"], {"s1": "out"})
