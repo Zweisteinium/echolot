@@ -20,9 +20,9 @@ ROWS = 200  # the Library's songs at first and per scroll
 From = Annotated[int, Query(alias="from", ge=0)]
 
 
-def cover(s: dict[str, Any]) -> str:
-    """A song's cover for a tile or a row: its own release's, else the picture in its file (player.cover)."""
-    return stats.thumb(s["image"]) or f"/player/cover?song={quote(s['key'])}&v={player._entry(s)['v']}"
+def cover(s: dict[str, Any], small: bool = False) -> str:
+    """A song's cover for a tile or a row (small): its own release's, else the picture in its file (player.cover)."""
+    return stats.thumb(s["image"], small) or f"/player/cover?song={quote(s['key'])}&v={player._entry(s)['v']}"
 
 
 def _day(released: str) -> str:
@@ -62,7 +62,7 @@ def library(request: Request, con: DB, tab: str = "", sort: str = "", q: str = "
     sort = sort if sort in stats.SORTS else next(iter(stats.SORTS))
     playlists = cache.get(con, stats.library_lists, uid)
     songs = stats.library_find(con, uid, sort, q)
-    rows = [s | {"cover": cover(s)} for s in songs[start : start + ROWS]] if tab == "songs" else []
+    rows = [s | {"cover": cover(s, small=True)} for s in songs[start : start + ROWS]] if tab == "songs" else []
     more = start + ROWS if start + ROWS < len(songs) else None
     found = {"rows": rows, "more": more, "sort": sort, "q": q, "queue": stats.library_key(sort, q), "found": len(songs)}
     if start or request.headers.get("hx-target") == "library-rows":

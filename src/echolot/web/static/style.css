@@ -2168,7 +2168,7 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 /* Play over a cover (style.css .discover-play): play, the bars while it plays, pause under the pointer */
 .cover-play, .tile-play { display: grid; place-items: center; color: #fff; }
 .cover-play > *, .tile-play > * { grid-area: 1 / 1; display: flex; }
-.cover-play .bars, .tile-play .bars { width: 16px; height: 15px; color: #fff; }
+.cover-play .bars, .tile-play .bars { width: 16px; height: 15px; }
 :is(.cover-play, .song-tile) .mark-pause, :is(.cover-play, .song-tile) .bars, :is(.cover-play, .song-tile).playing .mark-play { visibility: hidden; }
 :is(.cover-play, .song-tile).playing:not(:hover, :focus-visible) .bars,
 :is(.cover-play, .song-tile).playing:is(:hover, :focus-visible) .mark-pause { visibility: visible; }
@@ -2211,12 +2211,14 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   scroll-snap-align: start; }
 .song-tile:hover { background: none; text-decoration: none; }
 .tile-cover { aspect-ratio: 1; margin-bottom: 0.4rem; border-radius: var(--radius-sm); }
-.tile-play { position: absolute; inset: 0; background: rgb(4 7 13 / 0.45); opacity: 0; transition: opacity 0.15s; }
-.song-tile:is(:hover, :focus-visible, .now) .tile-play { opacity: 1; }
+.tile-play { position: absolute; right: 0.5rem; bottom: 0.5rem; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--accent);
+  color: var(--accent-text); box-shadow: var(--lift); opacity: 0; transform: translateY(0.25rem); transition: opacity 0.15s, transform 0.15s; }
+.tile-play .bars { color: var(--accent-text); }
+.song-tile:is(:hover, :focus-visible, .now) .tile-play { opacity: 1; transform: none; }
+@media (hover: none) { .tile-play { opacity: 1; transform: none; } }
 .tile-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-tile.now .tile-name { color: var(--accent); }
 .tile-meta { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.needs .kpi .sub { text-wrap: balance; }
 
 /* the Library: its tabs under the head, each tab's tools above what it shows */
 .library-tabs { justify-self: start; }
