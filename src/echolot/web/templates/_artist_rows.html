@@ -1,0 +1,16 @@
+{# rows of the Artists view In your library (web/artists, stats.library_artists), from its first or as the page
+   scrolls: a last row loads the next. Each leads to the artist's page where Echolot knows them, else to Search #}
+{% for a in rows %}
+<tr>
+  <td class="artist-pic-cell"><span class="artist-pic" aria-hidden="true">{% if a.picture %}<img src="{{ a.picture }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}{{ a.name[:1]|upper }}</span></td>
+  <td class="artist-name"><a href="{{ a.href }}"{% if a.href.startswith('/search') %} title="Search for {{ a.name }}"{% endif %}>{{ a.name|breakable }}</a></td>
+  <td class="num muted artist-songs">{{ a.songs|num }} song{{ 's' if a.songs != 1 }}</td>
+  <td class="artist-mark">{% if a.following %}<span class="pill accent-pill">Following</span>{% endif %}</td>
+</tr>
+{% endfor %}
+{% if not rows and q %}
+<tr><td colspan="4" class="muted">No artist of your songs matches “{{ q }}”.</td></tr>
+{% endif %}
+{% if more %}
+<tr class="more-rows" hx-get="/artists?view=library&amp;from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML"><td colspan="4" class="muted">Loading more artists…</td></tr>
+{% endif %}
