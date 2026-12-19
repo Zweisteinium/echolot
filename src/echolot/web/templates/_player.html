@@ -8,9 +8,9 @@
 {# the keys of the line and the stage: shuffle and repeat (small), previous, play and next #}
 {% macro keys(small, size) -%}
 <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', small) }}</button>
-<button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (P)" aria-keyshortcuts="P">{{ icon('previous', size) }}</button>
+<button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (Shift+←)" aria-keyshortcuts="Shift+ArrowLeft">{{ icon('previous', size) }}</button>
 {{ toggle(size) }}
-<button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (N)" aria-keyshortcuts="N">{{ icon('next', size) }}</button>
+<button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (Shift+→)" aria-keyshortcuts="Shift+ArrowRight">{{ icon('next', size) }}</button>
 <button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat">{{ icon('repeat', small) }}</button>
 {%- endmacro %}
 {# where a song from elsewhere plays from (Search: a preview, or SoundCloud's player, which its terms ask to name and link) #}
@@ -18,7 +18,7 @@
 <a class="song-source" data-show="source" target="_blank" rel="noopener" hidden>{% for s in ('deezer', 'apple', 'soundcloud') %}<span class="src-{{ s }}">{{ icon(s, 13) }}</span>{% endfor %}<span data-show="source-name"></span></a>
 {%- endmacro %}
 {% macro seek(wave=false) -%}
-<span class="num muted small" data-show="time">0:00</span>{% if wave %}<span class="seek-track"><span class="seek-wave" aria-hidden="true"><canvas></canvas><canvas class="seek-played"></canvas></span>{% endif %}<input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" data-player="seek">{% if wave %}</span>{% endif %}<span class="num muted small" data-show="length">0:00</span>
+<span class="num muted small" data-show="time">0:00</span>{% if wave %}<span class="seek-track"><span class="seek-wave" aria-hidden="true"><canvas></canvas><canvas class="seek-played"></canvas></span>{% endif %}<input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" aria-keyshortcuts="ArrowLeft ArrowRight" data-player="seek">{% if wave %}</span>{% endif %}<span class="num muted small" data-show="length">0:00</span>
 {%- endmacro %}
 {# a choice of a few drawn as one segmented control (style.css .segmented) #}
 {% macro choices(name, options) -%}
@@ -29,7 +29,7 @@
 <label class="stage-row" title="{{ hint }}"><span>{{ label }}</span><span class="switch"><input type="checkbox" name="{{ name }}" role="switch"><span class="switch-track"></span></span></label>
 {%- endmacro %}
 {% macro volume() -%}
-<span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
+<span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute" title="Mute (M)" aria-keyshortcuts="M"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
 {%- endmacro %}
 <div class="playbar" id="playbar" role="region" aria-label="Player">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
