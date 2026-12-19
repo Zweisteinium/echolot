@@ -17,5 +17,5 @@
 <tr><td colspan="6" class="muted">No song matches “{{ q }}”.</td></tr>
 {% endif %}
 {% if more %}
-<tr class="more-rows" hx-get="/library?tab=songs&amp;from={{ more }}&amp;sort={{ sort }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML"><td colspan="6" class="muted">Loading more songs…</td></tr>
+<tr class="more-rows" hx-get="/library?tab={{ tab or 'songs' }}&amp;from={{ more }}&amp;sort={{ sort }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML"><td colspan="6" class="muted">Loading more songs…</td></tr>
 {% endif %}
