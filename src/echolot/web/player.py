@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from echolot.library import audio, sense
-from echolot.web import cache, stats, wishes
+from echolot.web import cache, stats, stream, wishes
 from echolot.web.common import DB
 
 router = APIRouter(include_in_schema=False)
@@ -22,6 +22,7 @@ PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "i
 FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
 LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
+SAVED = {"Cache-Control": "private, max-age=31536000, immutable"}  # a file by its address with its version (`v`)
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -66,10 +67,12 @@ def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
     return tracks / row["file"]
 
 
-@router.get("/player/audio")
-def play(request: Request, con: DB, song: str) -> FileResponse:
+@router.api_route("/player/audio", methods=["GET", "HEAD"])
+def play(request: Request, con: DB, song: str, v: str = "") -> Response:
+    """The song's file, whole or by Range (seeking), its embedded pictures hidden (web/stream). Kept a year by
+    an address with its version: another file, or the file changed, has another address."""
     path = _file(request, con, song)
-    return FileResponse(path, media_type=MEDIA.get(path.suffix.lower()))
+    return stream.answer(request, path, MEDIA.get(path.suffix.lower()), SAVED if v else {})
 
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:
