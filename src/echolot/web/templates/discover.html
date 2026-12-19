@@ -2,9 +2,9 @@
 {% from "_icons.html" import icon %}
 {% block title %}Search · Echolot{% endblock %}
 {% block content %}
-<div class="page-head"><div class="page-title"><h1>Search</h1><p class="lead">Find any song, or paste a link to a list or a song.</p></div></div>
+<div class="page-head"><div class="page-title"><h1>Search</h1><p class="lead">Find any song, or paste a link to a playlist or a song.</p></div></div>
 <section class="card discover">
-  <form method="get" action="/" class="discover-search" role="search">
+  <form method="get" action="/search" class="discover-search" role="search">
     <span class="search-icon" aria-hidden="true">{{ icon('search', 20) }}</span>
     <input type="search" name="q" value="{{ q }}" placeholder="Artist, title, or a link" aria-label="Search songs or paste a link" autocomplete="off" autofocus
            hx-get="/discover/results" hx-trigger="input changed delay:350ms, search" hx-target="#discover-results" hx-sync="this:replace" hx-indicator=".discover-search">

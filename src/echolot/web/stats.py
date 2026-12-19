@@ -3,6 +3,7 @@ events) or None (everyone's), see scope."""
 
 import json
 import re
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from sqlite3 import Connection, Row
@@ -13,6 +14,7 @@ from echolot import db
 from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
+from echolot.library import artists as followed
 from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
@@ -90,6 +92,52 @@ def find(con: Connection, query: str, uid: int | None = None, limit: int = 8) ->
         list_key, _, list_title = (r["place"] or "").partition("\t")
         out.append(dict(r) | {"list_key": list_key, "list_title": list_title, "more": len(keys) > limit})
     return out
+
+
+def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+    """What the search field finds (web/discover.quick), kept ready (web/cache), each with the folded words of its
+    names (rules.words): the (user's) songs that have a file, one per file; their artists and the artists followed,
+    with Deezer's id where Echolot knows it (their page) and Spotify's picture; the lists but the artists'."""
+    mine, args = _mine(con, uid)
+    sql = (
+        "SELECT s.key, s.artist, s.artists, s.artist_alias, s.title, s.length, s.file, f.size, f.mtime, f.quality, "
+        f"f.kbps FROM wanted s JOIN files f ON f.path = s.file WHERE {mine} ORDER BY s.key"
+    )
+    songs, seen, spellings, counts = [], set(), defaultdict(Counter), Counter()
+    for r in con.execute(sql, args):
+        if r["file"] in seen:
+            continue
+        seen.add(r["file"])
+        names = json.loads(r["artists"] or "[]") or [r["artist"]]
+        named = " ".join([*names, r["artist_alias"] or "", r["title"]])
+        song = {k: r[k] for k in ("key", "artist", "title", "length", "file", "size", "mtime", "quality", "kbps")}
+        songs.append(song | {"names": ", ".join(names), "words": rules.words(named)})
+        for name in dict.fromkeys(names):
+            spellings[rules.artist_key(name)][name] += 1
+            counts[rules.artist_key(name)] += 1
+    theirs, user = (" AND user_id = ?", (uid,)) if uid is not None else ("", ())
+    sources = f"SELECT DISTINCT key FROM sources WHERE service = ? AND enabled{theirs}"
+    rows = con.execute(sources, (followed.SERVICE, *user))
+    mine_ids = {aid: followed.name_of(con, aid) for (key,) in rows if (aid := followed.artist_of(key))}
+    ids = dict(con.execute("SELECT name, deezer_id FROM artist_suggestions WHERE deezer_id IS NOT NULL"))
+    ids |= dict(con.execute("SELECT name, artist FROM artist_settings WHERE name IS NOT NULL"))
+    by_key = {rules.artist_key(name): aid for name, aid in (ids | {n: a for a, n in mine_ids.items()}).items() if name}
+    for name in mine_ids.values():
+        spellings[rules.artist_key(name)][name] += 0
+    pictures = followed.pictures(con, set(by_key.values()))
+    found = []
+    for key, names in spellings.items():
+        name, aid = names.most_common(1)[0][0], by_key.get(key, "")
+        a = {"key": key, "name": name, "songs": counts[key], "id": aid, "picture": pictures.get(aid, "")}
+        found.append(a | {"following": aid in mine_ids, "words": rules.words(name)})
+    where = f" AND l.key IN ({_FOLLOWS})" if uid is not None else ""
+    lists = con.execute(
+        f"SELECT l.key, l.title, {GROUP} AS grp, l.cover_url, count(ls.song_key) AS songs FROM lists l "
+        f"LEFT JOIN list_songs ls ON ls.list_key = l.key WHERE l.service != ?{where} GROUP BY l.key ORDER BY l.position",
+        (followed.SERVICE, *user),
+    )
+    playlists = [dict(r) | {"words": rules.words(r["title"])} for r in lists]
+    return {"songs": songs, "artists": found, "playlists": playlists}
 
 
 _LRC_STAMP = re.compile(r"^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+\s?")

@@ -27,7 +27,9 @@
   {% block header %}
   {% if user %}
   {% set counts = nav_counts or {} %}{% set waiting = counts.get('review', 0) %}
-  {% set main_pages = ('search', 'playlists', 'library', 'review') %}
+  {# Your turn in the tab bar: Review for those who may review, else Missing #}
+  {% set turn = 'review' if user.can('review') else 'missing' %}
+  {% set main_pages = ('home', 'search', 'library', turn) %}
   {# a page in the menu; one of the tab bar's (main_pages) is left out of the sheet on a phone (style.css, data-tab) #}
   {% macro item(href, label, icon_name, key, count=none, hot=false) -%}
   <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}{% if key in main_pages %} data-tab{% endif %} title="{{ label }}{{ ': ' ~ count|num if count }}">{{ icon(icon_name, 18) }}<span class="label">{{ label }}</span>{% if count %}<span class="nav-count{{ ' hot' if hot }}"><span class="sr-only">, </span>{{ count|num }}</span>{% endif %}</a>
@@ -36,16 +38,17 @@
     <div class="side-inner">
       <a class="logo" href="/"><img src="{{ asset('echolot.svg') }}" alt="" width="26" height="26"><span>Echolot</span></a>
       <nav class="side-nav" aria-label="Pages">
-        {{ item('/', 'Search', 'search', 'search') }}
-        {{ item('/playlists', 'Playlists', 'playlist', 'playlists', counts.get('asks'), true) }}
+        {{ item('/', 'Home', 'home', 'home') }}
+        {{ item('/library', 'Library', 'library', 'library') }}
         {{ item('/artists', 'Artists', 'artist', 'artists', counts.get('artist_asks'), true) }}
-        {{ item('/library', 'Library', 'songs', 'library') }}
         <p class="side-group">Your turn</p><span class="side-group-rule" aria-hidden="true"></span>
         {% if user.can('review') %}{{ item('/review', 'Review', 'check', 'review', waiting, true) }}{% endif %}
         {{ item('/missing', 'Missing', 'search-off', 'missing', counts.get('missing')) }}
         {% if counts.get('buy') or nav == 'buy' %}{{ item('/buy', 'Buy', 'bag', 'buy', counts.get('buy')) }}{% endif %}
         {% if counts.get('discogs') is not none %}{{ item('/discogs', 'Discogs', 'album', 'discogs', counts.get('discogs')) }}{% endif %}
+        {{ item('/sync', 'Sync', 'sync', 'sync', counts.get('asks'), true) }}
         <p class="side-group">Status</p><span class="side-group-rule" aria-hidden="true"></span>
+        {{ item('/quality', 'Quality', 'quality', 'quality') }}
         {{ item('/jobs', 'Jobs', 'clock', 'jobs') }}
         {{ item('/activity', 'History', 'list', 'activity') }}
         {{ item('/changes', 'Changes', 'swap', 'changes') }}
@@ -83,16 +86,33 @@
   </div>
   <div class="sheet-backdrop" data-sheet-close></div>
   <nav class="tabbar" aria-label="Main pages">
-    <a href="/"{% if nav == 'search' %} aria-current="page"{% endif %}>{{ icon('search', 22) }}<span>Search</span></a>
-    <a href="/playlists"{% if nav == 'playlists' %} aria-current="page"{% endif %}>{{ icon('playlist', 22) }}<span>Playlists</span>{% if counts.get('asks') %}<span class="nav-count hot"><span class="sr-only">, </span>{{ counts.asks|num }}</span>{% endif %}</a>
-    <a href="/library"{% if nav == 'library' %} aria-current="page"{% endif %}>{{ icon('songs', 22) }}<span>Library</span></a>
-    {% if user.can('review') %}<a href="/review"{% if nav == 'review' %} aria-current="page"{% endif %}>{{ icon('check', 22) }}<span>Review</span>{% if waiting %}<span class="nav-count hot"><span class="sr-only">, </span>{{ waiting|num }}</span>{% endif %}</a>{% endif %}
+    <a href="/"{% if nav == 'home' %} aria-current="page"{% endif %}>{{ icon('home', 22) }}<span>Home</span></a>
+    <a href="/search" data-quick-open{% if nav == 'search' %} aria-current="page"{% endif %}>{{ icon('search', 22) }}<span>Search</span></a>
+    <a href="/library"{% if nav == 'library' %} aria-current="page"{% endif %}>{{ icon('library', 22) }}<span>Library</span></a>
+    {% set turn_count = waiting if turn == 'review' else counts.get('missing') %}
+    <a href="/{{ turn }}"{% if nav == turn %} aria-current="page"{% endif %}>{{ icon('check', 22) }}<span>Your turn</span>{% if turn_count %}<span class="nav-count{{ ' hot' if turn == 'review' }}"><span class="sr-only">, </span>{{ turn_count|num }}</span>{% endif %}</a>
     <button type="button" data-sheet aria-controls="sidebar" aria-expanded="false"{% if nav not in main_pages %} class="here"{% endif %}>{{ icon('menu', 22) }}<span>More</span></button>
   </nav>
   {% endif %}
   {% endblock %}
   {% block main %}
   <main>
+    {# the search field (static/quick.js, web/discover.quick_search); the Search page has its own. A phone opens
+       it over the page from the tab bar #}
+    {% if user and nav != 'search' %}
+    <form class="quick" role="search" method="get" action="/search" data-quick>
+      <div class="quick-backdrop" data-quick-close></div>
+      <div class="quick-field">
+        <span class="quick-icon" aria-hidden="true">{{ icon('search', 18) }}</span>
+        <input type="search" name="q" placeholder="Search songs, artists, playlists" aria-label="Search songs, artists, playlists" autocomplete="off" spellcheck="false" enterkeyhint="search"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quick-list" aria-keyshortcuts="/">
+        <kbd class="quick-key" aria-hidden="true">/</kbd>
+        <button type="button" class="icon-button quick-close" data-quick-close aria-label="Close the search">{{ icon('close', 20) }}</button>
+      </div>
+      <div class="quick-pop" hidden><div id="quick-list" role="listbox" aria-label="Results"></div></div>
+      <p class="sr-only" role="status" data-quick-status></p>
+    </form>
+    {% endif %}
     {% if service_offer %}{% include "_service_offer.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
@@ -635,6 +655,7 @@
       });
     }
   </script>
-  {% if user %}<script src="{{ asset('player.js') }}"></script>{% endif %}
+  {% if user %}<script src="{{ asset('player.js') }}"></script>
+  <script src="{{ asset('quick.js') }}"></script>{% endif %}
 </body>
 </html>

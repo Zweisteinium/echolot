@@ -45,7 +45,7 @@ def test_login_with_navidrome_and_logout(app) -> None:
     assert (r.status_code, r.headers["location"]) == (303, "/review")
     cookie = r.headers["set-cookie"]
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
-    assert "anna" in client.get("/").text
+    assert "anna" in client.get("/search").text
     evil = {"name": "anna", "password": PASSWORD, "next": "//evil.example"}
     assert TestClient(app).post("/login", data=evil, follow_redirects=False).headers["location"] == "/"
     csrf = client.get("/account").text.split('name="csrf_token" value="')[1].split('"')[0]
@@ -88,7 +88,7 @@ def test_rights(app, login: Callable[..., TestClient], fake_navidrome: dict[str,
     assert timon.get("/account").status_code == 200
     r = timon.get("/settings", headers=HTML)
     assert r.status_code == 403 and "for admins" in r.text and "<html" in r.text  # a page, not JSON
-    for path in ("/", "/stats", "/playlists", "/sources", "/accounts", "/missing", "/activity"):  # their own
+    for path in ("/search", "/stats", "/playlists", "/sources", "/accounts", "/missing", "/activity"):  # their own
         assert timon.get(path).status_code == 200, path
     r = timon.get("/review", headers=HTML)
     assert r.status_code == 403 and "the review permission" in r.text
@@ -474,11 +474,11 @@ def test_the_first_navidrome_admin_is_offered_as_the_service_account(
 
     anna = TestClient(app)
     assert log_in(anna, "anna") == 303
-    assert offer not in anna.get("/", headers=HTML).text  # not a Navidrome admin
+    assert offer not in anna.get("/search", headers=HTML).text  # not a Navidrome admin
     client = boss()
-    assert offer in client.get("/", headers=HTML).text
+    assert offer in client.get("/search", headers=HTML).text
     client.post("/settings/service/mine", data={"answer": "no"}, follow_redirects=False)
-    assert offer not in client.get("/", headers=HTML).text  # skipped
+    assert offer not in client.get("/search", headers=HTML).text  # skipped
     client = boss()
     client.post("/logout", follow_redirects=False)
     assert app.state.service_offers == {}
@@ -491,5 +491,5 @@ def test_the_first_navidrome_admin_is_offered_as_the_service_account(
         assert app.state.vault.get(con, navidrome.SERVICE_PASSWORD) == PASSWORD
     finally:
         con.close()
-    assert offer not in client.get("/", headers=HTML).text
-    assert offer not in boss().get("/", headers=HTML).text  # there is one now
+    assert offer not in client.get("/search", headers=HTML).text
+    assert offer not in boss().get("/search", headers=HTML).text  # there is one now

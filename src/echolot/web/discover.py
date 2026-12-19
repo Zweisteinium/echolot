@@ -29,7 +29,7 @@ from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, stats, wishes
+from echolot.web import cache, player, stats, wishes
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, page
 from echolot.web.format import pct, sentence, size, until
@@ -136,13 +136,61 @@ def search(
 @router.get("/discover")
 def discover_redirect(request: Request) -> RedirectResponse:
     query = request.url.query
-    return RedirectResponse("/" + (f"?{query}" if query else ""), status_code=301)
+    return RedirectResponse("/search" + (f"?{query}" if query else ""), status_code=301)
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/search", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
     states = _states(request, con)
     return page(request, "discover.html", nav="search", q=q, **{**_wished(states), **_answer(request, con, q, states)})
+
+
+QUICK = {"artists": 3, "songs": 4, "playlists": 3}  # rows of each the search field shows at most
+
+
+@router.get("/search/quick", response_class=HTMLResponse)
+def quick_search(request: Request, con: DB, q: str = "") -> HTMLResponse:
+    """The search field's list on every page (static/quick.js): what the user's library has of the words typed
+    (quick), then the way to Search with them."""
+    q, uid = " ".join(q.split()), stats.scope(request.state.user)
+    if len(q) < MIN_LENGTH:  # (asked as the field gets the focus: what it searches made ready for the first letters)
+        cache.get(con, stats.quick_index, uid)
+        return page(request, "_quick.html", q=q, found={})
+    return page(request, "_quick.html", q=q, found=quick(con, q, uid))
+
+
+def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+    """The (user's) library's artists, songs and playlists (stats.quick_index) whose names have a word starting
+    with each word of `query` (an artist's also its name written as one: "memphisl"), the best named first
+    (library/discover.match, as Search ranks); at most QUICK of each."""
+    index, words, joined = cache.get(con, stats.quick_index, uid), rules.words(query).split(), rules.artist_key(query)
+    if not words:
+        return {}
+
+    def named(item: dict[str, Any]) -> bool:
+        return all(f" {w}" in item["words"] for w in words)
+
+    songs = [s for s in index["songs"] if named(s)]
+    songs.sort(key=lambda s: (-discover.match(query, s["names"], s["title"]), s["names"].casefold(), s["title"]))
+    artists = [a | {"fans": a["songs"]} for a in index["artists"] if named(a) or a["key"].startswith(joined)]
+    keys = {a["key"] for a in artists}  # (not "X, Y", an upload's names, where X is found too)
+    artists = [a for a in artists if _lead(a["name"]) == a["key"] or _lead(a["name"]) not in keys]
+    library, following = {a["key"] for a in artists if a["songs"]}, {a["id"] for a in artists if a["following"]}
+    artists = discover.rank_artists(artists, query, library, following)  # (their songs here count as fans do)
+    playlists = sorted((p for p in index["playlists"] if named(p)), key=lambda p: -discover.match(query, p["title"]))
+    covered = [s | {"cover": _cover(s)} for s in songs[: QUICK["songs"]]]
+    shown = {"artists": artists, "songs": covered, "playlists": playlists}
+    return {name: rows[: QUICK[name]] for name, rows in shown.items()}
+
+
+def _lead(name: str) -> str:
+    """The artist key of the first artist a name credits."""
+    return rules.artist_key(rules.first_artist(name))
+
+
+def _cover(song: dict[str, Any]) -> str:
+    """A library song's picture, at the address the player asks for it by (its file's version: player._entry)."""
+    return "/player/cover?" + urllib.parse.urlencode({"song": song["key"], "v": player._entry(song)["v"]})
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
@@ -152,7 +200,8 @@ def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "",
     them starts the Wished list's poll, which brings its state along."""
     answer = _answer(request, con, q, _states(request, con), more)
     response = page(request, "_discover_results.html", q=q, **answer)
-    response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
+    query = urllib.parse.urlencode({"q": q.strip()})
+    response.headers["HX-Replace-Url"] = f"/search?{query}" if q.strip() else "/search"
     if any(s["pace"] for s in answer["states"].values()):
         response.headers["HX-Trigger"] = "wished"
     return response
