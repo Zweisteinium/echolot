@@ -192,7 +192,7 @@ def sources_page(request: Request, con: DB) -> HTMLResponse:
     followed = collections.Counter(x.service for x in sources.user_lists(con, request.state.user.id))
     lists = cache.get(con, stats.lists, request.state.user.id)  # the count, and Add music's Record: your own
     record = bool(recording.recordable(con, [r["key"] for r in lists]))
-    count = sum(not r["key"].startswith(artists.KEY) for r in lists)  # (the artists followed have their count)
+    count = sum(r["service"] not in (artists.SERVICE, *sources.OWN) for r in lists)  # (synced: not artists, not own)
     extra = {"followed": followed, "count": count, "record": record}
     return page(request, "sources.html", nav="sync", **extra, **connections(request, con))
 

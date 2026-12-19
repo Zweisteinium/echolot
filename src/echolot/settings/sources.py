@@ -516,7 +516,7 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
     service, canonical = parse_url(url)
     key = list_key(service, canonical)
     if con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
-        raise ConfigError("You follow that artist already." if service == "artist" else "You sync that list already.")
+        raise ConfigError("You follow that artist already." if service == "artist" else "You sync it already.")
     row = (key, service, 0, canonical, title.strip() or None, int(playlist), 1)
     _change(con, user_id, lambda: _insert(con, user_id, row, _next_position(con, user_id)))
     return key
