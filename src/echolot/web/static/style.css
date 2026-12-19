@@ -2147,7 +2147,7 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-theme svg { display: none; }
 }
 
-/* ==== playlist page (player first) ==== */
+/* ==== playlist page and Sync (player first) ==== */
 /* its head as a music app has it: the cover beside the kind, the name, the facts, the quality and the actions; the
    cover goes above them where the head is narrower than both side by side (13rem cover, 22rem text, gap) */
 .lp-hero { container: hero / inline-size; }
@@ -2242,8 +2242,8 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
   .row-cover { width: 2.25rem; height: 2.25rem; }
   .song-line { gap: 0.6rem; }
 }
-/* the cover goes where the title would keep less than 120 px: beside the number (26 px), the quality (up to 100 px)
-   and the gaps, the cover with its gap takes 46 px; 120 + 191 = 311 px */
-@container rows (max-width: 19.5rem) { .row-cover { display: none; } }
+/* the cover goes where the title would keep less than 100 px: the number (26 px), the quality (up to 100 px), the
+   cover (36 px) and the gaps (29 px) take 191 px; 100 + 191 = 291 px */
+@container rows (max-width: 18.2rem) { .row-cover { display: none; } }
 /* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
 @media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }

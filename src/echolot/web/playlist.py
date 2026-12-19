@@ -46,7 +46,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     ?show= filter them (words of the artist or title, SHOW), the rows alone for the filter's htmx request."""
     lst = stats.get_list(con, key, stats.scope(request.state.user))
     if lst is None:  # or not theirs
-        raise HTTPException(404, "No such list.")
+        raise HTTPException(404, "No such playlist.")
     songs, same, names = cache.get(con, _index, key)  # (same: counted once in the quality bar)
     show = show if show in SHOW else ""
     chosen = stats.filter_songs(songs, q, show, names) if q or show else songs

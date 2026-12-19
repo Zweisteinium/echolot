@@ -86,9 +86,9 @@ def test_the_more_menu_holds_what_curates_it_for_whom_may(settings: Settings, lo
     owner = login(create_app(settings))
     items = menu(owner.get("/lists/spotify:playlist:AAA111").text)
     assert "<b>Upload files</b>" in items and "Open on Spotify ↗" in items and "Rename" not in items
-    assert "Which songs come in" not in items  # (a catalogue's playlist has no rule)
+    assert "Which songs" not in items  # (a catalogue's playlist has no rule)
     sc = owner.get("/lists/soundcloud:someone/sets/trance").text
-    assert "<b>Which songs come in</b>" in menu(sc) and 'id="rule-dialog"' in sc
+    assert "<b>Which songs</b><span>Everything</span>" in menu(sc) and 'id="rule-dialog"' in sc
     con = db.connect(settings.db_path)
     held = "INSERT INTO list_held (list_key, position, song_key, why) VALUES (?, 5, 'soundcloud:1002', 'long')"
     with con:
