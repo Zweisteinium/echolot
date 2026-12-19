@@ -2146,3 +2146,66 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-theme { padding: 0.35rem 0.3rem; }
   .stage-theme svg { display: none; }
 }
+
+/* ==== shell (player first) ==== */
+/* the search field at the top of every page (base.html, static/quick.js): slim, its list under it; the library's
+   artists, songs and playlists as rows like Search's, the way to Search last */
+main > .quick { justify-self: start; }
+.quick { position: relative; z-index: 41; width: min(100%, 34rem); margin: 0; }
+.quick-field { position: relative; display: flex; align-items: center; gap: 0.4rem; }
+.quick-field input[type="search"] { flex: 1; min-width: 0; padding: 0 2.3rem 0 2.35rem; }
+.quick-field input::placeholder { color: var(--muted); opacity: 0.85; }
+.quick-field input:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.quick-field input::-webkit-search-cancel-button, .quick-field input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.quick-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); line-height: 0; color: var(--muted); pointer-events: none;
+  transition: color 0.15s; }
+.quick:focus-within .quick-icon { color: var(--accent); }
+.quick-key { position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.quick:focus-within .quick-key, .quick-field input:not(:placeholder-shown) ~ .quick-key { display: none; }
+@media (hover: none) { .quick-key { display: none; } }
+.quick-close, .quick-backdrop { display: none; }
+.quick-pop { position: absolute; top: calc(100% + 0.4rem); left: 0; right: 0; max-height: min(40rem, calc(100vh - 7rem)); overflow-y: auto;
+  overscroll-behavior: contain; scroll-padding-bottom: 3rem; padding: 0.3rem; background: var(--raised); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--lift); }  /* (a row chosen by the keys stays above the last one) */
+.quick-label { margin: 0.4rem 0.6rem 0.3rem; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); text-wrap: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.quick-row { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 3.25rem;
+  padding: 0.35rem 0.6rem; border-radius: var(--radius-sm); color: var(--text); cursor: pointer; }
+.quick-row:hover { text-decoration: none; }
+.quick-row[aria-selected="true"] { background: var(--track); }
+.quick-pic.discover-cover { width: 2.5rem; height: 2.5rem; }
+.quick-pic.round { border-radius: 50%; }
+.quick-text { display: grid; min-width: 0; line-height: 1.35; }
+.quick-title, .quick-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-title { font-weight: 500; }
+.quick-sub { font-size: var(--fs-sm); color: var(--muted); }
+.quick-row .end { margin: 0; }
+.quick-row.now .quick-title { color: var(--accent); }
+.quick-all { position: sticky; bottom: -0.3rem; grid-template-columns: 2.5rem minmax(0, 1fr); min-height: var(--h-lg); margin-top: 0.2rem;
+  color: var(--accent); background: var(--raised); box-shadow: 0 -1px 0 var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+/* (in view while the rows above it scroll) */
+.quick-all .quick-pic { display: grid; place-items: center; }
+.quick-all .quick-title { font-weight: 400; }
+#quick-list > [role="group"] { padding-bottom: 0.3rem; }
+/* a song's ▶ on its cover, its bars while it plays (as on Search) */
+.quick-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(4 7 13 / 0.45); opacity: 0;
+  transition: opacity 0.15s; }
+.quick-play > * { grid-area: 1 / 1; display: flex; }
+.quick-play .bars { width: 14px; height: 13px; color: #fff; }
+.quick-play > .mark-pause, .quick-play > .bars, .quick-row.playing .quick-play > .mark-play { visibility: hidden; }
+.quick-row:is([aria-selected="true"], .now) .quick-play { opacity: 1; }
+.quick-row.playing:not([aria-selected="true"]) .quick-play > .bars,
+.quick-row.playing[aria-selected="true"] .quick-play > .mark-pause { visibility: visible; }
+/* a phone: the tab bar's Search opens the field over the page, its list under it */
+@media (max-width: 720px) {
+  .quick { display: none; }
+  html.quick-open .quick { display: block; position: fixed; inset: 0; z-index: 50; width: auto; justify-self: stretch; }
+  html.quick-open .quick-backdrop { display: block; position: absolute; inset: 0; background: rgb(5 10 18 / 0.55); }
+  .quick-field { padding: calc(0.6rem + env(safe-area-inset-top)) 0.6rem 0.6rem 0.75rem; background: var(--raised);
+    border-bottom: 1px solid var(--border); box-shadow: var(--lift); }
+  .quick-field input[type="search"] { height: var(--h-lg); font-size: var(--fs-lg); padding-right: 0.75rem; }  /* (16 px: no zoom on iOS) */
+  .quick-icon { left: 1.5rem; top: calc(50% + env(safe-area-inset-top) / 2); }
+  .quick-close { display: inline-grid; place-items: center; flex: none; width: var(--h-lg); height: var(--h-lg); }
+  .quick-pop { top: auto; left: 0.5rem; right: 0.5rem; margin-top: 0.5rem; max-height: calc(100vh - 6.5rem);
+    max-height: calc(100dvh - 6.5rem - env(safe-area-inset-top)); }
+}

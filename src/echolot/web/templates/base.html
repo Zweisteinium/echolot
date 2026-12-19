@@ -97,6 +97,22 @@
   {% endblock %}
   {% block main %}
   <main>
+    {# the search field (static/quick.js, web/discover.quick_search); the Search page has its own. A phone opens
+       it over the page from the tab bar #}
+    {% if user and nav != 'search' %}
+    <form class="quick" role="search" method="get" action="/search" data-quick>
+      <div class="quick-backdrop" data-quick-close></div>
+      <div class="quick-field">
+        <span class="quick-icon" aria-hidden="true">{{ icon('search', 18) }}</span>
+        <input type="search" name="q" placeholder="Search songs, artists, playlists" aria-label="Search songs, artists, playlists" autocomplete="off" spellcheck="false" enterkeyhint="search"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quick-list" aria-keyshortcuts="/">
+        <kbd class="quick-key" aria-hidden="true">/</kbd>
+        <button type="button" class="icon-button quick-close" data-quick-close aria-label="Close the search">{{ icon('close', 20) }}</button>
+      </div>
+      <div class="quick-pop" hidden><div id="quick-list" role="listbox" aria-label="Results"></div></div>
+      <p class="sr-only" role="status" data-quick-status></p>
+    </form>
+    {% endif %}
     {% if service_offer %}{% include "_service_offer.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
@@ -639,6 +655,7 @@
       });
     }
   </script>
-  {% if user %}<script src="{{ asset('player.js') }}"></script>{% endif %}
+  {% if user %}<script src="{{ asset('player.js') }}"></script>
+  <script src="{{ asset('quick.js') }}"></script>{% endif %}
 </body>
 </html>
