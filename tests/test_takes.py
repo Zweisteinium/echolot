@@ -160,7 +160,7 @@ def test_choices_on_the_list_page(settings: Settings, liked: dict, login: Callab
     page = client.get(f"/lists/{LIKES}").text
     assert "Waiting for you" in page and "funny cat song" in page and "Long videos" in page
     assert "2 wait for you" in page and "Which songs" in page
-    assert 'title="Playlists: 2"' in page  # (the sidebar)
+    assert 'title="Sync: 2"' in page  # (the sidebar)
     r = client.post("/held/choose", data={"key": LIKES, "choice": "keep", "song": "youtube:m1"}, follow_redirects=False)
     assert r.status_code == 303 and "It+comes+in." in r.headers["location"]
     con = db.connect(settings.db_path)

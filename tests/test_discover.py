@@ -611,7 +611,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
         r = client.get(old, follow_redirects=False)
         assert (r.status_code, r.headers["location"]) == (301, new), old
     nav = client.get("/missing").text
-    pages = ("Search", "Playlists", "Library", "Review", "Missing", "Jobs", "History", "Changes", "Availability")
+    pages = ("Home", "Library", "Artists", "Review", "Missing", "Sync", "Quality", "Jobs", "History", "Changes")
     assert all(f'<span class="label">{n}</span>' in nav for n in pages)  # the sidebar
     assert '<a href="/missing" aria-current="page" title="Missing' in nav and 'class="tabbar"' in nav  # (phones)
     assert ">Server settings</a>" in nav and "Inbox" not in nav and "Stats" not in nav
