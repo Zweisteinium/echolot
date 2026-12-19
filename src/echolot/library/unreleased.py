@@ -1,10 +1,15 @@
-"""Unreleased songs: files that exist nowhere else (a friend's own music, customs deleted everywhere), uploaded
-by hand (web/unreleased) into the user's Unreleased lists, which hold only such songs. Each one is its own song
-(service local, key local:<12 hex>, the names it was given) and its own file, tracks/Unreleased/<Artist> -
-<Title>.<ext> (filing.place_unreleased): kept as uploaded (a WAV or AIFF as FLAC, hi-res kept), its tags written
-once (tagging.write_unreleased). From then on Echolot leaves it alone: nothing searches, upgrades, retags,
-covers, merges or links another song to it (catalog.LOCAL and catalog.unreleased are left out wherever those
-pick songs or files); if its file is gone, Missing says so and nothing looks for it (UNAVAILABLE).
+"""Unreleased songs and the user's own playlists. Unreleased songs: files that exist nowhere else (a friend's own
+music, customs deleted everywhere), uploaded by hand (web/unreleased) into one of the user's own playlists. Each
+one is its own song (service local, key local:<12 hex>, the names it was given) and its own file,
+tracks/Unreleased/<Artist> - <Title>.<ext> (filing.place_unreleased): kept as uploaded (a WAV or AIFF as FLAC,
+hi-res kept), its tags written once (tagging.write_unreleased). From then on Echolot leaves it alone: nothing
+searches, upgrades, retags, covers, merges or links another song to it (catalog.LOCAL and catalog.unreleased are
+left out wherever those pick songs or files); if its file is gone, Missing says so and nothing looks for it
+(UNAVAILABLE).
+
+The user's own playlists (lists of service local, made in the upload dialog, the Library or a song's menu:
+web/songmenu) hold unreleased songs and any library song (add_to). An unreleased song stays on one of its owner's
+playlists at least, a library song need not.
 
 Before an upload becomes one, the release check (upload.release) asks whether it is released after all; a
 released song goes into Echolot · Wished as any released song (web/unreleased)."""
@@ -23,11 +28,14 @@ from echolot.library.upload import File
 LOCAL = catalog.LOCAL
 UNAVAILABLE = "unreleased: there is no other copy"  # (songs.unavailable: nothing better can be had, nothing searches)
 LONGEST_NAME = 80  # characters of a list's name
-MAX_LISTS = 10  # Unreleased lists a user can have
+MAX_LISTS = 100  # playlists of their own a user can have
 
 
 class Refused(ValueError):
     """What the user asked for can't be done (the message says why)."""
+
+
+NOT_YOURS = "That is not one of your playlists any more."
 
 
 def _now() -> str:
@@ -35,7 +43,7 @@ def _now() -> str:
 
 
 def lists(con: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
-    """The user's Unreleased lists (key, title, songs), the oldest first."""
+    """The user's own playlists (key, title, songs), the oldest first."""
     return con.execute(
         "SELECT s.key, s.title, (SELECT count(*) FROM list_songs ls WHERE ls.list_key = s.key) AS songs "
         "FROM sources s WHERE s.user_id = ? AND s.service = ? ORDER BY s.position, s.added, s.key",
@@ -51,12 +59,12 @@ def owns(con: sqlite3.Connection, user_id: int, key: str) -> bool:
 def _name(con: sqlite3.Connection, user_id: int, name: str, key: str = "") -> str:
     name = " ".join(name.split())
     if not name:
-        raise Refused("A list needs a name.")
+        raise Refused("A playlist needs a name.")
     if len(name) > LONGEST_NAME:
-        raise Refused(f"A list's name has at most {LONGEST_NAME} characters.")
+        raise Refused(f"A playlist's name has at most {LONGEST_NAME} characters.")
     sql = "SELECT 1 FROM sources WHERE user_id = ? AND service = ? AND key != ? AND lower(title) = lower(?)"
     if con.execute(sql, (user_id, LOCAL, key, name)).fetchone():
-        raise Refused(f"You have an Unreleased list named {name} already.")
+        raise Refused(f"You have a playlist named {name} already.")
     return name
 
 
@@ -67,9 +75,9 @@ def _sync(con: sqlite3.Connection) -> None:
 
 
 def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
-    """A new Unreleased list of the user's (at most MAX_LISTS); its key."""
+    """A new playlist of the user's own (at most MAX_LISTS); its key."""
     if len(lists(con, user_id)) >= MAX_LISTS:
-        raise Refused(f"You have {MAX_LISTS} Unreleased lists already: put the songs into one of them.")
+        raise Refused(f"You have {MAX_LISTS} playlists of your own already. Delete one to make another.")
     name = _name(con, user_id, name)
     key = f"{LOCAL}:list:{secrets.token_hex(6)}"
     position = 2_000_000 + len(lists(con, user_id))  # (after the configured lists and Wished)
@@ -88,7 +96,7 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
 def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
     """The list's new name (its playlist follows: playlists.sync_owners)."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
+        raise Refused(NOT_YOURS)
     name = _name(con, user_id, name, key)
     with con:
         con.execute("UPDATE sources SET title = ? WHERE user_id = ? AND key = ?", (name, user_id, key))
@@ -98,7 +106,7 @@ def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
 def show_playlist(con: sqlite3.Connection, user_id: int, key: str, on: bool) -> None:
     """The list as a playlist in the music server, or not (its songs stay either way)."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
+        raise Refused(NOT_YOURS)
     with con:
         con.execute("UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?", (int(on), user_id, key))
     _sync(con)
@@ -108,9 +116,10 @@ DROP = "delete"  # delete's choice for the songs on no other list: deleted with 
 
 
 def only_here(con: sqlite3.Connection, user_id: int, key: str) -> list[str]:
-    """The songs of the list on none of the user's other Unreleased lists."""
+    """The unreleased songs of the list on none of the user's other playlists."""
     sql = (
-        "SELECT ls.song_key FROM list_songs ls WHERE ls.list_key = ? AND NOT EXISTS (SELECT 1 FROM list_songs o "
+        "SELECT ls.song_key FROM list_songs ls WHERE ls.list_key = ? AND ls.song_key LIKE 'local:%' "
+        "AND NOT EXISTS (SELECT 1 FROM list_songs o "
         "JOIN sources s ON s.key = o.list_key AND s.user_id = ? AND s.service = ? "
         "WHERE o.song_key = ls.song_key AND o.list_key != ls.list_key) ORDER BY ls.position"
     )
@@ -122,10 +131,10 @@ def delete(con: sqlite3.Connection, paths: Paths, user_id: int, key: str, songs_
     (DROP) are deleted with it (delete_song: their files kept KEEP_DAYS in inbox/replaced/). Returns how many
     songs were moved or deleted."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
+        raise Refused(NOT_YOURS)
     alone = only_here(con, user_id, key)
     if alone and songs_to != DROP and (songs_to == key or not owns(con, user_id, songs_to)):
-        raise Refused("Choose the list its songs go into, or delete them with it.")
+        raise Refused("Choose the playlist its songs go into, or delete them with it.")
     for song in alone:
         if songs_to == DROP:
             delete_song(con, paths, user_id, song)
@@ -143,15 +152,16 @@ def _songs_of(con: sqlite3.Connection, key: str) -> list[tuple[str, str | None]]
 
 
 def in_lists(con: sqlite3.Connection, user_id: int, song: str) -> list[str]:
-    """The keys of the user's Unreleased lists the song is on."""
+    """The keys of the user's own playlists the song is on."""
     sql = "SELECT ls.list_key FROM list_songs ls JOIN sources s ON s.key = ls.list_key WHERE ls.song_key = ? "
     return [r[0] for r in con.execute(sql + "AND s.user_id = ? AND s.service = ?", (song, user_id, LOCAL))]
 
 
 def user_songs(con: sqlite3.Connection, user_id: int) -> list[str]:
-    """The keys of the unreleased songs on the user's lists."""
+    """The keys of the unreleased songs on the user's playlists."""
     sql = "SELECT DISTINCT ls.song_key FROM list_songs ls JOIN sources s ON s.key = ls.list_key "
-    return [r[0] for r in con.execute(sql + "WHERE s.user_id = ? AND s.service = ?", (user_id, LOCAL))]
+    where = "WHERE s.user_id = ? AND s.service = ? AND ls.song_key LIKE 'local:%'"
+    return [r[0] for r in con.execute(sql + where, (user_id, LOCAL))]
 
 
 def _added() -> str:
@@ -159,14 +169,14 @@ def _added() -> str:
 
 
 def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
-    """The song (on one of the user's Unreleased lists) at the end of their list `key` too."""
+    """The song at the end of the user's playlist `key` (whether the user may have it there: the caller's)."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
-    if not in_lists(con, user_id, song):
-        raise Refused("That song is on none of your Unreleased lists.")
+        raise Refused(NOT_YOURS)
+    if con.execute("SELECT 1 FROM songs WHERE key = ?", (song,)).fetchone() is None:
+        raise Refused("That song is not in the library.")
     here = _songs_of(con, key)
     if any(k == song for k, _ in here):
-        raise Refused("It is on that list already.")
+        raise Refused("It is on that playlist already.")
     _store(con, key, [*here, (song, _added())])
 
 
@@ -180,22 +190,22 @@ def move(con: sqlite3.Connection, user_id: int, key: str, song: str, to: str) ->
 
 
 def remove(con: sqlite3.Connection, user_id: int, key: str, song: str, moved: bool = False) -> None:
-    """A song out of the list (the others keep their order); not out of its last one: a song is on at least one
-    of its owner's lists (else move or delete it)."""
+    """A song out of the list (the others keep their order); an unreleased song not out of its last one: it is on
+    at least one of its owner's playlists (else move or delete it)."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
-    if not moved and in_lists(con, user_id, song) == [key]:
-        raise Refused("It is on none of your other Unreleased lists: move it into one, or delete the song.")
+        raise Refused(NOT_YOURS)
+    if not moved and song.startswith(f"{LOCAL}:") and in_lists(con, user_id, song) == [key]:
+        raise Refused("It is on none of your other playlists. Move it into one, or delete the song.")
     _store(con, key, [(k, added) for k, added in _songs_of(con, key) if k != song])
 
 
 def delete_song(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) -> str:
-    """The song (on one of the user's Unreleased lists) goes: out of their lists, its file into
+    """The unreleased song (on one of the user's playlists) goes: out of their lists, its file into
     inbox/replaced/<date>/ (kept KEEP_DAYS days, then deleted). Returns its names."""
     row = con.execute("SELECT * FROM songs WHERE key = ? AND service = ?", (song, LOCAL)).fetchone()
     lists_in = in_lists(con, user_id, song)
     if row is None or not lists_in:
-        raise Refused("That song is on none of your Unreleased lists.")
+        raise Refused("That song is on none of your playlists.")
     stem = row["stem"] or ""
     on_disk = [p for e in audio.AUDIO if stem and (p := paths.tracks / f"{stem}.{e}").is_file()]
     known = {e.path: e for e in catalog.Catalog.from_db(con).entries}
@@ -440,7 +450,7 @@ def replace(
 def reorder(con: sqlite3.Connection, user_id: int, key: str, order: list[str]) -> None:
     """The user's list `key` in the order `order` (its songs' keys, each once)."""
     if not owns(con, user_id, key):
-        raise Refused("That is not one of your Unreleased lists (any more).")
+        raise Refused(NOT_YOURS)
     here = dict(_songs_of(con, key))
     if len(order) != len(set(order)) or set(order) != set(here):
         raise Refused("The list changed meanwhile: reload the page.")
@@ -466,7 +476,7 @@ class Edit:
 def _song(con: sqlite3.Connection, user_id: int, song: str) -> sqlite3.Row:
     row = con.execute("SELECT * FROM songs WHERE key = ? AND service = ?", (song, LOCAL)).fetchone()
     if row is None or not in_lists(con, user_id, song):
-        raise Refused("That song is on none of your Unreleased lists.")
+        raise Refused("That song is on none of your playlists.")
     return row
 
 
@@ -538,7 +548,7 @@ def edit(
     if not wanted:
         raise Refused("Keep it on one of your lists at least (or delete the song).")
     if any(not owns(con, user_id, k) for k in wanted):
-        raise Refused("That is not one of your Unreleased lists (any more).")
+        raise Refused(NOT_YOURS)
     rel = row["file"]
     path = paths.tracks / rel if rel else None
     if path is None or not path.is_file():
