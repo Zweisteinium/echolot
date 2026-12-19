@@ -33,6 +33,7 @@ README = ROOT / "README.md"
 STATIC = ROOT / "src" / "echolot" / "web" / "static"
 SEEDS = [
     "/library",
+    "/quality",
     "/",
     "/playlists",
     "/review",
@@ -178,11 +179,11 @@ def answers(client: Any, review: str, token: str) -> dict[str, str]:
 
 
 def scripted(file: str, text: str) -> list[tuple[str, bool, str]]:
-    """Requests a script makes, which the crawl can't see: the Library page's graphs for each range, first with the
+    """Requests a script makes, which the crawl can't see: the Quality page's graphs for each range, first with the
     tab it opens on, then with each tab the graphs have (overview.html; the radios come with the graphs)."""
-    shows = ["songs"] if file == "library.html" else re.findall(r'name="growth" value="([^"]+)"', text)
-    shows = shows if file == "library.html" or file.startswith("library-graphs-") else []
-    return [(f"/library/graphs?range={r}&show={s}", True, "") for r in ("7d", "30d", "90d", "all") for s in shows]
+    shows = ["songs"] if file == "quality.html" else re.findall(r'name="growth" value="([^"]+)"', text)
+    shows = shows if file == "quality.html" or file.startswith("quality-graphs-") else []
+    return [(f"/quality/graphs?range={r}&show={s}", True, "") for r in ("7d", "30d", "90d", "all") for s in shows]
 
 
 DISK = 4_000_000_000_000, 2_870_000_000_000, 1_130_000_000_000  # the demo's music disk: total, used, free

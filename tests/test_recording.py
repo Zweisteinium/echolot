@@ -154,7 +154,7 @@ def test_in_the_everyone_view_an_admin_records_everyones_lists(
     dialog = owner.get("/recordings/new").text
     assert "Record everyone&#39;s lists" in dialog and 'name="lists" value="everyone"' in dialog
     assert "lists=everyone&amp;below=lossless" in dialog  # (as a file too)
-    assert "Record everyone&#39;s lists" in owner.get("/library").text  # the Add music menu's
+    assert "Record everyone&#39;s lists" in owner.get("/quality").text  # the Add music menu's
     owner.post("/recordings", data={"recorder": 1, "below": "lossless", "lists": "everyone"})
     con = db.connect(app.state.settings.db_path)
     session = con.execute("SELECT id, title, everyone FROM recordings").fetchone()
@@ -808,7 +808,7 @@ def test_a_new_request_stops_the_old_session(app: FastAPI, login: Callable[..., 
     device = as_device(app, connect(owner, app))
     assert "recording (stops that session)" not in owner.get("/recordings/new").text
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, follow_redirects=False)
-    assert r.headers["location"] == "/library"  # no message: nothing stopped
+    assert r.headers["location"] == "/quality"  # no message: nothing stopped
     item = poll(device)["item"]
     assert "recording (stops that session)" in owner.get("/recordings/new").text
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, follow_redirects=False)
@@ -822,11 +822,11 @@ def test_a_new_request_stops_the_old_session(app: FastAPI, login: Callable[..., 
 
 def test_a_session_started_from_the_dialog(app: FastAPI, login: Callable[..., TestClient]) -> None:
     """From the dialog (htmx) a start loads no page: the panel takes the place of the page's, and the dialog
-    closes with what was stopped. The Playlists page has no panel: it goes on to the Library page. A failure
+    closes with what was stopped. The Playlists page has no panel: it goes on to the Quality page. A failure
     is a toast, and the dialog stays."""
     owner = login(app)
     connect(owner, app)
-    hx = {"HX-Request": "true", "HX-Current-URL": "https://testserver/library"}
+    hx = {"HX-Request": "true", "HX-Current-URL": "https://testserver/quality"}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=hx)
     assert r.status_code == 200 and 'id="recording"' in r.text and "All your lists" in r.text
     assert (r.headers["HX-Retarget"], r.headers["HX-Reswap"]) == ("#recording", "outerHTML")
@@ -838,7 +838,7 @@ def test_a_session_started_from_the_dialog(app: FastAPI, login: Callable[..., Te
     assert r.headers["HX-Retarget"] == "#recording" and "/recordings/panel?list=spotify%3Alikes%3A1" in r.text
     playlists = hx | {"HX-Current-URL": "https://testserver/playlists"}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=playlists)
-    assert r.headers["HX-Redirect"].startswith("/library?ok=") and "HX-Retarget" not in r.headers
+    assert r.headers["HX-Redirect"].startswith("/quality?ok=") and "HX-Retarget" not in r.headers
     r = owner.post("/recordings", data={"recorder": 9, "below": "lossless"}, headers=hx)
     assert r.status_code == 409 and r.json()["detail"] == "No such device."
     dialog = owner.get("/recordings/new").text

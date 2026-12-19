@@ -1,4 +1,4 @@
-"""Library pages: overview and its graphs, Missing, Buy, a list, History (the activity)."""
+"""Library pages: Quality (the library's figures) and its graphs, Missing, Buy, a list, History (the activity)."""
 
 import sqlite3
 from datetime import datetime, timedelta
@@ -21,10 +21,10 @@ router = APIRouter(include_in_schema=False)
 @router.get("/stats")
 def old_overview(request: Request) -> RedirectResponse:
     query = f"?{request.url.query}" if request.url.query else ""
-    return RedirectResponse(f"/library{query}", status_code=301)
+    return RedirectResponse(f"/quality{query}", status_code=301)
 
 
-@router.get("/library", response_class=HTMLResponse)
+@router.get("/quality", response_class=HTMLResponse)
 def overview(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     o = cache.get(con, stats.overview, uid)
@@ -36,7 +36,7 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     return page(
         request,
         "overview.html",
-        nav="library",
+        nav="quality",
         o=o,
         rings=rings,
         best=best,
@@ -47,7 +47,8 @@ def overview(request: Request, con: DB) -> HTMLResponse:
     )
 
 
-@router.get("/library/graphs", response_class=HTMLResponse)
+@router.get("/quality/graphs", response_class=HTMLResponse)
+@router.get("/library/graphs", response_class=HTMLResponse)  # (a Quality page loaded before it moved)
 def graphs(request: Request, con: DB) -> HTMLResponse:
     """The graphs fragment for ?range=7d|30d|90d|all or ?from=&to= (UTC); a range's are shared (cache)."""
     uid, (chosen, start, stop) = stats.scope(request.state.user), _window(request.query_params)
@@ -338,10 +339,10 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
 
 @router.get("/lyrics", response_class=HTMLResponse)
 def lyrics(request: Request, con: DB, kind: str = "", q: str = "") -> HTMLResponse:
-    """The songs whose file has lyrics (the Library's figure)."""
+    """The songs whose file has lyrics (Quality's figure)."""
     kind = kind if kind in stats.LYRICS_FOUND else ""
     rows, counts = stats.with_lyrics(con, stats.scope(request.state.user), kind, q.strip())
-    return page(request, "lyrics.html", nav="library", rows=rows, counts=counts, kind=kind, q=q)
+    return page(request, "lyrics.html", nav="quality", rows=rows, counts=counts, kind=kind, q=q)
 
 
 @router.get("/activity", response_class=HTMLResponse)

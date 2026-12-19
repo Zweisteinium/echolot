@@ -2209,4 +2209,146 @@ main > .quick { justify-self: start; }
   .quick-close { display: inline-grid; place-items: center; flex: none; width: var(--h-lg); height: var(--h-lg); }
   .quick-pop { top: auto; left: 0.5rem; right: 0.5rem; margin-top: 0.5rem; max-height: calc(100vh - 6.5rem);
     max-height: calc(100dvh - 6.5rem - env(safe-area-inset-top)); }
+
+/* ==== Home and Library (player first) ==== */
+/* a shelf: its title with a link at the right end, then its playlists, songs or figures */
+.shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; min-width: 0; container: shelf / inline-size; }
+.shelf + .shelf { margin-top: 0.75rem; }
+.shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
+.shelf-head h2 { margin: 0; }
+.shelf-head h2 .count { font-size: var(--fs-md); }
+.shelf-head > a { flex: none; font-size: var(--fs-sm); }
+.all-done { margin: 0; }
+.home-empty { display: grid; justify-items: start; gap: 0.6rem; }
+.home-empty > * { margin: 0; }
+.card.home-empty > h2:first-child { min-height: 0; margin: 0; }
+/* a picture's place: the note shows where there is no picture, or until it loads; a picture lies over it */
+:is(.mix-cover, .lib-cover, .tile-cover) { position: relative; display: grid; place-items: center; overflow: hidden; background: var(--track); }
+:is(.mix-cover, .lib-cover, .tile-cover) img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-note { grid-area: 1 / 1; display: flex; color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.mosaic img { position: static; }
+/* Play over a cover (style.css .discover-play): play, the bars while it plays, pause under the pointer */
+.cover-play, .tile-play { display: grid; place-items: center; color: #fff; }
+.cover-play > *, .tile-play > * { grid-area: 1 / 1; display: flex; }
+.cover-play .bars, .tile-play .bars { width: 16px; height: 15px; }
+:is(.cover-play, .song-tile) .mark-pause, :is(.cover-play, .song-tile) .bars, :is(.cover-play, .song-tile).playing .mark-play { visibility: hidden; }
+:is(.cover-play, .song-tile).playing:not(:hover, :focus-visible) .bars,
+:is(.cover-play, .song-tile).playing:is(:hover, :focus-visible) .mark-pause { visibility: visible; }
+.cover-play { position: absolute; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; background: var(--accent);
+  color: var(--accent-text); box-shadow: var(--lift); opacity: 0; transform: translateY(0.25rem); transition: opacity 0.15s, transform 0.15s; }
+.cover-play:hover { background: var(--accent); filter: brightness(1.08); }
+.cover-play .bars { color: var(--accent-text); }
+:is(.mix, .lib-card):hover .cover-play, .cover-play:focus-visible, .cover-play.now { opacity: 1; transform: none; }
+@media (hover: none) { .cover-play { opacity: 1; transform: none; } }
+
+/* Home's playlists: compact tiles, four or two in a row (eight: even rows), each a cover and a name */
+.mixes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+@container shelf (min-width: 52rem) { .mixes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.mix { position: relative; min-width: 0; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--edge);
+  transition: background 0.15s; }
+.mix:hover { background: color-mix(in srgb, var(--track) 60%, var(--surface)); }
+.mix-link { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; gap: 0.75rem; min-height: 3.5rem;
+  padding-right: 0.75rem; color: inherit; }
+.mix-link:hover { text-decoration: none; }
+.mix-cover { width: 3.5rem; height: 100%; min-height: 3.5rem; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.mix-cover .cover-note .icon { width: 20px; height: 20px; }
+.mix-name { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3;
+  overflow-wrap: anywhere; }
+.mix .cover-play { right: 0.6rem; top: calc(50% - 1rem); width: 2rem; height: 2rem; box-shadow: none; }
+.mix:hover .mix-name, .mix:focus-within .mix-name { padding-right: 2.25rem; }  /* (Play beside it, not over it) */
+@media (hover: none) { .mix-name { padding-right: 2.25rem; } }
+
+/* a shelf of songs: one row of covers, as many as fit whole, the rest a scroll away (a phone shows a bit of the
+   next one); a cover plays from that song on */
+.tiles { --n: 2.3; display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - (var(--n) - 1) * 0.9rem) / var(--n));
+  gap: 0.9rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: thin;
+  padding-bottom: 0.4rem; }
+@container shelf (min-width: 30rem) { .tiles { --n: 3.3; } }
+@container shelf (min-width: 40rem) { .tiles { --n: 4; } }
+@container shelf (min-width: 56rem) { .tiles { --n: 5; } }
+@container shelf (min-width: 72rem) { .tiles { --n: 6; } }
+@container shelf (min-width: 86rem) { .tiles { --n: 7; } }
+.song-tile { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.15rem; height: auto; min-width: 0;
+  padding: 0; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; white-space: normal;
+  scroll-snap-align: start; }
+.song-tile:hover { background: none; text-decoration: none; }
+.tile-cover { aspect-ratio: 1; margin-bottom: 0.4rem; border-radius: var(--radius-sm); }
+.tile-play { position: absolute; right: 0.5rem; bottom: 0.5rem; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--accent);
+  color: var(--accent-text); box-shadow: var(--lift); opacity: 0; transform: translateY(0.25rem); transition: opacity 0.15s, transform 0.15s; }
+.tile-play .bars { color: var(--accent-text); }
+.song-tile:is(:hover, :focus-visible, .now) .tile-play { opacity: 1; transform: none; }
+@media (hover: none) { .tile-play { opacity: 1; transform: none; } }
+.tile-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-tile.now .tile-name { color: var(--accent); }
+.tile-meta { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the Library: its tabs under the head, each tab's tools above what it shows */
+.library-tabs { justify-self: start; }
+.lib-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+/* the sources as chips (as the Playlists page's jump marks), the chosen one in the accent */
+.lib-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; }
+.lib-chips label { position: relative; display: inline-flex; align-items: center; gap: 0.4rem; height: var(--h-sm); padding: 0 0.8rem;
+  font-size: var(--fs-sm); font-weight: 500; color: var(--muted); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+.lib-chips label:hover { color: var(--text); }
+.lib-chips input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.lib-chips label:has(input:checked) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.lib-chips label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-chips .n { font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.lib-sort { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
+.lib-sort select { height: var(--h); }
+/* its playlists: covers in a grid, the name, songs and last sync under each, a thin quality bar at the foot */
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 1.4rem 1rem; }
+.lib-card { position: relative; display: flex; flex-direction: column; min-width: 0; container: card / inline-size; }
+.lib-link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem; color: inherit; align-content: start; }
+.lib-link:hover { text-decoration: none; }
+.lib-link:hover .lib-name { color: var(--accent); }
+.lib-cover { aspect-ratio: 1; margin-bottom: 0.45rem; border-radius: var(--radius-sm); }
+.lib-cover .cover-note .icon { width: 36px; height: 36px; }
+.lib-source { position: absolute; left: 0.45rem; bottom: 0.45rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem;
+  border-radius: 50%; color: #fff; background: rgb(4 7 13 / 0.6); }
+.lib-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.15s; }
+.lib-meta { font-size: var(--fs-sm); color: var(--muted); }  /* (it breaks at the dot, if at all: _library_playlists.html) */
+.lib-card .qbar { height: 4px; min-width: 0; margin-top: auto; gap: 1px; border-radius: 2px; }
+.lib-link { padding-bottom: 0.5rem; }  /* (the bars of a row line up at its foot) */
+.lib-card .qbar > span { min-width: 2px; }
+.lib-card .cover-play { right: 0.5rem; top: calc(100cqw - 3rem); }
+/* its songs: a row each, the cover playing it (as the title does), the quality badge at the right end */
+table.library-songs th.cover-cell, table.library-songs td.cover-cell { width: 3.25rem; padding-right: 0; }
+.row-cover { position: relative; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; overflow: hidden;
+  border: 0; border-radius: var(--radius-xs); background: var(--track); color: #fff; vertical-align: middle; }
+.row-cover:hover { background: var(--track); }
+.row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.row-cover > :not(img) { grid-area: 1 / 1; display: flex; z-index: 1; visibility: hidden; }
+.row-cover .bars { width: 14px; height: 13px; color: #fff; }
+.row-cover::after { content: ""; position: absolute; inset: 0; background: rgb(4 7 13 / 0.45); opacity: 0; transition: opacity 0.15s; }
+/* under the pointer (or focused): play, or pause while it plays; else the player's song shows its bars */
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover::after, .row-cover.now::after { opacity: 1; }
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover:not(.playing) > .mark-play,
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover.playing > .mark-pause,
+tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.playing > .bars,
+tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.now:not(.playing) > .mark-play { visibility: visible; }
+.row-title { font-weight: 500; cursor: pointer; transition: color 0.15s; }
+.row-title:hover { color: var(--accent); }
+tr.now .row-title { color: var(--accent); }
+.lib-filter .lib-play-all { margin-left: auto; }
+/* a narrow one: a block per song, the cover, the song with its artist and length under it, the quality */
+@container rows (max-width: 36rem) {
+  table.library-songs, table.library-songs tbody { display: block; }
+  table.library-songs thead { display: none; }
+  table.library-songs tbody { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.75rem; }
+  table.library-songs tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 0.45rem 0;
+    border-top: 1px solid var(--rule); }
+  table.library-songs tr:first-child { border-top: none; }
+  table.library-songs td { display: block; padding: 0; border: 0; min-width: 0; width: auto; }
+  table.library-songs td.hide-narrow { display: none; }
+  table.library-songs td[colspan] { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .lib-chips { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .lib-chips label { flex: none; }
+  .lib-sort { margin-left: 0; }
+  .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 0.75rem; }
 }

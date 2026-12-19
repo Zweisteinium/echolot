@@ -1,4 +1,4 @@
-"""The Library page's charts as server-rendered SVG: the quality rings and the graphs over time."""
+"""The Quality page's charts as server-rendered SVG: the quality rings and the graphs over time."""
 
 import itertools
 import json
