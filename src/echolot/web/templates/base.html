@@ -36,7 +36,7 @@
     <div class="side-inner">
       <a class="logo" href="/"><img src="{{ asset('echolot.svg') }}" alt="" width="26" height="26"><span>Echolot</span></a>
       <nav class="side-nav" aria-label="Pages">
-        {{ item('/', 'Search', 'search', 'search') }}
+        {{ item('/search', 'Search', 'search', 'search') }}
         {{ item('/playlists', 'Playlists', 'playlist', 'playlists', counts.get('asks'), true) }}
         {{ item('/artists', 'Artists', 'artist', 'artists', counts.get('artist_asks'), true) }}
         {{ item('/library', 'Library', 'songs', 'library') }}
@@ -83,7 +83,7 @@
   </div>
   <div class="sheet-backdrop" data-sheet-close></div>
   <nav class="tabbar" aria-label="Main pages">
-    <a href="/"{% if nav == 'search' %} aria-current="page"{% endif %}>{{ icon('search', 22) }}<span>Search</span></a>
+    <a href="/search"{% if nav == 'search' %} aria-current="page"{% endif %}>{{ icon('search', 22) }}<span>Search</span></a>
     <a href="/playlists"{% if nav == 'playlists' %} aria-current="page"{% endif %}>{{ icon('playlist', 22) }}<span>Playlists</span>{% if counts.get('asks') %}<span class="nav-count hot"><span class="sr-only">, </span>{{ counts.asks|num }}</span>{% endif %}</a>
     <a href="/library"{% if nav == 'library' %} aria-current="page"{% endif %}>{{ icon('songs', 22) }}<span>Library</span></a>
     {% if user.can('review') %}<a href="/review"{% if nav == 'review' %} aria-current="page"{% endif %}>{{ icon('check', 22) }}<span>Review</span>{% if waiting %}<span class="nav-count hot"><span class="sr-only">, </span>{{ waiting|num }}</span>{% endif %}</a>{% endif %}

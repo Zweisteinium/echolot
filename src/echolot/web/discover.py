@@ -136,10 +136,10 @@ def search(
 @router.get("/discover")
 def discover_redirect(request: Request) -> RedirectResponse:
     query = request.url.query
-    return RedirectResponse("/" + (f"?{query}" if query else ""), status_code=301)
+    return RedirectResponse("/search" + (f"?{query}" if query else ""), status_code=301)
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/search", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
     states = _states(request, con)
     return page(request, "discover.html", nav="search", q=q, **{**_wished(states), **_answer(request, con, q, states)})
@@ -152,7 +152,8 @@ def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "",
     them starts the Wished list's poll, which brings its state along."""
     answer = _answer(request, con, q, _states(request, con), more)
     response = page(request, "_discover_results.html", q=q, **answer)
-    response.headers["HX-Replace-Url"] = "/?" + urllib.parse.urlencode({"q": q.strip()}) if q.strip() else "/"
+    query = urllib.parse.urlencode({"q": q.strip()})
+    response.headers["HX-Replace-Url"] = f"/search?{query}" if q.strip() else "/search"
     if any(s["pace"] for s in answer["states"].values()):
         response.headers["HX-Trigger"] = "wished"
     return response

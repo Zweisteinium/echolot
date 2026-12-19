@@ -102,7 +102,8 @@ class Back(NamedTuple):
 
 
 PLACES = {  # the pages a back link leads to (came_from): name, menu item
-    "/": ("Search", "search"),
+    "/": ("Home", "home"),
+    "/search": ("Search", "search"),
     "/playlists": ("Playlists", "playlists"),
     "/artists": ("Artists", "artists"),
     "/library": ("Library", "library"),

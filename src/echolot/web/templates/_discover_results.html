@@ -10,7 +10,7 @@
 <p class="muted small">Follow gets their songs, and new ones as they come out. Manage them under <a href="/artists">Artists</a>.</p>
 {% elif follow %}
 {% set c = follow %}{% include "_discover_link.html" %}
-<p class="muted small">Sync fetches its songs and keeps them up to date. Manage it under <a href="/playlists">Playlists</a>.</p>
+<p class="muted small">Sync fetches its songs and keeps them up to date. Manage it under <a href="/sync">Sync</a>.</p>
 {% elif link and link.error %}
 <p class="warn-text">{{ link.error }} Song links from Spotify, SoundCloud and YouTube work too.</p>
 {% elif q and q|length < 2 %}
@@ -45,5 +45,5 @@
 {% elif failed %}
 <p class="warn-text">{% for name, why in failed.items() %}{{ names[name] }}: {{ why }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
 {% else %}
-<p class="muted small discover-hint">{{ icon('deezer', 15) }} {{ icon('apple', 15) }} {{ icon('soundcloud', 15) }} &nbsp;Searches your lists, Deezer, Apple Music and SoundCloud. Finds artists to follow, too.</p>
+<p class="muted small discover-hint">{{ icon('deezer', 15) }} {{ icon('apple', 15) }} {{ icon('soundcloud', 15) }} &nbsp;Searches your library, Deezer, Apple Music and SoundCloud. Finds artists to follow, too.</p>
 {% endif %}

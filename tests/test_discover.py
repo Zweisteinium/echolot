@@ -202,7 +202,7 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     assert 'hx-get="/discover/results"' in client.get("/discover").text
     r = client.get("/discover/results", params={"q": "first song"})
     html = r.text
-    assert r.headers["HX-Replace-Url"] == "/?q=first+song"  # the address bar keeps the search page
+    assert r.headers["HX-Replace-Url"] == "/search?q=first+song"  # the address bar keeps the search page
     assert "In your library" in html and "Apple Music did not answer" in html
     assert html.count("<li class=") == 1  # Deezer's and SoundCloud's hit: one song
     assert 'href="https://www.deezer.com/t/1"' in html and 'href="https://soundcloud.com/a/first"' in html
@@ -585,7 +585,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "owner")
-    html = client.get("/", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text
+    html = client.get("/search", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text
     url = "https://soundcloud.com/someone/sets/trance-set"
     assert "Trance Set" in html and 'action="/sources/follow"' in html and f'value="{url}"' in html
     assert 'name="at" value="link"' in html and "Sync</button>" in html  # the Playlists cards' button
@@ -602,7 +602,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     monkeypatch.setattr(page, "_track", lambda request, con, url: None)
     assert "Not a list link" in client.get("/discover/results", params={"q": "https://example.com/x"}).text
     old_new = (
-        ("/discover?q=x", "/?q=x"),
+        ("/discover?q=x", "/search?q=x"),
         ("/sources", "/playlists"),
         ("/accounts", "/playlists"),
         ("/stats", "/library"),
@@ -631,5 +631,5 @@ def test_search_shows_the_catalogues_results_only(settings, login) -> None:
 
     client = login(create_app(settings))
     assert client.get("/discover/own", params={"q": "first"}).status_code == 404
-    page = client.get("/", params={"q": "first song"}).text
+    page = client.get("/search", params={"q": "first song"}).text
     assert "On your lists" not in page and 'id="discover-results"' in page
