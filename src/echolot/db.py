@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 70
+VERSION = 71
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -585,8 +585,15 @@ CREATE TABLE stars (                -- the hearts Echolot gave in Navidrome (lib
     song_key TEXT NOT NULL,
     file TEXT NOT NULL,             -- the song's file it went to
     ours INTEGER NOT NULL,          -- 0: the file had its heart already (the user's: never taken back)
+    taken_back INTEGER NOT NULL DEFAULT 0,  -- 1: the user took the heart back in Echolot's player: not given again
     PRIMARY KEY (user_id, list_key, song_key)
 );
+CREATE TABLE list_plays (           -- when each user last played a song from a playlist (web/listening): Home's order
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    list_key TEXT NOT NULL,
+    played TEXT NOT NULL,           -- local time
+    PRIMARY KEY (user_id, list_key)
+) WITHOUT ROWID;
 CREATE INDEX recording_items_session ON recording_items(recording_id, state);
 CREATE TABLE song_genres (          -- a song's genre and tempo as Echolot judged them (library/sense, jobs/genres)
     key TEXT PRIMARY KEY,
@@ -938,6 +945,11 @@ MIGRATIONS = {
     70: [  # an artist's picture: the platform a user chose
         "CREATE TABLE IF NOT EXISTS artist_pictures (artist TEXT PRIMARY KEY, source TEXT NOT NULL, picture TEXT NOT "
         "NULL, full TEXT NOT NULL, chosen TEXT NOT NULL)"
+    ],
+    71: [  # a heart the user took back in the player stays off (library/stars); the playlists in the order played
+        "ALTER TABLE stars ADD COLUMN taken_back INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE IF NOT EXISTS list_plays (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+        "list_key TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY (user_id, list_key)) WITHOUT ROWID",
     ],
 }
 

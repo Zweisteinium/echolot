@@ -4,8 +4,9 @@ SoundCloud Likes, YouTube Likes, Echolot · Wished: sources.likes) gets a heart 
 a song liked or unliked, or with another file now (an upgrade). It takes back only its own hearts, of songs
 that left a list the user still follows: a heart the user gave first stays, one they took back in a player is
 not given again, and an unfollowed list leaves its hearts. A file Navidrome has not read yet gets its heart at
-a later upkeep. Hearts go in the order the songs were liked (list_songs.added, across the lists), so a
-player's recently hearted follows it (Navidrome stamps each heart when given); when that order changes
+a later upkeep. A heart the user took back in Echolot's player (taken_back, web/listening) stays off for
+that like, on a better file too. Hearts go in the order the songs were liked (list_songs.added, across the
+lists), so a player's recently hearted follows it (Navidrome stamps each heart when given); when that order changes
 (ORDER), all are given again once, in the new order, as soon as all of the user's likes are timed."""
 
 import sqlite3
@@ -28,18 +29,23 @@ UNTIMED = (
 ORDER = "liked"  # the hearts' order (meta stars_order:<user id>): when the songs were liked
 
 
+def file_of(path: str, tracks: str, yours: str = "") -> str | None:
+    """The library file of a path in Navidrome's library: relative to the library folder, named `tracks`, wherever
+    that is in Navidrome's library; a file of your own library in its folder `yours` as ../<yours>/..."""
+    path = "/" + path
+    if (at := path.find(f"/{tracks}/")) >= 0:
+        return path[at + len(tracks) + 2 :]
+    if yours and (at := path.find(f"/{yours}/")) >= 0:
+        return f"../{yours}/{path[at + len(yours) + 2 :]}"
+    return None
+
+
 def _index(svc: "navidrome.Service", tracks: str, yours: str = "") -> dict[str, str]:
-    """Navidrome's song ids by file (relative to the library folder, named `tracks`, wherever that is in
-    Navidrome's library; a file of your own library in its folder `yours` as ../<yours>/...)."""
+    """Navidrome's song ids by file (file_of)."""
     out: dict[str, str] = {}
     for s in svc.songs():
-        path = "/" + (s.get("path") or "")
-        if s.get("missing"):
-            continue
-        if (at := path.find(f"/{tracks}/")) >= 0:
-            out.setdefault(path[at + len(tracks) + 2 :], s["id"])
-        elif yours and (at := path.find(f"/{yours}/")) >= 0:
-            out.setdefault(f"../{yours}/{path[at + len(yours) + 2 :]}", s["id"])
+        if not s.get("missing") and (file := file_of(s.get("path") or "", tracks, yours)):
+            out.setdefault(file, s["id"])
     return out
 
 
@@ -55,9 +61,10 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: 
     )
     for uid, list_key, song_key, file in songs:
         want[uid][(list_key, song_key)] = file
-    given: dict[int, dict[Key, tuple[str, int]]] = defaultdict(dict)
-    for uid, list_key, song_key, file, ours in con.execute("SELECT user_id, list_key, song_key, file, ours FROM stars"):
-        given[uid][(list_key, song_key)] = (file, ours)
+    given: dict[int, dict[Key, tuple[str, int, int]]] = defaultdict(dict)  # -> (file, ours, taken_back)
+    stored = con.execute("SELECT user_id, list_key, song_key, file, ours, taken_back FROM stars")
+    for uid, list_key, song_key, *row in stored:
+        given[uid][(list_key, song_key)] = tuple(row)
     index: dict[str, str] | None = None
     hearts = taken = waiting = again = 0
     for uid, name in con.execute("SELECT id, name FROM users WHERE NOT disabled").fetchall():
@@ -65,7 +72,7 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: 
         new = {k: f for k, f in mine.items() if k not in had or had[k][0] != f}
         gone = [k for k in had if k not in mine]
         off = {had[k][0] for k in gone if had[k][1] and k[0] in followed[uid]}  # unliked (an unfollowed list's stay)
-        ours = {f for f, o in had.values() if o}  # files with Echolot's heart
+        ours = {f for f, o, _ in had.values() if o}  # files with Echolot's heart
         redo = uid in followed and db.get_meta(con, f"stars_order:{uid}") != ORDER
         redo = redo and not con.execute(UNTIMED, (uid,)).fetchone()
         on: list[str] = []  # in the order the songs were liked
@@ -83,11 +90,13 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: 
                 if nid is None:
                     waiting += 1
                     continue
-                if nid not in starred and nid not in on:
+                kept_off = k in had and had[k][2]  # (taken back in Echolot's player: not on its new file either)
+                if nid not in starred and nid not in on and not kept_off:
                     on.append(nid)
                 if k in had and had[k][1]:
                     off.add(had[k][0])  # its file before (the song has a better one now)
-                rows.append((uid, *k, f, had[k][1] if k in had else int(nid not in starred or f in ours)))
+                echolots = had[k][1] if k in had else int(nid not in starred or f in ours)
+                rows.append((uid, *k, f, echolots, int(kept_off)))
             back = [nid for f in off - set(mine.values()) if (nid := index.get(f)) and nid in starred]
             svc.star(name, on)
             svc.star(name, back, on=False)
@@ -98,7 +107,7 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: 
             con.executemany(
                 "DELETE FROM stars WHERE user_id = ? AND list_key = ? AND song_key = ?", [(uid, *k) for k in gone]
             )
-            con.executemany("INSERT OR REPLACE INTO stars VALUES (?, ?, ?, ?, ?)", rows)
+            con.executemany("INSERT OR REPLACE INTO stars VALUES (?, ?, ?, ?, ?, ?)", rows)
     hearts -= again
     done = [f"{hearts} hearts given in Navidrome"] if hearts else []
     done += [f"{again} given again in the order they were liked"] if again else []

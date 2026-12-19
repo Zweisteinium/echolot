@@ -1,8 +1,8 @@
 """Navidrome. Its accounts are Echolot's users: Navidrome's own login (POST /auth/login) checks the password;
 Echolot keeps neither it nor Navidrome's token. The service account (a Navidrome admin, password in the vault)
-uses the native API (/api): users, songs, playlist owners. Hearts are given as the user named in USER_HEADER,
-which Navidrome trusts from Echolot's address alone (ND_EXTAUTH_TRUSTEDSOURCES; Echolot never forwards a
-request's headers)."""
+uses the native API (/api): users, songs, playlist owners. Hearts are given and plays told as the user named
+in USER_HEADER, which Navidrome trusts from Echolot's address alone (ND_EXTAUTH_TRUSTEDSOURCES; Echolot never
+forwards a request's headers)."""
 
 import json
 import os
@@ -128,21 +128,7 @@ class Service:
 
     def as_user(self, user: str, method: str, params: list[tuple[str, str]] | None = None) -> dict[str, Any]:
         """A Subsonic call as one of Navidrome's users: its answer (subsonic-response)."""
-        query = urllib.parse.urlencode([("v", "1.16.1"), ("c", "echolot"), ("f", "json"), *(params or [])])
-        request = urllib.request.Request(f"{self.url}/rest/{method}?{query}", headers={USER_HEADER: user})
-        try:
-            with urllib.request.urlopen(request, timeout=60) as r:
-                answer = json.load(r)["subsonic-response"]
-        except urllib.error.HTTPError as e:
-            raise NavidromeError(f"Navidrome: {method}: HTTP {e.code}") from e
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise NavidromeError(f"Navidrome not reachable: {e}") from e
-        if answer.get("status") != "ok":
-            error = answer.get("error") or {}
-            if error.get("code") == 10 and "'u'" in str(error.get("message")):  # asks for a login
-                raise NavidromeError(UNTRUSTED)
-            raise NavidromeError(f"Navidrome: {method} as {user}: {error.get('message')}")
-        return answer
+        return as_user(self.url, user, method, params, 60)
 
     def scan(self) -> None:
         """A quick scan: Navidrome imports a playlist file its watcher missed."""
@@ -157,6 +143,57 @@ class Service:
         """Give the songs the user's heart (on), or take it back."""
         for i in range(0, len(ids), STAR_BATCH):
             self.as_user(user, "star" if on else "unstar", [("id", x) for x in ids[i : i + STAR_BATCH]])
+
+
+def as_user(url: str, user: str, method: str, params: list[tuple[str, str]] | None, timeout: float) -> dict[str, Any]:
+    """A Subsonic call as one of Navidrome's users (USER_HEADER): its answer (subsonic-response)."""
+    query = urllib.parse.urlencode([("v", "1.16.1"), ("c", "echolot"), ("f", "json"), *(params or [])])
+    request = urllib.request.Request(f"{url}/rest/{method}?{query}", headers={USER_HEADER: user})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as r:
+            answer = json.load(r)["subsonic-response"]
+    except urllib.error.HTTPError as e:
+        raise NavidromeError(f"Navidrome: {method}: HTTP {e.code}") from e
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise NavidromeError(f"Navidrome not reachable: {e}") from e
+    if answer.get("status") != "ok":
+        error = answer.get("error") or {}
+        if error.get("code") == 10 and "'u'" in str(error.get("message")):  # asks for a login
+            raise NavidromeError(UNTRUSTED)
+        raise NavidromeError(f"Navidrome: {method} as {user}: {error.get('message')}")
+    return answer
+
+
+class Listener:
+    """Navidrome as one of its users, by USER_HEADER alone (no login, no service account): their hearts and
+    plays. Short timeouts: a page or the player waits."""
+
+    def __init__(self, url: str, user: str, timeout: float = 4) -> None:
+        self.url, self.user, self.timeout = url.rstrip("/"), user, timeout
+
+    def songs(self, **query: str | int) -> list[dict[str, Any]]:
+        """The native API's songs as the user sees them (with their heart: starred, starredAt; their plays:
+        playCount, playDate), by its filters and order (path= is a start of the path, _sort, _order, _end)."""
+        url = f"{self.url}/api/song?{urllib.parse.urlencode(query)}"
+        request = urllib.request.Request(url, headers={USER_HEADER: self.user})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as r:
+                data = json.load(r)
+        except urllib.error.HTTPError as e:  # (401: the header not trusted, or no such user)
+            raise NavidromeError(UNTRUSTED if e.code == 401 else f"Navidrome: songs: HTTP {e.code}") from e
+        except (OSError, ValueError) as e:
+            raise NavidromeError(f"Navidrome not reachable: {e}") from e
+        return data if isinstance(data, list) else []
+
+    def star(self, song_id: str, on: bool = True) -> None:
+        """Give the song the user's heart (on), or take it back."""
+        as_user(self.url, self.user, "star" if on else "unstar", [("id", song_id)], self.timeout)
+
+    def scrobble(self, song_id: str, at: float | None = None) -> None:
+        """The song plays now (at None), or was played from `at` (seconds since 1970): Navidrome counts it and
+        passes it on to Last.fm or ListenBrainz where the user linked them."""
+        played = [("time", str(int(at * 1000))), ("submission", "true")] if at else [("submission", "false")]
+        as_user(self.url, self.user, "scrobble", [("id", song_id), *played], self.timeout)
 
 
 def address(con: sqlite3.Connection) -> str:
