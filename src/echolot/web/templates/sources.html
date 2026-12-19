@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite, use %}
 {% macro loading(n) %}<div class="pl-grid skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(n) %}<div class="pl"><div class="pl-cover"></div><div class="pl-body"><span class="line"></span><span class="line short"></span><span class="line tall"></span></div></div>{% endfor %}</div>{% endmacro %}
-{% block title %}Playlists · Echolot{% endblock %}
+{% block title %}Sync · Echolot{% endblock %}
 {% block content %}
 {% from "_macros.html" import add_music, how %}
 {% set can_upload = user.can('upload') %}
 {% set SERVICES = (('spotify', 'Spotify', 'your playlists and likes'), ('soundcloud', 'SoundCloud', 'your likes and sets'), ('youtube', 'YouTube Music', 'your playlists and likes'), ('deezer', 'Deezer', 'your public playlists and likes')) %}
 <div class="page-head">
-  <div class="page-title"><h1>Playlists <span class="count" id="followed-count">{{ count|num }}</span></h1>
-    {% call how('playlists', 'The lists Echolot syncs. For a single song, use Search.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a playlist in the music server. Stopping deletes nothing. Artists you follow have a page of their own.{% endcall %}</div>
+  <div class="page-title"><h1>Sync <span class="count" id="followed-count">{{ count|num }}</span></h1>
+    {% call how('playlists', 'Connect your accounts and pick the playlists Echolot keeps.') %}<b>Sync</b>: its songs come into the library and stay up to date. {{ use('playlist', 13) }} also makes it a Navidrome playlist. Stopping deletes nothing. Artists you follow have a page of their own. For a single song, use Search.{% endcall %}</div>
   <div class="actions">
     {% if can_upload %}{{ add_music(record, user.everyone) }}{% endif %}
   </div>
@@ -16,14 +16,14 @@
 {{ sprite(['playlist', 'check', 'add', 'close']) }}
 {# the field finds a list by its name, or syncs the link pasted into it (without script: always syncs) #}
 <form method="post" action="/sources/add" class="pl-tools" id="follow" autocomplete="off">{{ csrf_input }}
-  <div class="omni">{{ icon('search', 18) }}<input type="search" name="url" required value="{{ request.query_params.get('url', '') }}" placeholder="Find a list, or paste a link to sync one" aria-label="Find a list, or a link to sync" enterkeyhint="search"{% if request.query_params.get('url') %} aria-invalid="true" autofocus{% endif %}>
+  <div class="omni">{{ icon('search', 18) }}<input type="search" name="url" required value="{{ request.query_params.get('url', '') }}" placeholder="Find a playlist, or paste a link to sync one" aria-label="Find a playlist, or a link to sync" enterkeyhint="search"{% if request.query_params.get('url') %} aria-invalid="true" autofocus{% endif %}>
     <input type="hidden" name="mode" value="playlist"><button class="primary" data-omni-follow>Sync</button></div>
   <span class="seg" role="radiogroup" aria-label="Show">
     <label><input type="radio" name="show" value="all" checked> All <span class="n" data-n="all"></span></label>
     <label><input type="radio" name="show" value="on"> Synced <span class="n" data-n="on"></span></label>
     <label><input type="radio" name="show" value="off"> Not synced <span class="n" data-n="off"></span></label>
   </span>
-  <p class="omni-hint" hidden>Sync puts its songs in the library and makes a playlist. Change that on its card.</p>
+  <p class="omni-hint" hidden>Sync puts its songs in the library and makes a Navidrome playlist. Change that on its card.</p>
   <nav class="pl-jump" aria-label="Jump to">
     {% for service, label, _ in SERVICES %}<a href="#{{ service }}">{{ icon(service, 15) }} {{ label }} <span class="n"></span></a>{% endfor %}
     <a href="#link">{{ icon('link', 15) }} By link <span class="n"></span></a>
@@ -67,7 +67,7 @@
 
 {% if can_upload %}{% include "_record.html" %}{% include "_upload_dialog.html" %}{% endif %}
 <script>
-  // Playlists: the field finds a list by name or syncs a pasted link; the filters (whether synced, whose: that
+  // Sync: the field finds a playlist by name or syncs a pasted link; the filters (whether synced, whose: that
   // one remembered per service) count what each choice would show; the jump marks follow the scroll
   (() => {
     const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -103,7 +103,7 @@
         let empty = $(".pl-empty", section);
         if (!empty && n.all) { empty = document.createElement("p"); empty.className = "pl-empty"; $(".pl-grid", section).after(empty); }
         if (empty) {
-          const noun = section.dataset.noun || "list";
+          const noun = section.dataset.noun || "playlist";
           empty.textContent = words ? `No ${noun} here matches “${field.value.trim()}”.` : `No ${noun} here fits the filter.`;
           empty.hidden = n.shown > 0;
         }

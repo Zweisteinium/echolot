@@ -164,7 +164,7 @@ def record_start(
 ) -> Response:
     """A new session, shown on the Library page (or the list's). From the dialog (htmx) without a page load: its
     panel takes the place of the page's, the dialog closes (recording-started), and a failure is a toast while
-    the dialog stays; the Playlists page, which has no panel, goes on to the Library page."""
+    the dialog stays; the Sync page, which has no panel, goes on to the Library page."""
     user, htmx = request.state.user, request.headers.get("HX-Request") == "true"
     where = f"/lists/{list_key}" if list_key else "/library"
     lst = stats.get_list(con, list_key, stats.scope(user)) if list_key else None

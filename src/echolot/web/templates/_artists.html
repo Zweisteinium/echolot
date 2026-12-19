@@ -11,7 +11,7 @@
 {% if offered or spotify_note or unmatched or turned_down %}
 <section class="pl-section" id="spotify-follows">
   <header class="pl-head"><h2>{{ icon('spotify', 20) }} Followed on Spotify</h2></header>
-  {% if spotify_note %}<div class="pl-connect"><p><b>Connect Spotify again</b> to see the artists you follow there.</p><a class="button" href="/playlists#spotify-account">Connect again</a></div>{% endif %}
+  {% if spotify_note %}<div class="pl-connect"><p><b>Connect Spotify again</b> to see the artists you follow there.</p><a class="button" href="/sync#spotify-account">Connect again</a></div>{% endif %}
   {% if offered %}<p class="muted">Follow them here too? Decide one by one.</p>
   <div class="pl-grid pl-offers">{% for c in offered %}{% include "_card.html" %}{% endfor %}</div>{% endif %}
   {% if unmatched or turned_down %}<form method="post" action="/artists/offer" hx-post="/artists/offer" hx-target="#artist-cards" hx-swap="outerHTML" class="pl-aside">{{ csrf_input }}

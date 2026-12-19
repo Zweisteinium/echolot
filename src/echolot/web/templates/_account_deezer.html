@@ -14,5 +14,5 @@
     <button class="{{ 'primary' if not s.deezer.connected }}">{{ 'Change profile' if s.deezer.connected else 'Connect Deezer' }}</button>
   </form>
   {% if s.deezer.connected %}
-  <form method="post" action="/accounts/deezer/disconnect" class="spaced" data-confirm="Disconnect Deezer?" data-confirm-text="Your lists and songs stay.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
+  <form method="post" action="/accounts/deezer/disconnect" class="spaced" data-confirm="Disconnect Deezer?" data-confirm-text="Your playlists and songs stay.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
   {% endif %}

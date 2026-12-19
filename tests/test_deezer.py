@@ -196,7 +196,7 @@ def test_the_account_by_a_profile_link(
     monkeypatch.setattr(deezer, "user", lambda uid: me if uid == "1234567" else pytest.fail(uid))
     monkeypatch.setattr(deezer, "playlists", lambda uid: [loved, theirs])
     client = login(create_app(settings))
-    page = client.get("/playlists").text
+    page = client.get("/sync").text
     assert 'id="deezer"' in page and "Connect Deezer</button>" in page
     r = client.post("/accounts/deezer", data={"profile": "https://www.deezer.com/en/album/1"}, follow_redirects=False)
     assert "Paste+the+link+of+your+Deezer+profile" in r.headers["location"]
@@ -207,7 +207,7 @@ def test_the_account_by_a_profile_link(
     r = client.post("/sources/add", data={"url": f"https://www.deezer.com/fr/playlist/{PID}"}, follow_redirects=False)
     assert "Syncing+Deep+Tunes" in r.headers["location"] and "deezer" in client.app.state.worker.requested
     r = client.post("/accounts/deezer/disconnect")
-    assert "Deezer disconnected. Your lists and songs stay." in r.text and "Connect Deezer</button>" in r.text
+    assert "Deezer disconnected. Your playlists and songs stay." in r.text and "Connect Deezer</button>" in r.text
     con = db.connect(settings.db_path)
     assert KEY in [s.key for s in sources.user_lists(con, 1)]  # the list stays synced
     con.close()

@@ -603,8 +603,9 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     assert "Not a list link" in client.get("/discover/results", params={"q": "https://example.com/x"}).text
     old_new = (
         ("/discover?q=x", "/?q=x"),
-        ("/sources", "/playlists"),
-        ("/accounts", "/playlists"),
+        ("/sources", "/sync"),
+        ("/accounts", "/sync"),
+        ("/playlists", "/sync"),
         ("/stats", "/library"),
     )
     for old, new in old_new:
@@ -620,7 +621,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     for old, new in (("/account/recorders", "/account#recorders"), ("/account/tokens", "/account#tokens")):
         r = client.get(old, follow_redirects=False)
         assert (r.status_code, r.headers["location"]) == (301, new), old
-    playlists = client.get("/playlists").text
+    playlists = client.get("/sync").text
     assert "Connect Spotify" in playlists and 'id="soundcloud"' in playlists and "By link" in playlists
     assert 'id="soulseek-client"' in client.get("/settings").text
 
