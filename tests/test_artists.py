@@ -676,7 +676,7 @@ def test_an_artists_rule_on_their_list(
     assert "Artist page" in page and "Open on Deezer" not in page and 'id="rule-dialog"' not in page
     assert f'class="crumb" href="/artists/{AID}" data-back>Avicii<' in page  # (their page: whence it came)
     assert "another version of their song" in page and '<details class="held-left">' in page
-    assert 'data-remember="lists-artist"' in client.get("/library").text  # (the Library's group of them)
+    assert 'data-remember="lists-artist"' in client.get("/quality").text  # (Quality's group of them)
     monkeypatch.setattr(held, "LEFT_SHOWN", 0)
     assert "Show all 1</a>" in client.get(f"/lists/{KEY}").text
     assert "Skrillex Remix" in (page := client.get(f"/lists/{KEY}?left=all").text) and 'held-left" open' in page

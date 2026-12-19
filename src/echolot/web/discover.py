@@ -139,7 +139,7 @@ def discover_redirect(request: Request) -> RedirectResponse:
     return RedirectResponse("/" + (f"?{query}" if query else ""), status_code=301)
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/search", response_class=HTMLResponse)
 def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
     states = _states(request, con)
     return page(request, "discover.html", nav="search", q=q, **{**_wished(states), **_answer(request, con, q, states)})

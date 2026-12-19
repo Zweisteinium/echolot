@@ -71,15 +71,15 @@ def test_names_fit_their_column() -> None:
 
 
 def test_overview_growth_graph(client: TestClient, settings: Settings) -> None:
-    """Graphs load from /library/graphs: none without a snapshot; with one, from it to now, the last point
+    """Graphs load from /quality/graphs: none without a snapshot; with one, from it to now, the last point
     being the current value."""
     con = db.connect(settings.db_path)
     with con:
         con.execute("DELETE FROM snapshots")
     con.close()
     page = client.get("/stats").text
-    assert "data-graphs" in page and '<figure class="growth"' not in page and "/library/graphs?" in page
-    html = client.get("/library/graphs").text
+    assert "data-graphs" in page and '<figure class="growth"' not in page and "/quality/graphs?" in page
+    html = client.get("/quality/graphs").text
     assert "starts with the first hourly snapshot" in html and '<figure class="growth"' not in html
     con = db.connect(settings.db_path)
     history.snapshot(con)
@@ -87,7 +87,7 @@ def test_overview_growth_graph(client: TestClient, settings: Settings) -> None:
         con.execute("UPDATE snapshots SET ts = '2026-09-27T10:00:00Z'")
         con.execute("UPDATE snapshots SET value = 1 WHERE metric = 'library_files'")  # (one file then)
     con.close()
-    html = client.get("/library/graphs").text
+    html = client.get("/library/graphs").text  # (a Quality page from before it moved)
     assert html.count('<figure class="growth') == 3 and 'name="growth" value="quality"' in html
     con = db.connect(settings.db_path)
     files = stats.overview(con)["library_files"]
@@ -108,7 +108,7 @@ def test_graphs_for_a_stretch_of_time(client: TestClient, settings: Settings) ->
     with con:
         con.execute("UPDATE snapshots SET ts = '2026-10-01T10:00:00Z' WHERE ts > '2026-09-02'")
     con.close()
-    html = client.get("/library/graphs", params={"range": "7d", "show": "quality"}).text
+    html = client.get("/quality/graphs", params={"range": "7d", "show": "quality"}).text
     assert (
         'data-graphs data-range="7d"' in html
         and 'value="quality" checked' in html
@@ -116,10 +116,10 @@ def test_graphs_for_a_stretch_of_time(client: TestClient, settings: Settings) ->
     )
     assert 'data-range="7d" aria-pressed="true"' in html
     stretch = {"from": "2026-09-20T00:00:00.000Z", "to": "2026-10-05T00:00:00.000Z"}
-    html = client.get("/library/graphs", params=stretch).text
+    html = client.get("/quality/graphs", params=stretch).text
     assert 'data-range=""' in html and "20 Sep – 5 Oct" in html and "aria-pressed" not in html
     assert "1 Sep" in html  # the point before the stretch
-    html = client.get("/library/graphs", params={"from": "nonsense", "to": "2026-10-05"}).text
+    html = client.get("/quality/graphs", params={"from": "nonsense", "to": "2026-10-05"}).text
     assert 'data-range="all"' in html  # not a stretch: all of it
 
 
@@ -133,7 +133,7 @@ def test_best_ring(client: TestClient, settings: Settings) -> None:
     finally:
         con.close()
     assert sum(tiers.values()) == wanted and tiers["best"] + tiers["better"] == have
-    html = client.get("/library").text
+    html = client.get("/quality").text
     assert 'data-ring="best" hidden' in html and 'value="best"' in html and "At their best" in html
     assert 'data-ring="files">' in html and 'data-ring="songs" hidden' in html  # Files first, Songs and Best behind
     assert "1 fake FLAC counted as lossy" in html and "Seems wiped off the internet :(</span>" in html
@@ -162,7 +162,7 @@ def test_missing_tells_the_songs_wiped_off_the_internet(client: TestClient, sett
     assert "Gone Song" in wiped and "Locked" not in wiped
     searching = client.get("/missing", params={"show": "searching"}).text
     assert "Gone Song" not in searching and "Locked" in searching
-    ring = client.get("/library").text
+    ring = client.get("/quality").text
     assert '"name">Still searching<' in ring and f'"name">{mark}<' in ring
 
 
@@ -245,7 +245,7 @@ def test_a_song_listed_twice_is_missing_once(client: TestClient, settings: Setti
     assert len(stats.missing(con, "spotify:likes:1")) == 1  # what its link shows
     con.close()
     link = '<a class="bad-text" href="/missing?list=spotify%3Alikes%3A1">1'
-    assert f"{link}</a>" in client.get("/library").text and ">Liked Songs (1)</option>" in client.get("/missing").text
+    assert f"{link}</a>" in client.get("/quality").text and ">Liked Songs (1)</option>" in client.get("/missing").text
     page = client.get("/lists/spotify:likes:1").text
     assert "2 in the library" in page and f"{link} missing</a>" in page
 
@@ -422,7 +422,7 @@ def test_soundcloud_likes_have_their_cover(client: TestClient, monkeypatch) -> N
 
 
 def test_lyrics_page(client: TestClient, settings: Settings) -> None:
-    """The Library's lyrics figure leads to the songs whose file has lyrics, by kind, found by name."""
+    """Quality's lyrics figure leads to the songs whose file has lyrics, by kind, found by name."""
     con = db.connect(settings.db_path)
     mine, args = stats._mine(con, 1)
     on_file = f"SELECT s.key, s.file, s.title FROM songs s WHERE {mine} AND s.file IN (SELECT path FROM files)"
@@ -435,7 +435,7 @@ def test_lyrics_page(client: TestClient, settings: Settings) -> None:
         con.execute("UPDATE lyrics SET song_key = 'spotify:zz' WHERE path = ?", (f1,))
     con.close()
     cache.clear()
-    assert '<a class="kpi" href="/lyrics"' in client.get("/library").text
+    assert '<a class="kpi" href="/lyrics"' in client.get("/quality").text
     html = client.get("/lyrics").text
     assert t1 in html and "Not Yours" not in html  # (shown as the user's own song)
     assert 'Synced <span class="n">1</span>' in html and 'Own <span class="n">1</span>' in html and t3 not in html
@@ -1040,7 +1040,7 @@ def test_a_songs_panel(client: TestClient, settings: Settings) -> None:
             (file,),
         )
     con.close()
-    assert ">With lyrics</div>" in client.get("/library").text  # the figure, once the Lyrics job looked
+    assert ">With lyrics</div>" in client.get("/quality").text  # the figure, once the Lyrics job looked
     panel = client.get("/song", params={"key": "spotify:s1"}, headers={"HX-Request": "true"}).text
     assert '<h2 id="song-panel-title">First Song</h2>' in panel and "<html" not in panel
     assert 'href="/lists/spotify%3Alikes%3A1">Liked Songs</a> <span class="muted small">#1</span>' in panel

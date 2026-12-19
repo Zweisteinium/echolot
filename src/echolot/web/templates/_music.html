@@ -1,0 +1,31 @@
+{# Home's and the Library's covers and tiles (web/home.py). A picture that does not load leaves the note under it
+   (style.css .cover-note). The page has the icons' sprite (icons) #}
+{% from "_icons.html" import play_marks, sprite, use %}
+{% set ICONS = ['spotify', 'soundcloud', 'youtube', 'artist', 'playlist', 'songs'] %}
+{% macro icons() %}{{ sprite(ICONS) }}{% endmacro %}
+
+{# a playlist's icon: its source's, a playlist for Echolot's own #}
+{% macro list_icon(p, size) -%}
+{{ use('playlist' if p.grp == 'echolot' or p.service not in ICONS else p.service, size) }}
+{%- endmacro %}
+
+{# a playlist's picture: its own, else a mosaic of its songs' covers (stats.library_lists), else its source's icon #}
+{% macro list_cover(p) -%}
+{%- if p.mosaic %}<span class="mosaic">{% for m in p.mosaic %}<img src="{{ m }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">{% endfor %}</span>
+{%- elif p.cover %}<img src="{{ p.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif -%}
+<span class="cover-note" aria-hidden="true">{{ list_icon(p, 28) }}</span>
+{%- endmacro %}
+
+{# a playlist's Play over its cover: the list's songs that are in the library (player.js plays the list) #}
+{% macro list_play(p) -%}
+{%- if p.have %}<button type="button" class="cover-play" data-player-list="{{ p.key }}" title="Play" aria-label="Play {{ p.title }}">{{ play_marks(18) }}</button>{% endif -%}
+{%- endmacro %}
+
+{# a song as a tile: its cover, title and a line under it. It plays with `queue` from this song on, or, with
+   `href` instead, leads there #}
+{% macro song_tile(key, title, cover, meta, queue='', href='', hint='') -%}
+{%- set inner %}<span class="tile-cover"><img src="{{ cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"><span class="cover-note" aria-hidden="true">{{ use('songs', 28) }}</span>{% if not href %}<span class="tile-play" aria-hidden="true">{{ play_marks(18) }}</span>{% endif %}</span>
+  <span class="tile-name" title="{{ title }}">{{ title }}</span><span class="tile-meta" title="{{ hint or meta }}">{{ meta }}</span>{% endset -%}
+{%- if href %}<a class="song-tile" href="{{ href }}">{{ inner }}</a>
+{%- else %}<button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" aria-label="Play {{ title }}, {{ meta }}">{{ inner }}</button>{% endif -%}
+{%- endmacro %}

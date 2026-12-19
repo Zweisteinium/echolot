@@ -162,16 +162,16 @@ def record_start(
     list_key: Annotated[str, Form(alias="list")] = "",
     lists: Annotated[str, Form()] = "",
 ) -> Response:
-    """A new session, shown on the Library page (or the list's). From the dialog (htmx) without a page load: its
+    """A new session, shown on the Quality page (or the list's). From the dialog (htmx) without a page load: its
     panel takes the place of the page's, the dialog closes (recording-started), and a failure is a toast while
-    the dialog stays; the Playlists page, which has no panel, goes on to the Library page."""
+    the dialog stays; the Playlists page, which has no panel, goes on to the Quality page."""
     user, htmx = request.state.user, request.headers.get("HX-Request") == "true"
-    where = f"/lists/{list_key}" if list_key else "/library"
+    where = f"/lists/{list_key}" if list_key else "/quality"
     lst = stats.get_list(con, list_key, stats.scope(user)) if list_key else None
     if list_key and (lst is None or not recording.recordable(con, [list_key])):
         if htmx:
             raise HTTPException(404, NOT_RECORDABLE)
-        return back("/library", error=NOT_RECORDABLE)
+        return back("/quality", error=NOT_RECORDABLE)
     try:
         old = recording.active(con, recording.device(con, user.id, recorder)["id"])
         recording.start(con, user.id, recorder, list_key or None, below, _everyone(request, list_key, lists))
@@ -203,7 +203,7 @@ def song_spotify_again(request: Request, con: DB, key: str) -> HTMLResponse:
 
 @router.get("/recordings/panel", response_class=HTMLResponse)
 def record_panel(request: Request, con: DB) -> HTMLResponse:
-    """The latest session's panel, for a list page (?list=) or the Library page."""
+    """The latest session's panel, for a list page (?list=) or the Quality page."""
     return _panel(request, con, request.query_params.get("list"))
 
 

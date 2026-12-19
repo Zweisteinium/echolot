@@ -199,7 +199,7 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "timon", admin=False)
-    assert 'hx-get="/discover/results"' in client.get("/discover").text
+    assert 'hx-get="/discover/results"' in client.get("/search").text
     r = client.get("/discover/results", params={"q": "first song"})
     html = r.text
     assert r.headers["HX-Replace-Url"] == "/?q=first+song"  # the address bar keeps the search page
@@ -375,7 +375,7 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     assert again["starred"] and again["artist"] == "New Artist · on its way" and again["coverArt"] == f"{sid}~wished"
     detail = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]
     assert detail["song"]["album"] == "On its way · Deezer · 30 s preview"
-    mine = login(client.app, "owner").get("/discover").text
+    mine = login(client.app, "owner").get("/search").text
     assert "Wished" in mine and "Waits for the next search" in mine
     with con:
         con.execute("UPDATE songs SET file = 'New Artist/New Artist - New Song.flac' WHERE key = ?", (key,))
@@ -585,7 +585,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     page._asked.clear()
     page._resting.clear()
     client = login(create_app(settings), "owner")
-    html = client.get("/", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text
+    html = client.get("/search", params={"q": "https://soundcloud.com/someone/sets/trance-set"}).text
     url = "https://soundcloud.com/someone/sets/trance-set"
     assert "Trance Set" in html and 'action="/sources/follow"' in html and f'value="{url}"' in html
     assert 'name="at" value="link"' in html and "Sync</button>" in html  # the Playlists cards' button
@@ -605,7 +605,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
         ("/discover?q=x", "/?q=x"),
         ("/sources", "/playlists"),
         ("/accounts", "/playlists"),
-        ("/stats", "/library"),
+        ("/stats", "/quality"),
     )
     for old, new in old_new:
         r = client.get(old, follow_redirects=False)
@@ -631,5 +631,5 @@ def test_search_shows_the_catalogues_results_only(settings, login) -> None:
 
     client = login(create_app(settings))
     assert client.get("/discover/own", params={"q": "first"}).status_code == 404
-    page = client.get("/", params={"q": "first song"}).text
+    page = client.get("/search", params={"q": "first song"}).text
     assert "On your lists" not in page and 'id="discover-results"' in page

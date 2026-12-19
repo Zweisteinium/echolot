@@ -32,10 +32,13 @@ PUBLIC = {"/healthz", "/login", "/favicon.ico"}
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may use
     ("GET", "/"),
+    ("GET", "/search"),
     ("GET", "/stats"),
     ("GET", "/library"),
+    ("GET", "/quality"),
     ("GET", "/lyrics"),
     ("GET", "/library/graphs"),
+    ("GET", "/quality/graphs"),
     ("GET", "/jobs/now"),
     ("GET", "/account/tokens"),
     ("GET", "/account/recorders"),

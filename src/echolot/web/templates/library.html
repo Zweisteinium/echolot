@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Library · Echolot{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-title"><h1>Library</h1>
+    <p class="lead">{{ counts.playlists|num }} playlist{{ 's' if counts.playlists != 1 }} · {{ counts.songs|num }} song{{ 's' if counts.songs != 1 }}</p></div>
+  <div class="actions"><a class="button" href="/sync">{{ icon('add', 16) }} Add playlist</a></div>
+</div>
+{# a tab a page part of its own (_library_<tab>.html): Liked and Recently played come in beside them #}
+<nav class="tabs library-tabs" aria-label="Library">
+  {% for key, label in tabs.items() %}<a href="/library{{ '?tab=' ~ key if not loop.first }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% include "_library_" ~ tab ~ ".html" %}
+{% endblock %}

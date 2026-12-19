@@ -48,7 +48,7 @@ def test_a_user_sees_their_own_songs(app, login: Callable[..., TestClient]) -> N
     owner = login(app)  # an admin: their own, then everyone's
     assert "Gone Song" in owner.get("/missing").text
     assert owner.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
-    assert "<h1>Library</h1>" in owner.get("/stats").text  # everyone's
+    assert "<h1>Quality</h1>" in owner.get("/stats").text  # everyone's
     assert "owner, timon" in owner.get("/stats").text  # who follows Playlist A
 
 

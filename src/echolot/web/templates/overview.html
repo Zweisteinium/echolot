@@ -2,10 +2,10 @@
 {% from "_macros.html" import add_music, qbar, share %}
 {% from "_icons.html" import icon %}
 {% from "_chart.html" import donut_chart %}
-{% block title %}Library · Echolot{% endblock %}
+{% block title %}Quality · Echolot{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div class="page-title"><h1>{{ 'Your library' if o.scoped else 'Library' }}</h1><p class="lead">Some statistics on how complete and good your music library is :)</p></div>
+  <div class="page-title"><h1>Quality</h1><p class="lead">How complete your playlists are, and how good their files sound :)</p></div>
   {% if user.can('upload') %}<div class="actions">{{ add_music(record, user.everyone) }}</div>{% endif %}
 </div>
 {% if user.can('upload') %}<div id="recording" hx-get="/recordings/panel" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
@@ -102,7 +102,7 @@
     const load = (query) => {
       const graphs = card.querySelector("[data-graphs]");
       graphs.classList.add("loading");
-      htmx.ajax("GET", `/library/graphs?${new URLSearchParams({ ...query, show: tab() })}`, { target: graphs, swap: "outerHTML" });
+      htmx.ajax("GET", `/quality/graphs?${new URLSearchParams({ ...query, show: tab() })}`, { target: graphs, swap: "outerHTML" });
     };
     const saved = store(SHOW);
     if (saved) show(saved);

@@ -330,7 +330,7 @@ def test_upload_unreleased_songs(settings: Settings, login: Callable[..., TestCl
     assert "/song/edit?song=" in page and "data-drag" in page and "data-alone title=" in page  # (no other list)
     assert 'name="show" value="on" checked' in page  # (a playlist in the music server)
     assert "Open on" not in page and "Felix - Night Drive.mp3" in page
-    library = client.get("/library").text  # Quality by list
+    library = client.get("/quality").text  # Quality by list
     assert "Echolot" in library and ">Unreleased</span>" in library and "Upload unreleased" in library
     assert client.post(f"/unreleased/{key}/rename", data={"name": "Felix"}, follow_redirects=False).status_code == 303
     r = client.post(f"/unreleased/{key}/delete", follow_redirects=False)

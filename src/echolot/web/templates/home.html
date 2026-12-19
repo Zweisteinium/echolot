@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_music.html" import icons, list_cover, list_play, song_tile %}
+{% from "_icons.html" import icon %}
+{% block title %}Home · Echolot{% endblock %}
+{% block content %}
+{% set counts = nav_counts or {} %}
+{% set review, missing, buy = counts.get('review') or 0, counts.get('missing') or 0, counts.get('buy') or 0 %}
+<div class="page-head">
+  <div class="page-title"><h1 id="greeting" data-name="{{ user.name }}">Welcome back, {{ user.name }}</h1>
+    <p class="lead">Your music, and what waits for you.</p></div>
+</div>
+{{ icons() }}
+{# the greeting by the browser's clock, set before the page is drawn #}
+<script>(() => { const h = new Date().getHours(), el = document.getElementById("greeting"); el.textContent = `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}, ${el.dataset.name}`; })();</script>
+
+{% if playlists %}
+<section class="shelf" aria-labelledby="shelf-playlists">
+  <div class="shelf-head"><h2 id="shelf-playlists">Your playlists</h2><a href="/library">Show all</a></div>
+  <div class="mixes">
+    {% for p in playlists %}
+    <div class="mix">
+      <a class="mix-link" href="/lists/{{ p.key }}"><span class="mix-cover">{{ list_cover(p) }}</span><span class="mix-name">{{ p.title }}</span></a>
+      {{ list_play(p) }}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="card home-empty">
+  <h2>Nothing here yet</h2>
+  <p class="muted">Sync a playlist from Spotify, SoundCloud or YouTube. Its songs come into your library and play here.</p>
+  <p><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a></p>
+</section>
+{% endif %}
+
+{% if added %}
+<section class="shelf" aria-labelledby="shelf-added">
+  <div class="shelf-head"><h2 id="shelf-added">Recently added{% if added_week %} <span class="count">{{ added_week|num }} this week</span>{% endif %}</h2><a href="/library?tab=songs&amp;sort=newest">Show all</a></div>
+  <div class="tiles">
+    {% for s in added %}{{ song_tile(s.key, s.title, s.cover, s.artist, queue=newest) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if news %}
+<section class="shelf" aria-labelledby="shelf-news">
+  <div class="shelf-head"><h2 id="shelf-news">New from your artists</h2><a href="/artists">Artists</a></div>
+  <div class="tiles">
+    {% for r in news %}
+    {% set day = r.day %}
+    {% if r.playable %}{{ song_tile(r.song, r.title, r.cover, day ~ ' · ' ~ r.name, queue=r.list_key) }}
+    {% else %}{{ song_tile(r.song, r.title, r.cover, day ~ ' · ' ~ r.name, href='/artists/' ~ r.artist, hint='Out ' ~ day ~ '. Not in the library yet.') }}{% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if playlists %}
+<section class="shelf" aria-labelledby="shelf-needs">
+  <div class="shelf-head"><h2 id="shelf-needs">Needs you</h2></div>
+  {% if review or missing or buy or songs_total %}
+  <div class="kpis needs">
+    {% if review %}<a class="kpi" href="/review"><div class="label">Review</div><div class="value">{{ review|num }}</div><div class="sub">{{ 'song waits' if review == 1 else 'songs wait' }} for a listen</div></a>{% endif %}
+    {% if missing %}<a class="kpi" href="/missing"><div class="label">Missing</div><div class="value">{{ missing|num }}</div><div class="sub">{{ 'song' if missing == 1 else 'songs' }} not in the library yet</div></a>{% endif %}
+    {% if buy %}<a class="kpi" href="/buy"><div class="label">Buy</div><div class="value">{{ buy|num }}</div><div class="sub">{{ 'song' if buy == 1 else 'songs' }} on Bandcamp or free</div></a>{% endif %}
+    {% if songs_total %}<a class="kpi" href="/quality"><div class="label">FLAC</div><div class="value">{{ percent(flac, songs_total) }} %</div><div class="sub">of your songs</div></a>{% endif %}
+  </div>
+  {% endif %}
+  {% if not (review or missing or buy) %}<p class="muted all-done">All done · nothing waits for you.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

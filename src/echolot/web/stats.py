@@ -13,6 +13,7 @@ from echolot import db
 from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
+from echolot.library import artists as followed
 from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
@@ -975,7 +976,7 @@ LYRICS_FOUND = ("synced", "plain", "own")
 def with_lyrics(
     con: Connection, uid: int | None = None, kind: str = "", query: str = "", limit: int = 500
 ) -> tuple[list[Row], dict[str, int]]:
-    """The files with lyrics, as the Library's figure counts them, by artist (a song each, for a user one of
+    """The files with lyrics, as Quality's figure counts them, by artist (a song each, for a user one of
     theirs): those of `kind` whose song's artist and title hold every word of `query`; and how many files have
     each kind."""
     mine, args = _mine(con, uid)
@@ -1021,3 +1022,170 @@ def changes(con: Connection, uid: int | None = None, kind: str = "", limit: int 
         f"WHERE {where} ORDER BY c.id DESC LIMIT ?",
         (*args, limit),
     ).fetchall()
+
+
+# ---------------------------------------------------------------- Home and Library: the music you play
+
+LIBRARY = "library:"  # the player's key of a queue of the Library's songs: library:<sort>[:<filter words>]
+SORTS = {"newest": "Newest", "title": "Title", "artist": "Artist"}  # the Library's songs, its first the default
+_THUMBS = (  # a cover's address -> a smaller one at its host (a row's, a tile's): Spotify 64 or 300 px, Deezer
+    ("ab67616d0000b273", "ab67616d00004851", "ab67616d00001e02"),
+    ("ab67616d000082c1", "ab67616d00004851", "ab67616d00001e02"),
+    ("/1000x1000-", "/120x120-", "/500x500-"),
+    ("-t500x500.", "-large.", "-t300x300."),
+)
+
+
+def thumb(url: str | None, small: bool = False) -> str:
+    """A cover's address in the size a row (small) or a tile shows, where its host has one."""
+    for big, row, tile in _THUMBS:
+        if url and big in url:
+            return url.replace(big, row if small else tile)
+    return url or ""
+
+
+def _arrivals(con: Connection) -> dict[str, str]:
+    """Library file -> when it came in (local time): the latest 'new' filing of a song that has it, else the first
+    filing at its place (new, upgrade, linked). Files from before the events began have none."""
+    by_place = "SELECT path, min(ts) FROM events WHERE action IN ('new', 'upgrade', 'linked') GROUP BY path"
+    by_song = (
+        "SELECT s.file, max(e.ts) FROM songs s JOIN events e ON e.song = s.key "
+        "WHERE e.action = 'new' AND s.file IS NOT NULL GROUP BY s.file"
+    )
+    out = dict(con.execute(by_place).fetchall())
+    out.update(con.execute(by_song).fetchall())
+    return out
+
+
+def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
+    """The songs of the (user's) lists that have a file, a row per file (a file two songs share once, named as
+    its own song, not a close match, names it), the newest first (_arrivals; '' unknown, last). `album`: its
+    own release's (jobs/covers), else the list's."""
+    songs_of, _ = facts.tables(con)
+    mine, args = _mine(con, uid, "f.key")
+    album = "coalesce(nullif(r.album, ''), s.album) AS album"
+    sql = (
+        f"SELECT s.key, s.artist, s.title, s.length, s.file, {album}, r.image, x.size, x.mtime, x.quality, x.tier, "
+        f"x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
+        f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE f.wanted AND {mine} "
+        "ORDER BY s.close_match, r.image IS NULL, s.key"
+    )
+    arrived, seen, out = _arrivals(con), set(), []
+    for r in con.execute(sql, args):
+        if r["file"] not in seen:
+            seen.add(r["file"])
+            out.append(dict(r) | {"added": arrived.get(r["file"], "")})
+    out.sort(key=lambda s: s["added"], reverse=True)
+    return out
+
+
+def library_view(con: Connection, uid: int | None, sort: str) -> list[dict[str, Any]]:
+    """library_songs in a SORTS order: newest first, by title, or by artist (then title), any case and accents."""
+    songs = cache.get(con, library_songs, uid)
+    if sort == "title":
+        return sorted(songs, key=lambda s: (rules.fold(s["title"]), rules.fold(s["artist"])))
+    if sort == "artist":
+        return sorted(songs, key=lambda s: (rules.fold(s["artist"]), rules.fold(s["title"])))
+    return songs
+
+
+def _library_words(con: Connection, uid: int | None) -> dict[str, str]:
+    """File -> the words of its song's artist, title and album (rules.words), for the Library's filter."""
+    songs = cache.get(con, library_songs, uid)
+    return {s["file"]: rules.words(f"{s['artist']} {s['title']} {s['album']}") for s in songs}
+
+
+def library_find(con: Connection, uid: int | None, sort: str, query: str = "") -> list[dict[str, Any]]:
+    """The Library's songs in a SORTS order, those whose artist, title or album hold every word of `query` at a
+    word's start (any case and accents)."""
+    songs = cache.get(con, library_view, uid, sort if sort in SORTS else "newest")
+    if not (words := rules.words(query).split()):
+        return songs
+    text = cache.get(con, _library_words, uid)
+    return [s for s in songs if all(f" {w}" in text[s["file"]] for w in words)]
+
+
+def library_key(sort: str, query: str = "") -> str:
+    """The player's key of the Library's songs as shown (LIBRARY)."""
+    return f"{LIBRARY}{sort}" + (f":{query.strip()}" if query.strip() else "")
+
+
+def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, Any]]:
+    """The songs of a LIBRARY key, in its order."""
+    sort, _, query = key.removeprefix(LIBRARY).partition(":")
+    return library_find(con, uid, sort, query)
+
+
+GROUPS = {  # a list's group (GROUP) -> its filter on the Library's playlists
+    "spotify": "Spotify",
+    "soundcloud": "SoundCloud",
+    "youtube": "YouTube",
+    "artist": "Artists",
+    "echolot": "Your own",
+}
+MOSAIC = 4  # covers of its songs a playlist without a picture of its own shows
+
+
+def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
+    """The (user's) playlists as the Library and Home show them (lists, in recent_first's order) with their
+    picture (a list without one: up to MOSAIC covers of its songs), when they were synced and last changed (a song
+    came in)."""
+    rows = cache.get(con, lists, uid)
+    more = "SELECT key, cover_url, fetched_at, (SELECT max(added) FROM list_songs WHERE list_key = l.key) FROM lists l"
+    found = {key: rest for key, *rest in con.execute(more)}
+    bare = [r["key"] for r in rows if not found.get(r["key"], [None])[0]]
+    marks = ", ".join("?" * len(bare))
+    covers: dict[str, list[str]] = {}
+    pictures = (
+        "SELECT ls.list_key, r.image FROM list_songs ls JOIN song_releases r ON r.song_key = ls.song_key "
+        f"WHERE ls.list_key IN ({marks}) ORDER BY ls.list_key, ls.position"
+    )
+    for key, image in con.execute(pictures, bare) if bare else ():
+        shown = covers.setdefault(key, [])
+        if len(shown) < MOSAIC and thumb(image) not in shown:
+            shown.append(thumb(image))
+    out = []
+    for r in rows:
+        cover, fetched_at, changed = found.get(r["key"], (None, None, None))
+        mosaic = covers.get(r["key"], [])
+        picture = thumb(cover) if cover else mosaic[0] if 0 < len(mosaic) < MOSAIC else ""
+        extra = {"cover": picture, "mosaic": mosaic if len(mosaic) == MOSAIC and not cover else []}
+        extra |= {"fetched_at": fetched_at, "changed": changed or "", "tiers": tier_counts(r)}
+        out.append(dict(r) | extra)
+    return recent_first(out)
+
+
+def recent_first(playlists: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Home's and the Library's order: the latest changed first (a song came in), then the latest synced."""
+    return sorted(playlists, key=lambda r: (r["changed"], r["fetched_at"] or ""), reverse=True)
+
+
+NEW_DAYS = 90  # a followed artist's release this recent is new (Home)
+_RELEASE_SONG = (  # a release's first song a followed artist's list takes, one with a file first
+    "SELECT s.key, x.path IS NOT NULL AS playable, r.image FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+    "LEFT JOIN files x ON x.path = s.file LEFT JOIN song_releases r ON r.song_key = s.key "
+    "WHERE ls.list_key = ? AND s.key IN ({marks}) ORDER BY x.path IS NULL, ls.position LIMIT 1"
+)
+
+
+def artist_news(con: Connection, uid: int | None = None, limit: int = 8) -> list[dict[str, Any]]:
+    """The newest releases of the artists the user follows (everyone's for None) from the last NEW_DAYS days whose
+    songs their lists take (library/artists), each with its first such song: its key, whether it plays, a cover."""
+    today = datetime.now().date()
+    theirs, args = ("", ()) if uid is None else (f" AND l.key IN ({_FOLLOWS})", (uid,))
+    sql = (
+        "SELECT r.artist, r.release, r.title, r.kind, r.released, r.songs, l.key AS list_key, l.title AS name "
+        f"FROM artist_releases r JOIN lists l ON l.key = '{followed.KEY}' || r.artist "
+        f"WHERE r.released BETWEEN ? AND ?{theirs} ORDER BY r.released DESC, r.release"
+    )
+    out = []
+    for r in con.execute(sql, (str(today - timedelta(days=NEW_DAYS)), str(today), *args)).fetchall():
+        keys = [followed.song_key(s) for s in json.loads(r["songs"] or "[]")]
+        query = _RELEASE_SONG.format(marks=", ".join("?" * len(keys)))
+        if not keys or (song := con.execute(query, (r["list_key"], *keys)).fetchone()) is None:
+            continue
+        cover = thumb(song["image"]) or f"https://api.deezer.com/album/{r['release']}/image?size=big"
+        out.append(dict(r) | {"song": song["key"], "playable": bool(song["playable"]), "cover": cover})
+        if len(out) == limit:
+            break
+    return out

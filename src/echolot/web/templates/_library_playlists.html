@@ -1,0 +1,61 @@
+{# the Library's playlists: every list the user follows as a cover, filtered by source and sorted in the page
+   (below). Its order as it comes: stats.recent_first #}
+{% from "_music.html" import icons, list_cover, list_icon, list_play %}
+{% from "_macros.html" import qbar %}
+{% from "_icons.html" import icon %}
+{% if playlists %}
+{{ icons() }}
+<div class="lib-tools" data-lib-tools>
+  {% if groups|length > 1 %}<span class="lib-chips" role="radiogroup" aria-label="Show">
+    <label><input type="radio" name="grp" value="" checked> All</label>
+    {% for g, label in groups.items() %}<label><input type="radio" name="grp" value="{{ g }}"> {{ label }} <span class="n">{{ playlists|selectattr('grp', 'equalto', g)|list|length }}</span></label>{% endfor %}
+  </span>{% endif %}
+  <label class="lib-sort">Sort <select name="sort" aria-label="Sort the playlists">
+    <option value="recent" title="Changed or synced most recently first">Recent</option><option value="name">Name</option><option value="size">Size</option>
+  </select></label>
+</div>
+<div class="lib-grid" data-lib-grid>
+  {% for p in playlists %}
+  {% set synced = 'unreleased songs' if p.service == 'local' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago %}
+  {% set whose = p.owners if user.everyone and p.owners else '' %}{# (everyone's: two people's likes have one name) #}
+  <article class="lib-card" data-grp="{{ p.grp }}" data-name="{{ p.title|lower }}" data-size="{{ p.songs }}" data-order="{{ loop.index0 }}">
+    <a class="lib-link" href="/lists/{{ p.key }}">
+      <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>
+      <span class="lib-name" title="{{ p.title }}">{{ p.title }}</span>
+      <span class="lib-meta"{% if whose %} title="{{ synced|sentence }}"{% endif %}><span class="nowrap">{{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span> · {% if whose %}{{ whose }}{% else %}<span class="nowrap">{{ synced }}</span>{% endif %}</span>
+    </a>
+    {{ list_play(p) }}
+    {% if p.songs %}{{ qbar(p.tiers) }}{% endif %}
+  </article>
+  {% endfor %}
+</div>
+<p class="muted" data-lib-none hidden>No playlist of this source.</p>
+<script>
+  // the playlists filtered by source and sorted in the page, both remembered in this browser
+  (() => {
+    const tools = document.querySelector("[data-lib-tools]"), grid = document.querySelector("[data-lib-grid]");
+    const KEY = "echolot:library-playlists", cards = [...grid.children];
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
+    const by = { recent: (a, b) => a.dataset.order - b.dataset.order, size: (a, b) => b.dataset.size - a.dataset.size,
+      name: (a, b) => a.dataset.name.localeCompare(b.dataset.name) };
+    const show = () => {
+      const grp = tools.querySelector("input[name=grp]:checked")?.value || "", sort = tools.querySelector("select").value;
+      for (const card of cards) card.hidden = !!grp && card.dataset.grp !== grp;
+      grid.append(...cards.sort(by[sort] || by.recent));
+      document.querySelector("[data-lib-none]").hidden = cards.some((c) => !c.hidden);
+      try { localStorage.setItem(KEY, JSON.stringify({ grp, sort })); } catch (e) {}
+    };
+    const radio = tools.querySelector(`input[name=grp][value="${CSS.escape(saved.grp || "")}"]`);
+    if (radio) radio.checked = true;
+    if (by[saved.sort]) tools.querySelector("select").value = saved.sort;
+    if (radio || saved.sort) show();
+    tools.addEventListener("change", show);
+  })();
+</script>
+{% else %}
+<section class="card home-empty">
+  <h2>No playlists yet</h2>
+  <p class="muted">Sync a playlist from Spotify, SoundCloud or YouTube. Its songs come into your library and play here.</p>
+  <p><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a></p>
+</section>
+{% endif %}

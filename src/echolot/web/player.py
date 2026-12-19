@@ -43,6 +43,12 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         if row is None:
             raise HTTPException(404, "No file of this song to play.")
         return JSONResponse({"title": "", "start": 0, "songs": [_entry(row)]})
+    if key.startswith(stats.LIBRARY):  # the Library's songs, as its Songs tab shows them
+        rows = stats.library_queue(con, uid, key)
+        if not rows:
+            raise HTTPException(404, "No song is in the library yet.")
+        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
+        return JSONResponse({"title": "Library", "start": start, "songs": [_entry(s) for s in rows]})
     lst = stats.get_list(con, key, uid)
     if lst is None:
         raise HTTPException(404, "No such list.")
