@@ -2164,15 +2164,17 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 .lp-cover.mosaic > .icon { position: absolute; }
 .lp-body { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; justify-items: start; }
 .lp-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 1rem; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
-.lp-kind > span { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
-.lp-kind .icon { flex: none; }
+.lp-kind > span { display: inline-flex; align-items: flex-start; gap: 0.4rem; min-width: 0; }
+.lp-kind .icon { flex: none; margin-top: 0.15em; }
 .lp-sync.now { color: var(--accent-2); }
 .lp-sync.warn { color: var(--warn); }
 .lp-hero h1 { font-size: var(--fs-3xl); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; max-width: 100%;
   overflow-wrap: break-word; }
 .lp-facts { margin: 0; color: var(--muted); }
+.lp-facts > span { white-space: nowrap; }
 .lp-facts .link { font-size: inherit; }
-.lp-quality { width: min(100%, 30rem); }
+.lp-quality { width: 100%; }
+.lp-quality .qbar { max-width: 32rem; }
 .lp-quality .legend { gap: 0.2rem 1rem; margin-top: 0.5rem; }
 .lp-quality .legend li { font-size: var(--fs-xs); }
 .lp-actions { margin-top: 0.35rem; }
@@ -2243,3 +2245,5 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 /* the cover goes where the title would keep less than 120 px: beside the number (26 px), the quality (up to 100 px)
    and the gaps, the cover with its gap takes 46 px; 120 + 191 = 311 px */
 @container rows (max-width: 19.5rem) { .row-cover { display: none; } }
+/* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
+@media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }

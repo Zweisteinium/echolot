@@ -34,7 +34,8 @@ def test_the_head_tells_the_kind_the_facts_and_how_fresh_it_is(
     html = client.get(f"/lists/{LIKES}").text
     assert '<p class="lp-kind">' in html and "Spotify playlist</span>" in html and "lp-sync" not in html
     assert f'<img src="{spotify.LIKED_SONGS_IMAGE}"' in html  # its own picture
-    assert "3 songs · 11 min · 2 in your library · " in html and ">1 to get</a>" in html
+    facts = '<span>3 songs ·</span> <span>11 min ·</span> <span>2 in your library ·</span> <span><a class="bad-text"'
+    assert facts in html and ">1 to get</a></span>" in html
     assert 'class="qbar large"' in html and "data-shuffle" in html and "data-export-open" in html
     assert f'class="primary" data-player-list="{LIKES}"' in html  # Play
     con = db.connect(settings.db_path)

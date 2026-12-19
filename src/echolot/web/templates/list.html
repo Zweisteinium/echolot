@@ -26,11 +26,17 @@
       <p class="lp-kind"><span>{{ icon(kind[1], 15) }}{{ kind[0] }}{% if lst.creator and lst.service != 'artist' %} by {{ lst.creator }}{% endif %}</span>
         {%- if synced %}<span class="lp-sync{{ ' ' ~ synced.tone if synced.tone }}">{% if synced.tone == 'now' %}{{ echo() }}{% else %}{{ icon('info' if synced.tone == 'warn' else 'clock', 14) }}{% endif %}{{ synced.text }}</span>{% endif %}</p>
       <h1>{{ lst.title|breakable }}</h1>
-      <p class="lp-facts">{{ total|num }} song{{ 's' if total != 1 }}{% if seconds %} · {{ seconds|playtime }}{% endif %}
-        {%- if local %} · kept as uploaded{% if missing %} · <span class="bad-text">{{ missing|num }} {{ 'file is' if missing == 1 else 'files are' }} gone</span>{% endif %}
-        {%- elif total %} · {{ 'all' if have == total else have|num }} in your library{% if missing %} · <a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} to get</a>{% endif %}
-        {%- if asked %} · <button type="button" class="link" data-dialog="held-dialog">{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you</button>{% endif %}{% endif %}
-        {%- if not lst.playlist %} · no Navidrome playlist{% endif %}</p>
+      {# the facts, each whole with the dot after it, so a line breaks only after a dot #}
+      {% set facts = [total|num ~ ' song' ~ ('s' if total != 1 else '')] %}
+      {% if seconds %}{% set _ = facts.append(seconds|playtime) %}{% endif %}
+      {% if local %}{% set _ = facts.append('kept as uploaded') %}
+        {% if missing %}{% set gone %}<span class="bad-text">{{ missing|num }} {{ 'file is' if missing == 1 else 'files are' }} gone</span>{% endset %}{% set _ = facts.append(gone) %}{% endif %}
+      {% elif total %}{% set _ = facts.append(('all' if have == total else have|num) ~ ' in your library') %}
+        {% if missing %}{% set get %}<a class="bad-text" href="/missing?list={{ lst.key|urlencode }}">{{ missing|num }} to get</a>{% endset %}{% set _ = facts.append(get) %}{% endif %}
+        {% if asked %}{% set waits %}<button type="button" class="link" data-dialog="held-dialog">{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you</button>{% endset %}{% set _ = facts.append(waits) %}{% endif %}
+      {% endif %}
+      {% if not lst.playlist %}{% set _ = facts.append('no Navidrome playlist') %}{% endif %}
+      <p class="lp-facts">{% for f in facts %}<span>{{ f }}{{ ' ·' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</p>
       {% if total %}<div class="lp-quality">{{ qbar(tiers, large=True) }}{{ legend(tiers|rejectattr('2', 'equalto', 0)|list) }}</div>{% endif %}
       {% set menu %}
         {% if owner %}<form method="post" action="/unreleased/{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Navidrome shows it as a playlist too"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label></form>
@@ -144,9 +150,11 @@
       if (e.detail.target.id === "song-body") document.getElementById("song-dialog").showModal();
     });
     // the order: drag a handle (mouse, pen, touch), or Arrow up/down on it; saved when let go
-    const body = document.querySelector("tbody");
+    const body = document.getElementById("list-rows");
+    if (!body) return;  // (no songs yet)
     const rows = () => [...body.querySelectorAll("tr[data-song]")];
-    const renumber = () => rows().forEach((tr, n) => { tr.querySelector("td.num").textContent = n + 1; });
+    const number = (tr) => tr.querySelector("td.num .row-play > span:first-child") || tr.querySelector("td.num");  // (its play button stays)
+    const renumber = () => rows().forEach((tr, n) => { number(tr).textContent = n + 1; });
     const save = async () => {
       const form = new FormData();
       for (const tr of rows()) form.append("song", tr.dataset.song);
