@@ -2194,6 +2194,7 @@ main > .quick { justify-self: start; }
 .quick-play .bars { width: 14px; height: 13px; color: #fff; }
 .quick-play > .mark-pause, .quick-play > .bars, .quick-row.playing .quick-play > .mark-play { visibility: hidden; }
 .quick-row:is([aria-selected="true"], .now) .quick-play { opacity: 1; }
+.quick-row:is([aria-selected="true"], .now) .quick-pic:has(.quick-play) > .icon { visibility: hidden; }  /* (no picture: the ▶ alone) */
 .quick-row.playing:not([aria-selected="true"]) .quick-play > .bars,
 .quick-row.playing[aria-selected="true"] .quick-play > .mark-pause { visibility: visible; }
 /* a phone: the tab bar's Search opens the field over the page, its list under it */
