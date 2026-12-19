@@ -16,13 +16,13 @@
 </div>
 <div class="lib-grid" data-lib-grid>
   {% for p in playlists %}
-  {% set synced = 'unreleased songs' if p.service == 'local' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago %}
+  {% set synced = 'unreleased songs' if p.service == 'local' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
   {% set whose = p.owners if user.everyone and p.owners else '' %}{# (everyone's: two people's likes have one name) #}
   <article class="lib-card" data-grp="{{ p.grp }}" data-name="{{ p.title|lower }}" data-size="{{ p.songs }}" data-order="{{ loop.index0 }}">
     <a class="lib-link" href="/lists/{{ p.key }}">
       <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>
       <span class="lib-name" title="{{ p.title }}">{{ p.title }}</span>
-      <span class="lib-meta"{% if whose %} title="{{ synced|sentence }}"{% endif %}><span class="nowrap">{{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span> · {% if whose %}{{ whose }}{% else %}<span class="nowrap">{{ synced }}</span>{% endif %}</span>
+      <span class="lib-meta"{% if whose and synced %} title="{{ synced|sentence }}"{% endif %}><span class="nowrap">{{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span>{% if whose %} · {{ whose }}{% elif synced %} · <span class="nowrap">{{ synced }}</span>{% endif %}</span>
     </a>
     {{ list_play(p) }}
     {% if p.songs %}{{ qbar(p.tiers) }}{% endif %}
