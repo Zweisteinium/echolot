@@ -1079,13 +1079,20 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
     return out
 
 
+_LEADING = re.compile(r"^[\W_]+")  # what a name's order skips: spaces, quotes, brackets ("Weird Al", (My) Song)
+
+
+def _order(name: str) -> str:
+    return _LEADING.sub("", rules.fold(name)) or rules.fold(name)
+
+
 def library_view(con: Connection, uid: int | None, sort: str) -> list[dict[str, Any]]:
     """library_songs in a SORTS order: newest first, by title, or by artist (then title), any case and accents."""
     songs = cache.get(con, library_songs, uid)
     if sort == "title":
-        return sorted(songs, key=lambda s: (rules.fold(s["title"]), rules.fold(s["artist"])))
+        return sorted(songs, key=lambda s: (_order(s["title"]), _order(s["artist"])))
     if sort == "artist":
-        return sorted(songs, key=lambda s: (rules.fold(s["artist"]), rules.fold(s["title"])))
+        return sorted(songs, key=lambda s: (_order(s["artist"]), _order(s["title"])))
     return songs
 
 

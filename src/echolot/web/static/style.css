@@ -2156,8 +2156,9 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 .shelf-head h2 .count { font-size: var(--fs-md); }
 .shelf-head > a { flex: none; font-size: var(--fs-sm); }
 .all-done { margin: 0; }
-.home-empty { display: grid; justify-items: start; gap: 0.5rem; }
+.home-empty { display: grid; justify-items: start; gap: 0.6rem; }
 .home-empty > * { margin: 0; }
+.card.home-empty > h2:first-child { min-height: 0; margin: 0; }
 /* a picture's place: the note shows where there is no picture, or until it loads; a picture lies over it */
 :is(.mix-cover, .lib-cover, .tile-cover) { position: relative; display: grid; place-items: center; overflow: hidden; background: var(--track); }
 :is(.mix-cover, .lib-cover, .tile-cover) img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -2258,14 +2259,28 @@ table.library-songs th.cover-cell, table.library-songs td.cover-cell { width: 3.
 .row-cover > :not(img) { grid-area: 1 / 1; display: flex; z-index: 1; visibility: hidden; }
 .row-cover .bars { width: 14px; height: 13px; color: #fff; }
 .row-cover::after { content: ""; position: absolute; inset: 0; background: rgb(4 7 13 / 0.45); opacity: 0; transition: opacity 0.15s; }
-tr:hover .row-cover::after, .row-cover.now::after { opacity: 1; }
-tr:hover .row-cover:not(.playing) > .mark-play, tr:hover .row-cover.playing > .mark-pause,
-tr:not(:hover) .row-cover.playing > .bars, tr:not(:hover) .row-cover.now:not(.playing) > .mark-play { visibility: visible; }
-.row-title { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; line-height: inherit;
-  text-align: left; white-space: normal; display: inline; }
-.row-title:hover { background: none; color: var(--accent); }
+/* under the pointer (or focused): play, or pause while it plays; else the player's song shows its bars */
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover::after, .row-cover.now::after { opacity: 1; }
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover:not(.playing) > .mark-play,
+:is(tr:hover, tr:has(> td > .row-cover:focus-visible)) .row-cover.playing > .mark-pause,
+tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.playing > .bars,
+tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.now:not(.playing) > .mark-play { visibility: visible; }
+.row-title { font-weight: 500; cursor: pointer; transition: color 0.15s; }
+.row-title:hover { color: var(--accent); }
 tr.now .row-title { color: var(--accent); }
 .lib-filter .lib-play-all { margin-left: auto; }
+/* a narrow one: a block per song, the cover, the song with its artist and length under it, the quality */
+@container rows (max-width: 36rem) {
+  table.library-songs, table.library-songs tbody { display: block; }
+  table.library-songs thead { display: none; }
+  table.library-songs tbody { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.75rem; }
+  table.library-songs tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 0.45rem 0;
+    border-top: 1px solid var(--rule); }
+  table.library-songs tr:first-child { border-top: none; }
+  table.library-songs td { display: block; padding: 0; border: 0; min-width: 0; width: auto; }
+  table.library-songs td.hide-narrow { display: none; }
+  table.library-songs td[colspan] { grid-column: 1 / -1; }
+}
 @media (max-width: 640px) {
   .lib-chips { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .lib-chips label { flex: none; }

@@ -36,8 +36,9 @@
     const tools = document.querySelector("[data-lib-tools]"), grid = document.querySelector("[data-lib-grid]");
     const KEY = "echolot:library-playlists", cards = [...grid.children];
     const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
+    const named = (card) => card.dataset.name.replace(/^[^\p{L}\p{N}]+/u, "") || card.dataset.name;  // ((My) Mix: under M)
     const by = { recent: (a, b) => a.dataset.order - b.dataset.order, size: (a, b) => b.dataset.size - a.dataset.size,
-      name: (a, b) => a.dataset.name.localeCompare(b.dataset.name) };
+      name: (a, b) => named(a).localeCompare(named(b)) };
     const show = () => {
       const grp = tools.querySelector("input[name=grp]:checked")?.value || "", sort = tools.querySelector("select").value;
       for (const card of cards) card.hidden = !!grp && card.dataset.grp !== grp;
