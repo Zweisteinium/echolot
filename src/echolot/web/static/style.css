@@ -2462,3 +2462,12 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
   .stage-top:has(.stage-from.noted) { flex-wrap: wrap; }
   .stage-from.noted { order: 1; flex-basis: 100%; }
 }
+/* ==== hearts and plays (player first, wave 2) ==== */
+/* the song's heart in the line and on the stage (player.js heart): outlined, filled in the accent once given, faint
+   while Navidrome does not answer */
+.player-heart { flex: none; }
+.player-heart .when-liked, .player-heart[aria-pressed="true"] .when-unliked { display: none; }
+.player-heart[aria-pressed="true"] .when-liked { display: contents; }
+.player-heart.away { opacity: 0.45; }
+.stage-now .player-heart { transition: opacity 0.5s; }
+.stage.idle .stage-now .player-heart { opacity: 0; }

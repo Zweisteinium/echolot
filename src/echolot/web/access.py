@@ -91,6 +91,9 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/held/rule"),
     ("GET", "/held/match"),
     ("GET", "/held/play"),
+    ("GET", "/player/like"),  # (their hearts and plays in Navidrome, as them: web/listening)
+    ("POST", "/player/like"),
+    ("POST", "/player/played"),
     ("GET", "/player/queue"),  # (the player: the songs of their own lists: web/player)
     ("GET", "/player/audio"),
     ("GET", "/player/cover"),

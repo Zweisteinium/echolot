@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from echolot.library import audio, sense
-from echolot.web import cache, stats, stream, wishes
+from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 
 router = APIRouter(include_in_schema=False)
@@ -34,6 +34,13 @@ def _entry(s: sqlite3.Row) -> dict[str, Any]:
     return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(file.encode()):x}"}
 
 
+def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict[str, Any]]:
+    """The songs as the player takes them, each with whether the user gave it a heart in Navidrome (liked), where
+    Navidrome has answered (web/listening; without, the player asks for the song that plays)."""
+    liked = listening.liked_files(request, con)
+    return [_entry(s) | ({"liked": s["file"] in liked} if liked is not None else {}) for s in rows]
+
+
 @router.get("/player/queue")
 def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = "", song: str = "") -> JSONResponse:
     """What to play: a list's songs that have a file, each recording once (the whole queue comes, and `start`
@@ -43,13 +50,15 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         row = stats.playable(con, song, uid)
         if row is None:
             raise HTTPException(404, "No file of this song to play.")
-        return JSONResponse({"title": "", "start": 0, "songs": [_entry(row)]})
-    if key.startswith(stats.LIBRARY):  # the Library's songs, as its Songs tab shows them
-        rows = stats.library_queue(con, uid, key)
+        return JSONResponse({"title": "", "start": 0, "songs": _entries(request, con, [row])})
+    if key.startswith(stats.LIBRARY):  # the Library's songs, as its tabs show them
+        heard = listening.tab_of(key)  # (Liked and Recently played: the user's hearts and plays in Navidrome)
+        rows = listening.queue(request, con, *heard) if heard else stats.library_queue(con, uid, key)
         if not rows:
             raise HTTPException(404, "No song is in the library yet.")
         start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-        return JSONResponse({"title": "Library", "start": start, "songs": [_entry(s) for s in rows]})
+        title = listening.TABS[heard[0]] if heard else "Library"
+        return JSONResponse({"title": title, "start": start, "songs": _entries(request, con, rows)})
     lst = stats.get_list(con, key, uid)
     if lst is None:
         raise HTTPException(404, "No such list.")
@@ -59,7 +68,7 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
     if not rows:
         raise HTTPException(404, "No song of this list is in the library yet.")
     start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-    return JSONResponse({"title": lst["title"] or "", "start": start, "songs": [_entry(s) for s in rows]})
+    return JSONResponse({"title": lst["title"] or "", "start": start, "songs": _entries(request, con, rows)})
 
 
 def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
