@@ -10,7 +10,7 @@
     <p class="lead">{% if not followers %}Nobody follows them yet.{% elif mine %}{{ 'You follow them.' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow' if followers == 2 else ' others follow') ~ ' them.' }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them.{% endif %}</p></div>
 </div>
 <section class="card artist-hero">
-  <div class="artist-photo" id="artist-photo">{% if about.picture %}<img src="{{ about.picture }}" alt="" referrerpolicy="no-referrer">{% else %}{{ icon('artist', 40) }}{% endif %}</div>
+  {% with picture=about.picture, may=may_picture, oob=false %}{% include "_artist_photo.html" %}{% endwith %}
   <div class="artist-about">
     {% set on = c.mode != 'off' %}
     {% if on and c.in_library %}<p><a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} songs in the library</a>{% if c.asks %} · <a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endif %}</p>
@@ -37,4 +37,7 @@
     </a>{% endfor %}
   </div>
 </section>{% endif %}
+{% if may_picture %}<dialog id="picture-dialog" class="modal picture-dialog" data-light aria-labelledby="picture-title"><div id="picture-body">
+  <h2 id="picture-title">Picture</h2><div class="picture-grid skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(4) %}<div class="picture-pick"><span class="picture-frame line"></span><span class="line short"></span></div>{% endfor %}</div>
+</div></dialog>{% endif %}
 {% endblock %}

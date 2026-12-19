@@ -377,14 +377,50 @@ def save_settings(con: sqlite3.Connection, artist_id: str, **changes: Any) -> No
 
 
 def pictures(con: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]:
-    """Spotify's pictures of Deezer's artists (their ids), where Echolot knows them there: their artist on Spotify
-    if followed (artist_settings), else the one a user follows there (artist_suggestions). Deezer's picture of
-    an artist holding namesakes may be another's."""
+    """The pictures of Deezer's artists (their ids) Echolot shows in place of Deezer's: the platform's a user chose
+    (artist_pictures), else Spotify's where Echolot knows them there: their artist on Spotify if followed
+    (artist_settings), else the one a user follows there (artist_suggestions). Deezer's picture of an artist
+    holding namesakes may be another's."""
     wanted = json.dumps(list(ids))
-    offered = "SELECT deezer_id, picture, 0 FROM artist_suggestions WHERE deezer_id IN (SELECT value FROM json_each(?))"
-    checked = "SELECT artist, sp_picture, 1 FROM artist_settings WHERE artist IN (SELECT value FROM json_each(?))"
-    rows = con.execute(f"{offered} UNION ALL {checked} ORDER BY 3", (wanted, wanted)).fetchall()
-    return {r[0]: r[1] for r in rows if r[1]}  # (their artist's last: it wins)
+    within = "IN (SELECT value FROM json_each(?))"
+    offered = f"SELECT deezer_id, picture, 0 FROM artist_suggestions WHERE deezer_id {within}"
+    checked = f"SELECT artist, sp_picture, 1 FROM artist_settings WHERE artist {within}"
+    chosen = f"SELECT artist, picture, 2 FROM artist_pictures WHERE artist {within}"
+    rows = con.execute(f"{offered} UNION ALL {checked} UNION ALL {chosen} ORDER BY 3", (wanted,) * 3).fetchall()
+    return {r[0]: r[1] for r in rows if r[1]}  # (the chosen last, then their artist: it wins)
+
+
+def automatic(con: sqlite3.Connection, aid: str) -> str:
+    """The platform whose picture an artist shows when nobody chose one: spotify where Echolot knows their artist
+    there with a picture (pictures), else deezer."""
+    sql = "SELECT 1 FROM artist_settings WHERE artist = ? AND sp_picture <> '' UNION ALL SELECT 1 FROM "
+    sql += "artist_suggestions WHERE deezer_id = ? AND picture <> ''"
+    return "spotify" if con.execute(sql, (aid, aid)).fetchone() else "deezer"
+
+
+def chosen_picture(con: sqlite3.Connection, aid: str) -> str | None:
+    """The platform a user chose an artist's picture from (artist_pictures); None: automatic."""
+    row = con.execute("SELECT source FROM artist_pictures WHERE artist = ?", (aid,)).fetchone()
+    return row[0] if row else None
+
+
+def choose_picture(con: sqlite3.Connection, aid: str, found: Mapping[str, Any] | None) -> None:
+    """Shows a platform's picture of an artist (found: {source, picture, full}), or Spotify's, else Deezer's again
+    (None)."""
+    with con:
+        if found is None:
+            con.execute("DELETE FROM artist_pictures WHERE artist = ?", (aid,))
+            return
+        now = datetime.now().isoformat(timespec="seconds")
+        sql = "INSERT OR REPLACE INTO artist_pictures VALUES (?, ?, ?, ?, ?)"
+        con.execute(sql, (aid, found["source"], found["picture"], found["full"], now))
+
+
+def seen_picture(con: sqlite3.Connection, aid: str, source: str, picture: str, full: str) -> None:
+    """A platform's picture of an artist as it is now: the chosen one follows when they change it there."""
+    with con:
+        sql = "UPDATE artist_pictures SET picture = ?, full = ? WHERE artist = ? AND source = ? AND picture <> ?"
+        con.execute(sql, (picture, full, aid, source, picture))
 
 
 def name_of(con: sqlite3.Connection, artist_id: str) -> str:

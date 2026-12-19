@@ -112,6 +112,10 @@
     const coverTried = new Map();
     document.addEventListener("error", (e) => {
       const img = e.target;
+      if (img instanceof HTMLImageElement && img.dataset.fallback && img.getAttribute("src") !== img.dataset.fallback) {
+        img.src = img.dataset.fallback;  // (an artist's chosen picture gone at its platform: Deezer's)
+        return;
+      }
       if (!(img instanceof HTMLImageElement) || !img.closest(".discover-cover")) return;
       const src = img.getAttribute("src") || "", small = src.replace(/-t\d+x\d+\./, "-large.");
       if (!coverTried.has(src)) coverTried.set(src, small !== src && !coverTried.has(small) ? small : "");
@@ -432,6 +436,15 @@
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom ? d : null;
     };
     document.addEventListener("pointerdown", (e) => { pressedBeside = beside(e); });
+    // [data-dialog] opens that dialog at once (its content follows by htmx); [data-closes] closes its dialog once
+    // its request went through
+    document.addEventListener("click", (e) => {
+      const opener = e.target.closest("[data-dialog]"), dialog = opener && document.getElementById(opener.dataset.dialog);
+      if (dialog && !dialog.open) dialog.showModal();
+    });
+    document.addEventListener("htmx:afterRequest", (e) => {
+      if (e.detail.successful && e.detail.elt.hasAttribute("data-closes")) e.detail.elt.closest("dialog")?.close();
+    });
     document.addEventListener("click", (e) => {
       const close = e.target.closest("dialog [data-close]");
       if (close) return close.closest("dialog").close();

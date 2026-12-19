@@ -6,9 +6,11 @@ everyone who follows them; a follower (or an admin) changes them there or on the
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -17,7 +19,7 @@ from fastapi.responses import HTMLResponse, Response
 from echolot import db
 from echolot.jobs import lists
 from echolot.library import artists, takes
-from echolot.services import catalogs, deezer, spotify
+from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
@@ -142,9 +144,11 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     except deezer.DeezerError as e:
         raise HTTPException(404, f"Echolot can't find this artist. {e}") from e
     about, albums = facts
-    about = about | {"picture": artists.pictures(con, [aid]).get(aid) or about["picture"]}  # (Spotify's, if known)
+    deezers = about["picture"]
+    about = about | {"picture": artists.pictures(con, [aid]).get(aid) or deezers}  # (the chosen, else Spotify's)
     crumb = came_from(request, "/artists")
     out = {"aid": aid, "about": about, "newest": albums[:NEWEST], "crumb": crumb, "nav": crumb.nav}
+    out |= {"fallback": deezers, "may_picture": _may_picture(request, con, aid)}
     out["kinds"] = _kinds([a["kind"] for a in albums])
     return page(request, "artist.html", **out, **_followed(request, con, aid, about))
 
@@ -194,6 +198,8 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
         log.info("artist %s on Spotify: %s", aid, e)
         out |= {"spotify": None, "spotify_failed": True}
     out["soundcloud"] = _soundcloud(request, con, aid, about["name"], followed)
+    may = _may_picture(request, con, aid)
+    out |= {"photo": _photo(con, aid, out), "fallback": about["picture"], "may_picture": may}
     country, mine = options.get(con, options.Spotify).market, _releases(con, aid, albums, followed)
     try:
         apple = _cached("apple", aid, lambda: _apple(about["name"], country, mine))
@@ -202,6 +208,115 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
         log.info("artist %s on Apple Music: %s", aid, e)
         out |= {"apple": None, "apple_failed": True}
     return page(request, "_artist_platforms.html", **out)
+
+
+def _photo(con: sqlite3.Connection, aid: str, found: dict[str, Any]) -> str | None:
+    """The picture the page's head shows once the platforms answered: the chosen platform's as it is there now
+    (a new one follows), else Spotify's; None: as it was."""
+    sp, sc = found.get("spotify") or {}, found["soundcloud"]
+    if (big := sp.get("largest")) and big.get("url"):
+        artists.seen_picture(con, aid, "spotify", big["url"], big["url"])
+    if sc.get("avatar"):
+        artists.seen_picture(con, aid, "soundcloud", *_soundcloud_sized(sc["avatar"]))
+    if artists.chosen_picture(con, aid):
+        return artists.pictures(con, [aid]).get(aid)
+    return sp.get("picture")
+
+
+PLATFORMS = {"spotify": "Spotify", "deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
+SHOWN = 600  # px: an artist's picture as the pages show it (twice its largest place, the artist page's 7.5rem)
+LARGEST = 3000  # px: the largest asked of a platform that makes any size (it sends its original if smaller)
+
+
+def _may_picture(request: Request, con: sqlite3.Connection, aid: str) -> bool:
+    """Whether the user may choose an artist's picture (shown to all): an admin, or one who follows them."""
+    user = request.state.user
+    follows = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (artists.key_of(aid), user.id))
+    return user.admin or follows.fetchone() is not None
+
+
+def _soundcloud_sized(avatar: str) -> tuple[str, str]:
+    """A SoundCloud avatar as shown (500 px) and its original."""
+    return re.sub(r"-\w+\.(jpg|png)$", r"-t500x500.\1", avatar), re.sub(r"-\w+\.(jpg|png)$", r"-original.\1", avatar)
+
+
+def _pictures(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, dict[str, Any] | None]:
+    """Each platform's picture of the artist ({picture, full, size, cover}; None: none there), the artist found as
+    the platforms panel finds them (by their releases, not by name only). cover: the platform shows one of their
+    release covers for want of a photo (Deezer's is then the same picture, Apple keeps photos apart)."""
+    about, albums = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
+    followed = con.execute("SELECT 1 FROM sources WHERE key = ?", (artists.key_of(aid),)).fetchone() is not None
+
+    def fetch() -> dict[str, dict[str, Any] | None]:
+        found: dict[str, dict[str, Any] | None] = dict.fromkeys(PLATFORMS)
+        if (hashed := re.search(r"/images/artist/([0-9a-f]+)/", about["picture"] or "")) is not None:
+            covers = {m.group(1) for a in albums if (m := re.search(r"/images/cover/([0-9a-f]+)/", a["cover"] or ""))}
+            sized = deezer.sized(about["picture"], SHOWN)
+            found["deezer"] = {"picture": sized, "full": deezer.sized(about["picture"], 1800)}
+            found["deezer"] |= {"cover": hashed.group(1) in covers}
+        try:
+            sp = _spotify(request, con, aid, about["name"], albums) or {}
+        except spotify.SpotifyError:
+            sp = {}
+        if (big := sp.get("largest")) and big.get("url"):
+            found["spotify"] = {"picture": big["url"], "full": big["url"], "cover": False}
+            found["spotify"]["size"] = (big["width"], big["height"]) if big.get("width") else None
+        sc = _soundcloud(request, con, aid, about["name"], followed)
+        if sc.get("avatar"):
+            shown, original = _soundcloud_sized(sc["avatar"])
+            found["soundcloud"] = {"picture": shown, "full": original, "cover": False}
+        country, mine = options.get(con, options.Spotify).market, _releases(con, aid, albums, followed)
+        try:
+            apple = _cached("apple", aid, lambda: _apple(about["name"], country, mine))
+            on_apple = catalogs.apple_picture(apple["url"]) if apple else None
+        except catalogs.CatalogError:
+            on_apple = None
+        if on_apple:
+            shown, largest = catalogs.apple_sized(on_apple, SHOWN), catalogs.apple_sized(on_apple, LARGEST)
+            found["apple"] = {"picture": shown, "full": largest, "cover": "AMCArtistImages" not in on_apple}
+        unknown = [f for f in found.values() if f and "size" not in f]
+        with ThreadPoolExecutor(4) as pool:
+            for f, size in zip(unknown, pool.map(lambda f: images.size(f["full"]), unknown), strict=True):
+                f["size"] = size
+        return found
+
+    out = _cached("pictures", aid, fetch)
+    for source, f in out.items():
+        if f:
+            artists.seen_picture(con, aid, source, f["picture"], f["full"])
+    return out
+
+
+@router.get("/artists/{aid}/pictures", response_class=HTMLResponse)
+def pictures(request: Request, con: DB, aid: str) -> HTMLResponse:
+    """The artist's picture on each platform, to choose the one shown (the picture dialog)."""
+    if not aid.isdigit():
+        raise HTTPException(404, "No such artist.")
+    return page(request, "_artist_pictures.html", **_picture_choice(request, con, aid))
+
+
+def _picture_choice(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, Any]:
+    found = _pictures(request, con, aid)
+    chosen, automatic = artists.chosen_picture(con, aid), artists.automatic(con, aid)
+    tiles = [{"source": k, "name": n, "found": found[k] is not None, **(found[k] or {})} for k, n in PLATFORMS.items()]
+    return {"aid": aid, "tiles": tiles, "chosen": chosen, "automatic": automatic, "shown": chosen or automatic}
+
+
+@router.post("/artists/{aid}/picture", response_class=HTMLResponse)
+def choose_picture(request: Request, con: DB, aid: str, source: Annotated[str, Form()]) -> HTMLResponse:
+    """Shows one platform's picture of the artist everywhere, or Spotify's, else Deezer's again (automatic)."""
+    if not aid.isdigit() or (source not in PLATFORMS and source != "automatic"):
+        raise HTTPException(404, "No such picture.")
+    if not _may_picture(request, con, aid):
+        raise HTTPException(403, "Only an admin or one who follows them chooses their picture.")
+    found = _pictures(request, con, aid).get(source) if source != "automatic" else None
+    if source != "automatic" and found is None:
+        raise HTTPException(404, "That platform has no picture of them.")
+    artists.choose_picture(con, aid, found and {"source": source, "picture": found["picture"], "full": found["full"]})
+    about = _cached("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))[0]
+    photo = artists.pictures(con, [aid]).get(aid) or about["picture"]
+    lists.picture_chosen(con, aid, photo)
+    return page(request, "_artist_photo.html", aid=aid, picture=photo, fallback=about["picture"], may=True, oob=True)
 
 
 def _spotify(

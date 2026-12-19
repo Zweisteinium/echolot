@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 69
+VERSION = 70
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -226,6 +226,13 @@ CREATE TABLE artist_settings (      -- a followed artist's SoundCloud profile an
     mb_how TEXT,                    -- what MusicBrainz says of the two: same, apart, several, one, none
     mb_spotify TEXT,                -- the Spotify artist MusicBrainz links to their Deezer page, when not theirs
     mb_read TEXT                    -- when MusicBrainz was asked (YYYY-MM-DD)
+);
+CREATE TABLE artist_pictures (      -- the platform whose picture an artist shows, as a user chose it (shared): else
+    artist TEXT PRIMARY KEY,        -- Spotify's, else Deezer's (library/artists.pictures). Deezer's artist id
+    source TEXT NOT NULL,           -- spotify, deezer, apple, soundcloud
+    picture TEXT NOT NULL,          -- its picture there as the pages show it (about 600 px), as last seen
+    full TEXT NOT NULL,             -- the largest there
+    chosen TEXT NOT NULL            -- when
 );
 CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist's Spotify artist on a recording
     artist TEXT NOT NULL,           -- Deezer's artist id
@@ -927,6 +934,10 @@ MIGRATIONS = {
     ],
     69: [  # a Hypeddit gate that gave no file is tried again: a Spotify step with a Skip link is skipped now
         "UPDATE free_links SET result = '' WHERE site = 'Hypeddit' AND result = 'no file'"
+    ],
+    70: [  # an artist's picture: the platform a user chose
+        "CREATE TABLE IF NOT EXISTS artist_pictures (artist TEXT PRIMARY KEY, source TEXT NOT NULL, picture TEXT NOT "
+        "NULL, full TEXT NOT NULL, chosen TEXT NOT NULL)"
     ],
 }
 

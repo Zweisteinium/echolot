@@ -189,6 +189,8 @@ def artwork(token: str, track_id: str) -> str | None:
 def _user(d: dict[str, Any]) -> dict[str, Any]:
     out = {"id": str(d["id"]), "name": d.get("username") or "", "page_name": d.get("permalink") or ""}
     out |= {"page": d.get("permalink_url") or f"https://soundcloud.com/{d.get('permalink') or ''}"}
+    avatar = d.get("avatar_url") or ""  # (SoundCloud's grey stand-in for a profile without one: none)
+    out |= {"avatar": None if not avatar or "default_avatar" in avatar else avatar}
     return out | {"followers": d.get("followers_count") or 0, "uploads": d.get("track_count") or 0}
 
 

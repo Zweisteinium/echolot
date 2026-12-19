@@ -90,6 +90,23 @@ def apple_releases(artist_id: str, country: str = "US") -> tuple[str, list[dict[
     return name, out
 
 
+def apple_picture(page: str) -> str | None:
+    """An Apple Music artist's picture, from their page (the iTunes API has none): an address any size can be asked
+    of (apple_sized); None without one."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(page, headers=UA), timeout=TIMEOUT) as r:
+            html = r.read(400_000).decode("utf-8", "replace")
+    except (OSError, ValueError) as e:
+        raise CatalogError(f"not reachable: {e}") from e
+    found = re.search(r'<meta property="og:image" content="([^"]+)"', html)
+    return found.group(1) if found and "mzstatic.com" in found.group(1) else None
+
+
+def apple_sized(url: str, px: int) -> str:
+    """An Apple Music picture at most px wide (it comes smaller if its original is)."""
+    return re.sub(r"/[^/]+$", f"/{px}x{px}bb.jpg", url)
+
+
 def _url(link: str | None) -> str:
     return (link or "").split("?uo=")[0]
 

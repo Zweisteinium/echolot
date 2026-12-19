@@ -112,6 +112,7 @@ def _artist(a: dict[str, Any]) -> dict[str, Any]:
         "genres": list(a.get("genres") or []),
         "popularity": a.get("popularity"),
         "picture": picture(a.get("images")),
+        "largest": largest(a.get("images")),
     }
     return out | {"url": (a.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/artist/{a['id']}"}
 
@@ -124,6 +125,12 @@ def picture(images: list[dict[str, Any]] | None) -> str | None:
     sized = sorted((i for i in images or [] if i.get("url")), key=lambda i: i.get("width") or 0)
     wide = [i["url"] for i in sized if (i.get("width") or 0) >= PICTURE]
     return wide[0] if wide else sized[-1]["url"] if sized else None
+
+
+def largest(images: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """Of Spotify's images of an artist, the largest ({url, width, height}); None without."""
+    sized = [i for i in images or [] if i.get("url")]
+    return max(sized, key=lambda i: i.get("width") or 0) if sized else None
 
 
 class SpotifyError(RuntimeError):

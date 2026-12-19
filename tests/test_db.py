@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V68 = ""  # schema 68 (69 changed data only)
+V69 = "DROP TABLE artist_pictures; "  # schema 69
+V68 = V69  # schema 68 (69 changed data only)
 V67 = V68 + "DROP TABLE existing; "  # schema 67
 V66 = V67 + (  # schema 66
     "DROP TABLE song_facts; DROP TABLE user_songs; DROP TABLE facts_dirty; ALTER TABLE snapshots RENAME TO s66; "
@@ -302,7 +303,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V68} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V69} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -378,12 +379,26 @@ def test_a_hypeddit_gate_without_a_file_is_tried_again(tmp_path: Path) -> None:
     rows = (("a", "Hypeddit", "no file"), ("b", "Hypeddit", "new"), ("c", "Bandcamp", "no file"))
     con.executemany("INSERT INTO free_links (song_key, url, site, result, checked) VALUES (?, 'u', ?, ?, '')", rows)
     con.commit()
-    _undo_last_step(con)
+    con.executescript(f"{V68} PRAGMA user_version = 68;")
     con.close()
     db.init(path)
     con = db.connect(path)
     got = dict(con.execute("SELECT song_key, result FROM free_links").fetchall())
     assert got == {"a": "", "b": "new", "c": "no file"}
+    con.close()
+
+
+def test_an_artist_picture_can_be_chosen(tmp_path: Path) -> None:
+    """Schema 70: the platform whose picture an artist shows, as a user chose it (artist_pictures)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO artist_pictures VALUES ('7', 'deezer', 'p', 'f', '2026-12-19')")
+    assert [r[0] for r in con.execute("SELECT source FROM artist_pictures")] == ["deezer"]
     con.close()
 
 

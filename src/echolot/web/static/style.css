@@ -1498,6 +1498,28 @@ a.chip:hover { text-decoration: none; }
 .artist-photo { flex: none; display: grid; place-items: center; width: 7.5rem; aspect-ratio: 1; overflow: hidden;
   border-radius: 50%; background: var(--track); color: var(--muted); }
 .artist-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* one who may choose the picture: it is a button, and says so on hover and focus */
+button.artist-photo { position: relative; height: auto; padding: 0; border: 0; cursor: pointer; }
+.artist-photo-change { position: absolute; inset: auto 0 0; padding: 0.3rem 0 0.55rem; font-size: var(--fs-xs); color: #fff;
+  background: rgb(0 0 0 / 0.6); opacity: 0; transition: opacity 0.15s; }
+button.artist-photo:hover .artist-photo-change, button.artist-photo:focus-visible .artist-photo-change { opacity: 1; }
+/* the picture dialog: each platform's picture in a 2 × 2 grid, Automatic marking the one shown while nobody chose */
+dialog.picture-dialog { width: min(30rem, calc(100vw - 2rem)); }
+.picture-lead { margin: 0 0 0.9rem; }
+.picture-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.picture-pick { display: grid; align-content: start; gap: 0.25rem; height: auto; padding: 0.35rem; text-align: left;
+  font-weight: 400; white-space: normal; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; }
+button.picture-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.picture-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.picture-pick b { display: flex; align-items: center; gap: 0.35rem; font-size: var(--fs-sm); font-weight: 600; }
+.picture-frame { position: relative; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 2px;
+  background: var(--track); color: var(--muted); }
+.picture-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.picture-tag { position: absolute; top: 0.4rem; left: 0.4rem; padding: 0.1rem 0.45rem; border-radius: var(--radius-xs);
+  font-size: var(--fs-xs); color: #fff; background: rgb(0 0 0 / 0.65); }
+.picture-pick.none { color: var(--muted); }
+.picture-grid.skeleton .picture-frame { height: auto; }
+.picture-grid.skeleton .line.short { width: 60%; }
 .artist-about { flex: 1 1 15rem; min-width: 0; display: grid; gap: 0.35rem; }
 .artist-about p { margin: 0; }
 .artist-follow .pl-actions { max-width: 22rem; margin: 0; padding-top: 0.3rem; }

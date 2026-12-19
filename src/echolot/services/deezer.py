@@ -162,6 +162,11 @@ def _artist(a: dict[str, Any]) -> dict[str, Any]:
     return out | {"fans": a.get("nb_fan") or 0, "releases": a.get("nb_album") or 0, "url": artist_url(aid)}
 
 
+def sized(picture: str, px: int) -> str:
+    """A Deezer picture at most px wide (it comes smaller if its original is; above 1800 px it is refused)."""
+    return re.sub(r"/\d+x\d+-", f"/{px}x{px}-", picture)
+
+
 def artist_url(aid: str) -> str:
     return f"https://www.deezer.com/artist/{aid}"
 

@@ -495,7 +495,9 @@ def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
         complete = _read_releases(run, con, aid, name) and _read_appearances(run, con, aid, name)
     sp, looked = _artist_spotify(run, con, aid, name, full)  # (after their songs: which of them it vouches for)
     sc, read = _artist_uploads(run, con, aid, name, full)  # (after that: whose profile shares their songs)
-    picture = followed.settings(con, aid)["sp_picture"] or facts["picture"]  # (Deezer's may be a namesake's)
+    if there := facts["picture"]:  # (a chosen Deezer picture follows a new one there)
+        followed.seen_picture(con, aid, "deezer", deezer_api.sized(there, 600), deezer_api.sized(there, 1800))
+    picture = followed.pictures(con, [aid]).get(aid) or facts["picture"]  # (Deezer's may be a namesake's)
     if not full and sc == uploads and sp == checked and not read and not looked:
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -597,6 +599,12 @@ def _read_named(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> boo
 
 ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at most (the rest wait for the next)
 MB_READ = datetime.timedelta(days=30)  # what MusicBrainz says of a followed artist is asked again this often
+
+
+def picture_chosen(con: sqlite3.Connection, aid: str, picture: str) -> None:
+    """A followed artist's list shows the picture chosen of them at once (else at their next read)."""
+    with con:
+        con.execute("UPDATE lists SET cover_url = ? WHERE key = ?", (picture, followed.key_of(aid)))
 
 
 def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:

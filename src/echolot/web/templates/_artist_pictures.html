@@ -1,0 +1,20 @@
+{# the artist's picture on each platform (web/artists.pictures): one click shows it everywhere. Automatic marks the
+   platform shown while nobody chose: Spotify's, else Deezer's #}
+{% from "_icons.html" import icon %}
+<h2 id="picture-title">Picture</h2>
+<p class="muted small picture-lead">Shown on this page, in Search and on Artists.</p>
+<div class="picture-grid">
+{%- for t in tiles %}
+  {%- if t.found %}
+  <button type="button" class="picture-pick" aria-pressed="{{ 'true' if t.source == shown else 'false' }}" hx-post="/artists/{{ aid }}/picture" hx-vals='{"source": "{{ t.source }}"}' hx-swap="none" data-closes>
+    <span class="picture-frame"><img src="{{ t.picture }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% if t.source == automatic %}<span class="picture-tag">Automatic</span>{% endif %}</span>
+    <b>{{ icon(t.source, 14) }} {{ t.name }}</b>
+    <span class="muted small">{% if t.size %}{{ t.size[0] }} × {{ t.size[1] }} px{% else %}Size unknown{% endif %}</span>
+    {%- if t.cover %}<span class="small warn-text">A release cover</span>{% endif %}
+  </button>
+  {%- else %}
+  <div class="picture-pick none"><span class="picture-frame">{{ icon(t.source, 28) }}</span><b>{{ icon(t.source, 14) }} {{ t.name }}</b><span class="muted small">No picture found</span></div>
+  {%- endif %}
+{%- endfor %}
+</div>
+<div class="dialog-actions">{% if chosen %}<button type="button" hx-post="/artists/{{ aid }}/picture" hx-vals='{"source": "automatic"}' hx-swap="none" data-closes>Back to automatic</button>{% endif %}<button type="button" data-close>Close</button></div>

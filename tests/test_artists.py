@@ -717,6 +717,7 @@ class AppSpotify:
             "popularity": 1,
             "url": url,
             "picture": f"https://i.scdn.co/image/{artist_id}",
+            "largest": {"url": f"https://i.scdn.co/image/large-{artist_id}", "width": 640, "height": 640},
         }
 
     def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict]:
@@ -801,6 +802,59 @@ def test_musicbrainz_checks_their_artist_on_spotify(
     assert artists.musicbrainz(set(), set()) == "none" and artists.spotify_of([other, other.replace("2", "3")]) is None
 
 
+def test_an_artists_picture_is_chosen(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The picture dialog shows each platform's picture of the artist with its size: Automatic on Spotify's (a
+    user follows them there), a release cover marked, a platform without one as such. A choice shows that
+    platform's picture on the page and in Search, Deezer's if it fails to load; Back to automatic shows Spotify's
+    again. One who neither follows them nor is an admin may not choose."""
+    from echolot.services import images
+
+    dz = "https://cdn-images.dzcdn.net/images"
+    deezers = f"{dz}/artist/abc123/250x250-000000-80-0-0.jpg"
+    newest = [{"id": "10", "title": "Levels", "kind": "single", "released": "2011-10-28", "url": "d"}]
+    newest[0]["cover"] = f"{dz}/cover/abc123/250x250-000000-80-0-0.jpg"  # (Deezer shows a release cover)
+    monkeypatch.setattr(deezer, "albums", lambda aid: newest)
+    monkeypatch.setattr(deezer, "artist", lambda aid: {"id": aid, "name": "Avicii", "picture": deezers, "fans": 9})
+    monkeypatch.setattr(artist_page.spotify, "Spotify", AppSpotify)
+    monkeypatch.setattr(artist_page.sc_api, "any_token", lambda con, vault: None)
+    apple = [{"id": "1", "name": "Avicii", "url": "https://music.apple.com/us/artist/avicii/1"}]
+    theirs = [{"title": t, "released": d, "kind": k, "own": True} for t, d, k in APPLE]
+    monkeypatch.setattr(catalogs, "apple_namesakes", lambda name, country: apple)
+    monkeypatch.setattr(catalogs, "apple_releases", lambda aid, country: ("Avicii", theirs))
+    photo = "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages1/v4/a/b.jpg/486x486bb.jpg"
+    monkeypatch.setattr(catalogs, "apple_picture", lambda page: photo)
+    monkeypatch.setattr(images, "size", lambda url: (3000, 3000) if "mzstatic" in url else (1200, 1200))
+    con = db.connect(settings.db_path)
+    with con:
+        sql = "INSERT INTO artist_suggestions (user_id, spotify_id, name, picture, deezer_id, seen) VALUES (?, ?, ?, ?, ?, ?)"
+        con.execute(sql, (1, SPOTIFY_ID, "Avicii", f"https://i.scdn.co/image/{SPOTIFY_ID}", AID, "2026-12-19"))
+    artist_page._kept.clear()
+    client = login(app := create_app(settings))
+    assert 'data-dialog="picture-dialog"' in client.get(f"/artists/{AID}").text
+    dialog = client.get(f"/artists/{AID}/pictures").text
+    assert "640 × 640 px" in dialog and "1200 × 1200 px" in dialog and "3000 × 3000 px" in dialog
+    assert dialog.count("A release cover") == 1 and "No picture found" in dialog and "Back to automatic" not in dialog
+    assert dialog.count('aria-pressed="true"') == 1 and dialog.index("Automatic") < dialog.index("Deezer")
+    htmx = {"HX-Request": "true"}
+    shown = client.post(f"/artists/{AID}/picture", data={"source": "deezer"}, headers=htmx).text
+    chosen = f"{dz}/artist/abc123/600x600-000000-80-0-0.jpg"
+    assert f'<img src="{chosen}"' in shown and 'hx-swap-oob="true"' in shown
+    assert artists.pictures(con, [AID]) == {AID: chosen}
+    assert "Back to automatic" in client.get(f"/artists/{AID}/pictures").text
+    client.post(f"/artists/{AID}/picture", data={"source": "apple"}, headers=htmx)
+    assert artists.pictures(con, [AID]) == {AID: photo.replace("486x486bb", "600x600bb")}
+    assert f'data-fallback="{deezers}"' in client.get(f"/artists/{AID}").text
+    other = login(app, "timon", admin=False)
+    assert other.post(f"/artists/{AID}/picture", data={"source": "deezer"}).status_code == 403
+    assert 'data-dialog="picture-dialog"' not in other.get(f"/artists/{AID}").text
+    assert client.post(f"/artists/{AID}/picture", data={"source": "soundcloud"}).status_code == 404  # (none)
+    client.post(f"/artists/{AID}/picture", data={"source": "automatic"}, headers=htmx)
+    assert artists.pictures(con, [AID]) == {AID: f"https://i.scdn.co/image/{SPOTIFY_ID}"}
+    con.close()
+
+
 def test_an_artists_page(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -826,8 +880,9 @@ def test_an_artists_page(
     assert 'name="mode" value="songs"' in page and 'id="artist-settings"' not in page
     assert client.get("/artists/x1").status_code == 404
     panel = client.get(f"/artists/{AID}/platforms").text
-    spotify_picture = f'id="artist-photo" hx-swap-oob="true"><img src="https://i.scdn.co/image/{SPOTIFY_ID}"'
-    assert spotify_picture in panel and "https://img/avicii" in page  # (Deezer's until Spotify's is known)
+    spotify_picture = f'<img src="https://i.scdn.co/image/{SPOTIFY_ID}"'
+    assert spotify_picture in panel and 'id="artist-photo" hx-swap-oob="true"' in panel
+    assert "https://img/avicii" in page  # (Deezer's until Spotify's is known)
     assert "1 album · 2 singles" in panel and "On 3 releases of others" in panel and "needs a login" in panel
     assert "Open on Deezer" in panel and "Open on Apple Music" in panel and "On 2 releases of others" in panel
     assert f"https://open.spotify.com/artist/{SPOTIFY_ID}" in panel and "music.apple.com/us/artist/avicii/1" in panel
@@ -836,7 +891,7 @@ def test_an_artists_page(
     assert client.post("/sources/follow", data=data, headers=htmx).headers["HX-Redirect"] == f"/artists/{AID}"
     run_artists(settings)
     page = client.get(f"/artists/{AID}").text
-    assert f'id="artist-photo"><img src="https://i.scdn.co/image/{SPOTIFY_ID}"' in page
+    assert f'<img src="https://i.scdn.co/image/{SPOTIFY_ID}"' in page
     assert "You follow them." in page and "3 songs from their releases" in page and "Remixes too" in page
     assert "1 waits for you" in page  # (First: on Early, which Spotify does not list for them)
     assert (
