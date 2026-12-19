@@ -235,7 +235,7 @@ def test_connecting_with_the_refresh_token_renews_at_once(
         likes = "SELECT key, url FROM sources WHERE user_id = 1 AND service = 'soundcloud' AND likes = 1"
         assert tuple(con.execute(likes).fetchone()) == ("soundcloud:me/likes", "https://soundcloud.com/me/likes")
         assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1" and vault.owns(con)
-        assert "renews its login every day" in client.get("/playlists").text
+        assert "renews its login every day" in client.get("/sync").text
         r = client.post(
             "/accounts/soundcloud", data={"token": jwt(hours(20)), "refresh": "used-up"}, follow_redirects=False
         )
@@ -243,7 +243,7 @@ def test_connecting_with_the_refresh_token_renews_at_once(
         assert vault.get(con, soundcloud.refresh_name(OWNER)) == "refresh-1"  # the login stays as it was
         client.post("/accounts/soundcloud", data={"token": jwt(hours(20))})
         assert not vault.has(con, soundcloud.refresh_name(OWNER))
-        html = client.get("/playlists").text
+        html = client.get("/sync").text
         assert "renews its login" not in html and "Paste the refresh token with it" in html
     finally:
         con.close()

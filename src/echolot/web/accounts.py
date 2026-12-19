@@ -30,8 +30,8 @@ CALLBACK = "/accounts/spotify/callback"
 STATE = "spotify_login_state"  # meta "<prefix>:<uid>": '<state> <unix time> <redirect URI>'
 ONLINE_SECONDS = 600  # the sidebar's services renew their cached status after this
 LOW_DISK = 20 * 2**30
-SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/playlists#spotify-account", "/playlists#soundcloud-account"  # their dialogs
-YOUTUBE_ACCOUNT, DEEZER_ACCOUNT = "/playlists#youtube-account", "/playlists#deezer-account"
+SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/sync#spotify-account", "/sync#soundcloud-account"  # their dialogs
+YOUTUBE_ACCOUNT, DEEZER_ACCOUNT = "/sync#youtube-account", "/sync#deezer-account"
 
 
 def redirect_uri(request: Request) -> str:
@@ -171,11 +171,11 @@ def _daemon_status(url: str, client: Any = None) -> dict[str, Any]:
 
 @router.get("/accounts")
 def accounts_redirect() -> RedirectResponse:
-    return RedirectResponse("/playlists", status_code=301)
+    return RedirectResponse("/sync", status_code=301)
 
 
 def connections(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
-    """The Playlists page's account sections."""
+    """The Sync page's account sections."""
     return {
         "s": status(request, con),
         "market": options.get(con, options.Spotify).market,
@@ -268,7 +268,7 @@ def _finish_login(request: Request, con: sqlite3.Connection, query: dict[str, li
         db.set_meta(con, f"{STATE}:{uid}", "")
         db.set_meta(con, f"{lists.FOLLOWS}{uid}", "")  # (the artists the user follows there: read now)
     request.app.state.worker.trigger("artists")
-    return back("/playlists#spotify", ok="Spotify connected.")
+    return back("/sync#spotify", ok="Spotify connected.")
 
 
 @router.get(CALLBACK)
@@ -289,7 +289,7 @@ def spotify_paste(request: Request, con: DB, url: Annotated[str, Form()]) -> Red
 def spotify_disconnect(request: Request, con: DB) -> RedirectResponse:
     with con:
         request.app.state.vault.delete(con, spotify.refresh_name(request.state.user.id))
-    return back("/playlists#spotify", ok="Spotify disconnected. Your lists and songs stay.")
+    return back("/sync#spotify", ok="Spotify disconnected. Your playlists and songs stay.")
 
 
 # ------------------------------------------------------------ SoundCloud
@@ -323,7 +323,7 @@ def soundcloud_token(
     except sources.ConfigError as e:
         return back(SOUNDCLOUD_ACCOUNT, error=str(e))
     renews = " Echolot renews the login every day." if refresh else ""
-    return back("/playlists#soundcloud", ok=f"SoundCloud connected as {me['name']}.{renews}")
+    return back("/sync#soundcloud", ok=f"SoundCloud connected as {me['name']}.{renews}")
 
 
 @router.post("/accounts/soundcloud/disconnect")
@@ -331,7 +331,7 @@ def soundcloud_disconnect(request: Request, con: DB) -> RedirectResponse:
     with con:
         request.app.state.vault.delete(con, soundcloud.token_name(request.state.user.id))
         request.app.state.vault.delete(con, soundcloud.refresh_name(request.state.user.id))
-    return back("/playlists#soundcloud", ok="SoundCloud disconnected. Your lists and songs stay.")
+    return back("/sync#soundcloud", ok="SoundCloud disconnected. Your playlists and songs stay.")
 
 
 # ------------------------------------------------------------ YouTube Music
@@ -348,14 +348,14 @@ def youtube_login(request: Request, con: DB, login: Annotated[str, Form()]) -> R
         return back(YOUTUBE_ACCOUNT, error=str(e))
     with con:
         request.app.state.vault.set(con, youtube.login_name(request.state.user.id), json.dumps(found))
-    return back("/playlists#youtube", ok=f"YouTube Music connected as {me['name']}.")
+    return back("/sync#youtube", ok=f"YouTube Music connected as {me['name']}.")
 
 
 @router.post("/accounts/youtube/disconnect")
 def youtube_disconnect(request: Request, con: DB) -> RedirectResponse:
     with con:
         request.app.state.vault.delete(con, youtube.login_name(request.state.user.id))
-    return back("/playlists#youtube", ok="YouTube Music disconnected. Your lists and songs stay.")
+    return back("/sync#youtube", ok="YouTube Music disconnected. Your playlists and songs stay.")
 
 
 # ------------------------------------------------------------ Deezer
@@ -363,7 +363,7 @@ def youtube_disconnect(request: Request, con: DB) -> RedirectResponse:
 
 @router.post("/accounts/deezer")
 def deezer_connect(request: Request, con: DB, profile: Annotated[str, Form()]) -> RedirectResponse:
-    """A Deezer profile by its link: its public playlists show under Playlists. No login: Deezer takes no new
+    """A Deezer profile by its link: its public playlists show under Sync. No login: Deezer takes no new
     apps, so private playlists stay out."""
     try:
         pid = deezer.profile_id(deezer.full_link(profile))
@@ -374,14 +374,14 @@ def deezer_connect(request: Request, con: DB, profile: Annotated[str, Form()]) -
         return back(DEEZER_ACCOUNT, error=str(e))
     with con:
         sources.set_deezer_profile(con, request.state.user.id, me)
-    return back("/playlists#deezer", ok=f"Deezer connected as {me['name']}.")
+    return back("/sync#deezer", ok=f"Deezer connected as {me['name']}.")
 
 
 @router.post("/accounts/deezer/disconnect")
 def deezer_disconnect(request: Request, con: DB) -> RedirectResponse:
     with con:
         sources.set_deezer_profile(con, request.state.user.id, None)
-    return back("/playlists#deezer", ok="Deezer disconnected. Your lists and songs stay.")
+    return back("/sync#deezer", ok="Deezer disconnected. Your playlists and songs stay.")
 
 
 # ------------------------------------------------------------ Soulseek

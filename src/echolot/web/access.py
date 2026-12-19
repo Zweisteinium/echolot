@@ -43,6 +43,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/account/tokens"),
     ("GET", "/account/recorders"),
     ("GET", "/playlists"),
+    ("GET", "/sync"),
     ("GET", "/account"),
     ("POST", "/account/tokens"),
     ("POST", "/account/tokens/{token_id}/revoke"),

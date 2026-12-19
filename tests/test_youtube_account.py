@@ -174,7 +174,7 @@ def test_the_account_on_the_playlists_page(
     hits = mine | {"id": "RDCLAKhits", "title": "Hits", "own": False, "owner": "YouTube Music"}
     monkeypatch.setattr(youtube, "library", lambda login: [liked, mine, hits])
     client = login(create_app(settings))
-    assert 'id="youtube"' in client.get("/playlists").text
+    assert 'id="youtube"' in client.get("/sync").text
     r = client.post("/accounts/youtube", data={"login": "SID=1; HSID=2"}, follow_redirects=False)
     assert "That+has+no+YouTube+login" in r.headers["location"]
     r = client.post("/accounts/youtube", data={"login": f"cookie: {COOKIE}"})
@@ -190,7 +190,7 @@ def test_the_account_on_the_playlists_page(
     assert sources.as_config(con, uid)["youtube"] == {"likes": True}
     assert "youtube" in client.app.state.worker.requested
     r = client.post("/accounts/youtube/disconnect")
-    assert "YouTube Music disconnected. Your lists and songs stay." in r.text
+    assert "YouTube Music disconnected. Your playlists and songs stay." in r.text
     assert not client.app.state.vault.has(con, youtube.login_name(uid))
     assert sources.as_config(con, uid)["youtube"] == {"likes": True}  # the list stays synced
     con.close()

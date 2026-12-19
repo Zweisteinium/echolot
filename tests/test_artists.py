@@ -629,7 +629,7 @@ def test_the_artists_page(
     client = login(app := create_app(settings))
     page = client.get("/artists").text
     assert 'href="/artists" aria-current="page"' in page and "Artists you follow show up here" in page
-    assert 'id="artists"' not in client.get("/playlists").text
+    assert 'id="artists"' not in client.get("/sync").text
     assert login(app, "timon", admin=False).get("/artists").status_code == 200  # (every user's)
     con = db.connect(settings.db_path)
     with con:

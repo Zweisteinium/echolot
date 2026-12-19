@@ -2352,3 +2352,104 @@ tr.now .row-title { color: var(--accent); }
   .lib-sort { margin-left: 0; }
   .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 0.75rem; }
 }
+
+/* ==== playlist page and Sync (player first) ==== */
+/* its head as a music app has it: the cover beside the kind, the name, the facts, the quality and the actions; the
+   cover goes above them where the head is narrower than both side by side (13rem cover, 22rem text, gap) */
+.lp-hero { container: hero / inline-size; }
+.lp-hero-in { display: flex; align-items: flex-end; gap: 1.75rem; }
+.lp-cover { position: relative; flex: none; display: grid; place-items: center; width: 13rem; aspect-ratio: 1; overflow: hidden;
+  border-radius: var(--radius); color: var(--accent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)), color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
+.lp-cover > .icon { opacity: 0.75; }
+.lp-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.lp-cover:has(img) > .icon { visibility: hidden; }  /* (shown again when the picture does not load) */
+.lp-cover.round { border-radius: 50%; }  /* an artist, as their page shows them */
+.lp-cover.mosaic { grid-template: 1fr 1fr / 1fr 1fr; }
+.lp-cover.mosaic img { position: static; }
+.lp-cover.mosaic > .icon { position: absolute; }
+.lp-body { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; justify-items: start; }
+.lp-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 1rem; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.lp-kind > span { display: inline-flex; align-items: flex-start; gap: 0.4rem; min-width: 0; }
+.lp-kind .icon { flex: none; margin-top: 0.15em; }
+.lp-sync.now { color: var(--accent-2); }
+.lp-sync.warn { color: var(--warn); }
+.lp-hero h1 { font-size: var(--fs-3xl); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; max-width: 100%;
+  overflow-wrap: break-word; }
+.lp-facts { margin: 0; color: var(--muted); }
+.lp-facts > span { white-space: nowrap; }
+.lp-facts .link { font-size: inherit; }
+.lp-quality { width: 100%; }
+.lp-quality .qbar { max-width: 32rem; }
+.lp-quality .legend { gap: 0.2rem 1rem; margin-top: 0.5rem; }
+.lp-quality .legend li { font-size: var(--fs-xs); }
+.lp-actions { margin-top: 0.35rem; }
+.lp-more { width: var(--h); padding: 0; }
+@container hero (max-width: 37rem) {
+  .lp-hero-in { flex-direction: column; align-items: stretch; gap: 1.1rem; }
+  .lp-cover { width: 10rem; }
+  .lp-hero h1 { font-size: var(--fs-2xl); }
+}
+/* Shuffle and Download by their icons alone where the four buttons with their words do not fit in a row (366 px) */
+@container hero (max-width: 23rem) {
+  .lp-actions .lp-label { display: none; }
+  .lp-actions button:has(.lp-label) { width: var(--h); padding: 0; }
+}
+/* the More menu: a popover under its button (base.html places it), its links and switch as its buttons */
+.lp-menu > a, .lp-menu > form { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.55rem 0.65rem; color: var(--text);
+  border-radius: var(--radius-sm); line-height: 1.35; }
+.lp-menu > a:hover { background: var(--track); text-decoration: none; }
+.lp-menu > a .icon { margin-top: 0.1rem; color: var(--muted); }
+.lp-menu > a > span { display: grid; gap: 0.15rem; }
+.lp-menu > a b { font-weight: 500; }
+.lp-menu > a b + span { color: var(--muted); font-size: var(--fs-sm); text-wrap: balance; }
+.lp-menu > form { margin: 0; }
+.lp-menu > form .switch { font-size: var(--fs-md); }
+.lp-menu > button.danger, .lp-menu > button.danger .icon { color: var(--bad); }
+.lp-menu > button.danger:hover { background: color-mix(in srgb, var(--bad) 8%, var(--raised)); }
+.lp-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
+.lp-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+.lp-empty p { margin: 0; }
+.held-dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.5rem; }
+.held-dialog .dialog-head h2 { margin: 0; font-size: var(--fs-xl); }
+.held-dialog .held h2 { font-size: var(--fs-md); }
+
+/* its songs: no lines between the rows, the pointed one and the player's tinted; a cover before the title, the
+   quality at the row's right end; a row's buttons quiet until it is pointed at */
+table.list-songs td { border-top-color: transparent; }
+table.list-songs tbody tr.now { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+table.list-songs tr.now .row-title a { color: var(--accent); }
+table.list-songs th.quality-cell { width: 1%; }
+table.list-songs td.quality-cell { white-space: nowrap; }
+.song-line { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.row-cover { position: relative; flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; overflow: hidden;
+  border-radius: var(--radius-sm); background: var(--track); color: var(--muted); }
+.row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.row-cover:has(img) > .icon { visibility: hidden; }
+tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
+.song-name { display: grid; gap: 0.1rem; min-width: 0; }
+.row-title { font-weight: 500; }
+@media (hover: hover) {
+  table.list-songs td.row-action .icon-button { opacity: 0.4; }
+  table.list-songs tr:hover td.row-action .icon-button, table.list-songs td.row-action .icon-button:focus-visible { opacity: 1; }
+}
+/* narrow: a block per song, the number and the song beside its quality (at the right end) over its buttons;
+   offers under the song */
+@container rows (max-width: 36rem) {
+  table.list-songs tbody { grid-template-columns: auto minmax(0, 1fr) auto; }
+  table.list-songs tr { align-items: center; row-gap: 0.1rem; padding: 0.45rem 0.25rem; border-top: 0; }
+  table.list-songs td.num { grid-area: 1 / 1 / span 2; }
+  table.list-songs td.song-cell { grid-area: 1 / 2 / span 2; }
+  table.list-songs td.quality-cell { grid-area: 1 / 3; justify-self: end; align-self: end; }
+  table.list-songs td.row-action { grid-area: 2 / 3; justify-self: end; align-self: start; }
+  table.list-songs td.offers-cell { grid-area: 3 / 2 / auto / -1; }
+  table.list-songs td.offers-cell:empty { display: none; }
+  table.list-songs td.song-cell { overflow-wrap: break-word; }  /* (a name breaks in a word only when it is wider than its place) */
+  .row-cover { width: 2.25rem; height: 2.25rem; }
+  .song-line { gap: 0.6rem; }
+}
+/* the cover goes where the title would keep less than 100 px: the number (26 px), the quality (up to 100 px), the
+   cover (36 px) and the gaps (29 px) take 191 px; 100 + 191 = 291 px */
+@container rows (max-width: 18.2rem) { .row-cover { display: none; } }
+/* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
+@media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }

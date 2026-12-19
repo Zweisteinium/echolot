@@ -1,4 +1,4 @@
-{# a service's lists (or those by link) as cards; the filter by whose lists goes into the section's head #}
+{# a service's playlists (or those by link) as cards; the filter by whose lists goes into the section's head #}
 {% if error %}<p class="flash error">{{ error }}</p>{% endif %}
 {% if kinds|length > 1 %}
 <span class="seg kind-filter" id="kinds-{{ service }}" hx-swap-oob="true" role="radiogroup" aria-label="Show" data-filter="{{ service }}">
@@ -10,5 +10,5 @@
 <div class="pl-grid">
   {% for c in cards %}{% include "_card.html" %}{% endfor %}
 </div>
-{% elif service == 'other' %}<p class="muted">Lists you sync by their link show up here. Paste one above.</p>
-{% elif not error %}<p class="muted">No lists found in this account.</p>{% endif %}
+{% elif service == 'other' %}<p class="muted">Playlists you sync by their link show up here. Paste one above.</p>
+{% elif not error %}<p class="muted">No playlists found in this account.</p>{% endif %}

@@ -204,13 +204,13 @@ and tests the checks against real recordings. The sound check's thresholds in
 ## Accounts
 
 **Spotify.** One person creates a developer app with a Premium account. It is free, takes two minutes, and the
-Playlists page has the steps. The app serves its owner and up to five others, whom the owner adds in its User
+Sync page has the steps. The app serves its owner and up to five others, whom the owner adds in its User
 Management. Only the owner needs Premium (see Spotify's
 [access tiers](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers)). Spotify's
 own playlists (This Is, editorial) are read from their public page, which may cut a long one short. Spotify may
 withhold playlists by other people: copy their songs into one of yours.
 
-**SoundCloud.** SoundCloud hands out no app keys, so Echolot uses two cookies of a browser login. The Playlists
+**SoundCloud.** SoundCloud hands out no app keys, so Echolot uses two cookies of a browser login. The Sync
 page shows where to find them. Log in from a private window and close it without logging out. Echolot renews the
 login every day.
 
@@ -221,7 +221,7 @@ Google account, so Echolot keeps it encrypted and only reads with it. Liked Musi
 liked on YouTube, unless you turn off "Show your liked music from YouTube" in YouTube Music's settings.
 
 **Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
-Playlists page. Its public playlists show there, Loved Tracks as Deezer Likes.
+Sync page. Its public playlists show there, Loved Tracks as Deezer Likes.
 
 **Which songs.** YouTube Likes takes releases, official videos, remixes, bootlegs and live versions, and asks you
 about the rest on the list's page: memes, talks, DJ sets over 12 minutes. SoundCloud Likes takes uploads up to

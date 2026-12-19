@@ -31,19 +31,8 @@ ROOT = HERE.parent.parent
 SITE = ROOT / "site"
 README = ROOT / "README.md"
 STATIC = ROOT / "src" / "echolot" / "web" / "static"
-SEEDS = [
-    "/library",
-    "/quality",
-    "/",
-    "/playlists",
-    "/review",
-    "/missing",
-    "/buy",
-    "/jobs",
-    "/activity",
-    "/changes",
-    "/availability",
-]
+SEEDS = ["/library", "/quality", "/", "/sync", "/review", "/missing", "/buy", "/jobs", "/activity", "/changes"]
+SEEDS += ["/availability"]
 SEEDS += ["/discogs", "/settings", "/account", "/users", "/sources", "/lyrics"]
 LIVE = "logout|login|api/|metrics|share/|exports/|rest/|held/play|recorders/|recordings/new"  # need a live server
 SKIP = re.compile(rf"/({LIVE})|/(audio|preview|copy)$")  # no file: what needs audio, a service, a login, a download

@@ -1,4 +1,4 @@
-"""Playlists page: the lists of the user's accounts as cards (off, songs, or songs and a playlist) and lists by link.
+"""Sync page: the playlists of the user's accounts as cards (off, songs, or songs and a playlist) and lists by link.
 Following an artist (web/artists) goes through the same cards. A list two users follow is fetched once; unfollowing
 deletes nothing."""
 
@@ -178,20 +178,23 @@ CARDS = {"spotify": _spotify_cards, "soundcloud": _soundcloud_cards, "youtube": 
 
 
 @router.get("/sources")
-def sources_redirect() -> RedirectResponse:
-    return RedirectResponse("/playlists", status_code=301)
+@router.get("/playlists")
+def sources_redirect(request: Request) -> RedirectResponse:
+    """The page's old addresses."""
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(f"/sync{query}", status_code=301)
 
 
-@router.get("/playlists", response_class=HTMLResponse)
+@router.get("/sync", response_class=HTMLResponse)
 def sources_page(request: Request, con: DB) -> HTMLResponse:
     from echolot.web.accounts import connections
 
     followed = collections.Counter(x.service for x in sources.user_lists(con, request.state.user.id))
     lists = cache.get(con, stats.lists, request.state.user.id)  # the count, and Add music's Record: your own
     record = bool(recording.recordable(con, [r["key"] for r in lists]))
-    count = sum(not r["key"].startswith(artists.KEY) for r in lists)  # (the artists followed have their count)
+    count = sum(r["service"] not in (artists.SERVICE, *sources.OWN) for r in lists)  # (synced: not artists, not own)
     extra = {"followed": followed, "count": count, "record": record}
-    return page(request, "sources.html", nav="playlists", **extra, **connections(request, con))
+    return page(request, "sources.html", nav="sync", **extra, **connections(request, con))
 
 
 @router.get("/sources/found/{service}", response_class=HTMLResponse)
@@ -241,7 +244,7 @@ def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[
 
 def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: str = "", at: str = "") -> Response:
     """The list's card again (at=link: Search's link card, at=artist: an artist found by Search or on the Artists
-    page), or without script the Playlists or Artists page; at=page: the artist's page again."""
+    page), or without script the Sync or Artists page; at=page: the artist's page again."""
     if at == "page" and (aid := artists.artist_of(card["key"])):
         target = f"/artists/{aid}" + (f"?{urllib.parse.urlencode({'error': error})}" if error else "")
         return Response(headers={"HX-Redirect": target}) if request.headers.get("hx-request") else back(target)
@@ -252,7 +255,7 @@ def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: s
         if at == "artist":  # (the Artists page shows the followed ones again)
             answer.headers["HX-Trigger"] = "artists-changed"
         return answer
-    home = "/artists" if card["service"] == artists.SERVICE else "/playlists"
+    home = "/artists" if card["service"] == artists.SERVICE else "/sync"
     return back(home, **({"error": error} if error else {"ok": "Saved."}))
 
 
@@ -374,7 +377,7 @@ def add(
         playlist = mode != "songs" and service != artists.SERVICE  # (an artist: no playlist unless asked)
         key = sources.add_list(con, request.state.user.id, canonical, "", playlist)
     except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field, the field in view
-        return back("/playlists#follow", error=str(e), url=url)
+        return back("/sync#follow", error=str(e), url=url)
     lists.sync_table(con)
     with con:
         con.execute("UPDATE lists SET title = ?, cover_url = ? WHERE key = ? AND NOT fetched", (name, image, key))
@@ -382,4 +385,4 @@ def add(
     if service == artists.SERVICE:
         _followed(con, request.state.user.id, key, artists.DEFAULT, "")
         return back("/artists", ok=f"Following {name}. Their songs are fetched now.")
-    return back("/playlists", ok=f"Syncing {name}. Its songs are fetched now.")
+    return back("/sync", ok=f"Syncing {name}. Its songs are fetched now.")

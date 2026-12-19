@@ -18,5 +18,5 @@
     <button class="{{ 'primary' if not s.youtube.connected }}">{{ 'Replace login' if s.youtube.connected else 'Connect YouTube Music' }}</button>
   </form>
   {% if s.youtube.connected %}
-  <form method="post" action="/accounts/youtube/disconnect" class="spaced" data-confirm="Disconnect YouTube Music?" data-confirm-text="Your lists and songs stay. Lists only your login reads keep their last songs.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
+  <form method="post" action="/accounts/youtube/disconnect" class="spaced" data-confirm="Disconnect YouTube Music?" data-confirm-text="Your playlists and songs stay. Playlists only your login reads keep their last songs.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
   {% endif %}

@@ -381,18 +381,26 @@ def _history(con: Connection, key: str, uid: int | None) -> list[dict[str, Any]]
     return sorted(out, key=lambda h: h["ts"] or "", reverse=True)[:HISTORY]
 
 
-def filter_songs(songs: list[dict[str, Any]], query: str, show: str = "") -> list[dict[str, Any]]:
+def filter_songs(
+    songs: list[dict[str, Any]], query: str, show: str = "", names: list[str] | None = None
+) -> list[dict[str, Any]]:
     """A list's songs whose artist or title hold every word of `query` at a word's start (any case and
-    accents); `show` missing: without a file, lossy: a file that is no genuine FLAC."""
+    accents); `show` missing: without a file, lossy: a file that is no genuine FLAC. `names`: each song's
+    song_words, if known."""
     words = rules.words(query).split()
     kept = []
-    for s in songs:
+    for n, s in enumerate(songs):
         if (show == "missing" and s["file"]) or (show == "lossy" and (not s["file"] or s["quality"] == "lossless")):
             continue
-        if words and not all(f" {w}" in rules.words(f"{s['artist']} {s['title']}") for w in words):
+        if words and not all(f" {w}" in (names[n] if names else song_words(s)) for w in words):
             continue
         kept.append(s)
     return kept
+
+
+def song_words(s: dict[str, Any]) -> str:
+    """A song's artist and title as filter_songs matches them."""
+    return rules.words(f"{s['artist']} {s['title']}")
 
 
 ADDED = ("new", "upgrade")
@@ -638,9 +646,9 @@ def list_songs(con: Connection, key: str) -> list[Row]:
     return con.execute(
         "SELECT ls.position, s.key, s.service, s.artist, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
-        "s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state FROM list_songs ls "
-        "JOIN songs s ON s.key = ls.song_key "
-        "LEFT JOIN files f ON f.path = s.file LEFT JOIN availability a ON a.song_key = s.key "
+        "s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, r.image FROM list_songs ls "
+        "JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
+        "LEFT JOIN availability a ON a.song_key = s.key LEFT JOIN song_releases r ON r.song_key = s.key "
         "WHERE ls.list_key = ? ORDER BY ls.position",
         (key,),
     ).fetchall()

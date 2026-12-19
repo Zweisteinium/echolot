@@ -34,7 +34,7 @@ NEWEST = 12  # releases shown with their covers
 KIND_NAMES = {"album": ("album", "albums"), "ep": ("EP", "EPs"), "single": ("single", "singles")}
 KIND_NAMES["compile"] = ("compilation", "compilations")
 SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
-NO_ARTIST = "That link leads to no artist. Lists sync under Playlists."
+NO_ARTIST = "That link leads to no artist. Playlists sync on the Sync page."
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, artist) -> (when, facts)
 _lock = threading.Lock()
 

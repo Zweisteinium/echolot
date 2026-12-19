@@ -90,7 +90,7 @@
 {%- endmacro %}
 
 
-{# the Add music menu (Library, Playlists): files for songs, unreleased songs, a recording with Mitschnitt.
+{# the Add music menu (Library, Sync): files for songs, unreleased songs, a recording with Mitschnitt.
    Its dialogs: _upload_dialog.html and _record.html on the page #}
 {% macro add_music(record, everyone=False) -%}
 {% from "_icons.html" import icon %}
@@ -102,7 +102,7 @@
 </div>
 {%- endmacro %}
 
-{# a list's Sync button (Playlists' cards, Search's link card), once synced with its playlist switch; the answer
+{# a list's Sync button (Sync's cards, Search's link card), once synced with its playlist switch; the answer
    (/sources/follow) is the card again. fresh: just synced, so Stop syncing shows once the pointer left (base.html).
    The icons are a sprite's (use): the page has sprite(['playlist', 'check', 'add']) #}
 {% macro sync_form(c, csrf_input, fresh=false, at='', choose=false) -%}
@@ -117,9 +117,9 @@
   {% if c.mode == 'off' and artist and choose and not c.takes %}<label class="takes-choice" title="Remixes, edits and live versions of their songs too. Without it: one of each song, the original."><input type="checkbox" name="takes" value="all"> Remixes too</label>{% endif %}
   {% if c.mode == 'off' and artist %}<button name="mode" value="songs" class="follow" aria-pressed="false" aria-label="Follow {{ c.name }}" title="All their songs come into the library, new ones as they come out">{{ use('add', 14) }} Follow</button>
   {%- if c.offer %}<button name="choice" value="skip" class="dismiss" formaction="/artists/offer" hx-post="/artists/offer" hx-target="#artist-cards" hx-swap="outerHTML" aria-label="No thanks: {{ c.name }}" title="No thanks. It is not offered again.">{{ use('close', 15) }}</button>{% endif %}
-  {% elif c.mode == 'off' %}<button name="mode" value="playlist" class="follow" aria-pressed="false" aria-label="Sync {{ c.name }}" title="Its songs come into the library and stay up to date, with a playlist">{{ use('add', 14) }} Sync</button>
+  {% elif c.mode == 'off' %}<button name="mode" value="playlist" class="follow" aria-pressed="false" aria-label="Sync {{ c.name }}" title="Its songs come into the library and stay up to date, with a Navidrome playlist">{{ use('add', 14) }} Sync</button>
   {% else %}<button name="mode" value="off" class="follow" aria-pressed="true" aria-label="{{ 'Follow' if artist else 'Sync' }} {{ c.name }}" title="{{ 'Stop following' if artist else 'Stop syncing' }}. Nothing is deleted."{% if fresh %} data-fresh{% endif %}><span class="on-label">{{ use('check', 14) }} {{ 'Following' if artist else 'Synced' }}</span><span class="off-label">{{ 'Stop following' if artist else 'Stop syncing' }}</span></button>
-  <button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a playlist in the music server" title="Also a playlist in the music server">{{ use('playlist', 15) }}</button>{% endif %}
+  <button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a Navidrome playlist" title="Also a Navidrome playlist">{{ use('playlist', 15) }}</button>{% endif %}
 </form>
 {%- endmacro %}
 

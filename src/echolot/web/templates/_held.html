@@ -1,6 +1,7 @@
-{# a list's songs it does not take (web/held.context): those waiting for a choice by why (an artist's doubted ones
-   by release), those left out; a choice swaps the whole section -#}
-<section class="card held" id="held"{% if not (held_groups or left_total or checking) %} hidden{% endif %}>
+{# a list's songs it does not take (web/held.context), in the list page's Held back dialog: those waiting for a
+   choice by why (an artist's doubted ones by release), those left out; a choice swaps the whole section -#}
+<section class="held" id="held">
+  {% if not (held_groups or left_total or checking) %}<p class="muted">Nothing is held back. Every song of it comes in.</p>{% endif %}
   {% if held_groups %}
   <h2>Waiting for you <span class="count">{{ asked|num }}</span></h2>
   <p class="lead">{{ 'These may be by another artist of the same name.' if lst.service == 'artist' else 'These may be no songs.' }} What you keep comes into the library and the playlist.</p>

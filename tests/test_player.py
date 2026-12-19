@@ -129,7 +129,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'id="playbar"' in page.text and 'id="stage"' in page.text and "/static/player.js?v=" in page.text
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
-    assert f'<button type="button" data-player-list="{LIKES}"' in page.text  # Play, in the head
+    assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
     assert f'data-player-list="{LIKES}" data-player-song="spotify:s2"' in page.text
     assert page.headers["x-frame-options"] == "SAMEORIGIN"  # (the player frames Echolot's own pages)
