@@ -6,6 +6,7 @@ half-typed words allowed) far above all else, then a little by each source's pla
 suggest it, how well known it is, and whether its artist is in the library or followed (rank)."""
 
 import difflib
+import functools
 import math
 import re
 from collections.abc import Iterable
@@ -25,6 +26,7 @@ PREFIX = 3  # letters a word typed so far needs to count as the start of a longe
 HEAVY = 8  # letters from which a word weighs no more (a long word counts more than "a" or "dj")
 UNASKED = 0.05  # what a version the search does not ask for costs (a remix, a live take: the original first)
 PARTS = {"pt", "ii", "iii", "iv"}  # version words of a part, no version for ranking (a part is another song)
+NAMES_KEPT = 20_000  # names whose words match keeps (_names): a large library's songs, some 25 MB
 SINGLE = re.compile(r"\s+-\s+(?:single|ep)$", re.I)  # what Apple Music adds to a single's name ("Paradise - Single")
 # a song's score: how well its names match counts by far the most; the rest only orders like matches
 MATCH, PLACES, KNOWN_WELL, IN_LIBRARY, FOLLOWED = 10.0, 0.8, 0.6, 0.4, 0.5
@@ -155,29 +157,44 @@ def _like(typed: str, word: str) -> float:
         return 1.0
     if len(typed) >= PREFIX and word.startswith(typed):
         return 0.9
-    if min(len(typed), len(word)) < 4:
-        return 0.0
-    ratio = difflib.SequenceMatcher(None, typed, word).ratio()
+    if min(len(typed), len(word)) < 4 or 2 * min(len(typed), len(word)) < TYPO * (len(typed) + len(word)):
+        return 0.0  # (nor when their lengths alone keep the ratio below TYPO: real_quick_ratio)
+    same = difflib.SequenceMatcher(None, typed, word)
+    ratio = same.ratio() if same.quick_ratio() >= TYPO else 0.0  # (the letters they share bound it: most words differ)
     return 0.95 * ratio if ratio >= TYPO else 0.0
+
+
+@functools.lru_cache(maxsize=NAMES_KEPT)
+def _names(artist: str, title: str) -> tuple[list[str], str, list[str], list[str], set[str]]:
+    """What match reads of a result's names (not to be changed): the artist's words, the artist's name written as
+    one word ("memphislk" for "Memphis LK"; "trancem" for "Trance M" only as a start), the words of both, those
+    of the artist and the core title, the title's version words. Kept: Search and the search field ask again
+    for the same names as a search is typed."""
+    own = _words(artist)
+    named = own + _words(rules.segments(title)[0])
+    return own, rules.artist_key(artist), own + _words(title), named, rules.version_words(title) - PARTS
+
+
+@functools.lru_cache(maxsize=256)
+def _asked(query: str) -> tuple[list[str], set[str]]:
+    """What match reads of a search (not to be changed): its words and its version words."""
+    return _words(query), rules.version_words(query)
 
 
 def match(query: str, artist: str, title: str = "") -> float:
     """How well names match a search, 0 to 1: mostly how much of the search they hold (each searched word's best
     like among the artist's and title's words, or the artist's name written as one word at most 0.9), a little
     how much of the artist and the core title the search names. A version it does not ask for costs UNASKED."""
-    asked = _words(query)
+    asked, wanted = _asked(query)
     if not asked:
         return 0.0
-    own = _words(artist)
-    joined = rules.artist_key(artist)  # ("memphislk" for "Memphis LK"; "trancem" for "Trance M" only as a start)
-    words = own + _words(title)
+    own, joined, words, named, versions = _names(artist, title)
     best = [max([_like(q, w) for w in words] + [0.9 * _like(q, joined)]) for q in asked]
     typed = "".join(asked)  # (the artist's name, its last word typed half so far)
     typing = len(typed) >= PREFIX and joined.startswith(typed) and asked[-1] not in own
-    named = own + _words(rules.segments(title)[0])
     covered = [(typing and n < len(own)) or max(_like(q, w) for q in asked) >= TYPO for n, w in enumerate(named)]
     held, share = _weighted(asked, best), _weighted(named, covered)
-    unasked = bool(rules.version_words(title) - PARTS - rules.version_words(query))
+    unasked = bool(versions - wanted)
     return max(0.0, 0.8 * held + 0.2 * share - UNASKED * unasked)
 
 
