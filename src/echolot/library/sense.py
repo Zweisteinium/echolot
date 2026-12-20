@@ -157,9 +157,8 @@ def store(side: sqlite3.Connection, w: Waiting, answer: dict[str, Any], tag: tup
         "at": now(),
     }
     kept = PARTS if not w.fresh else ()
-    keep = ", ".join(
-        f"{c} = coalesce(excluded.{c}, {c})" if c in kept else f"{c} = excluded.{c}" for c in row if c != "path"
-    )
+    sets = (f"{c} = coalesce(excluded.{c}, {c})" if c in kept else f"{c} = excluded.{c}" for c in row if c != "path")
+    keep = ", ".join(sets)
     sql = f"INSERT INTO heard ({', '.join(row)}) VALUES ({', '.join('?' * len(row))}) ON CONFLICT (path) DO UPDATE SET "
     with side:
         side.execute(sql + keep + ", error = NULL", tuple(row.values()))
@@ -204,9 +203,8 @@ def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
                 del by_stem[stem]  # (one file takes over from one)
                 feel = json.loads(r["feel"]) if r["feel"] else None
                 kept = json.dumps({k: v for k, v in feel.items() if k != "grid"}) if feel else None
-                side.execute(
-                    "UPDATE heard SET path = ?, feel = ?, asked = ? WHERE path = ?", (new, kept, files[new], r["path"])
-                )
+                sql = "UPDATE heard SET path = ?, feel = ?, asked = ? WHERE path = ?"
+                side.execute(sql, (new, kept, files[new], r["path"]))
                 moved += 1
             else:
                 side.execute("DELETE FROM heard WHERE path = ?", (r["path"],))
@@ -381,10 +379,9 @@ def judge(
         )
         with con:
             con.execute(sql, (r["key"], *new[:3], said.unclear, *new[3:], json.dumps(detail), sign, stamp))
+    filed = "SELECT key FROM songs WHERE file IS NOT NULL AND file != ''"
     with con:
-        con.execute(
-            "DELETE FROM song_genres WHERE key NOT IN (SELECT key FROM songs WHERE file IS NOT NULL AND file != '')"
-        )
+        con.execute(f"DELETE FROM song_genres WHERE key NOT IN ({filed})")
     return changed
 
 

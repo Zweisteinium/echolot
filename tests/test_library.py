@@ -186,6 +186,9 @@ def test_a_fake_without_its_own_estimate_takes_the_lossy_checks(con) -> None:
         con.execute('UPDATE lossy_checks SET lossprint = \'{"p": 0.2, "encoder": "opus", "kbps": 131}\'')
     catalog.match_songs(con)
     assert con.execute("SELECT tier FROM files WHERE path LIKE 'Artist B/%'").fetchone()[0] == "lossy-low"  # spectrum's
+    entries = catalog.Catalog.from_db(con).entries
+    assert entries and all(catalog.entry(con, e.path) == e for e in entries)
+    assert catalog.entry(con, "Artist B/Nothing.flac") is None
 
 
 def test_the_rings_count_files_and_songs(con) -> None:

@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -294,9 +295,8 @@ def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: 
 def keep(paths: Paths, src: Path, artist: str, title: str, source: str) -> Path:
     """Move a rejected download to inbox/review/<date>/ (KEEP_DAYS, the review page). A file identical to one
     kept for the song is deleted instead (the returned path is gone)."""
-    song = f"{clean_name(artist)} - {clean_name(title)} ["
     size = src.stat().st_size
-    for other in paths.inbox("review").glob(f"*/{glob.escape(song)}*"):
+    for other in _kept(paths, artist, title):
         if other.stat().st_size == size and filecmp.cmp(other, src, shallow=False):
             return drop(src)
     folder = paths.inbox("review") / datetime.date.today().isoformat()
@@ -325,10 +325,14 @@ def drop(src: Path) -> Path:
     return src
 
 
+def _kept(paths: Paths, artist: str, title: str) -> Iterator[Path]:
+    """The song's downloads in inbox/review/, named as keep() names them."""
+    return paths.inbox("review").glob(f"*/{glob.escape(f'{clean_name(artist)} - {clean_name(title)} [')}*")
+
+
 def in_review(paths: Paths, artist: str, title: str) -> bool:
-    """A kept download of this song waits on the review page (named as keep() names it)."""
-    name = f"{clean_name(artist)} - {clean_name(title)} ["
-    return any(paths.inbox("review").glob(f"*/{glob.escape(name)}*"))
+    """A kept download of this song waits on the review page."""
+    return any(_kept(paths, artist, title))
 
 
 def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> list[tuple[str | None, int, int]]:
@@ -366,10 +370,8 @@ def is_blocked(con: sqlite3.Connection, key: str, names: list[str]) -> bool:
     names = [n for n in names if n]
     if not key or not names:
         return False
-    marks = ", ".join("?" * len(names))
-    return bool(
-        con.execute(f"SELECT 1 FROM blocked WHERE song_key = ? AND name IN ({marks})", (key, *names)).fetchone()
-    )
+    sql = f"SELECT 1 FROM blocked WHERE song_key = ? AND name IN ({', '.join('?' * len(names))})"
+    return con.execute(sql, (key, *names)).fetchone() is not None
 
 
 def artist_dir(paths: Paths, cat: catalog.Catalog, artist: str) -> Path:
@@ -445,9 +447,8 @@ def file_into(
         info["peer_bytes"] = peer_bytes or None
         info["peer"], info["peer_path"], info["arrived"] = peer[0] or None, peer[1] or None, peer[2] or None
         tol = 3 if source == "soulseek" else 6  # videos have intros
-        match, why = identify(
-            want.artist, want.title, tag_artists, tag_title, file_name, folders, dur, length, tol, want.aliases
-        )
+        names = (tag_artists, tag_title, file_name, folders)
+        match, why = identify(want.artist, want.title, *names, dur, length, tol, want.aliases)
         if match == "probable" and probable and rules.CORE_TITLE in why:  # reviews confirmed these (rules)
             match = "exact"
         credited = [want.artist, *want.artists, *want.aliases]

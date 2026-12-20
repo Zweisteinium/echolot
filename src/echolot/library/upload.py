@@ -551,9 +551,8 @@ def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None
     if why := different(fit):
         out.append(("Sounds different", "bad", why[0].upper() + why[1:]))
     elif fp is not None and _other(mine, my_wave):
-        detail = (
-            f"The release's recording, but another than your copy ({_scores(mine, my_wave)}): was yours another song?"
-        )
+        scores = _scores(mine, my_wave)
+        detail = f"The release's recording, but another than your copy ({scores}): was yours another song?"
         out.append(("Unlike your copy", "warn", detail))
     elif scores := unlike_preview(fit):  # (like your copy: different() let it pass)
         detail = f"It sounds like your copy, not like the release's preview ({scores}): another release under its ISRC?"
@@ -594,13 +593,11 @@ def found_labels(f: File, found: Release | None, have: str, failed: str) -> list
     if found is None:
         out.append(("No song found", "bad", "None of your songs, and no release named so (Deezer)"))
     elif found.verdict == "released":
-        out.append(
-            ("Released", "ok", f"The recording of {who} at its length: imported as that song into your {WISHED_TITLE}")
-        )
+        why = f"The recording of {who} at its length: imported as that song into your {WISHED_TITLE}"
+        out.append(("Released", "ok", why))
     elif found.verdict == "resembles":
-        out.append(
-            ("Resembles a release", "warn", f"Like {who}, but in another edit or length (or unclear): is it that?")
-        )
+        why = f"Like {who}, but in another edit or length (or unclear): is it that?"
+        out.append(("Resembles a release", "warn", why))
     else:
         out.append(("Named like a release", "warn", f"{who} has these names; no preview to compare the audio with"))
     if have:
@@ -756,7 +753,7 @@ def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) ->
     """The close match a song was covered by, retired with its upload; not while another song has that file."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (path, key)).fetchone():
         return (f"{path}: kept, another song has it", None)
-    entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == path), None)
+    entry = catalog.entry(con, path)
     if entry is None or not (paths.tracks / path).is_file():
         return (f"{path}: already gone", None)
     filing.retire(con, paths, entry, "close match removed by hand")

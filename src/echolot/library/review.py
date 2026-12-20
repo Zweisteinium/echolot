@@ -767,10 +767,9 @@ def remove_close(con: sqlite3.Connection, paths: filing.Paths, key: str) -> str:
         raise ConfigError("That song is not covered by a close match.")
     others = con.execute("SELECT count(*) FROM songs WHERE file = ? AND key != ?", (song["file"], key)).fetchone()[0]
     if others:
-        raise ConfigError(
-            f"{song['file']} is also the file of {others} other song{'s' if others != 1 else ''}: it stays."
-        )
-    entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == song["file"]), None)
+        songs = f"{others} other song{'s' if others != 1 else ''}"
+        raise ConfigError(f"{song['file']} is also the file of {songs}: it stays.")
+    entry = catalog.entry(con, song["file"])
     if entry is not None and (paths.tracks / entry.path).is_file():
         filing.retire(con, paths, entry, "close match removed by hand")
     search_again(con, key)
@@ -800,8 +799,7 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         if d["source"] == "mitschnitt" and key.startswith("spotify:"):  # what Spotify plays is another recording
             recording.block(con, key, None, "other", f"No match in Review: {d['found'] or 'the recording'}")
         with filing.LOCK:
-            cat = catalog.Catalog.from_db(con)
-            entry = next((e for e in cat.entries if e.path == d["path"]), None)
+            entry = catalog.entry(con, d["path"])
             result = "already gone"
             if entry and (paths.tracks / entry.path).is_file():
                 filing.retire(con, paths, entry, "no match in review")
@@ -849,7 +847,7 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
     if song:
         want = Want.of(song)
     if key and (m := recordings.EDIT_RE.fullmatch(d["reason"] or "")):  # another edit of a library song
-        e = next((x for x in catalog.Catalog.from_db(con).entries if x.path == m["path"]), None)
+        e = catalog.entry(con, m["path"])
         if e is not None:  # the song is that file: nothing filed twice
             p.unlink()
             recordings.link(con, paths, key, want, e, "confirmed in review: another edit")
@@ -867,9 +865,9 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
             if key:
                 _link(con, key, other, want.title, close=False)
             p.unlink()
-            filing.event(con, paths, "linked", paths.tracks / hits[0].path, song=key or None, artist=want.artist,
-                         title=want.title, source=d["source"], matched="review",
-                         reason=f"same recording as {hits[0].path} ({other})")  # fmt: skip
+            credit = {"song": key or None, "artist": want.artist, "title": want.title, "source": d["source"]}
+            reason = f"same recording as {hits[0].path} ({other})"
+            filing.event(con, paths, "linked", paths.tracks / hits[0].path, matched="review", reason=reason, **credit)
             return f"linked {hits[0].path}"
     # it is the song whatever its length: the song's own lossy copy is replaced, under its name (not a file of
     # another song named alike: no link without a length before it is filed)

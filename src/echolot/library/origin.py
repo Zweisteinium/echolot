@@ -40,14 +40,12 @@ def choices(con: sqlite3.Connection, key: str) -> tuple[str, list[Choice]]:
 
 def link(con: sqlite3.Connection, key: str, kind: str) -> tuple[str, str]:
     """(site, address) a file of the song came from: its free download's, or its Bandcamp page; ('', '')."""
-    if kind == "free" and (
-        r := con.execute("SELECT site, url FROM free_links WHERE song_key = ? AND url > ''", (key,)).fetchone()
-    ):
-        return r[0], r[1]
-    if kind == "bought" and (
-        r := con.execute("SELECT url FROM bandcamp WHERE song_key = ? AND url > ''", (key,)).fetchone()
-    ):
-        return "Bandcamp", r[0]
+    if kind == "free":
+        r = con.execute("SELECT site, url FROM free_links WHERE song_key = ? AND url > ''", (key,)).fetchone()
+        return (r[0], r[1]) if r else ("", "")
+    if kind == "bought":
+        r = con.execute("SELECT url FROM bandcamp WHERE song_key = ? AND url > ''", (key,)).fetchone()
+        return ("Bandcamp", r[0]) if r else ("", "")
     return "", ""
 
 

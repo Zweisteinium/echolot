@@ -263,9 +263,8 @@ def _mark(r: sqlite3.Row, held: dict[str, sqlite3.Row], lately: dict[str, str]) 
         return Mark("gone", f"{GONE.get(r['state'], GREYED_OUT)}: it cannot be recorded{stays}")
     if t := lately.get(r["key"]):
         again = (datetime.fromisoformat(t) + timedelta(days=SKIP_DAYS)).date().isoformat()
-        return Mark(
-            "lately", f"Spotify played another song for it on {t[:10]}: offered for recording again from {again}"
-        )
+        why = f"Spotify played another song for it on {t[:10]}: offered for recording again from {again}"
+        return Mark("lately", why)
     return None
 
 
@@ -442,9 +441,8 @@ def as_listed(con: sqlite3.Connection, key: str, uri: str) -> bool:
     return row is None or row["state"] != "replaced"
 
 
-_HELD = "FROM spotify_best b LEFT JOIN availability a ON a.song_key = b.song_key WHERE b.uri = " + PLAYS_AS.format(
-    key="b.song_key"
-)
+_BEST = "FROM spotify_best b LEFT JOIN availability a ON a.song_key = b.song_key"
+_HELD = f"{_BEST} WHERE b.uri = {PLAYS_AS.format(key='b.song_key')}"
 HELD = f"SELECT b.song_key {_HELD}"  # SQL: the keys of the songs Spotify has nothing better of (blocks)
 
 
@@ -606,9 +604,8 @@ def control(con: sqlite3.Connection, session_id: int, action: str, reason: str =
         elif action == "resume" and s["state"] == "paused":
             con.execute("UPDATE recordings SET state = 'running', reason = '' WHERE id = ?", (session_id,))
         elif action == "stop" and s["state"] in ("running", "paused"):
-            con.execute(
-                "UPDATE recordings SET state = 'stopped', reason = '', ended = ? WHERE id = ?", (_stamp(), session_id)
-            )
+            sql = "UPDATE recordings SET state = 'stopped', reason = '', ended = ? WHERE id = ?"
+            con.execute(sql, (_stamp(), session_id))
         elif action == "dismiss" and s["state"] in ("done", "stopped"):  # (and the user's older ones)
             sql = "UPDATE recordings SET dismissed = 1 WHERE user_id = ? AND id <= ? AND state IN ('done', 'stopped')"
             con.execute(sql, (s["user_id"], session_id))
@@ -815,9 +812,8 @@ def _again(con: sqlite3.Connection, item_id: int, detail: str) -> None:
         last = "SELECT max(position) + 1 FROM recording_items WHERE recording_id = ?"
         end = con.execute(last, (row["recording_id"],)).fetchone()[0]
         with con:
-            sql = (
-                "UPDATE recording_items SET state = 'queued', lease_until = NULL, detail = ?, position = ? WHERE id = ?"
-            )
+            sql = "UPDATE recording_items SET state = 'queued', lease_until = NULL, detail = ?, position = ?"
+            sql += " WHERE id = ?"
             con.execute(sql, (detail[:300], end, item_id))
 
 

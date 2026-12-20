@@ -444,9 +444,8 @@ def replace(
     artists = json.loads(row["artists"] or "[]") or [row["artist"]]
     note = note or extras["note"] or _note(con, song)
     try:
-        tagging.write_unreleased(
-            f.path, row["artist"], row["title"], row["album"] or "", note, artists, extras["year"], extras["genre"]
-        )
+        named = (row["artist"], row["title"], row["album"] or "", note, artists)
+        tagging.write_unreleased(f.path, *named, extras["year"], extras["genre"])
     except Exception as e:  # (a format the tagger can't write: the file keeps its own tags)
         tag_note = f" (tags not written: {e})"
     else:
@@ -458,9 +457,8 @@ def replace(
     with filing.LOCK:
         entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
         old = entries.get(row["file"] or "")
-        retired = (
-            filing.retire(con, paths, old, f"replaced by a better copy of {label} uploaded by hand") if old else None
-        )
+        why = f"replaced by a better copy of {label} uploaded by hand"
+        retired = filing.retire(con, paths, old, why) if old else None
         try:
             dest = filing.place_unreleased(con, paths, f.path, name, f.tier == "fake", f.source, reason=note, **info)
         except Exception as e:  # (taken meanwhile, or the disk said no: the old file goes back)
@@ -534,9 +532,8 @@ def details(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) -> d
             "bytes": path.stat().st_size,
             "cover": audio.picture(path) is not None,
         }
-    first = con.execute(
-        "SELECT ts FROM events WHERE song = ? AND action = 'new' ORDER BY id LIMIT 1", (song,)
-    ).fetchone()
+    sql = "SELECT ts FROM events WHERE song = ? AND action = 'new' ORDER BY id LIMIT 1"
+    first = con.execute(sql, (song,)).fetchone()
     return {
         "song": row,
         "edit": edit,
