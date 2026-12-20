@@ -2550,17 +2550,13 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
    (the playlist page's .row-cover above greys the icon of a song without one) */
 button.row-cover { color: #fff; }
-/* ==== the visualizer in the line (player first, wave 3) ==== */
-/* how it shows, per device (player.js visualizer, the setup card): Off, In the line, Panel or Full screen. The line's
-   Visualizer key is always there: Panel's fold, else the stage */
+/* ==== the visualizer in the line: its key folds a panel open and shut (player.js visualize) ==== */
 .playbar-visual { flex: none; gap: 0.45rem; padding: 0 0.7rem 0 0.6rem; font-size: var(--fs-sm); }
 .playbar-visual > .icon { color: var(--accent); }
-.playbar-fold { display: none; margin-left: -0.15rem; color: var(--muted); line-height: 0; transition: transform 0.15s; }
-.playbar[data-viz="panel"] .playbar-fold { display: inline-flex; }
+.playbar-fold { display: inline-flex; margin-left: -0.15rem; color: var(--muted); line-height: 0; transition: transform 0.15s; }
 .playbar-visual[aria-expanded="true"] .playbar-fold { transform: rotate(180deg); }
 .playbar-visual-narrow { display: none; }
-/* Panel: the line grows upward into a small stage, one card with it, dark like the stage in either theme. Its
-   ground and lines take the cover's tone (player.js inks) */
+/* the panel: the line grows upward into a small stage, one card with it, dark like the stage in either theme */
 html.has-player.panelled { --playbar: 17.5rem; }
 html.has-player.panelled .playbar { height: auto; grid-template-rows: 12.5rem 4.25rem; row-gap: 0; }
 .playbar-panel { position: relative; grid-column: 1 / -1; align-self: stretch; margin: 0 -0.75rem 0 -0.6rem; overflow: hidden;
@@ -2571,51 +2567,18 @@ html.has-player.panelled .playbar { height: auto; grid-template-rows: 12.5rem 4.
 .panel-key { height: 2rem; padding: 0 0.75rem; gap: 0.4rem; border: 0; color: #e6e9ee; background: rgb(255 255 255 / 0.08); font-size: var(--fs-sm); }
 .panel-key:is(:hover, :focus-visible) { color: #fff; border-color: transparent; background: rgb(255 255 255 / 0.16); }
 .panel-key.panel-fold { width: 2rem; padding: 0; border-radius: 50%; }
-/* In the line: the seek bar as the song's waveform, the thumb only for the keys */
-.playbar.waved .seek-wave { position: absolute; inset: 0; display: block; pointer-events: none; }
-.playbar.waved .playbar-middle { gap: 0; }
-.playbar.waved .playbar-seek .seek-range { height: 1.5rem; background: transparent; }
-.playbar.waved .playbar-seek [data-player="seek"]:not(:focus-visible)::-webkit-slider-thumb { opacity: 0; }
-.playbar.waved .playbar-seek [data-player="seek"]:not(:focus-visible)::-moz-range-thumb { opacity: 0; }
-.playbar.waved .playbar-seek[data-at]::after { bottom: calc(50% + 1rem); }
-.stage-row > button { justify-self: start; height: var(--h-sm); font-size: var(--fs-sm); }
 /* a narrower line gives up the volume's slider first (its key and M stay), then the key's name (measured: the right end
    then leaves the names 8rem) */
 @container playbar (width <= 60rem) { .playbar-volume .seek-range { display: none; } }
 @container playbar (width <= 50rem) {
   .playbar-visual { width: var(--h); padding: 0; }
-  .playbar-visual-name, .playbar[data-viz="panel"] .playbar-fold { display: none; }
+  .playbar-visual-name, .playbar-fold { display: none; }
 }
-/* the setup card: over the page, above the line's right end, where the keys it sets are */
-dialog.viz-setup { position: fixed; inset: auto calc(2rem + max(0px, (100vw - var(--side) - var(--page)) / 2)) calc(var(--playbar, 5rem) + 0.75rem) auto;
-  width: min(23rem, calc(100vw - 1rem)); max-height: calc(100vh - var(--playbar, 5rem) - 2rem); margin: 0; padding: 1rem 1rem 0.9rem; overflow: auto;
-  color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
-dialog.viz-setup::backdrop { background: rgb(10 14 20 / 0.25); }
-dialog.viz-setup[open] { animation: rise 0.18s ease-out; }
-.viz-setup h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
-.viz-setup-lead { margin: 0.1rem 0 0.4rem; }
-.viz-ways { margin: 0; padding: 0; border: 0; min-width: 0; }
-.viz-way { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.8rem; padding: 0.5rem 0; border-top: 1px solid var(--rule); cursor: pointer; }
-.viz-way:first-of-type { border-top: 0; }
-.viz-way input { order: 3; width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.viz-pic { width: 3.5rem; height: 2.25rem; color: var(--muted); }
-.viz-pic .tint { stroke: var(--accent); }
-.viz-way-text { display: grid; min-width: 0; line-height: 1.35; }
-.viz-way-name { font-size: var(--fs-md); font-weight: 500; }
-.viz-way-hint { color: var(--muted); font-size: var(--fs-xs); }
-.viz-way:has(input:checked) .viz-way-name { color: var(--accent); }
-.viz-setup-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0 0.1rem; border-top: 1px solid var(--rule); font-size: var(--fs-sm); }
-.viz-setup-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; }
-@media (max-width: 720px) {  /* a phone: the key beside play, a lower panel, the card over the line */
+@media (max-width: 720px) {  /* a phone: the key beside play, a lower panel */
   .playbar-visual-narrow { display: inline-flex; }
   html.has-player.panelled { --playbar: 11.5rem; }
   html.has-player.panelled .playbar { grid-template-rows: 7.5rem 3.5rem; }
   .playbar-panel { margin: 0 -0.4rem; }
   .playbar-panel-keys { top: 0.5rem; right: 0.5rem; }
   html.panelled .playbar-done { top: 7.5rem; }
-  .playbar.waved .playbar-done { display: none; }  /* (In the line: the waveform along the top edge, a seek bar too) */
-  .playbar.waved .playbar-seek { display: flex; position: absolute; left: 0.4rem; right: 0.4rem; top: 0; height: 0.5rem; }
-  .playbar.waved .playbar-seek .num { display: none; }
-  .playbar.waved .playbar-seek .seek-range { height: 0.5rem; }
-  dialog.viz-setup { inset: auto 0.5rem calc(4.4rem + var(--playbar, 4rem) + env(safe-area-inset-bottom)) 0.5rem; width: auto; max-height: calc(100vh - 9rem - var(--playbar, 4rem)); }
 }
