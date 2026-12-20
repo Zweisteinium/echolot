@@ -16,17 +16,17 @@ Once on a machine: `ffmpeg`, and `uv run --with playwright==1.65.2 playwright in
 
 Each scene makes one point; the pointer moves calmly and stops long enough to read what matters.
 
-1. **Library** (`/library`): the library grows by itself. The pointer reads the song graph along (the values
+1. **Quality** (`/quality`): the library grows by itself. The pointer reads the song graph along (the values
    follow it), drags across a stretch to zoom in, then switches to Quality and reads the shares and counts over
-   time, and opens Spotify under Quality by list. Needs an established library with six weeks of history: the
-   songs on the lists rise in steps (a new list, an evening of likes), the files follow each step within hours and
-   stay close (the lists about 99 % complete), and the FLAC share sits near 90 % and slowly rises (lossy first
-   finds upgraded later, a dip after a SoundCloud burst).
-2. **A list** (`/lists/spotify:playlist:demo1`, NCS Releases): every song of a list has its file and quality.
+   time, and opens Spotify under Quality by playlist. Needs an established library with six weeks of history: the
+   songs on the playlists rise in steps (a new playlist, an evening of likes), the files follow each step within
+   hours and stay close (the playlists about 99 % complete), and the FLAC share sits near 90 % and slowly rises
+   (lossy first finds upgraded later, a dip after a SoundCloud burst).
+2. **A playlist** (`/lists/spotify:playlist:demo1`, NCS Releases): every song of a playlist has its file and quality.
    Scrolled slowly; the first rows show every quality, a few lossy, two fake FLACs.
 3. **Upload** (`/missing`): you can fill a gap yourself, and Echolot checks what you give it. Four files dropped
    on the dialog, each read as its check is done, one of each outcome: a missing song that "Looks right", the
-   original Macarena taken for the list's Bayside Boys Remix ("1:11 longer", "Sounds different"), an MP3 "Better
+   original Macarena taken for the playlist's Bayside Boys Remix ("1:11 longer", "Sounds different"), an MP3 "Better
    than your 128 kbps" and an AAC "Not better than your FLAC". Import 2: the two worth it. `pools.UPLOADS` lists
    them; data.py makes the files, the copies they meet and the previews they are held against (in `refs`, so the
    check asks no service for a fingerprint). The checks take seconds: those waits play four times as fast

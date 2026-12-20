@@ -16,8 +16,8 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).parent
 IMG = HERE.parent.parent / "site" / "img"
-SHOTS = {"library": "/library", "list": "/lists/spotify:playlist:demo1", "history": "/activity"}  # image -> page
-SHOTS |= {"review": "/review", "buy": "/buy", "jobs": "/jobs"}
+SHOTS = {"home": "/", "library": "/library", "list": "/lists/spotify:playlist:demo1"}  # image -> page
+SHOTS |= {"quality": "/quality", "history": "/activity", "review": "/review", "buy": "/buy", "jobs": "/jobs"}
 PHONE = {"library-phone": "/library"}  # the landing page's window onto the demo, on a phone
 LAPTOP, SCALE, QUALITY = (1280, 800), 2, 72  # the page as a laptop shows it, sharp on a high-density screen
 SIZES = ((LAPTOP, SHOTS), ((390, 620), PHONE))

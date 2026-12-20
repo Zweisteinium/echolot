@@ -168,7 +168,7 @@ COVERS += [("#f08a3c", "#6b2408"), ("#2fa36b", "#0b3d26")]
 
 def cover(title: str) -> str:
     """A list's cover, drawn (a data URI: the demo loads nothing from elsewhere): a gradient by its title, an echo's
-    rings and the title."""
+    rings and the title, clear of the Library's source mark in the corner below it."""
     top, bottom = COVERS[zlib.crc32(title.encode()) % len(COVERS)]
     ring = "<circle cx='250' cy='50' r='{}' fill='none' stroke='#fff' stroke-opacity='.18' stroke-width='3'/>"
     shade = f"<stop stop-color='{top}'/><stop offset='1' stop-color='{bottom}'/>"
@@ -176,7 +176,7 @@ def cover(title: str) -> str:
     font = f"font-family='system-ui, sans-serif' font-size='{size}' font-weight='700'"
     parts = [f"<defs><linearGradient id='g' x2='1' y2='1'>{shade}</linearGradient></defs>"]
     parts += ["<rect width='300' height='300' fill='url(#g)'/>", *(ring.format(r) for r in (28, 58, 88))]
-    parts += [f"<text x='22' y='270' fill='#fff' {font}>{title.replace('&', '&amp;')}</text>"]
+    parts += [f"<text x='22' y='236' fill='#fff' {font}>{title.replace('&', '&amp;')}</text>"]
     svg = f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'>{''.join(parts)}</svg>"
     return "data:image/svg+xml," + urllib.parse.quote(svg)
 
