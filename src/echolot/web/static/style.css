@@ -2501,3 +2501,4 @@ table.artist-rows td.artist-name a:hover { color: var(--accent); text-decoration
 table.artist-rows td.artist-songs { width: 1%; white-space: nowrap; }
 table.artist-rows td.artist-mark { width: 1%; white-space: nowrap; text-align: right; }
 table.artist-rows td.artist-mark:empty { padding-left: 0; padding-right: 0; }
+table.artist-rows td.artist-name .show-narrow { font-weight: 400; }

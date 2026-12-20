@@ -3,8 +3,9 @@
 {% for a in rows %}
 <tr>
   <td class="artist-pic-cell"><span class="artist-pic" aria-hidden="true">{% if a.picture %}<img src="{{ a.picture }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}{{ a.name[:1]|upper }}</span></td>
-  <td class="artist-name"><a href="{{ a.href }}"{% if a.href.startswith('/search') %} title="Search for {{ a.name }}"{% endif %}>{{ a.name|breakable }}</a></td>
-  <td class="num muted artist-songs">{{ a.songs|num }} song{{ 's' if a.songs != 1 }}</td>
+  {% set count = a.songs|num ~ ' song' ~ ('s' if a.songs != 1 else '') %}
+  <td class="artist-name"><a href="{{ a.href }}"{% if a.href.startswith('/search') %} title="Search for {{ a.name }}"{% endif %}>{{ a.name|breakable }}</a><div class="show-narrow muted small">{{ count }}</div></td>
+  <td class="num muted artist-songs hide-narrow">{{ count }}</td>
   <td class="artist-mark">{% if a.following %}<span class="pill accent-pill">Following</span>{% endif %}</td>
 </tr>
 {% endfor %}

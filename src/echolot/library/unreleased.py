@@ -168,16 +168,25 @@ def _added() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_SEEN = (  # a song in a list's history: seen first, or again, today
+    "INSERT INTO list_history (list_key, song_key, first_seen, last_seen) VALUES (?, ?, ?, ?) "
+    "ON CONFLICT (list_key, song_key) DO UPDATE SET last_seen = excluded.last_seen"
+)
+
+
 def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
     """The song at the end of the user's playlist `key` (whether the user may have it there: the caller's)."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     if con.execute("SELECT 1 FROM songs WHERE key = ?", (song,)).fetchone() is None:
         raise Refused("That song is not in the library.")
-    here = _songs_of(con, key)
-    if any(k == song for k, _ in here):
+    if con.execute("SELECT 1 FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone():
         raise Refused("It is on that playlist already.")
-    _store(con, key, [*here, (song, _added())])
+    today, last = date.today().isoformat(), "SELECT coalesce(max(position), -1) + 1 FROM list_songs WHERE list_key = ?"
+    put = "INSERT INTO list_songs (list_key, position, song_key, added) VALUES (?, ?, ?, ?)"
+    with con:  # (at the end: the others stay as they are, a long playlist is not written again)
+        con.execute(put, (key, con.execute(last, (key,)).fetchone()[0], song, _added()))
+        con.execute(_SEEN, (key, song, today, today))
 
 
 def move(con: sqlite3.Connection, user_id: int, key: str, song: str, to: str) -> None:
