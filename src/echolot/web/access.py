@@ -292,7 +292,7 @@ def login(
 ) -> Response:
     throttle: auth.Throttle = request.app.state.throttle
     client = request.client.host if request.client else "?"
-    if wait := throttle.wait(client):
+    if wait := throttle.wait(client, name):
         error = f"Too many failed logins. Try again in {int(wait / 60) + 1} min."
         return _login_page(request, con, 429, next=next, name=name, error=error)
     url = navidrome.address(con)
@@ -305,7 +305,7 @@ def login(
         error = "Navidrome is not reachable: try again in a moment."
         return _login_page(request, con, 502, next=next, name=name, error=error)
     if found is None:
-        throttle.failed(client)
+        throttle.failed(client, name)
         log.warning("failed login for %r from %s", name, client)
         return _login_page(request, con, 400, next=next, name=name, error="Wrong user name or password.")
     account, navidrome_admin, navidrome_id = found
@@ -318,7 +318,7 @@ def login(
         log.info("adopted at %s's login: %s", user.name, adopted)
     if user.admin and navidrome_admin and not request.app.state.vault.get(con, navidrome.SERVICE_PASSWORD):
         request.app.state.service_offers[user.id] = (account, password)  # in memory until answered (admin.py)
-    throttle.passed(client)
+    throttle.passed(client, name)
     response = RedirectResponse(safe_next(next), status_code=303)
     set_session_cookie(request, response, con, user)
     return response

@@ -266,29 +266,36 @@ def revoke_token(con: sqlite3.Connection, user: User, token_id: int) -> bool:
 
 
 class Throttle:
-    """Failed logins per client address: after `limit` within `window` seconds, wait."""
+    """Failed logins: `limit` for one name from one address, or `spread` for any names from one address, within
+    `window` seconds, then wait. Visitors behind one address (a proxy, a carrier's NAT) don't lock each other out."""
 
-    def __init__(self, limit: int = 5, window: float = 600) -> None:
-        self.limit, self.window = limit, window
+    def __init__(self, limit: int = 5, window: float = 600, spread: int = 30) -> None:
+        self.limit, self.window, self.spread = limit, window, spread
         self._failures: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def _recent(self, client: str) -> deque[float]:
-        q = self._failures[client]
+    def _left(self, key: str, limit: int) -> float:
+        q = self._failures.get(key)
         while q and q[0] < time.monotonic() - self.window:
             q.popleft()
-        return q
+        if q is not None and not q:
+            del self._failures[key]
+        return q[0] + self.window - time.monotonic() if q and len(q) >= limit else 0.0
 
-    def wait(self, client: str) -> float:
+    def wait(self, client: str, name: str) -> float:
         """Seconds until the next attempt is allowed (0: now)."""
         with self._lock:
-            q = self._recent(client)
-            return q[0] + self.window - time.monotonic() if len(q) >= self.limit else 0.0
+            return max(self._left(_pair(client, name), self.limit), self._left(client, self.spread))
 
-    def failed(self, client: str) -> None:
+    def failed(self, client: str, name: str) -> None:
         with self._lock:
-            self._recent(client).append(time.monotonic())
+            for key in (_pair(client, name), client):
+                self._failures[key].append(time.monotonic())
 
-    def passed(self, client: str) -> None:
+    def passed(self, client: str, name: str) -> None:
         with self._lock:
-            self._failures.pop(client, None)
+            self._failures.pop(_pair(client, name), None)
+
+
+def _pair(client: str, name: str) -> str:
+    return f"{client}\n{name.strip().casefold()}"

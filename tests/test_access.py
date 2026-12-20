@@ -75,8 +75,21 @@ def test_throttle(app) -> None:
     client = TestClient(app)
     for _ in range(5):
         assert client.post("/login", data={"name": "x", "password": "y"}).status_code == 400
-    r = client.post("/login", data={"name": "x", "password": "y"})
+    r = client.post("/login", data={"name": " X ", "password": "y"})
     assert r.status_code == 429 and "Too many failed logins" in r.text
+    assert client.post("/login", data={"name": "z", "password": "y"}).status_code == 400  # others on the address
+
+
+def test_throttle_spread() -> None:
+    """One address that tries many names waits too: the wait for a name alone would not stop that."""
+    throttle = auth.Throttle(limit=5, spread=30)
+    for i in range(29):
+        throttle.failed("10.0.0.1", f"name{i}")
+    assert throttle.wait("10.0.0.1", "someone") == 0 and throttle.wait("10.0.0.2", "name0") == 0
+    throttle.failed("10.0.0.1", "name29")
+    assert throttle.wait("10.0.0.1", "someone") > 0 and throttle.wait("10.0.0.2", "someone") == 0
+    throttle.passed("10.0.0.1", "name29")
+    assert throttle.wait("10.0.0.1", "name29") > 0  # (a login clears its own name, not the address)
 
 
 def test_rights(app, login: Callable[..., TestClient], fake_navidrome: dict[str, bool]) -> None:
