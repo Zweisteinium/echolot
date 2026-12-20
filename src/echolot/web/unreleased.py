@@ -215,7 +215,7 @@ def _import(
         except songs.Refused as e:
             raise HTTPException(400, str(e)) from e
         if not songs.owns(con, uid, key):
-            raise HTTPException(403, "That is no longer one of your Unreleased lists.")
+            raise HTTPException(403, "That is no longer one of your playlists.")
         out = [songs.add(con, paths, by_n[n], names, key, note, cover) for n, names in sorted(local.items())]
     filed = any(k for _, k in out)
     out += [

@@ -2,8 +2,8 @@
    folded to its summary line (opened ones are remembered: base.html, data-remember) #}
 {% from "_macros.html" import qbar, share %}
 <section class="card" data-lists>
-  <div class="card-head"><h2>Quality by list <span class="count">{{ lists|length|num }}</span></h2>
-    {% if lists|length > 8 %}<input type="search" data-list-filter placeholder="Find a list" aria-label="Find a list" autocomplete="off">{% endif %}</div>
+  <div class="card-head"><h2>Quality by playlist <span class="count">{{ lists|length|num }}</span></h2>
+    {% if lists|length > 8 %}<input type="search" data-list-filter placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off">{% endif %}</div>
   {% set groups = lists|groupby('grp') %}
   {% set by_service, order = dict(groups), ['spotify', 'soundcloud', 'youtube', 'echolot'] %}
   {% for svc in order + (by_service|reject('in', order)|list) if svc in by_service %}
@@ -13,11 +13,11 @@
     <summary>
       <span class="group-name">{{ icon(svc) }} {{ svc|source }}</span>
       <span class="end"><span class="muted small">{{ t.songs|num }} songs{% if t.missing %} · <span class="bad-text">{{ t.missing|num }} missing</span>{% endif %}</span>
-      <span class="pill">{{ group|length }} list{{ 's' if group|length != 1 }}</span></span>
+      <span class="pill">{{ group|length }} playlist{{ 's' if group|length != 1 }}</span></span>
     </summary>
     <table class="rows lists">
       <colgroup><col><col class="c-num"><col class="c-bar"><col class="c-num"><col class="c-num"><col class="c-num"></colgroup>
-      <thead><tr><th>List</th><th class="num">Songs</th><th>Quality</th><th class="num">FLAC</th><th class="num" title="Songs at the best quality there is. Songs no source offers are left out.">Best</th><th class="num" title="Songs of the list not in the library yet">Missing</th></tr></thead>
+      <thead><tr><th>Playlist</th><th class="num">Songs</th><th>Quality</th><th class="num">FLAC</th><th class="num" title="Songs at the best quality there is. Songs no source offers are left out.">Best</th><th class="num" title="Songs of the list not in the library yet">Missing</th></tr></thead>
       <tbody>
       {% for l in group %}
       {% set m = l.missing %}

@@ -69,7 +69,7 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="keep_hires" value="1" {% if files.keep_hires %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Keep hi-res as it is</label></div>
     </div>
     <div class="field">
-      <div class="label">Covers<span class="hint">The cover and album name your lists show on Spotify. Off: the song's original release, often its first single. Compilations always get the original.</span></div>
+      <div class="label">Covers<span class="hint">The cover and album name your playlists show on Spotify. Off: the song's original release, often its first single. Compilations always get the original.</span></div>
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="covers_as_listed" value="1" {% if files.covers_as_listed %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>As on your lists</label></div>
     </div>
     <div class="field">
@@ -101,7 +101,7 @@
       <div class="control"><span class="muted">{{ ((settings.library_dir.parent if settings.library_dir else '/music')|string ~ '/')|breakable }}</span><input id="existing-folder" type="text" name="existing_folder" value="{{ yours.folder }}" placeholder="library" class="half" autocomplete="off"{% if bad == 'existing_folder' %} aria-invalid="true" autofocus{% endif %}></div>
     </div>
     <div class="field">
-      <div class="label" id="existing-mode-label">Songs found<span class="hint">Songs of your lists found there are not downloaded.</span></div>
+      <div class="label" id="existing-mode-label">Songs found<span class="hint">Songs of your playlists found there are not downloaded.</span></div>
       <div class="control tags-modes">
         <span class="seg" role="radiogroup" aria-labelledby="existing-mode-label">
           <label><input type="radio" name="existing_mode" value="beside" {% if yours.mode == 'beside' %}checked{% endif %}> Play from there</label>
@@ -236,7 +236,7 @@
 <form method="post" action="/settings/discogs">{{ csrf_input }}
 <section class="card" id="discogs">
   <div class="section-head"><h2>Discogs</h2></div>
-  <p class="lead">Optional. The <a href="/discogs">Discogs page</a> shows which releases of your songs Discogs lacks, and what to submit. Echolot only reads Discogs and Beatport, one list at a time, when an admin asks.</p>
+  <p class="lead">Optional. The <a href="/discogs">Discogs page</a> shows which releases of your songs Discogs lacks, and what to submit. Echolot only reads Discogs and Beatport, one playlist at a time, when an admin asks.</p>
   <div class="fields">
     <div class="field">
       <div class="label">Discogs page<span class="hint">Off hides the page. What was found stays.</span></div>
@@ -270,7 +270,7 @@
       <div class="control"><span>Key from <code>{{ vault_source }}</code>{% if vault_source != 'ECHOLOT_SECRET_KEY' %}<span class="hint">A file next to the database. Set <code>ECHOLOT_SECRET_KEY</code>, so a copy of the database alone reveals nothing.</span>{% endif %}</span></div>
     </div>
     <div class="field">
-      <div class="label">Configuration file<span class="hint">All lists, the schedule and these settings in one YAML file, for a backup or another install. No secrets or accounts.</span></div>
+      <div class="label">Configuration file<span class="hint">All playlists, the schedule and these settings in one YAML file, for a backup or another install. No secrets or accounts.</span></div>
       <div class="control">
         <a class="button" href="/settings/config/export" download>{{ icon('download', 16) }} Export</a>
         <form method="post" action="/settings/config/import" enctype="multipart/form-data" class="file-form">{{ csrf_input }}

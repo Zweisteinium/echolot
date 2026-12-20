@@ -4,7 +4,7 @@
 <form method="post" action="/recordings" class="record-form" hx-post="/recordings" hx-disabled-elt="find .dialog-actions .primary">{{ csrf_input }}
   {% if lst %}<input type="hidden" name="list" value="{{ lst.key }}">{% endif %}
   {% if everyone %}<input type="hidden" name="lists" value="everyone">{% endif %}
-  <h2><span class="record-dot">{{ icon('record', 18) }}</span> Record {{ '“' ~ lst.title ~ '”' if lst else 'everyone\'s lists' if everyone else 'all your lists' }}</h2>
+  <h2><span class="record-dot">{{ icon('record', 18) }}</span> Record {{ '“' ~ lst.title ~ '”' if lst else 'everyone\'s playlists' if everyone else 'all your playlists' }}</h2>
   <p class="muted small">Mitschnitt plays each song in Spotify on your PC and records it, bit-exact, into your library. The worst copies first, each song once.</p>
   {% if nothing %}
   <p class="flash ok">Nothing to record{{ ': ' ~ left_out|join(', ') if left_out }}.</p>

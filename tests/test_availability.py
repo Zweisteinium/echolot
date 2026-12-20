@@ -289,7 +289,7 @@ def test_a_new_song_is_checked_when_its_list_brings_it_in(run: Run, monkeypatch:
                 "VALUES ('spotify:playlist:AAA111', 9, 'spotify:s7')"
             )
         con.close()
-        return "1 lists, 1 changed"
+        return "1 playlist, 1 changed"
 
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", fetch)
     acquire.sync(run)
@@ -298,7 +298,7 @@ def test_a_new_song_is_checked_when_its_list_brings_it_in(run: Run, monkeypatch:
     assert (row["state"], row["detail"], json.loads(row["plays"])["title"]) == ("replaced", "spotify:s7b", "B2")
     con.close()
     asked = len(FakeSpotify.asked)
-    monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "1 lists, 0 changed")
+    monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "1 playlist, 0 changed")
     acquire.sync(run)
     assert len(FakeSpotify.asked) == asked  # checked: left to the daily check
 

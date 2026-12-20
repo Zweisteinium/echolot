@@ -3,7 +3,7 @@
 {% block title %}Availability · Echolot{% endblock %}
 {% block content %}
 {% set states = {'taken_down': 'Taken down', 'blocked': 'Not in this country', 'gone': 'Gone', 'preview': 'Preview only'} %}
-<div class="page-head"><div class="page-title"><h1>Availability</h1><p class="lead">Songs of {{ 'everyone\'s' if user.everyone else 'your' }} lists that stopped playing at their source. Your files stay.</p></div></div>
+<div class="page-head"><div class="page-title"><h1>Availability</h1><p class="lead">Songs of {{ 'everyone\'s' if user.everyone else 'your' }} playlists that stopped playing at their source. Your files stay.</p></div></div>
 <section class="card">
   <div class="card-head">
     <h2>No longer playable <span class="count">{{ now|length|num }}</span></h2>

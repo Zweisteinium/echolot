@@ -173,7 +173,7 @@ def test_the_library_plays_as_shown(client: TestClient) -> None:
 def test_quality_has_the_figures(client: TestClient) -> None:
     page = client.get("/quality").text
     assert "<h1>Quality</h1>" in page and "<title>Quality · Echolot</title>" in page and "/quality/graphs?" in page
-    assert "Quality by list" in page and 'data-ring="files"' in page
+    assert "Quality by playlist" in page and 'data-ring="files"' in page
     assert client.get("/stats", follow_redirects=False).headers["location"] == "/quality"
     assert client.get("/quality/graphs").status_code == 200 and client.get("/library/graphs").status_code == 200
     assert 'class="crumb" href="/quality" data-back>Quality' in client.get("/lyrics").text

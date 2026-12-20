@@ -434,7 +434,7 @@ def recorded_different(fit: Fit | None, as_listed: bool, unsure: bool) -> tuple[
         return "", ""
     why = different(fit, copy=unsure)
     if why and as_listed and fit.diff is not None and abs(fit.diff) <= AS_LISTED:
-        return "", f"the list's own track, though {why}"
+        return "", f"the song as its playlist has it, though {why}"
     if not why and (scores := unlike_preview(fit)):  # (like your copy)
         return "", f"it sounds like your copy, though not like the release's preview ({scores})"
     return why, ""

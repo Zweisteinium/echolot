@@ -116,7 +116,7 @@ def record_again(
     return _dialog(request, con, list_key or None, everyone, note)
 
 
-NOT_RECORDABLE = "Not one of your lists with songs on Spotify."
+NOT_RECORDABLE = "Not one of your playlists with songs on Spotify."
 EVERYONE = "everyone"  # the Record dialog's lists=: all lists are everyone's (an admin's, in the Everyone view)
 
 

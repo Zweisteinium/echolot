@@ -115,7 +115,7 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
     assert sources.as_config(con, 1)["youtube"] == {"playlists": [URL]}  # (the configuration file)
     youtube["order"], youtube["playing"] = ["v1", "v2", "v3", "v4"], ["v1", "v2", "v3"]  # v4: never seen playing
     message, run = read(settings)
-    assert message == "1 lists, 1 changed, 2 found on Spotify for recording; 3 new songs to search"
+    assert message == "1 playlist, 1 changed, 2 found on Spotify for recording; 3 new songs to search"
     assert "search_new" in run.after
     # the tracks that play them here, for Mitschnitt: Song A's as found, Tune's another release of its ISRC
     links = "SELECT song_key, track_id, how, checked IS NOT NULL FROM spotify_links ORDER BY song_key"
@@ -144,9 +144,9 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
     assert {r[0] for r in acquire._missing(con)} >= {"youtube:v1", "youtube:v2", "youtube:v3"}  # searched
 
     youtube["order"], youtube["playing"] = ["v1", "v2", "v4"], ["v1"]  # v2 deleted (it stays), v3 taken out
-    assert read(settings)[0] == "1 lists, 0 changed"  # a song gone: once the next read agrees
+    assert read(settings)[0] == "1 playlist, 0 changed"  # a song gone: once the next read agrees
     assert [r[0] for r in con.execute(listed, (f"youtube:playlist:{PID}",))] == [f"youtube:v{n}" for n in (1, 2, 3)]
-    assert read(settings)[0].startswith("1 lists, 1 changed")
+    assert read(settings)[0].startswith("1 playlist, 1 changed")
     assert [r[0] for r in con.execute(listed, (f"youtube:playlist:{PID}",))] == ["youtube:v1", "youtube:v2"]
     changes = "SELECT song_key, change, detail FROM changes ORDER BY id"
     assert [tuple(r) for r in con.execute(changes)] == [
@@ -154,7 +154,7 @@ def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
         ("youtube:v2", "gone", "Video unavailable"),
     ]
     assert youtube["asked"] == ["v2"]  # v4 has no names: nothing to tell
-    assert read(settings)[0] == "1 lists, 0 changed" and youtube["asked"] == ["v2"]  # known gone; none new
+    assert read(settings)[0] == "1 playlist, 0 changed" and youtube["asked"] == ["v2"]  # known gone; none new
     con.close()
 
 

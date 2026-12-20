@@ -163,7 +163,7 @@ def own_jobs(request: Request, con: DB, what: Annotated[str, Form()]) -> Respons
     uid = request.state.user.id
     for name, theirs in OWN[what]:
         request.app.state.worker.trigger(name, only=uid if theirs else None)
-    done = "Your lists are checked" if what == "check" else "Your missing songs are searched"
+    done = "Your playlists are checked" if what == "check" else "Your missing songs are searched"
     return answer(request, con, f"{done} in a moment.")
 
 

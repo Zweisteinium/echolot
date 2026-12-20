@@ -141,11 +141,11 @@ def read(settings: Settings) -> tuple[str, Run]:
 
 def test_a_deezer_list(settings: Settings, dz: dict) -> None:
     con = Run(BY_NAME["deezer"], settings, Vault.from_env(settings.data_dir, {}), "manual").connect()
-    assert read(settings)[0] == "no Deezer lists"
+    assert read(settings)[0] == "no Deezer playlists"
     sources.add_list(con, 1, URL)
     assert sources.as_config(con, 1)["deezer"] == {"playlists": [URL]}  # (the configuration file)
     message, run = read(settings)
-    assert message == "1 lists, 1 changed; 2 new songs to search" and "search_new" in run.after
+    assert message == "1 playlist, 1 changed; 2 new songs to search" and "search_new" in run.after
     names = "SELECT key, service, artist, title, album, length, isrc, url FROM songs WHERE service = 'deezer'"
     assert [tuple(r) for r in con.execute(names + " ORDER BY key")] == [
         (
@@ -165,9 +165,9 @@ def test_a_deezer_list(settings: Settings, dz: dict) -> None:
     row = con.execute("SELECT title, cover_url, snapshot, creator FROM lists WHERE key = ?", (KEY,)).fetchone()
     assert tuple(row) == ("Deep Tunes", "https://img/deep", "c1", "Someone")
     assert {r[0] for r in acquire._missing(con)} >= {"deezer:11", "deezer:12"}  # searched like Spotify's songs
-    assert read(settings)[0] == "1 lists, 0 changed" and dz["read"] == 1  # the same checksum: not read again
+    assert read(settings)[0] == "1 playlist, 0 changed" and dz["read"] == 1  # the same checksum: not read again
     dz["checksum"], dz["tracks"] = "c2", TRACKS[1:]
-    assert read(settings)[0] == "1 lists, 1 changed" and dz["read"] == 2
+    assert read(settings)[0] == "1 playlist, 1 changed" and dz["read"] == 2
     assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:12"]
     dz["fail"] = "Deezer has nothing there. It is private, deleted or the link is wrong."
     assert "failed: " in read(settings)[0]

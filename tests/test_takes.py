@@ -107,7 +107,7 @@ def placed(con, key: str = LIKES) -> tuple[list[str], dict[str, str]]:
 
 
 def test_youtube_likes_take_the_songs_and_ask_about_the_rest(settings: Settings, liked: dict) -> None:
-    assert read(settings).startswith("1 lists, 1 changed")
+    assert read(settings).startswith("1 playlist, 1 changed")
     con = db.connect(settings.db_path)
     assert placed(con) == (["o1", "r1", "d1"], {"m1": "unreleased", "s1": "long"})
     kinds = dict(con.execute("SELECT song_key, kind FROM song_uploads WHERE kind IS NOT NULL"))
@@ -143,12 +143,12 @@ def test_two_reads_must_agree_before_songs_go(settings: Settings, liked: dict) -
     read(settings)
     con = db.connect(settings.db_path)
     liked["videos"] = liked["videos"][:5]  # a part of the list, or the YouTube likes turned off
-    assert read(settings) == "1 lists, 0 changed" and len(placed(con)[0]) == 20
+    assert read(settings) == "1 playlist, 0 changed" and len(placed(con)[0]) == 20
     liked["videos"] = [video(f"v{n}", f"Artist - Song {n} (Remix)", 200) for n in range(20)]
-    assert read(settings) == "1 lists, 0 changed"  # all back: nothing happened
+    assert read(settings) == "1 playlist, 0 changed"  # all back: nothing happened
     liked["videos"] = liked["videos"][:5]
     read(settings)
-    assert read(settings).startswith("1 lists, 1 changed") and len(placed(con)[0]) == 5  # twice: gone
+    assert read(settings).startswith("1 playlist, 1 changed") and len(placed(con)[0]) == 5  # twice: gone
     before, after, _ = json.loads(db.get_meta(con, lists.DROP + LIKES))
     assert (before, after) == (20, 5)  # (the card tells of it)
     con.close()

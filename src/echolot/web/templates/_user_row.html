@@ -8,7 +8,7 @@
       <span class="avatar" aria-hidden="true">{{ u.name[:1]|upper }}</span>
       <div class="person-text">
         <div class="person-name">{{ u.name }}</div>
-        <div class="muted small">{% if p.lists %}{{ p.lists }} list{{ 's' if p.lists != 1 }} · {{ p.songs|num }} songs{% if p.songs %}, {{ pct(p.have, p.songs) }} % in the library{% endif %}{% else %}No lists yet{% endif %}</div>
+        <div class="muted small">{% if p.lists %}{{ p.lists }} playlist{{ 's' if p.lists != 1 }} · {{ p.songs|num }} songs{% if p.songs %}, {{ pct(p.have, p.songs) }} % in the library{% endif %}{% else %}No playlists yet{% endif %}</div>
       </div>
       {% if u.id == user.id %}<span class="end"><span class="pill accent-pill">You</span></span>{% endif %}
     </div>

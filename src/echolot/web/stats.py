@@ -1044,8 +1044,8 @@ CHANGES = {  # change -> (label, pill style)
     "gone": ("Gone", "bad"),
     "preview": ("Preview only", "warn"),
     "available": ("Plays again", "ok"),
-    "unreadable": ("List not readable", "bad"),
-    "readable": ("List readable again", "ok"),
+    "unreadable": ("Playlist not readable", "bad"),
+    "readable": ("Playlist readable again", "ok"),
 }
 CHANGE_FILTERS = {
     "unavailable": ("taken_down", "blocked", "gone", "preview", "available", "replaced"),

@@ -45,6 +45,11 @@ NOT_ON_SOUNDCLOUD = "not downloadable from SoundCloud"
 LIKES_TITLE = "Spotify Likes"  # the Spotify likes list's name (SoundCloud's: SoundCloud Likes)
 
 
+def playlists(n: int) -> str:
+    """A count of playlists in a run's message: "1 playlist", "3 playlists"."""
+    return f"{n} playlist{'' if n == 1 else 's'}"
+
+
 def sync_table(con: sqlite3.Connection) -> None:
     """The lists table follows the sources: a new source gets a row ('waiting for the first listing'),
     a removed one loses its row and current songs (its history stays), names and flags follow."""
@@ -278,7 +283,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
         else:
             for s in public:
                 read_list(app, s, {}, None)
-    message = f"{done} lists, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
+    message = f"{playlists(done)}, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     message += f", {len(gone)} gone from Spotify, asked again hourly" if gone else ""
     unread = sum(1 for s in sources.followed(con) if s.service == "spotify" and s.key not in tried)
     return message + (f", {unread} not read (nobody who syncs them is connected to Spotify)" if unread else "")
@@ -919,7 +924,7 @@ def _read_lists(run: "Run", service: str, failure: type[Exception], read: ReadLi
         sync_table(con)
         srcs = [s for s in sources.followed(con) if s.service == service]
         if not srcs:
-            return f"no {label} lists"
+            return f"no {label} playlists"
         before = acquire.unsearched(con)
         try:
             sp: spotify.Spotify | None = spotify.Spotify(con, run.vault)  # the app's own access
@@ -949,7 +954,7 @@ def _read_lists(run: "Run", service: str, failure: type[Exception], read: ReadLi
     if after:
         run.after.add("search_new")
     new = len(after - before)
-    message = f"{done} lists, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
+    message = f"{playlists(done)}, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     message += f", {linked} found on Spotify for recording" if linked else ""
     return message + (f"; {new} new songs to search" if new else "")
 
@@ -1309,7 +1314,7 @@ def soundcloud(run: "Run") -> str:
         srcs = [s for s in sources.followed(con) if s.service == "soundcloud"]
         uploads = {tid: url for tid, url in con.execute(ARTIST_UPLOADS)}  # followed artists' (library/artists)
         if not srcs and not uploads:
-            return "no SoundCloud lists"
+            return "no SoundCloud playlists"
         tokens = {s.key: _sc_token(con, run.vault, s.key) for s in srcs}  # a follower's own (a private set)
         states: dict[str, str] = {}
         refused: set[str] = set()
@@ -1326,7 +1331,7 @@ def soundcloud(run: "Run") -> str:
     finally:
         con.close()
     if not srcs and not uploads:
-        return f"{total} lists, 0 changed"
+        return f"{playlists(total)}, 0 changed"
     work = run.paths.inbox("soundcloud")
     shutil.rmtree(work, ignore_errors=True)  # what an interrupted run left
     ydls: dict[str | None, ytdlp.YtDlp] = {}
@@ -1435,7 +1440,7 @@ def soundcloud(run: "Run") -> str:
     run.after.add("bandcamp")  # offers of the songs never looked at
     unread = f", {len(srcs) - len(listed)} not read" if len(listed) < len(srcs) else ""
     known_part = f", {known} linked to the library's file of their page" if known else ""
-    return f"{total} lists, {len(srcs)} changed{unread}; {added} new songs{known_part}"
+    return f"{playlists(total)}, {len(srcs)} changed{unread}; {added} new songs{known_part}"
 
 
 def _readable(run: "Run", key: str, readable: bool, why: str = "") -> None:

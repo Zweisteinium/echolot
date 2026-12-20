@@ -26,7 +26,7 @@ def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
     user = request.state.user
     lst = stats.get_list(con, key, None if user.admin else user.id)
     if lst is None:
-        raise HTTPException(404, "No such list, or not yours.")
+        raise HTTPException(404, "No such playlist, or not yours.")
     return lst
 
 
@@ -95,7 +95,7 @@ def choose(
     taken, held = takes.apply(con, key)
     _after(request, con, key, taken, held)
     if choice == "undo":
-        ok = "Back to the list's rule."
+        ok = "Back to the playlist's rule."
     elif len(chosen) == 1:
         ok = "It comes in." if choice == "keep" else "It stays out."
     else:
@@ -140,7 +140,7 @@ def rule(
     _after(request, con, key, taken, held)
     if job := JOB.get(key.split(":", 1)[0]):  # (songs to judge for the new rule; an artist's are judged here)
         request.app.state.worker.trigger(job)
-    return back(f"/lists/{key}", ok="Saved. The list follows it now.")
+    return back(f"/lists/{key}", ok="Saved. The playlist follows it now.")
 
 
 @router.get("/held/match", response_class=HTMLResponse)

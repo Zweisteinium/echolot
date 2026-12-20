@@ -18,8 +18,8 @@
     {% call how('discogs', 'Releases of your songs that Discogs does not list as a download.') %}Discogs takes only releases sold or given away as downloads, not streaming-only ones. So the suggestion comes from the release on Beatport. Click a release for what to enter in Discogs' form. Genres are your songs' genres in Navidrome.{% if last and last.finished %} Last check {{ last.finished|ago }}: <span class="{{ 'bad-text' if not last.ok or (last.message or '').startswith('stopped') }}">{{ last.message or 'done' }}</span>.{% endif %}{% endcall %}</div>
   <div class="actions">
     <form method="get" action="/discogs" class="discogs-filters">
-      <select name="list" onchange="this.form.submit()" aria-label="List">
-        <option value="">All lists</option>
+      <select name="list" onchange="this.form.submit()" aria-label="Playlist">
+        <option value="">All playlists</option>
         {% for key, (title, releases, looked) in lists %}
         <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }} ({{ looked|num }} of {{ releases|num }} checked)</option>
         {% endfor %}
@@ -38,15 +38,15 @@
 <section class="card discogs">
 
   {% if user.admin %}
-  <form method="post" action="/discogs/check" class="discogs-check" data-confirm="Check this list on Discogs?" data-confirm-text="Echolot asks Discogs once per release, about one a second, and Beatport for each one Discogs lacks, two pages 2 seconds apart.">{{ csrf_input }}
-    <select name="list" aria-label="List to check" required>
+  <form method="post" action="/discogs/check" class="discogs-check" data-confirm="Check this playlist on Discogs?" data-confirm-text="Echolot asks Discogs once per release, about one a second, and Beatport for each one Discogs lacks, two pages 2 seconds apart.">{{ csrf_input }}
+    <select name="list" aria-label="Playlist to check" required>
       {% for key, (title, releases, looked) in lists %}
       <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }}{% if looked < releases %} · {{ (releases - looked)|num }} new{% endif %}</option>
       {% endfor %}
     </select>
     <span class="seg" role="radiogroup" aria-label="Releases to check">
       <label title="Only the releases not checked yet"><input type="radio" name="again" value="0" checked> New</label>
-      <label title="Every release of the list, also those checked before"><input type="radio" name="again" value="1"> All</label>
+      <label title="Every release of the playlist, also those checked before"><input type="radio" name="again" value="1"> All</label>
     </span>
     <button{{ ' disabled' if running }}>{{ 'Checking …' if running else 'Check' }}</button>
   </form>
@@ -68,7 +68,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="muted">{% if lists %}Nothing here{{ ' with these filters' if selected.list or selected.genre else '' }}.{% if not last %} No list was checked yet.{% endif %}{% else %}No songs from Spotify lists in the library yet.{% endif %}</p>
+  <p class="muted">{% if lists %}Nothing here{{ ' with these filters' if selected.list or selected.genre else '' }}.{% if not last %} No playlist was checked yet.{% endif %}{% else %}No songs from Spotify lists in the library yet.{% endif %}</p>
   {% endif %}
 </section>
 {% endif %}

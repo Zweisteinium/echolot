@@ -63,7 +63,7 @@
     </div>
     <div class="job-actions">
       {% if not user.admin %}
-      {% set own = {'new': ('check', 'Check my lists now'), 'missing': ('search', 'Search my missing songs now')}.get(task.name) %}
+      {% set own = {'new': ('check', 'Check my playlists now'), 'missing': ('search', 'Search my missing songs now')}.get(task.name) %}
       {% if own and user.can('run') %}<form method="post" action="/jobs/mine" hx-post="/jobs/mine" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="what" value="{{ own[0] }}"><button>{{ own[1] }}</button></form>{% endif %}
       {% else %}
       {% if t.running %}<form method="post" action="/jobs/stop" hx-post="/jobs/stop" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="names" value="{{ names }}"><button title="Songs in progress end first">{{ icon('stop', 14) }} Stop</button></form>{% endif %}

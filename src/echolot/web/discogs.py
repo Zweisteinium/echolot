@@ -109,7 +109,7 @@ def discogs_check(
     if not _on(con):
         return back("/discogs", error="Discogs is off.")
     if not con.execute("SELECT 1 FROM lists WHERE key = ?", (list_key,)).fetchone():
-        return back("/discogs", error="No such list.")
+        return back("/discogs", error="No such playlist.")
     with con:
         db.set_meta(con, job.REQUEST, json.dumps({"list": list_key, "again": again}))
     if not request.app.state.worker.trigger("discogs"):

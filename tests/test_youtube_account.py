@@ -146,7 +146,7 @@ def test_liked_music_and_a_private_list_are_read_with_a_login(settings: Settings
         vault.set(con, youtube.login_name(2), json.dumps(LOGIN))  # the private list's other follower
         vault.set(con, youtube.login_name(1), json.dumps(LOGIN | {"cookie": "SID=1; __Secure-3PAPISID=one"}))
     yt["asked"].clear()
-    assert read(settings) == "2 lists, 2 changed; 2 new songs to search"
+    assert read(settings) == "2 playlists, 2 changed; 2 new songs to search"
     assert yt["asked"] == [
         ("LM", "SID=1; __Secure-3PAPISID=one"),  # Liked Music: only its user's login, never as nobody
         (PRIVATE, None),

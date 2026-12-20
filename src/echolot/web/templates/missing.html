@@ -8,7 +8,7 @@
 {% set here = '?list=' ~ selected|urlencode ~ '&' if selected else '?' %}
 <div class="page-head">
   <div class="page-title"><h1>Missing <span class="count" id="missing-count">{{ songs|length|num }}</span></h1>
-    <p class="lead">Songs of your lists that are not in the library yet.</p></div>
+    <p class="lead">Songs of your playlists that are not in the library yet.</p></div>
   <div class="actions">
     {% if counts.wiped %}<nav class="tabs" aria-label="Show">
       <a href="/missing{{ here[:-1] }}"{% if not show %} aria-current="page"{% endif %}>All</a>
@@ -17,8 +17,8 @@
     </nav>{% endif %}
     <form method="get" action="/missing">
       {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
-      <select name="list" onchange="this.form.submit()" aria-label="List">
-        <option value="">All lists</option>
+      <select name="list" onchange="this.form.submit()" aria-label="Playlist">
+        <option value="">All playlists</option>
         {% for l in lists %}
         <option value="{{ l.key }}" {% if l.key == selected %}selected{% endif %}>{{ l.title }} ({{ l.missing|num }})</option>
         {% endfor %}
@@ -30,7 +30,7 @@
 </div>
 <section class="card">
   <table class="rows missing row-blocks">
-    <thead><tr>{{ song_heads() }}<th class="hide-narrow lists-cell" title="The lists with the song, and its place in each">Lists</th><th>What was tried</th>{% if upload %}<th></th>{% endif %}</tr></thead>
+    <thead><tr>{{ song_heads() }}<th class="hide-narrow lists-cell" title="The playlists with the song, and its place in each">Playlists</th><th>What was tried</th>{% if upload %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for s in songs %}
     <tr data-song="{{ s.key }}">
@@ -49,7 +49,7 @@
       {% if upload %}<td class="row-action">{% if s.service != 'local' %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="Upload a file for this song" aria-label="Upload a file for {{ s.artist }} – {{ s.title }}">{{ use('upload') }}</button>{% endif %}</td>{% endif %}
     </tr>
     {% else %}
-    <tr><td colspan="6" class="muted">{% if show == 'wiped' %}No song seems wiped off the internet.{% else %}Nothing missing. Every song of your lists is in the library.{% endif %}</td></tr>
+    <tr><td colspan="6" class="muted">{% if show == 'wiped' %}No song seems wiped off the internet.{% else %}Nothing missing. Every song of your playlists is in the library.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
