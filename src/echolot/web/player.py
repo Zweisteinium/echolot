@@ -31,6 +31,7 @@ FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stag
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
 LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
 SAVED = {"Cache-Control": "private, max-age=31536000, immutable"}  # a file by its address with its version (`v`)
+BRIEF = {"Cache-Control": "private, max-age=600"}
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -85,8 +86,7 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
 def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
     """The song's library file: of a song on the user's lists (any song for an admin), or a file by its own key
     (stats.FILE, for everyone)."""
-    user = request.state.user
-    row = stats.playable(con, song, None if user.admin else user.id)
+    row = stats.playable(con, song, stats.reach(request.state.user))
     tracks = request.app.state.settings.library_dir
     if row is None or tracks is None or not (tracks / row["file"]).is_file():
         raise HTTPException(404, "No file of this song to play.")
@@ -292,8 +292,8 @@ def wave(request: Request, con: DB, song: str) -> Response:
     """How loud the song is along its length, for the stage's waveform (static/player.js): [] where ffmpeg cannot
     read the file. Kept a year, as the address changes with the file (`v`)."""
     levels = audio.envelope(_file(request, con, song))
-    headers = {"Cache-Control": "private, max-age=31536000, immutable" if levels else "private, max-age=600"}
-    return Response(json.dumps(levels, separators=(",", ":")), media_type="application/json", headers=headers)
+    data = json.dumps(levels, separators=(",", ":"))
+    return Response(data, media_type="application/json", headers=SAVED if levels else BRIEF)
 
 
 @router.get("/player/feel")
@@ -306,5 +306,4 @@ def feel(request: Request, con: DB, song: str) -> Response:
         data = sense.feel(con, request.app.state.settings.data_dir, stats.file_song(con, song))
     except (sqlite3.Error, ValueError, KeyError):  # (a broken store must not stop the music)
         data = None
-    headers = {"Cache-Control": "private, max-age=600"}
-    return Response(json.dumps(data or {}, separators=(",", ":")), media_type="application/json", headers=headers)
+    return Response(json.dumps(data or {}, separators=(",", ":")), media_type="application/json", headers=BRIEF)
