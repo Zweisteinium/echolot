@@ -139,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.globals["outcome"] = stats.outcome  # what a free download came to (Buy)
     templates.env.globals.update(version=__version__, commit=COMMIT)
     templates.env.globals["asset"] = asset_urls(HERE / "static")
+    templates.env.globals["at_home"] = player.at_home  # (Streaming quality's Automatic: the files as they are)
     app.state.templates = templates
     for module in ROUTERS:
         app.include_router(module.router)
