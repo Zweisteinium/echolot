@@ -9,6 +9,7 @@ import posixpath
 import sqlite3
 import threading
 import time
+import urllib.error
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -187,8 +188,10 @@ def heart(con: sqlite3.Connection, uid: int, me: navidrome.Listener, file: str, 
     me.star(nid, on)
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     liked.change(me, lambda hearts: ([(file, stamp, nid)] if on else []) + [h for h in hearts if h[0] != file])
+    mine = "user_id = ? AND (file = ? OR song_key IN (SELECT key FROM songs WHERE file = ?))"  # (an upgraded song's
+    # heart: stars.file is its file before until the next sync)
     with con:
-        con.execute("UPDATE stars SET taken_back = ? WHERE user_id = ? AND file = ?", (int(not on), uid, file))
+        con.execute(f"UPDATE stars SET taken_back = ? WHERE {mine}", (int(not on), uid, file, file))
 
 
 # ---------------------------------------------------------------- plays
@@ -237,32 +240,55 @@ def _send_forever() -> None:
         with _wake:
             while (due := min((p.due for p in _plays), default=None)) is None or due > time.monotonic():
                 _wake.wait(None if due is None else due - time.monotonic())
-        send_due()
+        try:
+            send_due()
+        except Exception:  # (the thread sends every user's plays: it must live on)
+            log.exception("plays to Navidrome")
+
+
+def _unsent(e: navidrome.NavidromeError) -> bool:
+    """Whether a play surely did not reach Navidrome, so it may go again: no connection was made (refused, a name
+    not found) or a proxy said Navidrome is away (502, 503). Not after a timeout once it was sent: Navidrome may
+    have counted it, and passed it on."""
+    cause = e.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return cause.code in (502, 503)
+    return isinstance(cause, urllib.error.URLError)  # (urlopen's errors before its request was sent)
 
 
 def send_due() -> int:
-    """Tell Navidrome the plays that are due: how many it took. A play it could not take yet waits again (one of
-    a file it has not read, or while it is away), for KEEP. Playing now goes either way."""
+    """Tell Navidrome the plays that are due: how many it took. A play it could not take yet waits again, for
+    KEEP: one of a file it has not read, or one that never reached it (away). Playing now goes either way."""
     now, sent = time.monotonic(), 0
     with _wake:
         due = [p for p in _plays if p.due <= now]
         _plays[:] = [p for p in _plays if p.due > now]
     for p in due:
+        again = False
         try:
-            p.me.scrobble(song_id(p.me, p.file, p.version, p.tracks), p.at)
-        except navidrome.NavidromeError as e:
-            if p.at is None:
-                continue
-            if str(e) != navidrome.UNTRUSTED and now + RETRY < p.until:
-                p.due = now + RETRY
-                with _wake:
-                    _plays.append(p)
+            nid = song_id(p.me, p.file, p.version, p.tracks)
+        except navidrome.NavidromeError as e:  # (nothing sent yet)
+            again, said = str(e) != navidrome.UNTRUSTED, str(e)
+        else:
+            try:
+                p.me.scrobble(nid, p.at)
+            except navidrome.NavidromeError as e:
+                again, said = _unsent(e), str(e)
+            except (ValueError, OverflowError) as e:  # (a time that is no number: dropped, the others go on)
+                said = str(e)
             else:
-                _note(f"a play not told to Navidrome ({p.me.user}, {p.file}): {e}")
+                sent += 1
+                if p.at is not None:
+                    played.stale(p.me)
+                continue
+        if p.at is None:
             continue
-        sent += 1
-        if p.at is not None:
-            played.stale(p.me)
+        if again and now + RETRY < p.until:
+            p.due = now + RETRY
+            with _wake:
+                _plays.append(p)
+        else:
+            _note(f"a play not told to Navidrome ({p.me.user}, {p.file}): {said}")
     return sent
 
 

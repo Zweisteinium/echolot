@@ -43,7 +43,7 @@
   <p class="flash">No device yet. <a href="/account#recorders">Connect Mitschnitt</a> on your PC first.</p>
   {% endif %}
   <div class="dialog-actions">
-    {% if not nothing %}{% set query = ('list=' ~ lst.key|urlencode ~ '&') if lst else 'lists=everyone&' if everyone else '' %}<a class="small record-file" data-export="/api/recorder/export?{{ query }}" href="/api/recorder/export?{{ query }}below=lossless" title="For Mitschnitt without a connection, with Import queue">{{ icon('download', 15) }} As a file</a>{% endif %}
+    {% if not nothing %}{% set query = ('list=' ~ lst.key|urlencode ~ '&') if lst else 'lists=everyone&' if everyone else '' %}<a class="small record-file" data-export="/api/recorder/export?{{ query }}" href="/api/recorder/export?{{ query }}below=lossless" download title="For Mitschnitt without a connection, with Import queue">{{ icon('download', 15) }} As a file</a>{% endif %}
     <button type="button" data-close>Cancel</button>
     <button class="primary"{{ ' disabled' if nothing or not devices }}>Record</button>
   </div>

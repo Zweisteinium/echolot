@@ -3,19 +3,22 @@ static/player.js (it builds the addresses), with each song's file (Range request
 (else the one the pages show of it), how loud it is along its length (the waveform) and, where an audio model has
 heard the song, what it heard (the feel file)."""
 
+import asyncio
 import contextlib
 import functools
 import ipaddress
 import json
 import os
+import re
 import sqlite3
-import time
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from echolot.library import audio, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
@@ -91,64 +94,112 @@ def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
 
 
 @router.api_route("/player/audio", methods=["GET", "HEAD"])
-def play(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
+async def play(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
     """The song's file, whole or by Range (seeking), its embedded pictures hidden (web/stream), or the smaller
     copy `q` asks for (streamed). Kept a year by an address with its version: another file, or the file changed,
-    has another address."""
-    path = _file(request, con, song)
-    if (copy := streamed(request, con, path, q)) is not None:
-        return copy
-    return stream.answer(request, path, MEDIA.get(path.suffix.lower()), SAVED if v else {})
+    has another address. Async: a request that waits for a copy holds no thread."""
+    path = await run_in_threadpool(_file, request, con, song)
+    copy = await run_in_threadpool(_offer, request, con, path, q) if q else None
+    if copy is not None and (answer := await streamed(request, copy)) is not None:
+        return answer
+    return await run_in_threadpool(stream.answer, request, path, MEDIA.get(path.suffix.lower()), SAVED if v else {})
 
 
 # ---- Streaming quality (the stage's Player panel): a smaller copy of the song for a slow line (library/transcode)
 OPUS, GROWING = "audio/webm", "audio/ogg"  # a whole copy, one still being made (library/transcode)
 FIRST_S = 5.0  # a copy that has not begun by then (ffmpeg busy with others) streams anyway: its bytes follow
+STEP_S = 0.05  # how often a request that waits for a copy looks again
+NOT_KEPT = {"Cache-Control": "no-store"}
+_warming: dict[int, object] = {}  # user id -> their newest request for a copy ahead: an older one stops waiting
 
 
-def _rate(request: Request, con: sqlite3.Connection, path: Path, q: str) -> int | None:
+def _offer(request: Request, con: sqlite3.Connection, path: Path, q: str) -> Path | transcode.Job | None:
+    """The file's copy at the bitrate `q` asks for (transcode.offer), None for the file itself."""
     rel = path.relative_to(request.app.state.settings.library_dir).as_posix()
     row = con.execute("SELECT kbps FROM files WHERE path = ?", (rel,)).fetchone()
-    return transcode.target(path, q, row[0] if row else None)
+    rate = transcode.target(path, q, row[0] if row else None)
+    return transcode.offer(request.app.state.settings.data_dir, path, rate) if rate else None
 
 
-def streamed(request: Request, con: sqlite3.Connection, path: Path, q: str) -> Response | None:
-    """The song's copy at the bitrate `q` asks for, None for its file (Original, a lossy file at or near the
-    bitrate, a file ffmpeg fails on). A whole copy answers as a file (Range, its length). One still being made
-    streams from its start as ffmpeg writes it, as Ogg without a length (the player shows the song's), kept by no
-    one: the next request gets it whole. A Range past its start waits until it is whole: a growing file has no
-    length to answer with, and an answer from byte 0 would break the browser's seek."""
-    rate = _rate(request, con, path, q)
-    copy = transcode.offer(request.app.state.settings.data_dir, path, rate) if rate else None
-    if copy is None:
+async def _wait(request: Request, job: transcode.Job, seconds: float, enough: Callable[[], bool]) -> bool:
+    """Waits up to `seconds` for the copy to be whole, while the browser still asks and until `enough`: whether it
+    is whole."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + seconds
+    left = asyncio.ensure_future(_left(request))
+    try:
+        while not job.finished.is_set() and loop.time() < end and not enough() and not left.done():
+            await asyncio.sleep(STEP_S)
+    finally:
+        left.cancel()
+    return job.finished.is_set()
+
+
+async def _left(request: Request) -> None:
+    """Returns once the browser has gone. (request.is_disconnected() never sees it through the app's middlewares:
+    they answer a receive only after a checkpoint, which its cancelled scope does not pass.)"""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+def _first_bytes(job: transcode.Job, last: int) -> Response | None:
+    """Bytes 0 to `last` of a copy being made, as far as written, without its length (bytes 0-1/*): Safari asks for
+    these first. None while nothing is written."""
+    if (part := transcode.opened(job)) is None:
         return None
+    with part:
+        data = part.read(last + 1)
+    if not data:
+        return None
+    headers = NOT_KEPT | {"Content-Range": f"bytes 0-{len(data) - 1}/*", "Accept-Ranges": "bytes"}
+    return Response(data, status_code=206, media_type=GROWING, headers=headers)
+
+
+async def streamed(request: Request, copy: Path | transcode.Job) -> Response | None:
+    """The song's copy, None for its file (ffmpeg failed on it). A whole copy answers as a file (Range, its
+    length). One still being made streams from its start as ffmpeg writes it, as Ogg without a length (the player
+    shows the song's), kept by no one: the next request gets it whole. A small Range from its start (Safari's first
+    request) gets what is written, once it waited FIRST_S for the whole. A Range past its start waits until it is
+    whole: a growing file has no length to answer with, and an answer from byte 0 would break the browser's seek."""
     if isinstance(copy, Path):
         return FileResponse(copy, media_type=OPUS, headers=SAVED)
-    growing = request.method == "GET" and request.headers.get("range", "bytes=0-").replace(" ", "") == "bytes=0-"
+    asked = request.headers.get("range", "bytes=0-").replace(" ", "")
+    growing = request.method == "GET" and asked == "bytes=0-"
+    first = re.fullmatch(r"bytes=0-(\d+)", asked)
     with transcode.waiting(copy):
-        until = time.monotonic() + (FIRST_S if growing else transcode.WAIT_S)
-        while not copy.finished.wait(0.01) and time.monotonic() < until and not (growing and copy.written()):
-            pass
-        if not growing and not copy.finished.is_set():
+        if growing:
+            whole = await _wait(request, copy, FIRST_S, lambda: copy.written() > 0)
+        else:
+            whole = await _wait(request, copy, FIRST_S if first else transcode.WAIT_S, lambda: False)
+        if not whole and growing and (part := transcode.opened(copy)) is not None:
+            return StreamingResponse(transcode.grow(copy, part), media_type=GROWING, headers=NOT_KEPT)
+        if not whole and first and (answer := _first_bytes(copy, int(first[1]))) is not None:
+            return answer
+        if not whole and not await _wait(request, copy, 1, lambda: False):  # (whole just now: its part is gone)
             raise HTTPException(503, "The song’s smaller copy is not ready yet. Try again in a moment.")
-        if not copy.finished.is_set() and (part := transcode.opened(copy)) is not None:
-            headers = {"Cache-Control": "no-store"}
-            return StreamingResponse(transcode.grow(copy, part), media_type=GROWING, headers=headers)
-        copy.finished.wait()  # (whole just now: its part is gone)
     return None if copy.failed else FileResponse(copy.final, media_type=OPUS, headers=SAVED)
 
 
 @router.get("/player/warm")
-def warm(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
-    """Makes the song's copy at `q` ahead and answers once it is whole (or plays as the file): the player asks
-    for the next song's while one plays, so its deck then loads a whole file, with its length."""
-    path = _file(request, con, song)
-    rate = _rate(request, con, path, q)
-    copy = transcode.offer(request.app.state.settings.data_dir, path, rate) if rate else None
-    if isinstance(copy, transcode.Job):
+async def warm(request: Request, con: DB, song: str, v: str = "", q: str = "", now: str = "") -> Response:
+    """Makes the song's copy at `q` ahead: 204 once it is whole (or plays as the file), 202 if this stopped
+    waiting first. The player asks for the next song's while one plays, so its deck then loads a whole file,
+    with its length. A newer request of the user's stops an older one, so a copy for a song skipped meanwhile is
+    dropped (transcode.GRACE_S). `now`: the song that plays (a jump in a copy being made), which none stops."""
+    path = await run_in_threadpool(_file, request, con, song)
+    copy = await run_in_threadpool(_offer, request, con, path, q)
+    if not isinstance(copy, transcode.Job):
+        return Response(status_code=204, headers=NOT_KEPT)
+    uid, mine = request.state.user.id, object()
+    if not now:
+        _warming[uid] = mine
+    try:
         with transcode.waiting(copy):
-            copy.finished.wait(transcode.WAIT_S)
-    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+            whole = await _wait(request, copy, transcode.WAIT_S, lambda: not now and _warming.get(uid) is not mine)
+    finally:
+        if _warming.get(uid) is mine:
+            del _warming[uid]
+    return Response(status_code=204 if whole else 202, headers=NOT_KEPT)
 
 
 LOCAL_NAMES = (".local", ".lan", ".home.arpa", ".internal", ".fritz.box")

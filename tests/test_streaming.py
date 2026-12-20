@@ -31,7 +31,7 @@ REMUX, WEBM = transcode._remux, "matroska,webm"
 @pytest.fixture(autouse=True)
 def fresh_jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(transcode, "available", lambda: True)
-    monkeypatch.setattr(transcode, "_remux", lambda ogg, final: shutil.copyfile(ogg, final) == final)  # (no ffmpeg)
+    monkeypatch.setattr(transcode, "_remux", lambda ogg, final: Path(shutil.copyfile(ogg, f"{final}.x.part")))
     yield
     for job in list(transcode._jobs.values()):
         job.finished.wait(5)
