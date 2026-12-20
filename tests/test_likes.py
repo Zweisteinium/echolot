@@ -3,6 +3,7 @@ now and once heard, the Library's Liked and Recently played, Home's shelf and pl
 the likes lists' hearts leaving one the user took back alone. Navidrome is faked."""
 
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -142,6 +143,12 @@ def queue(client: TestClient, key: str, song: str = "") -> dict:
     return client.get("/player/queue", params={"list": key, "song": song}).json()
 
 
+def answered(kept: listening.Kept) -> None:
+    """The threads that ask Navidrome for these answers are done."""
+    for asked in list(kept.asking.values()):
+        asked.wait(3)
+
+
 def test_a_heart_given_and_taken_back_in_the_player(client: TestClient, nd: Navidrome) -> None:
     """The heart goes to the song's file in Navidrome as the user. The queue's entries say which songs have one,
     once Navidrome has answered; the song that plays is asked for."""
@@ -152,7 +159,7 @@ def test_a_heart_given_and_taken_back_in_the_player(client: TestClient, nd: Navi
     assert client.get("/player/like", params={"song": SECOND}).json() == {"liked": False}
     listening.forget()
     queue(client, "spotify:likes:1")
-    time.sleep(0.2)  # (the hearts come in a thread)
+    answered(listening.liked)  # (the hearts come in a thread)
     liked = {s["key"]: s["liked"] for s in queue(client, "spotify:likes:1")["songs"]}
     assert liked == {FIRST: True, SECOND: False}
     assert client.post("/player/like", data={"song": FIRST, "on": "0"}).json() == {"liked": False}
@@ -312,15 +319,33 @@ def test_kept_answers_are_renewed_behind_the_page(monkeypatch: pytest.MonkeyPatc
     assert kept.get(me, "tracks", "", 2) == [("1.mp3", "", "")] and kept.get(me, "tracks", "", 2) == [("1.mp3", "", "")]
     kept.stale(me)
     assert kept.get(me, "tracks", "", 2) == [("1.mp3", "", "")]  # (the kept one, while asked again)
-    time.sleep(0.2)
+    answered(kept)
     assert kept.get(me, "tracks", "", 2) == [("2.mp3", "", "")] and len(asked) == 2
     nd.down = True
     kept.stale(me)
     kept.get(me, "tracks", "", 2)
-    time.sleep(0.2)
+    answered(kept)
     assert kept.get(me, "tracks", "", 2) == [("2.mp3", "", "")] and len(asked) == 2
     other = nd.listener("http://navidrome.test", "luca")
     assert kept.get(other, "tracks", "", 0.5) is None
+
+
+def test_a_heart_given_while_navidrome_is_asked_is_kept(nd: Navidrome) -> None:
+    """Navidrome's answer may be from before the heart: the heart goes into it."""
+    me, started, go = nd.listener("http://navidrome.test", "owner"), threading.Event(), threading.Event()
+
+    def slow(me, tracks: str, yours: str) -> listening.Heard:
+        started.set()
+        go.wait(3)
+        return [("old.mp3", "", "id:old")]
+
+    kept = listening.Kept(slow)
+    assert kept.get(me, "tracks", "", 0) is None
+    started.wait(3)
+    kept.change(me, lambda hearts: [("new.mp3", "", "id:new"), *hearts])
+    go.set()
+    answered(kept)
+    assert [file for file, _, _ in kept.get(me, "tracks", "", 0)] == ["new.mp3", "old.mp3"]
 
 
 def test_a_files_song_is_found_where_navidrome_reads_the_library(nd: Navidrome) -> None:

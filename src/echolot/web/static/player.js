@@ -830,7 +830,7 @@
         b.setAttribute("aria-label", on ? "Unlike" : "Like");
         b.title = away ? AWAY : on ? "Unlike" : "Like";
       });
-      if (own && s.liked === undefined) ask(s);
+      if (own && s.liked === undefined && !above) ask(s);  // (the window above asks for its frame)
     };
     const toggle = () => {
       const s = P.state().song;
@@ -842,7 +842,7 @@
       fetch("/player/like", { method: "POST", body, headers: { "X-CSRF-Token": token(), Accept: "application/json" } })
         .then((r) => r.json().catch(() => ({})).then((said) => { if (!r.ok) throw Object.assign(said, { status: r.status }); P.liked(key, !!said.liked, true); }))
         .catch((e) => {
-          P.liked(key, e?.status === 503 ? null : was ?? null);
+          P.liked(key, was === undefined && e?.status === 503 ? null : was);  // (back as it was: unknown is away)
           hear("error", typeof e?.detail === "string" ? e.detail : "The heart did not reach Navidrome. Try it again.");
         })
         .finally(() => going.delete(key));

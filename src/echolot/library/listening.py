@@ -28,6 +28,7 @@ RETRY, KEEP = 300, 4500  # s: a play Navidrome could not take is tried again thi
 # scan reads a file its watcher missed)
 QUEUED = 500  # plays waiting at most
 Heard = list[tuple[str, str, str]]  # (library file, when, Navidrome's id), the newest first
+Key = tuple[str, str]  # (Navidrome's address, the user)
 _ids: dict[tuple[str, str, str], tuple[str | None, float]] = {}  # (address, file, version) -> (its id, when)
 _prefix: dict[str, str] = {}  # address -> where the library folder's files are in Navidrome's library ("tracks/")
 _said: dict[str, float] = {}  # a log line -> when
@@ -83,13 +84,15 @@ def song_id(me: navidrome.Listener, file: str, version: str, tracks: str) -> str
 
 class Kept:
     """Navidrome's answers per user: a FRESH one answers, a STALE one answers while a thread asks again, none waits
-    for the thread at most `wait` seconds (then None: the page goes on without). A failed ask waits AWAY."""
+    for the thread at most `wait` seconds (then None: the page goes on without). A failed ask waits AWAY. A change
+    made here while a thread asks goes into its answer too (Navidrome's may be from before it)."""
 
     def __init__(self, ask: Callable[[navidrome.Listener, str, str], Heard]) -> None:
         self.ask = ask
-        self.values: dict[tuple[str, str], tuple[float, Heard]] = {}
-        self.failed: dict[tuple[str, str], float] = {}
-        self.asking: dict[tuple[str, str], threading.Event] = {}
+        self.values: dict[Key, tuple[float, Heard]] = {}
+        self.failed: dict[Key, float] = {}
+        self.asking: dict[Key, threading.Event] = {}
+        self.changes: dict[Key, list[Callable[[Heard], Heard]]] = {}  # made while a thread asks
         self.lock = threading.Lock()
 
     def get(self, me: navidrome.Listener, tracks: str, yours: str, wait: float) -> Heard | None:
@@ -109,27 +112,34 @@ class Kept:
         when, value = self.values.get(key, (-STALE, None))
         return value if time.monotonic() - when < STALE else None
 
-    def _ask(self, me: navidrome.Listener, tracks: str, yours: str, key: tuple[str, str], asked: threading.Event):
+    def _ask(self, me: navidrome.Listener, tracks: str, yours: str, key: Key, asked: threading.Event) -> None:
+        value: Heard | None = None
         try:
             value = self.ask(me, tracks, yours)
-            with self.lock:
-                self.values[key] = (time.monotonic(), value)
-                self.failed.pop(key, None)
         except navidrome.NavidromeError as e:
             _note(f"Navidrome as {me.user}: {e}")
-            with self.lock:
-                self.failed[key] = time.monotonic()
         finally:
             with self.lock:
+                changes = self.changes.pop(key, [])
+                if value is None:
+                    self.failed[key] = time.monotonic()
+                else:
+                    for change in changes:
+                        value = change(value)
+                    self.values[key] = (time.monotonic(), value)
+                    self.failed.pop(key, None)
                 self.asking.pop(key, None)
             asked.set()
 
     def change(self, me: navidrome.Listener, change: Callable[[Heard], Heard]) -> None:
-        """Change a kept answer as Navidrome now has it (a heart given here)."""
+        """Change the kept answer as Navidrome now has it (a heart given here), and the one on its way."""
+        key = (me.url, me.user)
         with self.lock:
-            if (key := (me.url, me.user)) in self.values:
+            if key in self.values:
                 when, value = self.values[key]
                 self.values[key] = (when, change(value))
+            if key in self.asking:
+                self.changes.setdefault(key, []).append(change)
 
     def stale(self, me: navidrome.Listener) -> None:
         """Ask again at the next look; the answer kept answers meanwhile (a play told)."""
@@ -142,6 +152,7 @@ class Kept:
         with self.lock:
             self.values.clear()
             self.failed.clear()
+            self.changes.clear()
 
 
 def _heard(songs: list[dict[str, Any]], field: str, tracks: str, yours: str) -> Heard:
