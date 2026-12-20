@@ -25,7 +25,6 @@ from pathlib import Path
 from echolot.services.bandcamp import USER_AGENT
 
 BASE = "https://hypeddit.com"
-HOST = "hypeddit.com"
 MAX_BYTES = 1 << 30  # a 24-bit WAV of a long mix is some 300 MB
 _FILE_CHUNK = 1 << 20
 _NET = (OSError, http.client.HTTPException)  # URLError, timeouts, resets, a cut-off body
