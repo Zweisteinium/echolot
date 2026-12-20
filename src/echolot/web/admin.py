@@ -124,10 +124,8 @@ async def settings_save(request: Request, con: DB) -> Response:
                 if values[j.name] != rules[j.name]:  # (a third of its last run: schedule.least)
                     schedule.changed(j, values[j.name], last.get(j.name))
         bad = ""
-        soulseek = options.validate(options.Soulseek, {
-            **options.get(con, options.Soulseek).model_dump(),
-            **{k: form[k] for k in ("parallel", "upgrade_batch", "stall_minutes") if k in form},
-        })  # fmt: skip
+        typed_soulseek = {k: form[k] for k in ("parallel", "upgrade_batch", "stall_minutes") if k in form}
+        soulseek = options.validate(options.Soulseek, options.get(con, options.Soulseek).model_dump() | typed_soulseek)
         checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed")}
         was = options.get(con, options.Files)
         sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form.get("tags", was.tags))}

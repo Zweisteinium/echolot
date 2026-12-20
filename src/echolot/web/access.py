@@ -78,7 +78,6 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/discogs"),
     ("GET", "/discogs/release"),
     ("GET", "/discover"),
-    ("GET", "/search"),
     ("GET", "/search/quick"),
     ("GET", "/discover/results"),
     ("GET", "/discover/wished"),
@@ -265,8 +264,8 @@ async def allowed(request: Request) -> None:
 def set_session_cookie(request: Request, response: Response, con: sqlite3.Connection, user: auth.User) -> None:
     days = options.get(con, options.Auth).session_days
     token = auth.create_session(con, user, days)
-    response.set_cookie(auth.COOKIE, token, max_age=days * 86400, httponly=True, samesite="lax",
-                        secure=request.url.scheme == "https", path="/")  # fmt: skip
+    secure = request.url.scheme == "https"
+    response.set_cookie(auth.COOKIE, token, max_age=days * 86400, secure=secure, httponly=True, samesite="lax")
 
 
 @router.get("/login", response_class=HTMLResponse, response_model=None)

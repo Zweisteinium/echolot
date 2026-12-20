@@ -50,10 +50,10 @@ def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
     out = {}
     for s in sources.user_lists(con, uid):
         c, drop = counts.get(s.key), drops.get(s.key)
-        out[s.key] = {"mode": "playlist" if s.playlist else "songs", "songs": c["songs"] if c else 0,
-                      "have": c["have"] if c else 0, "fetched": bool(c and c["fetched"]),
-                      "title": c["title"] if c else s.title}  # fmt: skip
-        out[s.key] |= {"asks": asks.get(s.key, 0), "drop": drop if drop and drop[2] >= since else None}
+        figures = {"songs": c["songs"], "have": c["have"], "title": c["title"]} if c else {"title": s.title}
+        out[s.key] = {"mode": "playlist" if s.playlist else "songs", "songs": 0, "have": 0} | figures
+        out[s.key] |= {"fetched": bool(c and c["fetched"]), "asks": asks.get(s.key, 0)}
+        out[s.key]["drop"] = drop if drop and drop[2] >= since else None
     out[RULES] = dict(con.execute("SELECT list_key, takes FROM list_rules WHERE list_key LIKE ?", (artists.KEY + "%",)))
     return out
 
@@ -69,9 +69,10 @@ def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, A
     s = state.get(card["key"])
     if card["service"] == artists.SERVICE:  # (their rule: own songs or all; None before anyone followed them)
         card = card | {"takes": state.get(RULES, {}).get(card["key"])}
-    out = {**card, "mode": s["mode"] if s else "off", "have": s["have"] if s else None,
-           "in_library": s["songs"] if s else None, "fetched": bool(s and s["fetched"])}  # fmt: skip
-    return out | {"asks": s["asks"] if s else 0, "drop": s["drop"] if s else None}
+    if s is None:
+        return card | {"mode": "off", "have": None, "in_library": None, "fetched": False, "asks": 0, "drop": None}
+    shown = {"mode": s["mode"], "have": s["have"], "in_library": s["songs"], "fetched": bool(s["fetched"])}
+    return card | shown | {"asks": s["asks"], "drop": s["drop"]}
 
 
 def _cards_of(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
@@ -224,9 +225,9 @@ def other(request: Request, con: DB) -> HTMLResponse:
         if s.key in shown or s.name in sources.LIKES or s.service in (*sources.OWN, artists.SERVICE):
             continue
         row = con.execute("SELECT title, cover_url FROM lists WHERE key = ?", (s.key,)).fetchone()
-        cards.append(_card({"key": s.key, "service": s.service, "url": s.url,
-                            "name": (row["title"] if row else None) or s.title or s.url, "owner": "",
-                            "songs": None, "image": row["cover_url"] if row else None}, state))  # fmt: skip
+        name = (row["title"] if row else None) or s.title or s.url
+        card = {"key": s.key, "service": s.service, "url": s.url, "name": name, "owner": "", "songs": None}
+        cards.append(_card(card | {"image": row["cover_url"] if row else None}, state))
     return page(request, "_cards.html", cards=cards, error=None, service="other")
 
 
