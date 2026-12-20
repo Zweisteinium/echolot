@@ -2,7 +2,6 @@
 which load in pages as it scrolls."""
 
 import sqlite3
-import urllib.parse
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -13,7 +12,7 @@ from echolot.library import artists as followed
 from echolot.library import origin, recording, unreleased
 from echolot.web import cache, exports, held, stats
 from echolot.web.common import DB, Back, came_from, page
-from echolot.web.format import ago, source
+from echolot.web.format import ago, source, thumb
 from echolot.web.sources import JOB
 
 router = APIRouter(include_in_schema=False)
@@ -30,7 +29,6 @@ KINDS = {  # the line over a list's title: its kind and icon
     unreleased.LOCAL: ("Your playlist", "echolot"),
     "discover": ("Your playlist", "echolot"),  # (the songs got from Search: Wished)
 }
-MOSAIC = 4  # covers of its songs a list without a picture of its own shows (one when it has fewer)
 
 
 def _index(con: sqlite3.Connection, key: str) -> tuple[list[sqlite3.Row], dict[int, int], list[str]]:
@@ -97,16 +95,8 @@ def _synced(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
 
 
 def _cover(lst: sqlite3.Row, songs: list[sqlite3.Row]) -> dict[str, Any]:
-    """The list's picture: its own (url), else the covers of its first songs (MOSAIC of them, else one), else for
-    an Unreleased list the picture in its first file; none: its kind's icon."""
-    if lst["cover_url"]:
-        return {"url": lst["cover_url"], "mosaic": []}
-    found: list[str] = []
-    for s in songs:
-        if s["image"] and s["image"] not in found:
-            found.append(s["image"])
-            if len(found) == MOSAIC:
-                break
-    if not found and lst["service"] == unreleased.LOCAL:
-        found = [f"/player/cover?song={urllib.parse.quote(s['key'], safe='')}" for s in songs if s["file"]][:1]
-    return {"url": "", "mosaic": found if len(found) == MOSAIC else found[:1]}
+    """The list's picture, as the Library and Home show it (stats.list_picture); none: its kind's icon."""
+    shown = (stats.song_picture(lst["service"], s["key"], s["file"], s["image"]) for s in songs)
+    picture, mosaic = stats.list_picture(lst["cover_url"], shown)
+    url = picture if picture == lst["cover_url"] else thumb(picture, 300)  # (a song's cover: in the mosaic's size)
+    return {"url": url, "mosaic": [thumb(m, 300) for m in mosaic]}

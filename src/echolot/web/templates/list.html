@@ -22,7 +22,7 @@
   <div class="lp-hero-in">
     <div class="lp-cover{{ ' mosaic' if cover.mosaic|length > 1 }}{{ ' round' if lst.service == 'artist' }}" aria-hidden="true">{{ icon(kind[1], 56) }}
       {%- if cover.url %}<img src="{{ cover.url }}" alt="" decoding="async" referrerpolicy="no-referrer">
-      {%- else %}{% for m in cover.mosaic %}<img src="{{ m|thumb(300) }}" alt="" decoding="async" referrerpolicy="no-referrer">{% endfor %}{% endif %}</div>
+      {%- else %}{% for m in cover.mosaic %}<img src="{{ m }}" alt="" decoding="async" referrerpolicy="no-referrer">{% endfor %}{% endif %}</div>
     <div class="lp-body">
       <p class="lp-kind"><span>{{ icon(kind[1], 15) }}{{ kind[0] }}{% if lst.creator and lst.service != 'artist' %} by {{ lst.creator }}{% endif %}</span>
         {%- if synced %}<span class="lp-sync{{ ' ' ~ synced.tone if synced.tone }}">{% if synced.tone == 'now' %}{{ echo() }}{% else %}{{ icon('info' if synced.tone == 'warn' else 'clock', 14) }}{% endif %}{{ synced.text }}</span>{% endif %}</p>

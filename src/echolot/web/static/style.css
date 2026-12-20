@@ -2478,8 +2478,9 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .song-menu [role="menuitem"] .icon { flex: none; color: var(--muted); }
 .song-menu [role="menuitem"] > .icon:last-child:not(:first-child) { margin-right: -0.25rem; }  /* (a part's ›) */
 .song-menu [role="menuitem"].has .icon { color: var(--accent); }
-.song-menu [data-act="like"] > .when-off, .song-menu [data-act="like"].on > .when-on { display: flex; flex: none; }
-.song-menu [data-act="like"] > .when-on, .song-menu [data-act="like"].on > .when-off { display: none; }
+/* Like: one heart, outlined until given (.on), then filled */
+.song-menu [data-act="like"] > :is(.when-on, .when-off) { display: none; flex: none; }
+.song-menu [data-act="like"]:not(.on) > .when-off, .song-menu [data-act="like"].on > .when-on { display: flex; }
 .song-menu [data-act="like"].on .icon { color: var(--accent); }
 .song-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
 .song-menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: min(45vh, 18rem); overflow-y: auto;
@@ -2524,3 +2525,15 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 
 /* ==== streaming (player first, wave 2) ==== */
 .stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
+
+/* ==== polish (player first, wave 3) ==== */
+/* a playlist without a picture: its kind's icon on the accent's tint, as on its page (.lp-cover) */
+:is(.mix-cover, .lib-cover) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)),
+  color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
+:is(.mix-cover, .lib-cover) .cover-note { color: color-mix(in srgb, var(--accent) 75%, transparent); }  /* (no opacity: the picture lies over it) */
+/* the Library's tabs on a phone: one row as wide as the page, each tab on one line (four fit at 320 px with 0.35rem
+   beside each word); larger text scrolls them */
+@media (max-width: 480px) {
+  .library-tabs { display: flex; justify-self: stretch; }
+  .library-tabs a { flex: 1 0 auto; padding: 0 0.35rem; white-space: nowrap; }
+}

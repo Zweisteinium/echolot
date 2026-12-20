@@ -97,9 +97,9 @@
   {% endblock %}
   {% block main %}
   <main>
-    {# the search field (static/quick.js, web/discover.quick_search); the Search page has its own. A phone opens
-       it over the page from the tab bar #}
-    {% if user and nav != 'search' %}
+    {# the search field (static/quick.js, web/discover.quick_search). A page with a field of its own in its place
+       (Search, Artists) sets page_field; / focuses that one. A phone opens it over the page from the tab bar #}
+    {% if user and not page_field %}
     <form class="quick" role="search" method="get" action="/search" data-quick>
       <div class="quick-backdrop" data-quick-close></div>
       <div class="quick-field">
