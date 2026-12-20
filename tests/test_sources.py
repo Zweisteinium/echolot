@@ -112,7 +112,7 @@ def test_adopt(con: sqlite3.Connection, settings: Settings) -> None:
         vault.set(con, "spotify.refresh_token", "refresh")
         vault.set(con, "soundcloud.token", "token")
     songs = con.execute("SELECT count(*) FROM list_songs").fetchone()[0]
-    assert sources.adopt(con) == "5 lists and the accounts given to owner"
+    assert sources.adopt(con) == "5 playlists and the accounts given to owner"
     assert keys(con)[0] == "spotify:likes:1" and sources.owners(con) == [OWNER]
     assert con.execute("SELECT count(*) FROM list_songs WHERE list_key = 'spotify:likes:1'").fetchone()[0] == 3
     assert con.execute("SELECT count(*) FROM list_songs").fetchone()[0] == songs

@@ -608,7 +608,7 @@ def resync(run: "Run") -> str:
                 db.set_meta(con, MODE, mode)
     finally:
         con.close()
-    looked = [f"{asked} songs' list releases looked up"] if asked else []
+    looked = [f"{asked} songs' playlist releases looked up"] if asked else []
     after = looked + ([resting] if resting else []) + ([f"{run.left} left"] if run.left else [])
     parts = [f"{v} {k}" for k, v in counts.items() if v] + after
     return ", ".join(parts) or "no file changes"

@@ -4,7 +4,7 @@
 <tr>
   <td class="muted small nowrap" title="{{ c.ts }}">{{ c.ts|ago }}</td>
   <td><span class="pill{{ ' ' ~ label[1] ~ '-pill' if label[1] }}">{{ label[0]|sentence }}</span></td>
-  <td class="lead-cell">{% if c.song_key %}{{ song_link(c.song_key, c.url, (c.artist or '?') ~ ' – ' ~ (c.title or '?')) }}{% else %}<span class="muted">the list itself</span>{% endif %}</td>
+  <td class="lead-cell">{% if c.song_key %}{{ song_link(c.song_key, c.url, (c.artist or '?') ~ ' – ' ~ (c.title or '?')) }}{% else %}<span class="muted">the playlist itself</span>{% endif %}</td>
   <td class="small dots">
     {%- if c.list_title %}<span class="muted">{{ c.list_title }}</span>{% endif %}
     {%- if c.change in ('replaced', 're-uploaded') and c.new_title %}<span>now {{ c.new_artist }} – {{ c.new_title }}</span>{% endif %}

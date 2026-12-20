@@ -25,7 +25,7 @@
     <label class="edit-field"><span class="edit-label">Genre</span><input type="text" name="genre" value="{{ e.genre }}" maxlength="{{ max_field }}" placeholder="like Trance"></label>
     <label class="edit-field"><span class="edit-label">Where it is from</span><input type="text" name="note" value="{{ e.note }}" maxlength="{{ max_field }}" placeholder="like: from Felix, 2026"></label>
     <label class="edit-field wide"><span class="edit-label">{{ 'Replace the cover' if info.cover else 'Cover' }} <span class="muted">a JPEG</span></span><input type="file" name="cover" accept="image/jpeg"></label>
-    <fieldset class="edit-field wide edit-lists"><legend class="edit-label">On your lists</legend>
+    <fieldset class="edit-field wide edit-lists"><legend class="edit-label">On your playlists</legend>
       {% for l in mine %}<label class="check"><input type="checkbox" name="lists" value="{{ l.key }}"{% if l.key in d.lists %} checked{% endif %}> <span>{{ l.title }}</span></label>{% endfor %}
     </fieldset>
   </div>

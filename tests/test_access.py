@@ -155,7 +155,7 @@ def test_users_save_in_place(app, login: Callable[..., TestClient], fake_navidro
     finally:
         con.close()
     page = owner.get("/users").text
-    assert f"{lists} lists · {songs} songs" in page and "No lists yet" in page
+    assert f"{lists} playlists · {songs} songs" in page and "No playlists yet" in page
 
     r = owner.post(f"/users/{timon_id}", data={"upload": "1"}, headers=htmx)
     assert r.status_code == 200 and r.text.lstrip().startswith(f'<tr id="user-{timon_id}"') and "Saved" in r.text

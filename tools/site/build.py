@@ -1,7 +1,7 @@
 """The website for GitHub Pages: the landing page (site/) and beside it a demo of Echolot that runs without a server.
 The demo is Echolot's own pages on the demo data (tools/demo/data.py --fast). Every page and panel they lead to is
 rendered here once and saved as a file, so the demo can't drift from the app. demo.js answers in the browser what
-a file can't: a search in a list, a decision, a button (nothing changes, and it says so).
+a file can't: a search in a playlist, a decision, a button (nothing changes, and it says so).
 
     uv run python tools/site/build.py <out dir> [--work DIR]
 
@@ -9,10 +9,12 @@ a file can't: a search in a list, a decision, a button (nothing changes, and it 
 they load. Nothing in it may name this machine: the build fails when a file holds its paths or names (private)."""
 
 import argparse
+import datetime
 import getpass
 import html
 import itertools
 import os
+import random
 import re
 import shutil
 import socket
@@ -35,7 +37,9 @@ SEEDS = ["/library", "/quality", "/", "/sync", "/review", "/missing", "/buy", "/
 SEEDS += ["/availability"]
 SEEDS += ["/discogs", "/settings", "/account", "/users", "/sources", "/lyrics"]
 LIVE = "logout|login|api/|metrics|share/|exports/|rest/|held/play|recorders/|recordings/new"  # need a live server
+LIVE += "|discover/results"  # (Search's results: asked of the services)
 SKIP = re.compile(rf"/({LIVE})|/(audio|preview|copy)$")  # no file: what needs audio, a service, a login, a download
+QUICK = ("fade", "never", "alan")  # words the search field knows in the demo: its answers as they are typed (demo.js)
 TARGETS = ("list-rows",)  # hx-target ids the server answers for with another part (pages.py: a list's rows)
 VARIANTS, MOST = 40, 9000  # a form's choices saved at most; files at most
 NEVER = "demo-never"  # an hx-trigger that never fires: what polls stays as it was rendered
@@ -178,9 +182,13 @@ def scripted(file: str, text: str) -> list[tuple[str, bool, str]]:
 DISK = 4_000_000_000_000, 2_870_000_000_000, 1_130_000_000_000  # the demo's music disk: total, used, free
 
 
+NOWHERE = "http://127.0.0.1:9"  # a proxy that refuses: where a program the build starts would go online (yt-dlp)
+
+
 def offline() -> None:
-    """The build asks no service (it would only find the demo's made-up songs): any host but loopback fails. Its
-    disk is the demo's (DISK), not this machine's."""
+    """The build asks no service (it would only find the demo's made-up songs): any host but loopback fails, in a
+    program it starts too. Its disk is the demo's (DISK), not this machine's."""
+    os.environ.update(HTTP_PROXY=NOWHERE, HTTPS_PROXY=NOWHERE, ALL_PROXY=NOWHERE, NO_PROXY="")
     shutil.disk_usage = lambda path: shutil._ntuple_diskusage(*DISK)
     lookup = socket.getaddrinfo
 
@@ -190,6 +198,42 @@ def offline() -> None:
         return lookup(host, *args, **kwargs)
 
     socket.getaddrinfo = local_only
+
+
+PLAYED = 60  # songs the demo's user played lately
+
+
+def listened(con: sqlite3.Connection) -> None:
+    """Navidrome's answers for the Library's Liked and Recently played and Home's shelf (web/listening), which the
+    build asks no Navidrome for: as there, a user's hearts are the songs of their likes lists (library/stars), the
+    latest liked first. Their plays are made up, as the rest: PLAYED songs of their lists, one every 20 minutes."""
+    from echolot.library import listening as heard
+    from echolot.services import navidrome
+    from echolot.web import listening
+
+    hearts = (
+        "SELECT s.file, max(ls.added) FROM sources so JOIN list_songs ls ON ls.list_key = so.key "
+        "JOIN songs s ON s.key = ls.song_key JOIN files f ON f.path = s.file "
+        "WHERE so.user_id = ? AND so.likes AND so.enabled GROUP BY s.file ORDER BY max(ls.added) DESC"
+    )
+    files = (
+        "SELECT DISTINCT s.file FROM sources so JOIN list_songs ls ON ls.list_key = so.key "
+        "JOIN songs s ON s.key = ls.song_key JOIN files f ON f.path = s.file WHERE so.user_id = ? ORDER BY s.file"
+    )
+    users = {name: uid for uid, name in con.execute("SELECT id, name FROM users")}
+    now = datetime.datetime.now()
+
+    def liked(me: navidrome.Listener, tracks: str, yours: str) -> list[tuple[str, str, str]]:
+        return [(file, when, f"nd-{n}") for n, (file, when) in enumerate(con.execute(hearts, (users[me.user],)))]
+
+    def played(me: navidrome.Listener, tracks: str, yours: str) -> list[tuple[str, str, str]]:
+        found = [file for (file,) in con.execute(files, (users[me.user],))]
+        picked = random.Random(me.user).sample(found, min(PLAYED, len(found)))
+        when = [(now - datetime.timedelta(minutes=20 * n)).isoformat() for n in range(len(picked))]
+        return [(file, at, f"nd-{n}") for n, (file, at) in enumerate(zip(picked, when, strict=True))]
+
+    heard.liked.ask, heard.played.ask = liked, played
+    listening._me = lambda request, con: navidrome.Listener("http://navidrome.demo", request.state.user.name, 1)
 
 
 def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
@@ -204,21 +248,24 @@ def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     from echolot.settings import auth
     from echolot.web import create_app
 
-    con = sqlite3.connect(work / "data" / "echolot.db")
+    con = sqlite3.connect(work / "data" / "echolot.db", check_same_thread=False)
     con.row_factory = sqlite3.Row
     session = auth.create_session(con, auth.get_user(con, "rick"), 1)
-    con.close()
+    listened(con)
     client = TestClient(create_app(Settings.from_env()), base_url="http://echolot.local")
     client.cookies.set(auth.COOKIE, session)
     pages: dict[str, str] = {}
     panels: dict[str, str] = {}
     queue = deque((url, False, "") for url in SEEDS)
+    typed = [w[:n] for w in QUICK for n in range(2, len(w) + 1)]  # (as quick.js asks while one types)
+    queue += [(f"/search/quick?q={q}", True, "") for q in ["", *typed]]
     asked = set()
     while queue and len(asked) < MOST:
         url, panel, target = queue.popleft()
         url = html.unescape(url)
         file = name(url, target if panel else "")
-        if (panel, file) in asked or SKIP.search(urlsplit(url).path) or "${" in url:
+        searched = urlsplit(url).path == "/search" and dict(parse_qsl(urlsplit(url).query)).get("q")
+        if (panel, file) in asked or SKIP.search(urlsplit(url).path) or "${" in url or searched:
             continue
         asked.add((panel, file))
         headers = {"HX-Request": "true", "HX-Target": target} if panel else {}

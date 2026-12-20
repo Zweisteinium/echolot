@@ -23,7 +23,7 @@
   </div>
   <dl class="song-panel-facts">
     {% if s.file %}<dt>File</dt><dd class="small">{{ s.file }}</dd>{% endif %}
-    <dt>Lists</dt>
+    <dt>Playlists</dt>
     <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">none of yours</span>{% endfor %}</dd>
     {% if s.same %}<dt>Same song as</dt>
     <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file, recorded once</span></dd>{% endif %}

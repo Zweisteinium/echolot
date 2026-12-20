@@ -15,11 +15,12 @@
   const status = form?.querySelector("[data-quick-status]");
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]") || !!el?.isContentEditable;
 
-  // / focuses it (the Search page's own field there), unless a field has the keys or a dialog is open
+  // / focuses it (a page's own field in its place: Search's, Artists'), unless a field has the keys or a dialog is
+  // open
   document.addEventListener("keydown", (e) => {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
     if (document.querySelector("dialog[open]")) return;
-    const field = input || document.querySelector(".discover-search input");
+    const field = input || document.querySelector("[data-page-field]");
     if (!field?.isConnected) return;  // (a page that holds the player's frame has given its own up)
     e.preventDefault();
     if (input && phone.matches) cover(true);

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import song_heads, song_cells %}
+{% from "_macros.html" import how, song_heads, song_cells %}
 {% block title %}Lyrics · Echolot{% endblock %}
 {% block content %}
 {% set KINDS = (('synced', 'Synced', 'accent'), ('plain', 'Plain', ''), ('own', 'Own', '')) %}
 <a class="crumb" href="/quality" data-back>Quality</a>
 <div class="page-head">
   <div class="page-title"><h1>Lyrics <span class="count">{{ counts.values()|sum|num }}</span></h1>
-    <p class="lead">Songs whose file has lyrics. Synced and plain ones come from LRCLIB, own ones came with the file.</p></div>
+    {% call how('lyrics', 'Songs whose file has lyrics.') %}Synced and plain ones come from LRCLIB, own ones came with the file.{% endcall %}</div>
   <div class="actions"><nav class="tabs" aria-label="Show">
     <a href="/lyrics"{% if not kind %} aria-current="page"{% endif %}>All</a>
     {% for k, label, _ in KINDS %}<a href="/lyrics?kind={{ k }}"{% if kind == k %} aria-current="page"{% endif %}>{{ label }} <span class="n">{{ counts.get(k, 0)|num }}</span></a>{% endfor %}

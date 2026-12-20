@@ -83,25 +83,41 @@
       return;
     }
     const params = [...new FormData(form).entries()].filter(([, v]) => typeof v === "string");
-    location.href = name(action, params);
+    const file = name(action, params), searched = params.some(([k, v]) => k === "q" && v.trim());
+    const off = () => say(searched ? "That search isn't in the demo." : "That page isn't in the demo.");
+    ask(file, { method: "HEAD" }).then((r) => { if (r.ok) location.href = file; else off(); }, off);  // (only a saved one)
   }, true);
   document.addEventListener("error", (e) => {  // (a player: the demo has no audio)
     if (e.target instanceof HTMLMediaElement) say("The demo plays no audio: its songs are only names.");
   }, true);
+  // the search field (static/quick.js) knows the words build.py saved its answers for (QUICK), in any case
+  const QUICK_NOTE = '<p class="quick-label quick-none" data-count="0">The demo knows a few words. Try “fade”, “never” or “alan”.</p>';
+  const quick = (url, init) => {
+    const u = new URL(url, "http://demo"), q = (u.searchParams.get("q") || "").toLowerCase();
+    if (q) u.searchParams.set("q", q);
+    const note = () => new Response(QUICK_NOTE, { headers: { "Content-Type": "text/html" } });
+    return ask("_x/" + name(u.pathname + u.search), init).then((r) => (r.ok || !q ? r : note()));
+  };
   const ask = window.fetch;
   window.fetch = (input, init = {}) => {  // the pages' own scripts
     const url = typeof input === "string" ? input : input.url;
     if (!url.startsWith("/")) return ask(input, init);
     if ((init.method || "GET").toUpperCase() !== "GET") return Promise.resolve(new Response(null, { status: 204 }));
-    return ask("_x/" + name(url), init);
+    return url.startsWith("/search/quick") ? quick(url, init) : ask("_x/" + name(url), init);
   };
 
   // the tour: a card per page, Back and Next, kept across pages in this tab; ?tour=N on a link starts at step N
   const TOUR = [
+    ["/", "Start at home",
+      "Your playlists, what came in lately and what waits for you. The search field on every page finds songs, artists and playlists. Try “fade”."],
     ["/library", "Your library",
-      "How complete your lists are, how the library grew and how good its files are. Fake FLACs count as lossy here."],
-    ["/lists/spotify:likes:1", "Every list, song by song",
-      "Each song with its file and its quality. Show only what is missing or lossy, or search. Click a song for everything about it."],
+      "Every playlist you sync, as a cover. Songs holds every song you have. Liked and Recently played come from Navidrome, from any app that plays from it."],
+    ["/lists/spotify:likes:1", "Every playlist, song by song",
+      "Play it or shuffle it. Each song shows its file and its quality. Show only what is missing or lossy, or search."],
+    ["/sync", "Sync your playlists",
+      "Connect Spotify, SoundCloud, YouTube Music or Deezer and pick the playlists Echolot keeps. The demo has no accounts, so its playlists show under By link."],
+    ["/quality", "How complete, how good",
+      "How complete your playlists are, how the library grew and how good its files are. Fake FLACs count as lossy here."],
     ["/activity", "Every file checked",
       "What came in and what was turned down, and why: another version, another length, a fake FLAC. Upgrades replace lossy copies."],
     ["/review", "When unsure, you decide",
@@ -110,10 +126,8 @@
       "Songs not found yet, and what was tried. Got the file elsewhere? Upload it and see how it checks out before you import it."],
     ["/buy", "Support the artists",
       "Songs Bandcamp sells, with their price, and the artists' free downloads. Echolot gets those by itself, from Bandcamp in FLAC."],
-    ["/availability", "Kept for good",
-      "Songs taken down or blocked at their source. Your files stay."],
     ["/jobs", "It runs by itself",
-      "Lists sync every few minutes, missing songs are searched again, and the FLAC upgrade looks for better copies twice a day."],
+      "Playlists sync every few minutes, missing songs are searched again, and the FLAC upgrade looks for better copies twice a day."],
   ];
   const KEY = "echolot-demo:tour";
   const keep = (n) => { try { n === null ? sessionStorage.removeItem(KEY) : sessionStorage.setItem(KEY, n); } catch {} };

@@ -244,7 +244,7 @@ def test_the_check_asks_for_the_new_releases_or_all(library: Settings, login, ag
     """New or All beside the list: the releases not checked yet, or every one again."""
     client = login(create_app(library))
     page = client.get("/discogs").text
-    assert 'name="again" value="0" checked> New' in page and 'data-confirm="Check this list on Discogs?"' in page
+    assert 'name="again" value="0" checked> New' in page and 'data-confirm="Check this playlist on Discogs?"' in page
     form = {"list": "spotify:playlist:AAA111", "again": again}
     assert client.post("/discogs/check", data=form, follow_redirects=False).status_code == 303
     con = db.connect(library.db_path)

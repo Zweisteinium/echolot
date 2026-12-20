@@ -40,7 +40,7 @@ def test_overview(client: TestClient, settings: Settings) -> None:
     assert 'hx-get="/jobs/now"' in html and ">With lyrics</div>" not in html  # (no file looked at for lyrics)
     assert "<b>Jobs paused</b>" in html  # the sidebar's jobs line comes with the page
     assert '<button type="button" popovertarget="add-music"' in html and "Record from Spotify" in html  # Add music
-    assert "Quality by list" in html and "Playlist A" in html and 'href="/lists/spotify:playlist:BBB222"' in html
+    assert "Quality by playlist" in html and "Playlist A" in html and 'href="/lists/spotify:playlist:BBB222"' in html
     assert "no playlist" in html and 'data-remember="lists-spotify">' in html  # folded at first
     jobs = client.get("/jobs").text
     assert (
@@ -95,7 +95,7 @@ def test_overview_growth_graph(client: TestClient, settings: Settings) -> None:
     assert 'data-panel="size" hidden' in html and f'<span class="figure">{files} files</span>' in html  # everyone's
     assert "&#34;1 files&#34;" in html and f">+{files - 1} files</span>" in html  # one file at the snapshot
     assert "data-stack" in html and 'class="band q-lossless"' in html  # the quality over time, its tiers as bands
-    assert 'class="line also"' in html and "on the lists</p>" in html  # the listed songs beside the files
+    assert 'class="line also"' in html and "on the playlists</p>" in html  # the listed songs beside the files
 
 
 def test_graphs_for_a_stretch_of_time(client: TestClient, settings: Settings) -> None:
@@ -360,7 +360,7 @@ def test_jobs(client: TestClient) -> None:
     assert client.post("/jobs/nope/run").status_code == 404
     html = client.post("/jobs/pause", data={}, headers={"HX-Request": "true"}).text  # resumes
     assert 'id="jobs"' in html and "Pause all" in html
-    assert "after Spotify, YouTube and Deezer lists" in html  # New songs search has no schedule
+    assert "after Spotify, YouTube and Deezer playlists" in html  # New songs search has no schedule
     jobs = {j["name"]: j for j in client.get("/api/jobs").json()["jobs"]}
     assert jobs["sync"]["schedule"] == 3 and not jobs["sync"]["running"]
     html = client.post("/jobs/sync/run", headers={"HX-Request": "true"}).text  # polled every second
@@ -612,7 +612,7 @@ def test_schedule_words(client: TestClient) -> None:
     page = client.get("/settings").text
     assert 'data-fill="when-sweep" data-value="20:00; sat,sun 15:00"' in page and "Recommended: every 3 min" in page
     r = client.post("/settings/pace/youtube", data={"youtube": "2"})
-    assert '<span class="pace warn" id="pace-youtube" role="status">Each run reads every list' in r.text
+    assert '<span class="pace warn" id="pace-youtube" role="status">Each run reads every playlist' in r.text
     assert 'class="pace bad"' in client.post("/settings/pace/youtube", data={"youtube": "25:00"}).text
     fine = client.post("/settings/pace/youtube", data={"youtube": "30"}).text
     assert '<span class="pace warn" id="pace-youtube" role="status"></span>' in fine
@@ -923,7 +923,7 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     assert client.post("/jobs/start", data={"names": "nope"}).status_code == 404
     settings_html = client.get("/settings").text
     groups = [f'<h3 class="field-group">{g}</h3>' for g in ("New songs", "Files", "Upkeep")]  # the schedule, by task
-    assert "After Spotify, YouTube and Deezer lists" in settings_html and all(g in settings_html for g in groups)
+    assert "After Spotify, YouTube and Deezer playlists" in settings_html and all(g in settings_html for g in groups)
 
 
 def test_soulseek_backend_choice(client: TestClient, settings: Settings) -> None:

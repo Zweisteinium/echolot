@@ -15,11 +15,14 @@
 
 {% if playlists %}
 <section class="shelf" aria-labelledby="shelf-playlists">
-  <div class="shelf-head"><h2 id="shelf-playlists">Your playlists</h2><a href="/library">Show all</a></div>
+  <div class="shelf-head"><h2 id="shelf-playlists">{{ "Everyone's playlists" if user.everyone else 'Your playlists' }}</h2><a href="/library">Show all</a></div>
   <div class="mixes">
     {% for p in playlists %}
     <div class="mix">
-      <a class="mix-link" href="/lists/{{ p.key }}"><span class="mix-cover">{{ list_cover(p) }}</span><span class="mix-name">{{ p.title }}</span></a>
+      {# (everyone's: whose it is under the name, as two people's likes have one name) #}
+      <a class="mix-link" href="/lists/{{ p.key }}"><span class="mix-cover">{{ list_cover(p) }}</span>
+        {%- if user.everyone and p.owners %}<span class="mix-text"><span class="mix-name">{{ p.title }}</span><span class="mix-owner">{{ p.owners }}</span></span>
+        {%- else %}<span class="mix-name">{{ p.title }}</span>{% endif %}</a>
       {{ list_play(p) }}
     </div>
     {% endfor %}

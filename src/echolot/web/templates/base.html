@@ -61,7 +61,7 @@
         {% if services_line %}{% with s=services_line.s, free=services_line.free, low_disk=services_line.low_disk, renew=true %}{% include "_connections.html" %}{% endwith %}
         {% else %}<div class="services" hx-get="/accounts/line" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
         {% macro view_switch(extra='') -%}
-        <form method="post" action="/account/view" class="view-switch{{ extra }}" title="Whose lists and songs the pages show">{{ csrf_input }}
+        <form method="post" action="/account/view" class="view-switch{{ extra }}" title="Whose playlists and songs the pages show">{{ csrf_input }}
           <button name="view" value="mine" {% if user.view != 'everyone' %}aria-pressed="true"{% endif %}>Mine</button><button name="view" value="everyone" {% if user.view == 'everyone' %}aria-pressed="true"{% endif %}>Everyone</button>
         </form>
         {%- endmacro %}
@@ -97,9 +97,9 @@
   {% endblock %}
   {% block main %}
   <main>
-    {# the search field (static/quick.js, web/discover.quick_search); the Search page has its own. A phone opens
-       it over the page from the tab bar #}
-    {% if user and nav != 'search' %}
+    {# the search field (static/quick.js, web/discover.quick_search). A page with a field of its own in its place
+       (Search, Artists) sets page_field; / focuses that one. A phone opens it over the page from the tab bar #}
+    {% if user and not page_field %}
     <form class="quick" role="search" method="get" action="/search" data-quick>
       <div class="quick-backdrop" data-quick-close></div>
       <div class="quick-field">

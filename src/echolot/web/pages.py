@@ -125,7 +125,7 @@ def _graphs(con: sqlite3.Connection, uid: int | None, chosen: str, start: str, s
                 lambda v: f"{num(round(v))} files",
                 lambda v: num(round(v)),
                 also=listed,
-                also_value=lambda v: f"{num(round(v))} songs on the lists",
+                also_value=lambda v: f"{num(round(v))} songs on the playlists",
             ),
             "size": charts.growth(
                 _crop(sizes, start, stop),

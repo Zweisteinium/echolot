@@ -600,7 +600,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     assert "From your link: <b>Artist Z – Track Z</b>" in html and "Track Z" in html
     assert asked == ["https://soundcloud.com/artist-z/track-z"]
     monkeypatch.setattr(page, "_track", lambda request, con, url: None)
-    assert "Not a list link" in client.get("/discover/results", params={"q": "https://example.com/x"}).text
+    assert "Not a playlist link" in client.get("/discover/results", params={"q": "https://example.com/x"}).text
     old_new = (
         ("/discover?q=x", "/search?q=x"),
         ("/sources", "/sync"),

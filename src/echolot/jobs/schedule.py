@@ -42,29 +42,30 @@ class JobInfo:
 
 
 JOBS = [
-    JobInfo("sync", "Spotify lists", "spotify", 3,
-            "Checks your Spotify lists. New songs start the search.",
-            "Asks Spotify what changed and reads only those lists, a few requests a run. New songs start New songs "
+    JobInfo("sync", "Spotify playlists", "spotify", 3,
+            "Checks your Spotify playlists. New songs start the search.",
+            "Asks Spotify what changed and reads only those playlists, a few requests a run. New songs start New songs "
             "search.", priority=3),
     JobInfo("search_new", "New songs search", "soulseek", None,
-            "Searches the new songs of your lists and the artists you follow.",
+            "Searches the new songs of your playlists and the artists you follow.",
             "Looks in your library first: the same recording is linked, not downloaded. Then searches Soulseek, FLAC "
             "first, and checks each download's length, tags and audio. Doubtful ones wait in Review. Songs Soulseek "
-            "lacks go to the YouTube and SoundCloud search. Your lists' songs come first.", priority=3,
-            started_by="Spotify, YouTube and Deezer lists, and followed artists"),
+            "lacks go to the YouTube and SoundCloud search. Your playlists' songs come first.", priority=3,
+            started_by="Spotify, YouTube and Deezer playlists, and followed artists"),
     JobInfo("soundcloud", "New SoundCloud songs", "web", 5,
-            "Checks your SoundCloud lists and downloads new songs.",
-            "Asks SoundCloud what changed and reads only those lists, each at least hourly. Downloads the uploader's "
-            "own file where allowed, else the stream. A recording the library has is linked, not kept twice. Likes "
-            "ask you about uploads longer than 12 minutes before downloading them.", priority=3, beside=True),
-    JobInfo("youtube", "YouTube lists", "web", 30,
+            "Checks your SoundCloud playlists and downloads new songs.",
+            "Asks SoundCloud what changed and reads only those playlists, each at least hourly. Downloads the "
+            "uploader's own file where allowed, else the stream. A recording the library has is linked, not kept "
+            "twice. Likes ask you about uploads longer than 12 minutes before downloading them.",
+            priority=3, beside=True),
+    JobInfo("youtube", "YouTube playlists", "web", 30,
             "Reads your YouTube playlists and Liked Music. New songs start the search.",
             "YouTube reports no changes, so each playlist is read in full: a public one as nobody, a private one and "
             "Liked Music with your YouTube Music login. New songs get Spotify's names, ISRC and "
             "length where Spotify has them, and are searched like Spotify songs. Likes take the songs and ask you "
-            "about the rest. Videos that no longer play stay in the list and show under Availability. A song leaves "
-            "a list once two reads agree.", priority=3, beside=True),
-    JobInfo("deezer", "Deezer lists", "web", 15,
+            "about the rest. Videos that no longer play stay in the playlist and show under Availability. A song "
+            "leaves a playlist once two reads agree.", priority=3, beside=True),
+    JobInfo("deezer", "Deezer playlists", "web", 15,
             "Reads your Deezer playlists. New songs start the search.",
             "Asks Deezer whether each public playlist changed and reads only those. Its songs come with their ISRC "
             "and are searched like Spotify songs. Private playlists can't be read: Deezer takes no new apps.",
@@ -75,8 +76,8 @@ JOBS = [
             "and once a week. Deezer files artists of one name together, so each release must also be the "
             "artist's on Spotify, by barcode or by a song's ISRC. The rest waits for you. Where MusicBrainz knows "
             "the artist, it checks that Echolot picked the right one on Spotify. A new release's songs "
-            "come in like a list's. Your own lists' songs are searched first, then the artists' songs, a batch at "
-            "a time. It also looks at the artists you follow on Spotify, offered to you under Artists.",
+            "come in like a playlist's. Your own playlists' songs are searched first, then the artists' songs, a "
+            "batch at a time. It also looks at the artists you follow on Spotify, offered to you under Artists.",
             priority=3, beside=True),
     JobInfo("fallback", "YouTube & SoundCloud search", "web", 120,
             "Searches YouTube and SoundCloud for songs Soulseek lacks.",
@@ -96,11 +97,11 @@ JOBS = [
             "Every lossy song at once. Start it with All songs.",
             "Searches a FLAC for every lossy song, however recently searched. Makes way for other Soulseek jobs and "
             "goes on after them. Off on the schedule."),
-    JobInfo("covers", "Covers from your lists", "pictures", None,
+    JobInfo("covers", "Covers from your playlists", "pictures", None,
             "Gives files their song's cover. Start it with Add missing.",
             "New files get their cover when they are filed. This does the rest: the cover of the release on your "
-            "lists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or the "
-            "YouTube video's picture. Old pictures and tags are kept in cover-backups. Off on the schedule."),
+            "playlists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or "
+            "the YouTube video's picture. Old pictures and tags are kept in cover-backups. Off on the schedule."),
     JobInfo("covers_all", "Covers, all files", "pictures", None,
             "Gives every file its song's cover again. Start it with Replace all.",
             "Like Add missing, for every file. One request per song, so it takes hours. Off on the schedule."),
@@ -114,13 +115,14 @@ JOBS = [
             "to release info, or back as they came. Only files of songs Echolot tags. A few files a second.",
             started_by="the File tags setting in Files, and new files"),
     JobInfo("availability", "Availability check", "catalog", ["05:30"],
-            "Checks whether your lists' songs still play.",
+            "Checks whether your playlists' songs still play.",
             "Asks Spotify and SoundCloud about every song, 50 at a time: does it play, as another release, or not at "
             "all. What changed shows under Availability. Songs Spotify stopped playing are searched first.", priority=1),
     JobInfo("library", "Library upkeep", "local", 5,
             "Rescans the library, applies Review decisions, writes the playlists.",
             "Reads new and changed files, applies decisions once their undo time is over, matches songs to files and "
-            "writes one playlist per list. Hearts liked songs in Navidrome. Deletes replaced files after 30 days."),
+            "writes one Navidrome playlist per playlist. Hearts liked songs in Navidrome. Deletes replaced files "
+            "after 30 days."),
     JobInfo("existing", "Your library", "existing", 60,
             "Reads your own library and finds your songs in it.",
             "Reads the new and changed files in the folder set in Server settings, by their tags. Echolot never "
@@ -154,14 +156,14 @@ JOBS = [
             "download. Downloads that ask for an email use the address in Settings.", started_by="the Buy page"),
     # not on the Jobs page either
     JobInfo("discogs", "Discogs check", "web", None,
-            "Finds the releases of a list that Discogs lacks.",
+            "Finds the releases of a playlist that Discogs lacks.",
             "Looks up each release on Discogs, about one a second, and on Beatport for what to submit. Nothing is "
             "submitted.", started_by="Check on the Discogs page"),
     JobInfo("export", "Downloads", "export", None,
-            "Makes the zips of lists to download.",
-            "Encodes each list's songs in the format asked, at the lowest priority and with as many encoders as the "
-            "CPU share in the settings allows. Files already in that format are taken as they are.",
-            started_by="Download on a list's page"),
+            "Makes the zips of playlists to download.",
+            "Encodes each playlist's songs in the format asked, at the lowest priority and with as many encoders as "
+            "the CPU share in the settings allows. Files already in that format are taken as they are.",
+            started_by="Download on a playlist's page"),
 ]  # fmt: skip
 BY_NAME = {j.name: j for j in JOBS}
 
@@ -188,7 +190,7 @@ LIKES = (
     "Echolot reads publishes no limit."
 )
 PAGES = (
-    "Each run reads every list in full. YouTube blocks a server that asks too much (about 1,000 pages an hour "
+    "Each run reads every playlist in full. YouTube blocks a server that asks too much (about 1,000 pages an hour "
     "without a login), and the YouTube search with it."
 )
 QUOTA = (
@@ -261,9 +263,9 @@ TASKS = [
     Task(
         "new",
         "New songs",
-        "Checks your lists and gets their new songs.",
+        "Checks your playlists and gets their new songs.",
         ("sync", "soundcloud", "youtube", "deezer", "artists", "search_new"),  # tile order
-        (("Check now", ("sync", "youtube", "soundcloud", "deezer", "artists"), "Check all your lists now"),),
+        (("Check now", ("sync", "youtube", "soundcloud", "deezer", "artists"), "Check all your playlists now"),),
         about="Spotify and SoundCloud are asked every few minutes, Deezer and YouTube less often, the artists you follow every few hours. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
     ),
     Task(
@@ -293,7 +295,7 @@ TASKS = [
         ("library",),
         (("Run now", ("library",), "Rescan the library now"),),
         group="upkeep",
-        about="Keeps Echolot in step with the music folder, applies Review decisions and writes a playlist for every list.",
+        about="Keeps Echolot in step with the music folder, applies Review decisions and writes a Navidrome playlist for every playlist.",
     ),
     Task(
         "existing",
@@ -302,12 +304,12 @@ TASKS = [
         ("existing",),
         (("Run now", ("existing",), "Read your library now"),),
         group="upkeep",
-        about="Reads the folder set in Server settings by the files' tags, and never changes a file there. A song of your lists found there is not downloaded. It plays from your file, or Echolot copies it into its own folder, as set.",
+        about="Reads the folder set in Server settings by the files' tags, and never changes a file there. A song of your playlists found there is not downloaded. It plays from your file, or Echolot copies it into its own folder, as set.",
     ),
     Task(
         "availability",
         "Availability check",
-        "Checks whether your lists' songs still play.",
+        "Checks whether your playlists' songs still play.",
         ("availability",),
         (("Run now", ("availability",), "Check every song now"),),
         group="upkeep",
@@ -324,7 +326,7 @@ TASKS = [
     ),
     Task(
         "covers",
-        "Covers from your lists",
+        "Covers from your playlists",
         "Gives every file its song's cover.",
         ("covers", "covers_all", "covers_release"),
         (
@@ -332,7 +334,7 @@ TASKS = [
             ("Replace all", ("covers_all",), "Every file again. Takes hours."),
         ),
         group="files",
-        about="The cover of the release on your lists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or the YouTube video's picture, in place of the uploader's. The old pictures are kept.",
+        about="The cover of the release on your playlists or the original one on Spotify or Deezer (Server settings, Files), the SoundCloud artwork, or the YouTube video's picture, in place of the uploader's. The old pictures are kept.",
         confirm={
             "Replace all": "Check the cover of every file again? This takes hours. Covers that are right already stay."
         },

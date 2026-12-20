@@ -561,7 +561,7 @@ def start(
 
 def _title(con: sqlite3.Connection, list_key: str | None, below: str, everyone: bool = False) -> str:
     """A session's title: the list's (or all lists) and the choice."""
-    name = "Everyone's lists" if everyone else "All your lists"
+    name = "Everyone's playlists" if everyone else "All your playlists"
     if list_key:
         row = con.execute("SELECT title FROM lists WHERE key = ?", (list_key,)).fetchone()
         name = row["title"] if row else list_key
@@ -728,7 +728,7 @@ def _gone(con: sqlite3.Connection, key: str) -> tuple[str, str]:
     ).fetchone()
     if row is not None and _have(row) != "missing":
         return "found", "Echolot found it meanwhile"
-    return "failed", "no longer to record: Spotify no longer plays it, or it left your lists"
+    return "failed", "no longer to record: Spotify no longer plays it, or it left your playlists"
 
 
 def item_of(con: sqlite3.Connection, recorder_id: int, item_id: int) -> sqlite3.Row:

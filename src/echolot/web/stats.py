@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from sqlite3 import Connection, Row
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from echolot import db
 from echolot.jobs import acquire, bandcamp
@@ -1044,8 +1044,8 @@ CHANGES = {  # change -> (label, pill style)
     "gone": ("Gone", "bad"),
     "preview": ("Preview only", "warn"),
     "available": ("Plays again", "ok"),
-    "unreadable": ("List not readable", "bad"),
-    "readable": ("List readable again", "ok"),
+    "unreadable": ("Playlist not readable", "bad"),
+    "readable": ("Playlist readable again", "ok"),
 }
 CHANGE_FILTERS = {
     "unavailable": ("taken_down", "blocked", "gone", "preview", "available", "replaced"),
@@ -1250,30 +1250,48 @@ GROUPS = {  # a list's group (GROUP) -> its filter on the Library's playlists
 MOSAIC = 4  # covers of its songs a playlist without a picture of its own shows
 
 
+def song_picture(service: str, key: str, file: str | None, image: str | None) -> str:
+    """A song's cover for its playlist's picture: its release's, else, on a list of the user's own (Unreleased songs
+    have no release), the picture in its file (player.cover)."""
+    if image or service != unreleased.LOCAL or not file:
+        return image or ""
+    return f"/player/cover?song={quote(key, safe='')}"
+
+
+def list_picture(own: str | None, pictures: Iterable[str]) -> tuple[str, list[str]]:
+    """A playlist's picture as the Library, Home and its page show it: its own, else MOSAIC different covers of its
+    songs (song_picture, in its order), else the first of them. None of them: ("", []), and its kind's icon shows."""
+    if own:
+        return own, []
+    found: list[str] = []
+    for picture in pictures:
+        if picture and picture not in found:
+            found.append(picture)
+            if len(found) == MOSAIC:
+                return "", found
+    return (found[0] if found else ""), []
+
+
 def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
     """The (user's) playlists as the Library and Home show them (lists, in recent_first's order) with their
-    picture (a list without one: up to MOSAIC covers of its songs), when they were synced and last changed (a song
-    came in)."""
+    picture (list_picture), when they were synced and last changed (a song came in)."""
     rows = cache.get(con, lists, uid)
     more = "SELECT key, cover_url, fetched_at, (SELECT max(added) FROM list_songs WHERE list_key = l.key) FROM lists l"
     found = {key: rest for key, *rest in con.execute(more)}
-    bare = [r["key"] for r in rows if not found.get(r["key"], [None])[0]]
+    bare = {r["key"]: r["service"] for r in rows if not found.get(r["key"], [None])[0]}
     marks = ", ".join("?" * len(bare))
-    covers: dict[str, list[str]] = {}
+    covers: dict[str, list[str]] = defaultdict(list)
     pictures = (
-        "SELECT ls.list_key, r.image FROM list_songs ls JOIN song_releases r ON r.song_key = ls.song_key "
-        f"WHERE ls.list_key IN ({marks}) ORDER BY ls.list_key, ls.position"
+        "SELECT ls.list_key, s.key, s.file, r.image FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE ls.list_key IN ({marks}) ORDER BY ls.list_key, ls.position"
     )
-    for key, image in con.execute(pictures, bare) if bare else ():
-        shown = covers.setdefault(key, [])
-        if len(shown) < MOSAIC and thumb(image) not in shown:
-            shown.append(thumb(image))
+    for key, song, file, image in con.execute(pictures, list(bare)) if bare else ():
+        covers[key].append(song_picture(bare[key], song, file, image))
     out = []
     for r in rows:
         cover, fetched_at, changed = found.get(r["key"], (None, None, None))
-        mosaic = covers.get(r["key"], [])
-        picture = thumb(cover) if cover else mosaic[0] if 0 < len(mosaic) < MOSAIC else ""
-        extra = {"cover": picture, "mosaic": mosaic if len(mosaic) == MOSAIC and not cover else []}
+        picture, mosaic = list_picture(cover, covers.get(r["key"], ()))
+        extra = {"cover": thumb(picture), "mosaic": [thumb(m) for m in mosaic]}
         extra |= {"fetched_at": fetched_at, "changed": changed or "", "tiers": tier_counts(r)}
         out.append(dict(r) | extra)
     return recent_first(out)

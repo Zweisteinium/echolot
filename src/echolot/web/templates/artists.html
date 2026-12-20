@@ -1,14 +1,9 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite, use %}
-{% block title %}Artists · Echolot{% endblock %}
 {# like Search, the page has a field of its own (it finds artists to follow, or narrows those of your library) in
    place of the search field at the top of the other pages (base.html) #}
-{% block main %}
-<main>
-  {% if service_offer %}{% include "_service_offer.html" %}{% endif %}
-  {{ self.content() }}
-</main>
-{% endblock %}
+{% set page_field = true %}
+{% block title %}Artists · Echolot{% endblock %}
 {% block content %}
 {% from "_macros.html" import how %}
 <div class="page-head">
@@ -77,16 +72,4 @@
   })();
 </script>
 {% endif %}
-<script>
-  // / focuses the page's own field, as the search field's does on the other pages (static/quick.js)
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || document.querySelector("dialog[open]")) return;
-    if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
-    const field = document.querySelector("[data-page-field]");
-    if (!field) return;
-    e.preventDefault();
-    field.focus();
-    field.select();
-  });
-</script>
 {% endblock %}

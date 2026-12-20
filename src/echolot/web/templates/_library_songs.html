@@ -7,7 +7,7 @@
         hx-trigger="input changed delay:250ms from:input[type=search], change from:input[type=radio], submit" hx-replace-url="true" hx-sync="this:replace">
     <input type="hidden" name="tab" value="songs">
     <input type="search" name="q" value="{{ q }}" placeholder="Find a song: artist, title or album" aria-label="Find a song" autocomplete="off">
-    <span class="segmented small-seg" role="radiogroup" aria-label="Sort">
+    <span class="segmented" role="radiogroup" aria-label="Sort">
       {% for value, label in sorts.items() %}<label><input type="radio" name="sort" value="{{ value }}"{% if sort == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </span>
     <button type="button" id="library-play" class="lib-play-all" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>

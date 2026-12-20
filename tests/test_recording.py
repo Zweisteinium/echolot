@@ -149,16 +149,16 @@ def test_in_the_everyone_view_an_admin_records_everyones_lists(
         con.execute(follows, (tid, key, url))
     con.close()
     mine = owner.get("/recordings/new").text
-    assert "Record all your lists" in mine and 'name="lists"' not in mine
+    assert "Record all your playlists" in mine and 'name="lists"' not in mine
     assert owner.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
     dialog = owner.get("/recordings/new").text
-    assert "Record everyone&#39;s lists" in dialog and 'name="lists" value="everyone"' in dialog
+    assert "Record everyone&#39;s playlists" in dialog and 'name="lists" value="everyone"' in dialog
     assert "lists=everyone&amp;below=lossless" in dialog  # (as a file too)
-    assert "Record everyone&#39;s lists" in owner.get("/quality").text  # the Add music menu's
+    assert "Record everyone&#39;s playlists" in owner.get("/quality").text  # the Add music menu's
     owner.post("/recordings", data={"recorder": 1, "below": "lossless", "lists": "everyone"})
     con = db.connect(app.state.settings.db_path)
     session = con.execute("SELECT id, title, everyone FROM recordings").fetchone()
-    assert tuple(session)[1:] == ("Everyone's lists · All but FLAC", 1)
+    assert tuple(session)[1:] == ("Everyone's playlists · All but FLAC", 1)
     keys = [r[0] for r in con.execute("SELECT song_key FROM recording_items ORDER BY position")]
     assert keys == ["spotify:t1", "spotify:s1", "spotify:s2"]  # the worst first: missing, lossy, fake FLAC
     with con:  # the device asks for timon's song: it is in the session's choice still
@@ -170,7 +170,7 @@ def test_in_the_everyone_view_an_admin_records_everyones_lists(
     export = {"below": "lossless", "lists": "everyone"}
     assert "spotify:t1" in [t["key"] for t in owner.get("/api/recorder/export", params=export).json()["tracks"]]
     data = timon.get("/api/recorder/export", params=export).json()
-    assert data["title"] == "All your lists · All but FLAC" and [t["key"] for t in data["tracks"]] == ["spotify:t1"]
+    assert data["title"] == "All your playlists · All but FLAC" and [t["key"] for t in data["tracks"]] == ["spotify:t1"]
 
 
 def test_a_session_song_by_song(app: FastAPI, login: Callable[..., TestClient]) -> None:
@@ -829,7 +829,7 @@ def test_a_session_started_from_the_dialog(app: FastAPI, login: Callable[..., Te
     connect(owner, app)
     hx = {"HX-Request": "true", "HX-Current-URL": "https://testserver/quality"}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=hx)
-    assert r.status_code == 200 and 'id="recording"' in r.text and "All your lists" in r.text
+    assert r.status_code == 200 and 'id="recording"' in r.text and "All your playlists" in r.text
     assert (r.headers["HX-Retarget"], r.headers["HX-Reswap"]) == ("#recording", "outerHTML")
     assert json.loads(r.headers["HX-Trigger"]) == {"recording-started": ""}
     r = owner.post("/recordings", data={"recorder": 1, "below": "lossless"}, headers=hx)
@@ -941,7 +941,7 @@ def test_the_lists_own_track_is_the_song(settings: Settings) -> None:
     other = upload.Fit(1, 0.6, 0.29)
     assert upload.recorded_different(other, True, False) == (
         "",
-        "the list's own track, though another recording than the release's (fingerprint 0.60, waveform 0.29)",
+        "the song as its playlist has it, though another recording than the release's (fingerprint 0.60, waveform 0.29)",
     )
     assert upload.recorded_different(upload.Fit(6, 0.6, 0.29), True, False)[0].startswith("another recording")
     assert upload.recorded_different(other, False, False)[0].startswith("another recording")

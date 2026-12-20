@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://zweisteinium.github.io/echolot/demo/library.html?tour=1"><b>Try it out live</b></a> ·
+  <a href="https://zweisteinium.github.io/echolot/demo/index.html?tour=1"><b>Try it out live</b></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#why-echolot">Why Echolot</a> ·
   <a href="#how-echolot-compares">Compare</a> ·
@@ -29,16 +29,16 @@
 </p>
 
 <p align="center">
-  <a href="https://zweisteinium.github.io/echolot/demo/library.html?tour=1"><picture>
+  <a href="https://zweisteinium.github.io/echolot/demo/library.html?tour=2"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="site/img/library-dark.webp">
-    <img src="site/img/library-light.webp" alt="Echolot's Library page: 99 % of the lists' songs in the library, its growth over six weeks, and a ring of its quality, 89.5 % FLAC" width="100%">
+    <img src="site/img/library-light.webp" alt="Echolot's Library: every playlist as a cover, with its songs and a bar of their quality" width="100%">
   </picture></a><br>
   <sub>Try it out live: the real app in your browser, on sample data. Nothing is downloaded.</sub>
 </p>
 
 ## Why Echolot
 
-Echolot does one job: it gets the songs of your lists and keeps them right. It is meant to work beside the tools
+Echolot does one job: it gets the songs of your playlists and keeps them right. It is meant to work beside the tools
 you already run, not to replace them (see [Works with](#works-with)).
 
 Most downloaders take the first file that looks right. Echolot would rather leave a song missing than keep a
@@ -52,19 +52,20 @@ wrong recording or a broken file.
 | A lossy file stays lossy. | The FLAC upgrade searches again twice a day. A genuine FLAC of the same recording replaces the lossy copy. |
 | Songs disappear from Spotify and SoundCloud. | Your copy stays. The Availability page shows what is gone and since when. |
 | Most tools never look at the artist's own page. | Echolot fetches the artists' free downloads from Bandcamp, Hypeddit and Dropbox, and shows the Bandcamp price of tracks for sale. |
-| Playlists live in one app. | Each list becomes a playlist in Navidrome for its user. Any Subsonic app plays them. |
+| Playlists live in one app. | Echolot plays them in the browser. Each one also becomes a Navidrome playlist for its user, so any Subsonic app plays it. |
 
 ## A look around
 
 | | |
 |---|---|
-| <a href="https://zweisteinium.github.io/echolot/demo/lists-spotify-playlist-demo1-19a42b5a.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/list-dark.webp"><img src="site/img/list-light.webp" alt="A list's page: its songs with their files and quality"></picture></a><br>**Lists.** Every song with its file and its quality. Show only what is missing or lossy. | <a href="https://zweisteinium.github.io/echolot/demo/activity.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/history-dark.webp"><img src="site/img/history-light.webp" alt="The History page: files added, upgraded and rejected, each with its reason"></picture></a><br>**History.** Every file that came in, and every one turned down with the reason. |
+| <a href="https://zweisteinium.github.io/echolot/demo/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/home-dark.webp"><img src="site/img/home-light.webp" alt="Home: your playlists, the songs added lately and what waits for you"></picture></a><br>**Home.** Your playlists, what you played and what came in lately, and what waits for you. | <a href="https://zweisteinium.github.io/echolot/demo/lists-spotify-playlist-demo1-19a42b5a.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/list-dark.webp"><img src="site/img/list-light.webp" alt="A playlist's page: its songs with their files and quality"></picture></a><br>**Playlists.** Play or shuffle one. Every song with its file and its quality. Show only what is missing or lossy. |
+| <a href="https://zweisteinium.github.io/echolot/demo/quality.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/quality-dark.webp"><img src="site/img/quality-light.webp" alt="The Quality page: how complete the playlists are, how the library grew and a ring of its quality"></picture></a><br>**Quality.** How complete your playlists are, how the library grew and how good its files are. | <a href="https://zweisteinium.github.io/echolot/demo/activity.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/history-dark.webp"><img src="site/img/history-light.webp" alt="The History page: files added, upgraded and rejected, each with its reason"></picture></a><br>**History.** Every file that came in, and every one turned down with the reason. |
 | <a href="https://zweisteinium.github.io/echolot/demo/review.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/review-dark.webp"><img src="site/img/review-light.webp" alt="The Review page: two downloads waiting for a decision"></picture></a><br>**Review.** A download Echolot isn't sure about waits for you, with the reason and a player. | <a href="https://zweisteinium.github.io/echolot/demo/buy.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/buy-dark.webp"><img src="site/img/buy-light.webp" alt="The Buy page: songs with their Bandcamp price and free downloads"></picture></a><br>**Buy.** The artists' free downloads, and the Bandcamp price of tracks for sale. |
 
 ## Get started
 
 You need Docker with Compose, and a music folder with enough space: a song in FLAC takes about 30 MB, so 10,000 songs
-take about 300 GB. For Spotify lists, one person needs Premium to create Echolot's Spotify app.
+take about 300 GB. For Spotify playlists, one person needs Premium to create Echolot's Spotify app.
 
 ```sh
 git clone --depth 1 https://github.com/Zweisteinium/echolot.git
@@ -83,10 +84,10 @@ itself. Soulseek shows your IP address to other users. To hide it behind a VPN, 
 
 ## What it does
 
-- **Syncs your lists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube Music playlists and
+- **Syncs your playlists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube Music playlists and
   Liked Music, public Deezer playlists and Loved Tracks. New songs arrive within minutes. From your YouTube and
   SoundCloud likes, Echolot takes the songs and asks you about memes and long sets. You can leave out any song of
-  any list.
+  any playlist.
 - **Finds every song.** It searches Soulseek, preferring FLAC, then YouTube and SoundCloud. You can also upload
   files yourself, or record songs from Spotify with [Mitschnitt](https://github.com/Zweisteinium/mitschnitt).
 - **Gets the free downloads.** Many artists give their tracks away on Bandcamp, Hypeddit or Dropbox. When a
@@ -99,8 +100,10 @@ itself. Soulseek shows your IP address to other users. To hide it behind a VPN, 
 - **Gets better over time.** Echolot keeps searching for FLACs of your lossy songs. A genuine FLAC of the same
   recording replaces the lossy copy.
 - **Keeps what disappears.** Songs taken down at their source stay in your library.
-- **Plays everywhere.** Every list becomes a playlist in [Navidrome](https://www.navidrome.org) for its user. Likes
-  show as hearts, and the lyrics come along. Any Subsonic app plays them on your phone or computer.
+- **Plays in the browser.** Home, the Library and every playlist play right in Echolot, and the music goes on
+  while you browse. Away from home it streams Opus at 160 kbps, less on a slow line.
+- **Plays everywhere.** Every playlist also becomes a [Navidrome](https://www.navidrome.org) playlist for its user.
+  Likes show as hearts, and the lyrics come along. Any Subsonic app plays them on your phone or computer.
 
 ### And the rest
 
@@ -108,30 +111,31 @@ itself. Soulseek shows your IP address to other users. To hide it behind a VPN, 
 |---|---|
 | Review | Doubtful downloads with a player and the reason, decided with a click or a key. A FLAC that would replace your copy can be played next to it. |
 | Missing | The songs not found yet. Upload a file for one and see how it checks out before you import it. |
-| Unreleased music | A friend's songs or an edit deleted everywhere else, kept with the audio untouched in lists of their own. |
+| Unreleased music | A friend's songs or an edit deleted everywhere else, kept with the audio untouched in playlists of their own. |
 | Buy | Lossy SoundCloud songs with their Bandcamp price and their free downloads. |
 | Lyrics | From [LRCLIB](https://lrclib.net), synced where available, only when they surely belong to the song. |
 | Tags | Players show Echolot's names, cover and lyrics. A file's other tags are kept, cleaned or reset to the release, and its original tags stay saved. |
-| Downloads | A list as a zip with a playlist file, tags and covers, in Opus 256k or the format you pick. Split into 4 GB parts for FAT32 sticks, and shared by a link that works without login. |
-| Statistics | Growth over time and quality by file, song and list, also as Prometheus metrics. |
+| Downloads | A playlist as a zip with a playlist file, tags and covers, in Opus 256k or the format you pick. Split into 4 GB parts for FAT32 sticks, and shared by a link that works without login. |
+| Search | A field on every page finds the songs, artists and playlists of your library. The Search page also finds any song on Deezer, Apple Music or SoundCloud to wish for. |
+| Quality | Growth over time and quality by file, song and playlist, also as Prometheus metrics. |
 | Discogs | Optional. The releases of your songs that Discogs lacks, with what to submit for them. |
 
 ## How Echolot compares
 
-Each of these does things Echolot doesn't. Aurral and SoulSync also follow your playlists, and add discovery, a
-player and more sources. Lidarr follows artists' albums. Codetta fixes and plays the library you have. Audarr
-manages albums from Usenet. Echolot keeps your lists, song by song, and checks every file.
+Each of these does things Echolot doesn't. Aurral and SoulSync also follow your playlists, and add discovery and
+more sources. Lidarr follows artists' albums. Codetta fixes and plays the library you have. Audarr manages albums
+from Usenet. Echolot keeps your playlists, song by song, and checks every file.
 
 | | Echolot | [Aurral](https://github.com/lklynet/aurral) | [SoulSync](https://github.com/Nezreka/SoulSync) | [Lidarr](https://github.com/Lidarr/Lidarr) + [Soularr](https://github.com/mrusse/soularr) | [Codetta](https://github.com/gavndev/codetta) | [Audarr](https://github.com/apristel/audarr) |
 |---|---|---|---|---|---|---|
-| Follows your lists by itself | ✓ Spotify, SoundCloud, YouTube Music, Deezer, likes included | ✓ Spotify with Liked Songs, public YouTube Music playlists, Last.fm, ListenBrainz | ✓ Spotify with Liked Songs, Tidal, Qobuz, Deezer, YouTube, ListenBrainz, Last.fm | ✓ Spotify, Last.fm, as albums | – one import of a Spotify data export | – YouTube Music likes, read when you ask |
+| Follows your playlists by itself | ✓ Spotify, SoundCloud, YouTube Music, Deezer, likes included | ✓ Spotify with Liked Songs, public YouTube Music playlists, Last.fm, ListenBrainz | ✓ Spotify with Liked Songs, Tidal, Qobuz, Deezer, YouTube, ListenBrainz, Last.fm | ✓ Spotify, Last.fm, as albums | – one import of a Spotify data export | – YouTube Music likes, read when you ask |
 | Gets the music from | Soulseek, YouTube, SoundCloud, the artists' free downloads | Soulseek, Usenet, torrents, Tidal, Deezer, YouTube | Soulseek, Tidal, Qobuz, Deezer, YouTube, SoundCloud, Usenet, torrents | Usenet, torrents, Soulseek | your downloads folder, Soulseek by hand | Usenet, Soulseek, CD rips, YouTube by plugin |
 | Checks the recording by its sound | ✓ against the release's preview | – | ◐ AcoustID, off by default | ◐ AcoustID when tags match poorly | ◐ AcoustID to identify | ◐ Shazam lookup by hand, by plugin |
 | Finds fake FLACs | ✓ spectrum check and lossprint | – | ◐ spectrum check, off by default | – | – | – |
 | Upgrades lossy songs to FLAC later | ✓ | ◐ off by default | ◐ off by default | ✓ | – by hand | ✓ |
 | Several users with their own playlists | ✓ in Navidrome | ✓ | ✓ profiles | – | ✓ listener accounts | – |
 | Finds new music for you | – | ✓ discovery and flows | ✓ discovery and mixes | ◐ new albums of your artists | – mixes from your library | ✓ Discover |
-| Plays it | through Navidrome | ✓ its player, Subsonic apps | ✓ its player, Subsonic apps | – | ✓ its player, Subsonic apps | ◐ in the browser |
+| Plays it | ✓ in the browser, Subsonic apps through Navidrome | ✓ its player, Subsonic apps | ✓ its player, Subsonic apps | – | ✓ its player, Subsonic apps | ◐ in the browser |
 | Works with the library you have | ✓ read-only, or copied into its own folder | ✓ also read-only folders | ✓ | ✓ | ✓ | ✓ |
 | Keeps | songs | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
 | License | AGPL-3.0 | MIT | MIT | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
@@ -143,8 +147,8 @@ Lidarr's plugins, such as Tubifarry, add YouTube and more sources. Something out
 
 Also worth a look:
 
-- [Wondarr](https://github.com/wulfftech/wondarr) is the closest idea to Echolot: single songs from your lists, checked
-  by AcoustID, upgraded later. It is young.
+- [Wondarr](https://github.com/wulfftech/wondarr) is the closest idea to Echolot: single songs from your playlists,
+  checked by AcoustID, upgraded later. It is young.
 - [octo](https://github.com/winters27/octo) sits in front of Navidrome. It streams songs you don't have and keeps
   the ones you heart or play.
 - [Explo](https://github.com/LumePart/Explo) turns ListenBrainz's discovery into playlists. It pairs well with
@@ -153,19 +157,19 @@ Also worth a look:
 ## What it doesn't do
 
 - It doesn't recommend music. Keep your streaming service for finding new songs. Echolot keeps the ones you found.
-- It doesn't play music. Navidrome does, in any Subsonic app.
-- It never changes your lists on Spotify, SoundCloud, YouTube or Deezer. It only reads them.
+- It isn't a music server. Your phone and other apps play the library through Navidrome.
+- It never changes your playlists or likes on Spotify, SoundCloud, YouTube or Deezer. It only reads them.
 - It keeps songs, not albums.
 - It doesn't break copy protection.
 
 ## Works with
 
-Echolot keeps the songs of your lists. Everything around that, playing, albums, tagging your other music, stays
-with the tools you already run.
+Echolot keeps the songs of your playlists and plays them in the browser. Everything around that, other players,
+albums, tagging your other music, stays with the tools you already run.
 
 | | |
 |---|---|
-| [Navidrome](https://www.navidrome.org) | Echolot is built on it. Your Navidrome accounts log in to Echolot, each user's lists become their playlists, and their liked songs get hearts. Navidrome only reads the music folder. |
+| [Navidrome](https://www.navidrome.org) | Echolot is built on it. Your Navidrome accounts log in to Echolot, each user's playlists become their Navidrome playlists, and their liked songs get hearts. Navidrome only reads the music folder. |
 | Subsonic apps | Symfonium, Feishin, Substreamer, Amperfy and the rest play the library through Navidrome, each user with their own playlists and hearts. |
 | ListenBrainz, Last.fm | Navidrome sends each user's plays, once they connect their account there. |
 | [Lidarr](https://lidarr.audio) | Albums in Lidarr, songs in Echolot. Give Lidarr its own root folder and let Navidrome read both. A song you have in both shows twice. |
@@ -177,8 +181,8 @@ Echolot needs a folder of its own, and Navidrome for its logins.
 
 ## Where it's going
 
-For now Echolot does one job: getting and curating your library, and doing it really well. A bigger idea, not
-planned yet, is Echolot as the whole app: its own Subsonic server and player that also recommends music.
+For now Echolot gets and curates your library, and plays it in the browser. A bigger idea, not planned yet, is
+Echolot as the whole app: its own Subsonic server that also recommends music.
 
 ## Roadmap
 
@@ -224,8 +228,8 @@ liked on YouTube, unless you turn off "Show your liked music from YouTube" in Yo
 Sync page. Its public playlists show there, Loved Tracks as Deezer Likes.
 
 **Which songs.** YouTube Likes takes releases, official videos, remixes, bootlegs and live versions, and asks you
-about the rest on the list's page: memes, talks, DJ sets over 12 minutes. SoundCloud Likes takes uploads up to
-12 minutes and asks about longer ones. Each YouTube or SoundCloud list can change this under **Which songs**.
+about the rest on the playlist's page: memes, talks, DJ sets over 12 minutes. SoundCloud Likes takes uploads up to
+12 minutes and asks about longer ones. Each YouTube or SoundCloud playlist can change this under **Which songs**.
 
 ## Setups
 
@@ -292,7 +296,7 @@ services:
 ```
 
 Then enter the folder, `library` here, under **Server settings → Your library**. The Your library job reads its
-files by their tags right away and then every hour. A song of your lists found there is not downloaded. It is
+files by their tags right away and then every hour. A song of your playlists found there is not downloaded. It is
 matched as strictly as Echolot's own files: by artist, title, version and length, or by ISRC. Choose what
 happens to such a song:
 
@@ -302,7 +306,7 @@ happens to such a song:
   lyrics and FLAC upgrades. Your file stays as it is. While Navidrome reads both folders, such a song shows
   twice.
 
-Songs on none of your lists stay where they are. Echolot keeps the songs of your lists.
+Songs on none of your playlists stay where they are. Echolot keeps the songs of your playlists.
 </details>
 
 <details>
@@ -329,8 +333,8 @@ music in slskd: Echolot's `tracks/`, read-only, does the job. The bundled daemon
 <summary><b>Behind a reverse proxy</b></summary>
 
 Set `FORWARDED_ALLOW_IPS` in `.env` to the proxy's address, so Echolot trusts the proxy's headers. Over https,
-the Spotify login comes back to Echolot by itself. Over plain http you paste one address back, and the Playlists
-page shows where.
+the Spotify login comes back to Echolot by itself. Over plain http you paste one address back, and the Sync page
+shows where.
 </details>
 
 
@@ -339,11 +343,11 @@ page shows where.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
-    <img src="docs/how-it-works-light.svg" alt="Echolot reads your lists on Spotify, SoundCloud, YouTube and Deezer, gets the songs from Soulseek (through Sockseek or slskd) or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to Feishin, Symfonium or any Subsonic app" width="100%">
+    <img src="docs/how-it-works-light.svg" alt="Echolot reads your playlists on Spotify, SoundCloud, YouTube and Deezer, gets the songs from Soulseek (through Sockseek or slskd) or from YouTube and SoundCloud, files them into your music folder, and Navidrome streams them to Feishin, Symfonium or any Subsonic app" width="100%">
   </picture>
 </p>
 
-1. **Lists.** Echolot reads the lists you sync and keeps every song once. A song the library already has under
+1. **Playlists.** Echolot reads the playlists you sync and keeps every song once. A song the library already has under
    another name is linked, not downloaded again.
 2. **Search.** A missing song is searched on Soulseek. Every result is judged by its name and length before
    anything is downloaded. The best one is fetched, and if it stalls, the next one. SoundCloud songs come
@@ -354,11 +358,11 @@ page shows where.
    FLAC above 48 kHz becomes 44.1 or 48 kHz at 24 bit, unless Server settings keeps hi-res. Then it is checked
    for being made from a lossy file, with a spectrum check and [lossprint](https://github.com/maxdjohnson/lossprint),
    and identified by name and by sound.
-5. **File.** Into `tracks/<Artist>/`, tagged as the song in your list.
+5. **File.** Into `tracks/<Artist>/`, tagged as the song in your playlist.
 6. **Upgrade.** Lossy songs are searched again for FLAC, the longest waiting first. A new copy replaces the old
    one only if it is the same recording. A file from the artist's own free download or shop stays, even as an MP3.
 7. **Keep.** Once a day, every song is checked at its source. Whatever was taken down stays in the archive.
-8. **Playlists.** One `.m3u` per list, in list order, with its cover, in `playlists/<user>/`.
+8. **Navidrome playlists.** One `.m3u` per playlist, in its order, with its cover, in `playlists/<user>/`.
 
 <details>
 <summary><b>When is a file the song?</b></summary>
@@ -382,7 +386,7 @@ page shows where.
 ## Configuration
 
 Every setting has a default, and nearly all are in the web app under **Server settings**. `echolot.yml` exports
-all lists and settings for a second install, without passwords or tokens, so back up `data/` too. `.env` only has
+all playlists and settings for a second install, without passwords or tokens, so back up `data/` too. `.env` only has
 the basics:
 
 | Variable | Default | |
@@ -427,7 +431,7 @@ the basics:
   last scan until the files are back. If you removed that many files on purpose:
   `docker compose exec echolot echolot library rescan --accept-missing`.
 - **Soulseek's server** bans a client for 30 minutes when it searches too often. Echolot keeps to 34 searches
-  every 220 seconds, so a long list takes a while.
+  every 220 seconds, so a long playlist takes a while.
 - **Updates:** read the release notes, then in `deploy/`: `git pull && docker compose up -d`.
 
 <details>
@@ -435,16 +439,16 @@ the basics:
 
 | Job | Default | What it does |
 |---|---|---|
-| Spotify lists | every 3 min | reads the lists that changed |
-| New SoundCloud songs | every 5 min | reads the lists that changed and downloads new songs |
-| Deezer lists | every 15 min | reads the playlists that changed |
-| YouTube lists | every 30 min | reads each playlist in full |
-| New songs search | after Spotify, YouTube and Deezer lists | the library first, then Soulseek |
+| Spotify playlists | every 3 min | reads the playlists that changed |
+| New SoundCloud songs | every 5 min | reads the playlists that changed and downloads new songs |
+| Deezer playlists | every 15 min | reads the playlists that changed |
+| YouTube playlists | every 30 min | reads each playlist in full |
+| New songs search | after Spotify, YouTube and Deezer playlists | the library first, then Soulseek |
 | YouTube & SoundCloud search | every 2 h | the songs Soulseek lacks |
 | Missing songs | 20:00, weekends also 15:00 | Soulseek again for songs found nowhere |
 | FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
 | Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
-| Library upkeep | every 5 min | rescans the files, applies review decisions, writes the playlists |
+| Library upkeep | every 5 min | rescans the files, applies review decisions, writes the Navidrome playlists |
 | Your library | every hour | reads your own library, off until a folder is set |
 | Lyrics | every hour | lyrics from LRCLIB for the files that have none |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
@@ -458,7 +462,7 @@ the API.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /metrics` | the library, songs and lists for Prometheus, with a token or without one if Server settings allows it |
+| `GET /metrics` | the library, songs and playlists for Prometheus, with a token or without one if Server settings allows it |
 | `GET /api/stats`, `/api/stats/history?metric=…` | the latest hourly numbers, and one of them over time |
 | `GET /api/stats/downloads?days=30` | filed and rejected per day, source and format |
 | `GET /api/jobs`, `POST /jobs/<name>/run` | the jobs, and starting one |
@@ -479,10 +483,10 @@ uv run echolot serve    # http://127.0.0.1:8490
 | `src/echolot/` | |
 |---|---|
 | `cli.py`, `config.py`, `db.py`, `locks.py` | the command line, the environment, the database, the locks the web server and the worker share |
-| `settings/` | settings, stored secrets, logins and tokens, the synced lists, `echolot.yml` |
+| `settings/` | settings, stored secrets, logins and tokens, the synced playlists, `echolot.yml` |
 | `services/` | Spotify, SoundCloud, YouTube, Deezer, Bandcamp and free downloads, Discogs, Beatport, Navidrome, the Soulseek clients, yt-dlp |
 | `library/` | the matching rules, the audio check, tags, the catalog, filing, review, uploads, recording, lyrics, playlists, statistics |
-| `jobs/` | the worker in its own process and its schedule, finding songs, reading lists |
+| `jobs/` | the worker in its own process and its schedule, finding songs, reading playlists |
 | `web/` | the pages and the API |
 
 The website and its demo (`site/`, `tools/site/`) are built from the app's own pages with sample data, and CI
@@ -497,11 +501,11 @@ commit.
 - [Sockseek](https://github.com/fiso64/sockseek) by fiso64 searches and downloads on Soulseek for Echolot.
 - [lossprint](https://github.com/maxdjohnson/lossprint) tells a FLAC made from an MP3, AAC or Opus file from a
   genuine one. After a lot of research and testing, it is by far the best tool for this that I have found.
-- [Navidrome](https://www.navidrome.org) plays the library, and Echolot uses its accounts.
+- [Navidrome](https://www.navidrome.org) serves the library to your apps, and Echolot uses its accounts.
 
 ## Fair use
 
-Echolot sorts, checks and de-duplicates audio files and keeps them in step with your lists. What you get through
+Echolot sorts, checks and de-duplicates audio files and keeps them in step with your playlists. What you get through
 the sources you connect is your responsibility. Use it for music you are entitled to, and stick to the terms of
 those services and the law where you live.
 

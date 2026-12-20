@@ -23,7 +23,7 @@ COOKIE = "echolot_session"
 PERMISSIONS = {  # grantable to non-admins, for their own songs and lists
     "review": "Review: decide the downloads of their songs",
     "upload": "Upload: add files they got elsewhere for their songs",
-    "run": "Run jobs: check their lists and search their missing songs now",
+    "run": "Run jobs: check their playlists and search their missing songs now",
 }
 VIEWS = ("mine", "everyone")
 USER_COLUMNS = "u.id, u.name, u.admin, u.navidrome_admin, u.permissions, u.view"

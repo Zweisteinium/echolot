@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Changes · Echolot{% endblock %}
 {% block content %}
-<div class="page-head"><div class="page-title"><h1>Changes</h1><p class="lead">What changed in {{ 'everyone\'s' if user.everyone else 'your' }} lists: songs added, removed or uploaded again.</p></div></div>
+<div class="page-head"><div class="page-title"><h1>Changes</h1><p class="lead">What changed in {{ 'everyone\'s' if user.everyone else 'your' }} playlists: songs added, removed or uploaded again.</p></div></div>
 <section class="card">
   <form class="list-filter" role="search" action="/changes" hx-get="/changes" hx-target="#change-rows" hx-select="#change-rows" hx-swap="outerHTML"
         hx-trigger="input changed delay:300ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
-    <input type="search" name="q" value="{{ q }}" placeholder="Find a change: artist, title or list" aria-label="Find a change: artist, title or list" autocomplete="off">
+    <input type="search" name="q" value="{{ q }}" placeholder="Find a change: artist, title or playlist" aria-label="Find a change: artist, title or playlist" autocomplete="off">
   </form>
   <table class="rows row-blocks">
     <thead><tr><th>When</th><th>Change</th><th>Song</th><th>Details</th></tr></thead>
@@ -13,7 +13,7 @@
     {% for c in entries %}
     {% include "_change_row.html" %}
     {% else %}
-    <tr><td colspan="4" class="muted">{% if q %}No change matches “{{ q }}”.{% else %}Nothing changed in the lists yet.{% endif %}</td></tr>
+    <tr><td colspan="4" class="muted">{% if q %}No change matches “{{ q }}”.{% else %}Nothing changed in the playlists yet.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

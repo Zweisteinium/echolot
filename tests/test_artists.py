@@ -341,7 +341,7 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     sources.add_list(con, 1, URL, playlist=False)
     lists.sync_table(con)
     message, run = run_artists(settings)
-    assert message == "1 lists, 1 changed; 4 new songs to search" and "search_new" in run.after
+    assert message == "1 playlist, 1 changed; 4 new songs to search" and "search_new" in run.after
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:3", "deezer:4", "deezer:1", "deezer:5"]
     held = "SELECT song_key, why FROM list_held WHERE list_key = ?"
@@ -352,10 +352,10 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     title, snapshot = con.execute("SELECT title, snapshot FROM lists WHERE key = ?", (KEY,)).fetchone()
     assert title == "Avicii" and snapshot.startswith("3 ")
     assert sorted(api["read"]) == ["10", "11", "12"] and api["listed"] == 1
-    assert run_artists(settings)[0] == "1 lists, 0 changed" and api["listed"] == 1  # (the same count)
+    assert run_artists(settings)[0] == "1 playlist, 0 changed" and api["listed"] == 1  # (the same count)
     api["releases"].insert(0, {"id": "13", "title": "New", "kind": "single", "released": "2026-12-01"})
     api["songs"]["13"] = [song("6", "New Song", 180, "SE6")]
-    assert run_artists(settings)[0] == "1 lists, 1 changed; 1 new songs to search"
+    assert run_artists(settings)[0] == "1 playlist, 1 changed; 1 new songs to search"
     assert api["read"][3:] == ["13"] and con.execute(listed, (KEY,)).fetchone()[0] == "deezer:6"
     with con:  # (a week on: listed again whatever the count)
         con.execute("UPDATE lists SET snapshot = '4 2026-01-01' WHERE key = ?", (KEY,))
@@ -425,7 +425,7 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
     monkeypatch.setattr(lists.sc_api, "find_users", lambda token, q: [fan, namesake, profile])
     monkeypatch.setattr(lists.sc_api, "user", lambda token, uid: profile)
     monkeypatch.setattr(lists.sc_api, "uploads", lambda token, uid: tracks if uid == "50" else [upload("90", "Ha")])
-    assert run_artists(settings)[0] == "1 lists, 0 changed"  # (off: SoundCloud is not asked)
+    assert run_artists(settings)[0] == "1 playlist, 0 changed"  # (off: SoundCloud is not asked)
     with con:
         artists.save_settings(con, AID, soundcloud=1)
     _, run = run_artists(settings)
@@ -440,11 +440,11 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
     cfg = artists.settings(con, AID)
     assert (cfg["sc_id"], cfg["sc_how"], cfg["sc_uploads"]) == ("50", "found", 4)
     assert con.execute("SELECT snapshot FROM lists WHERE key = ?", (KEY,)).fetchone()[0].endswith(" sc:50:4")
-    assert run_artists(settings)[0] == "1 lists, 0 changed"  # (the same uploads)
+    assert run_artists(settings)[0] == "1 playlist, 0 changed"  # (the same uploads)
     tracks[1] = upload("66", "Brand New")  # (a week on: one gone, another come, the same count)
     with con:
         artists.save_settings(con, AID, sc_read="2026-01-01")
-    assert run_artists(settings)[0].startswith("1 lists, 1 changed")
+    assert run_artists(settings)[0].startswith("1 playlist, 1 changed")
     keys = {r[0] for r in con.execute(listed, (KEY,))}
     assert "soundcloud:66" in keys and "soundcloud:61" not in keys
     assert artists.counts(con, AID, "own", "Avicii") == {"own": 4, "appears": 1, "only_sc": 1, "held": 3, "doubt": 0}
@@ -548,7 +548,7 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     client.post("/sources/follow", data=data)
     cfg = artists.settings(con, AID)
     assert (cfg["sp_id"], cfg["sp_name"], cfg["sp_how"]) == (SPOTIFY_ID, "AVICII", "follow")
-    assert run_artists(settings)[0].startswith("1 lists, 1 changed")
+    assert run_artists(settings)[0].startswith("1 playlist, 1 changed")
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:20", "deezer:3", "deezer:1"]  # (True's: credit)
     held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
@@ -560,11 +560,11 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     page = client.get(f"/lists/{KEY}").text
     assert "These may be by another artist of the same name." in page and "True · 2013" in page
     assert "Early · 2008" in page
-    assert run_artists(settings)[0] == "1 lists, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
+    assert run_artists(settings)[0] == "1 playlist, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
     credits["SE4"] = {SPOTIFY_ID}  # (Spotify credits them now)
     with con:
         con.execute("UPDATE artist_isrcs SET checked = '2020-01-01' WHERE NOT theirs")
-    assert run_artists(settings)[0].startswith("1 lists, 1 changed") and asked[3:] == ["SE4"]
+    assert run_artists(settings)[0].startswith("1 playlist, 1 changed") and asked[3:] == ["SE4"]
     assert "deezer:4" in [r[0] for r in con.execute(listed, (KEY,))]
     con.close()
 

@@ -15,7 +15,7 @@ FRAME = (int(VIEW[0] * SCALE), int(VIEW[1] * SCALE))
 HIDE = ".services { display: none !important; } html { scrollbar-width: none; } ::-webkit-scrollbar { display: none; }"
 
 
-LISTS = 'details[data-remember="lists-spotify"] > summary'  # Library's quality by list, its Spotify group
+LISTS = 'details[data-remember="lists-spotify"] > summary'  # Quality's quality by playlist, its Spotify group
 
 
 @dataclass
@@ -27,11 +27,11 @@ class Scene:
     cut: float = 0.0  # s cut from its start (the page drawing in)
 
 
-def library(page, cdp, ptr, base: str, work: Path) -> None:
-    """The library's growth read along, a stretch dragged to zoom in, the quality over time, then each list's."""
+def quality(page, cdp, ptr, base: str, work: Path) -> None:
+    """The library's growth read along, a stretch dragged to zoom in, the quality over time, then each playlist's."""
     page.goto("about:blank")
-    with Recorder(page, cdp, work / "frames" / "library", FRAME):
-        page.goto(base + "/library")
+    with Recorder(page, cdp, work / "frames" / "quality", FRAME):
+        page.goto(base + "/quality")
         ptr.place(1350, 960)
         page.wait_for_timeout(1300)  # the graph draws in
         plot = page.locator("[data-panel=songs] .canvas").bounding_box()
@@ -62,11 +62,11 @@ def library(page, cdp, ptr, base: str, work: Path) -> None:
         box = page.locator("[data-lists]").bounding_box()
         if (below := box["y"] + box["height"] + 24 - VIEW[1]) > 0:
             smooth_scroll(page, below, 0.9)  # the whole group in view
-        page.wait_for_timeout(1500)  # each list's quality
+        page.wait_for_timeout(1500)  # each playlist's quality
 
 
 def songs_list(page, cdp, ptr, base: str, work: Path) -> None:
-    """A list with every song's file and quality, scrolled through."""
+    """A playlist with every song's file and quality, scrolled through."""
     page.goto(base + "/lists/spotify:playlist:demo1")
     page.wait_for_timeout(600)
     with Recorder(page, cdp, work / "frames" / "list", FRAME):
@@ -157,7 +157,7 @@ def jobs(page, cdp, ptr, base: str, work: Path) -> None:
 
 SCENES = [
     Scene(
-        "library", "/library", ["[data-panel=songs] .canvas", "label:has(input[value=quality])", LISTS], library, 0.35
+        "quality", "/quality", ["[data-panel=songs] .canvas", "label:has(input[value=quality])", LISTS], quality, 0.35
     ),
     Scene("list", "/lists/spotify:playlist:demo1", ["table.list-songs"], songs_list),
     Scene("upload", "/missing", ["button:has-text('Upload files')", "#upload"], upload),

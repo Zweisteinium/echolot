@@ -189,7 +189,7 @@ def parse_url(url: str) -> tuple[str, str]:
     if parsed.hostname in deezer_api.SHORT_HOSTS:
         raise ConfigError("Short Deezer links can't be read here. Open it and copy the full address.")
     raise ConfigError(
-        "Not a list link. Paste a Spotify, YouTube or Deezer playlist, or a SoundCloud set or likes page."
+        "Not a playlist link. Paste a Spotify, YouTube or Deezer playlist, or a SoundCloud set or likes page."
     )
 
 
@@ -442,7 +442,7 @@ def _change(con: sqlite3.Connection, user_id: int | None, change: Callable[[], N
             change()
             check(as_config(con, user_id))
     except sqlite3.IntegrityError as err:
-        raise ConfigError("That list is in your sources already.") from err
+        raise ConfigError("You sync that playlist already.") from err
 
 
 def _next_position(con: sqlite3.Connection, user_id: int | None) -> int:
@@ -525,7 +525,7 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
 def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool) -> None:
     """Also show the list as a playlist in the music server, or not."""
     if not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
-        raise ConfigError("You don't sync that list.")
+        raise ConfigError("You don't sync that playlist.")
     sql = "UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?"
     _change(con, user_id, lambda: con.execute(sql, (int(playlist), user_id, key)))
 
@@ -534,7 +534,7 @@ def remove_list(con: sqlite3.Connection, user_id: int, key: str) -> None:
     """Unfollow a list; not one Echolot keeps itself (OWN: Wished, the Unreleased lists have their own ways)."""
     sql = f"SELECT 1 FROM sources WHERE user_id = ? AND key = ? AND likes = 0 AND service NOT IN ({', '.join('?' * len(OWN))})"
     if not con.execute(sql, (user_id, key, *OWN)).fetchone():
-        raise ConfigError("You don't sync that list.")
+        raise ConfigError("You don't sync that playlist.")
     _change(con, user_id, lambda: con.execute("DELETE FROM sources WHERE user_id = ? AND key = ?", (user_id, key)))
 
 
@@ -592,7 +592,7 @@ def adopt(con: sqlite3.Connection) -> str | None:
             taken = con.execute("SELECT 1 FROM secrets WHERE name = ?", (f"{name}:{uid}",)).fetchone()
             if not taken:
                 con.execute("UPDATE secrets SET name = ? WHERE name = ?", (f"{name}:{uid}", name))
-    return f"{orphans} lists and the accounts given to {owner['name']}"
+    return f"{orphans} playlists and the accounts given to {owner['name']}"
 
 
 SINGLE_ACCOUNT = ("spotify.refresh_token", "soundcloud.token")  # the one account's logins, before users had lists

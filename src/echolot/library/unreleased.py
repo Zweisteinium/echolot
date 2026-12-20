@@ -479,7 +479,7 @@ def reorder(con: sqlite3.Connection, user_id: int, key: str, order: list[str]) -
         raise Refused(NOT_YOURS)
     here = dict(_songs_of(con, key))
     if len(order) != len(set(order)) or set(order) != set(here):
-        raise Refused("The list changed meanwhile: reload the page.")
+        raise Refused("The playlist changed meanwhile: reload the page.")
     _store(con, key, [(k, here[k]) for k in order])
 
 
@@ -572,7 +572,7 @@ def edit(
         raise Refused("The year is four digits, e.g. 2026.")
     wanted = list(dict.fromkeys(lists_in))
     if not wanted:
-        raise Refused("Keep it on one of your lists at least (or delete the song).")
+        raise Refused("Keep it on one of your playlists at least, or delete the song.")
     if any(not owns(con, user_id, k) for k in wanted):
         raise Refused(NOT_YOURS)
     rel = row["file"]

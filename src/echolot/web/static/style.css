@@ -2299,7 +2299,7 @@ main > .quick { justify-self: start; }
 .lib-chips label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-chips .n { font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
 .lib-sort { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
-.lib-sort select { height: var(--h); }
+.lib-sort select { height: var(--h-sm); padding: 0 0.5rem; font-size: var(--fs-sm); }  /* (as high as the chips beside it) */
 /* its playlists: covers in a grid, the name, songs and last sync under each, a thin quality bar at the foot */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 1.4rem 1rem; }
 .lib-card { position: relative; display: flex; flex-direction: column; min-width: 0; container: card / inline-size; }
@@ -2478,8 +2478,9 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .song-menu [role="menuitem"] .icon { flex: none; color: var(--muted); }
 .song-menu [role="menuitem"] > .icon:last-child:not(:first-child) { margin-right: -0.25rem; }  /* (a part's ›) */
 .song-menu [role="menuitem"].has .icon { color: var(--accent); }
-.song-menu [data-act="like"] > .when-off, .song-menu [data-act="like"].on > .when-on { display: flex; flex: none; }
-.song-menu [data-act="like"] > .when-on, .song-menu [data-act="like"].on > .when-off { display: none; }
+/* Like: one heart, outlined until given (.on), then filled */
+.song-menu [data-act="like"] > :is(.when-on, .when-off) { display: none; flex: none; }
+.song-menu [data-act="like"]:not(.on) > .when-off, .song-menu [data-act="like"].on > .when-on { display: flex; }
 .song-menu [data-act="like"].on .icon { color: var(--accent); }
 .song-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
 .song-menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: min(45vh, 18rem); overflow-y: auto;
@@ -2524,3 +2525,37 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 
 /* ==== streaming (player first, wave 2) ==== */
 .stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
+
+/* ==== polish (player first, wave 3) ==== */
+/* a playlist without a picture: its kind's icon on the accent's tint, as on its page (.lp-cover) */
+:is(.mix-cover, .lib-cover) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)),
+  color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
+:is(.mix-cover, .lib-cover) .cover-note { color: color-mix(in srgb, var(--accent) 75%, transparent); }
+/* the note stays under the picture, also Echolot's mark (a mask paints in a layer of its own, as opacity does) */
+:is(.mix-cover, .lib-cover, .tile-cover) { isolation: isolate; }
+.cover-note { position: relative; z-index: -1; }
+/* the Library's tabs on a phone: one row as wide as the page, each tab on one line (four fit at 320 px with 0.35rem
+   beside each word); larger text scrolls them */
+@media (max-width: 480px) {
+  .library-tabs { display: flex; justify-self: stretch; }
+  .library-tabs a { flex: 1 0 auto; padding: 0 0.35rem; white-space: nowrap; }
+}
+/* Home's playlists where two in a row leave a name less than 8rem (a shelf under 30rem): a smaller cover, no Play
+   over it (the playlist's page has Play), and a name breaks within a word only when the word is wider than its place */
+@container shelf (max-width: 30rem) {
+  .mix-link { grid-template-columns: 3rem minmax(0, 1fr); gap: 0.6rem; min-height: 3rem; padding-right: 0.5rem; }
+  .mix-cover { width: 3rem; min-height: 3rem; }
+  .mix-name, .mix:is(:hover, :focus-within) .mix-name { padding-right: 0; overflow-wrap: break-word; font-size: var(--fs-sm); }
+  .mix .cover-play { display: none; }
+}
+/* Home's playlist in the Everyone view: whose it is under its name (one line each) */
+.mix-text { display: grid; min-width: 0; line-height: 1.3; }
+.mix-text .mix-name { -webkit-line-clamp: 1; }
+.mix-owner { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix:hover .mix-owner, .mix:focus-within .mix-owner { padding-right: 2.25rem; }
+@media (hover: none) { .mix-owner { padding-right: 2.25rem; } }
+@container shelf (max-width: 30rem) { .mix-owner, .mix:is(:hover, :focus-within) .mix-owner { padding-right: 0; } }
+/* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
+   (the playlist page's .row-cover above greys the icon of a song without one) */
+button.row-cover { color: #fff; }
+

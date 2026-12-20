@@ -12,7 +12,7 @@
 {% set unlisted = o.files - o.in_lists %}
 <section class="kpis" aria-label="Key figures">
   <div class="kpi{{ ' tip' if o.close }}"{% if o.close %} tabindex="0" role="button" title="{{ o.close|num }} {{ 'is a close match' if o.close == 1 else 'are close matches' }}: another version you accepted in Review."{% endif %}>
-    <div class="label">Lists complete</div>
+    <div class="label">Playlists complete</div>
     <div class="value">{{ pct(o.have, o.wanted) }} %</div>
     <div class="sub">{{ o.have|num }} of {{ o.wanted|num }} songs{% if o.close %} · {{ o.close|num }} close match{{ 'es' if o.close != 1 }}{% endif %}</div>
   </div>
@@ -31,7 +31,7 @@
     <div class="value">{{ pct(o.lyrics, o.files) }} %</div>
     <div class="sub">{{ o.lyrics|num }} files · {{ o.synced|num }} synced</div>
   </a>{% endif %}
-  <div class="kpi tip" tabindex="0" role="button" title="{{ o.in_lists|num }} files hold the {{ o.have|num }} songs of your lists. A song listed twice is one file.{% if unlisted %} {{ unlisted|num }} files are on no list anymore.{% endif %}">
+  <div class="kpi tip" tabindex="0" role="button" title="{{ o.in_lists|num }} files hold the {{ o.have|num }} songs of your playlists. A song listed twice is one file.{% if unlisted %} {{ unlisted|num }} files are on no list anymore.{% endif %}">
     <div class="label">{{ 'Your files' if o.scoped else 'Files' }}</div>
     <div class="value">{{ o.files|num }}</div>
     <div class="sub">{{ o.size|size }}{% if o.scoped %} · of {{ o.library_files|num }} in the library{% endif %}</div>
@@ -44,8 +44,8 @@
       <div class="side-label">Quality</div>
       <div class="segmented small-seg" role="radiogroup" aria-label="The ring shows">
         <label title="Files in the music folder, by quality"><input type="radio" name="ring" value="files" checked> Files</label>
-        <label title="Songs on the lists, by the quality of their file"><input type="radio" name="ring" value="songs"> Songs</label>
-        <label title="Songs on the lists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
+        <label title="Songs on the playlists, by the quality of their file"><input type="radio" name="ring" value="songs"> Songs</label>
+        <label title="Songs on the playlists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
       </div>
     </div>
     {# the middle's words for a slice: the figure is its share #}
@@ -60,7 +60,7 @@
         <li class="q-{{ k }}{{ ' dim' if not n }}" data-q="{{ k }}" data-figure="{{ share(n, total) }}" data-caption="{{ short[k] }}" title="{{ tier_hints[k] }}"><span class="swatch" aria-hidden="true"></span><span class="name">{{ label }}</span><b>{{ n|num }}</b><span class="muted">{{ share(n, total) }}</span></li>
         {% endfor %}
       </ul>
-      <p class="muted small ring-note">{% if view == 'files' %}{{ total|num }} files {{ 'of your songs' if o.scoped else 'in the music folder' }}.{% else %}{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists.{% endif %}{% if fakes %} {{ fakes|num }} fake FLAC{{ 's' if fakes != 1 }} counted as lossy.{% endif %}</p>
+      <p class="muted small ring-note">{% if view == 'files' %}{{ total|num }} files {{ 'of your songs' if o.scoped else 'in the music folder' }}.{% else %}{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} playlists.{% endif %}{% if fakes %} {{ fakes|num }} fake FLAC{{ 's' if fakes != 1 }} counted as lossy.{% endif %}</p>
     </div>
     {% endfor %}
     {% set total = rings.best.total %}
@@ -74,7 +74,7 @@
         <li class="q-{{ k }}{{ ' dim' if not n }}" data-q="{{ k }}" data-figure="{{ figure }}" data-caption="{{ 'still searching' if k == 'missing' else short[k] }}" title="{{ best_hints[k] }}"><span class="swatch" aria-hidden="true"></span><span class="name">{{ name[:1]|upper }}{{ name[1:] }}</span><b>{{ n|num }}</b><span class="muted">{% if k != 'gone' %}{{ share(n, obtainable) }}{% endif %}</span></li>
         {% endfor %}
       </ul>
-      <p class="muted small ring-note">{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} lists. The shares leave out the songs that seem wiped off the internet.</p>
+      <p class="muted small ring-note">{{ total|num }} songs on {{ 'your' if o.scoped else 'the' }} playlists. The shares leave out the songs that seem wiped off the internet.</p>
     </div>
     </div>
   </div>

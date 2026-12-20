@@ -168,7 +168,7 @@ COVERS += [("#f08a3c", "#6b2408"), ("#2fa36b", "#0b3d26")]
 
 def cover(title: str) -> str:
     """A list's cover, drawn (a data URI: the demo loads nothing from elsewhere): a gradient by its title, an echo's
-    rings and the title."""
+    rings and the title, clear of the Library's source mark in the corner below it."""
     top, bottom = COVERS[zlib.crc32(title.encode()) % len(COVERS)]
     ring = "<circle cx='250' cy='50' r='{}' fill='none' stroke='#fff' stroke-opacity='.18' stroke-width='3'/>"
     shade = f"<stop stop-color='{top}'/><stop offset='1' stop-color='{bottom}'/>"
@@ -176,7 +176,7 @@ def cover(title: str) -> str:
     font = f"font-family='system-ui, sans-serif' font-size='{size}' font-weight='700'"
     parts = [f"<defs><linearGradient id='g' x2='1' y2='1'>{shade}</linearGradient></defs>"]
     parts += ["<rect width='300' height='300' fill='url(#g)'/>", *(ring.format(r) for r in (28, 58, 88))]
-    parts += [f"<text x='22' y='270' fill='#fff' {font}>{title.replace('&', '&amp;')}</text>"]
+    parts += [f"<text x='22' y='236' fill='#fff' {font}>{title.replace('&', '&amp;')}</text>"]
     svg = f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'>{''.join(parts)}</svg>"
     return "data:image/svg+xml," + urllib.parse.quote(svg)
 
@@ -583,6 +583,29 @@ for s in songs.values():
         ":link, :close_match, :url, :archived)",
         {"stem": None, **s},
     )
+
+
+def artwork(artist: str, title: str) -> str:
+    """A song's release cover, drawn like a list's (cover) but without words: the artist's colours, and rings and a
+    disc placed by the title, so Home's tiles and the rows show covers as they do with real releases. Small (some 600
+    bytes), as a long playlist's rows carry one each."""
+    top, bottom = COVERS[zlib.crc32(artist.encode()) % len(COVERS)]
+    seed = zlib.crc32(title.encode())
+    x, y, r = 60 + seed % 180, 60 + (seed >> 8) % 180, 40 + (seed >> 16) % 60
+    rings = "".join(f"<circle cx='{x}' cy='{y}' r='{r + n * 34}'/>" for n in range(3))
+    parts = [f"<linearGradient id='g' x1='1' x2='0' y2='1'><stop stop-color='{top}'/><stop offset='1' "]
+    parts += [f"stop-color='{bottom}'/></linearGradient><rect width='300' height='300' fill='url(#g)'/>"]
+    parts += [f"<g fill='none' stroke='#fff' stroke-opacity='.2' stroke-width='3'>{rings}</g>"]
+    parts += [f"<circle cx='{x}' cy='{y}' r='{r // 2}' fill='#fff' fill-opacity='.85'/>"]
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'>{''.join(parts)}</svg>"
+    return "data:image/svg+xml," + urllib.parse.quote(svg, safe="/:='.()")
+
+
+for s in songs.values():  # each song with a file on a single of its own, as jobs/covers finds them
+    if s["file"]:
+        release = {"song_key": s["key"], "album_id": f"demo:{s['key']}", "album": s["title"], "track": 1, "tracks": 1}
+        release |= {"image": artwork(s["artist"], s["title"]), "how": "isrc", "checked": TODAY, "listed": "same"}
+        write("song_releases", release)
 
 
 def came(lk: str, n: int) -> list[dt.datetime]:

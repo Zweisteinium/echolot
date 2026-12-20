@@ -20,5 +20,10 @@
 <nav class="tabs library-tabs" aria-label="Library">
   {% for key, label in tabs.items() %}<a href="/library{{ '?tab=' ~ key if not loop.first }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </nav>
+{# (a phone with large text scrolls the tabs: the chosen one in view) #}
+<script>{
+  const tabs = document.querySelector(".library-tabs"), chosen = tabs.querySelector("[aria-current]");
+  if (chosen) tabs.scrollLeft += Math.max(0, chosen.getBoundingClientRect().right - tabs.getBoundingClientRect().right);
+}</script>
 {% include "_library_" ~ tab ~ ".html" %}
 {% endblock %}

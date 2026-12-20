@@ -3,8 +3,7 @@
 {% from "_icons.html" import icon %}
 {% if oob %}<span class="count" id="artist-count" hx-swap-oob="true">{{ cards|length|num }}</span>{% endif %}
 <div id="artist-cards" class="artist-cards" hx-get="/artists/cards" hx-trigger="artists-changed from:body" hx-swap="outerHTML">
-<section class="pl-section" id="following">
-  <header class="pl-head"><h2>Following</h2></header>
+<section class="pl-section" id="following" aria-label="Following">
   {% if cards %}<div class="pl-grid">{% for c in cards %}{% include "_card.html" %}{% endfor %}</div><p class="pl-empty" hidden></p>
   {% else %}<p class="muted">Artists you follow show up here. Find one above, or paste a link to them from Spotify, Deezer or Apple Music.</p>{% endif %}
 </section>

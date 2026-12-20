@@ -1,15 +1,17 @@
 {# Home's and the Library's covers and tiles (web/home.py). A picture that does not load leaves the note under it
    (style.css .cover-note). The page has the icons' sprite (icons) #}
-{% from "_icons.html" import play_marks, sprite, use %}
-{% set ICONS = ['spotify', 'soundcloud', 'youtube', 'artist', 'playlist', 'songs'] %}
+{% from "_icons.html" import icon, play_marks, sprite, use %}
+{% set ICONS = ['spotify', 'soundcloud', 'youtube', 'deezer', 'artist', 'playlist', 'songs'] %}
 {% macro icons() %}{{ sprite(ICONS) }}{% endmacro %}
 
-{# a playlist's icon: its source's, a playlist for Echolot's own #}
+{# a playlist's icon, as its page has it (web/playlist.KINDS): its source's, Echolot's mark for the user's own #}
 {% macro list_icon(p, size) -%}
-{{ use('playlist' if p.grp == 'echolot' or p.service not in ICONS else p.service, size) }}
+{%- if p.service in ('local', 'discover') %}{{ icon('echolot', size) }}
+{%- else %}{{ use(p.service if p.service in ICONS else 'playlist', size) }}{% endif -%}
 {%- endmacro %}
 
-{# a playlist's picture: its own, else a mosaic of its songs' covers (stats.library_lists), else its source's icon #}
+{# a playlist's picture: its own, else a mosaic of its songs' covers, else one of them (stats.list_picture, as its
+   page has it), else its kind's icon #}
 {% macro list_cover(p) -%}
 {%- if p.mosaic %}<span class="mosaic">{% for m in p.mosaic %}<img src="{{ m }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">{% endfor %}</span>
 {%- elif p.cover %}<img src="{{ p.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif -%}
