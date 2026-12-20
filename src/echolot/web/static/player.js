@@ -29,9 +29,28 @@
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) {} };
   const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
-  // where a song's sound comes from, the one place for it: the library's file (a streaming quality, once the server
-  // can send one, goes here), or a song from elsewhere's own address (a Deezer preview's fresh one: `live`)
-  const source = (song) => (song.key ? address(song, "audio") : song.live || song.src);
+  // Streaming quality (the stage's Player panel, per device): the bitrate a library file streams at, the address's
+  // q (web/player.py streamed). Automatic: the file at home, High elsewhere, Data saver where the browser asks to
+  // save data, and a step smaller for the rest of the tab's session after two stalls in a song. A copy streams as
+  // Ogg while it is made and is WebM once whole: a browser without both (Safari before 18.4) plays the files
+  const RATES = { auto: "", original: "", high: "160", saver: "96" }, STEPS = ["", "160", "96"], DOWN = "echolot:quality:down";
+  const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
+  const atHome = document.getElementById("playbar")?.dataset.home === "1";  // (the server's word, with the page)
+  const chosen = () => { const q = read(localStorage, SETUP)?.quality; return q in RATES ? q : "auto"; };
+  const rate = () => {
+    if (!opus) return "";
+    if (chosen() !== "auto") return RATES[chosen()];
+    if (navigator.connection?.saveData) return "96";
+    return STEPS[Math.min((atHome ? 0 : 1) + (read(sessionStorage, DOWN) | 0), 2)];
+  };
+  // a song's q: none for a lossy file at or near the bitrate, which plays as it is (transcode.NEAR)
+  const streams = (song) => {
+    const q = song.key ? rate() : "", kbps = /^(\d+) kbps$/.exec(song.quality || "");
+    return q && !(kbps && Number(kbps[1]) <= 1.1 * q) ? q : "";
+  };
+  // where a song's sound comes from, the one place for it: the library's file (or its smaller copy), or a song
+  // from elsewhere's own address (a Deezer preview's fresh one: `live`)
+  const source = (song) => (song.key ? address(song, "audio") + (streams(song) ? `&q=${streams(song)}` : "") : song.live || song.src);
   // a song from elsewhere has no key: its own address and picture
   const id = (song) => (song.key ? song.key + song.v : song.src);
   const picture = (song) => (song.key ? address(song, "cover") : song.cover || "");
@@ -141,7 +160,7 @@
     const position = () => {  // the system's media controls: whether it plays, and where in the song
       if (!("mediaSession" in navigator)) return;
       navigator.mediaSession.playbackState = !song() ? "none" : paused() ? "paused" : "playing";
-      const length = pending ? song()?.length : media.duration;
+      const length = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length;  // (a copy still being made has none)
       if (!Number.isFinite(length) || !length || !navigator.mediaSession.setPositionState) return;
       try { navigator.mediaSession.setPositionState({ duration: length, position: Math.min(time(), length), playbackRate: media.playbackRate || 1 }); } catch (e) {}
     };
@@ -150,6 +169,7 @@
       if (!s) return;
       if (picture(s)) new Image().src = picture(s);
       feel(s);
+      warmed(s);
     };
     // a browser that lets sound start only after a click (after a reload): the next click or key on the page plays
     // the song on. Not one that is the player's own: that one does what it says
@@ -169,7 +189,7 @@
     const put = (s, play, time) => {  // the song's sound on its deck, from `time`
       audio.preload = play ? "auto" : "metadata";
       audio.src = source(s);
-      holds.set(audio, id(s));
+      holds.set(audio, source(s));
       if (time) audio.currentTime = time;
       if (play) begin();
     };
@@ -179,7 +199,7 @@
       else put(s, asked.play, time);
     };
     const take = (s, play, time) => {  // the song from the spare deck where it is loaded already: at once
-      if (holds.get(spare) !== id(s) || spare.error || single()) return put(s, play, time);
+      if (holds.get(spare) !== source(s) || spare.error || single()) return put(s, play, time);
       [audio, spare] = [spare, audio];
       media = audio;
       if (Math.abs(audio.currentTime - time) > 0.3) audio.currentTime = time;
@@ -196,11 +216,12 @@
       const { buffered } = audio, t = audio.currentTime;
       let loaded = 0, end = 0;
       for (let i = 0; i < buffered.length; i++) { loaded += Math.max(buffered.end(i) - Math.max(buffered.start(i), t), 0); end = buffered.end(i); }
-      if (loaded < AHEAD_S && !(audio.duration - end <= 1)) return;  // (a length not known yet: not loaded to its end)
+      const rests = !Number.isFinite(audio.duration) && audio.networkState === HTMLMediaElement.NETWORK_IDLE;  // (a copy streamed while made: buffered shows only what is decoded, some 2 s. Its loading rests once it is all here)
+      if (loaded < AHEAD_S && !(audio.duration - end <= 1) && !rests) return;  // (a length not known yet: not loaded to its end)
       if (spare.preload !== "auto") spare.preload = "auto";  // (it goes on, after it rested while the song waited)
-      if (holds.get(spare) === id(next)) return;
+      if (holds.get(spare) === source(next) || !warmed(next)) return;  // (a copy being made: it loads once whole)
       spare.src = source(next);
-      holds.set(spare, id(next));
+      holds.set(spare, source(next));
     };
     const load = (play, time = 0) => {
       const s = song();
@@ -323,7 +344,8 @@
         if (audio.paused || audio.seeking || audio.playbackRate !== 1) ahead = null;
         else if (ahead === null || Math.abs(by - ahead) > 0.12 || by > ahead) ahead = by;  // (a step is never early, and a jump is a seek)
         else ahead -= 0.00002;
-        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted, length: audio.duration || 0 };
+        const length = Number.isFinite(audio.duration) ? audio.duration : song()?.length || 0;  // (a copy still being made has none)
+        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted, length };
       };
       graph = { ctx, gain, all, left, right, clock };
       for (const deck of decks) { deck.volume = 1; deck.muted = false; }
@@ -358,6 +380,44 @@
         }
         if (view && dialog.open) view.start();
       } catch (e) { making = null; console.error(e); }
+    };
+
+    // ---- Streaming quality: a smaller copy (web/player.py) is made whole before the next song's deck loads it, so a
+    // skip lands on a file with its length. A song that streams while its copy is made has none (Infinity): the
+    // player shows the song's, and a jump past what has come loads it again there once the copy is whole
+    const warmth = new Map();  // address -> true once its copy is whole, else the request that waits for it
+    const warmed = (s) => {
+      const url = source(s);
+      if (!url.includes("&q=") || warmth.get(url) === true) return true;
+      if (!warmth.has(url)) {
+        if (warmth.size > 100) warmth.clear();
+        const made = fetch(url.replace("/player/audio?", "/player/warm?"), { cache: "no-store" }).then((r) => r.text()).catch(() => {});
+        warmth.set(url, made.then(() => { warmth.set(url, true); }));
+      }
+      return false;
+    };
+    const whole = (s) => (warmed(s) ? Promise.resolve() : warmth.get(source(s)));
+    const far = (to) => {  // (the browser could only read on to it, Firefox not even that)
+      const s = song();
+      if (media !== audio || Number.isFinite(audio.duration) || !s?.key || !holds.get(audio)?.includes("&q=")) return false;
+      const { buffered } = audio;
+      for (let i = 0; i < buffered.length; i++) if (to >= buffered.start(i) && to < buffered.end(i) - 1) return false;
+      asked.time = to;
+      whole(s).then(() => { if (song() === s && asked.time === to) put(s, !paused(), to); });
+      return true;
+    };
+    // Automatic's step down: a song that stalls twice (it waited for data while it played, not at its start or
+    // after a jump) streams one step smaller from there on, and so does every song after it in this tab
+    let flowing = false, stalls = { name: "", n: 0 };
+    const stalled = () => {
+      const s = song();
+      if (!flowing || !s?.key || media !== audio || audio.seeking || chosen() !== "auto" || !opus || rate() === "96") return;
+      flowing = false;
+      stalls = { name: id(s), n: stalls.name === id(s) ? stalls.n + 1 : 1 };
+      if (stalls.n < 2) return;
+      stalls = { name: "", n: 0 };
+      write(sessionStorage, DOWN, (read(sessionStorage, DOWN) | 0) + 1);
+      player.requality();
     };
 
     const player = {
@@ -403,6 +463,11 @@
         begin();
       },
       pause() { asked.play = false; media.pause(); tell(); },
+      requality() {  // the song again at the quality now chosen, where it is: it plays on until its copy is whole
+        const s = song(), url = s?.key ? source(s) : "";
+        if (url && media === audio && !pending && holds.get(audio) !== url) whole(s).then(() => { if (song() === s && source(s) === url && holds.get(audio) !== url) put(s, !paused(), time()); });
+        tell();
+      },
       forth() {
         if (at + 1 < order.length) at += 1;
         else if (repeat && order.length) at = 0;
@@ -421,7 +486,7 @@
         const to = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
         if (song()) good = { name: id(song()), time: to };  // (a song that waits for the connection goes on from there)
         if (pending) asked.time = to;
-        else media.currentTime = to;
+        else if (!far(to)) media.currentTime = to;
         tell("time");
       },
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
@@ -507,6 +572,17 @@
       if (spare.networkState === HTMLMediaElement.NETWORK_LOADING) spare.preload = "metadata";
     });
     on("progress", () => { watch(); prepare(); });
+    on("waiting", stalled);
+    on("playing", () => { flowing = true; });
+    for (const e of ["seeking", "emptied", "play"]) on(e, () => { flowing = false; });  // (a wait after these is a start)
+    // a jump: the next song stops loading, so the song has the line to itself (on a slow line a jump in an Ogg file
+    // asks for some five pieces of it one after another). prepare loads the next one again once the song is ahead
+    on("seeking", () => {
+      if (spare.networkState !== HTMLMediaElement.NETWORK_LOADING || !holds.has(spare)) return;
+      spare.removeAttribute("src");
+      spare.load();
+      holds.delete(spare);
+    });
     for (const e of ["pause", "emptied"]) on(e, () => { starving = false; clearTimeout(stall); });
     for (const e of ["play", "pause", "durationchange", "waiting", "seeked", "ratechange"]) on(e, () => { keep(false); position(); tell(); });
     let saved = 0;
@@ -665,7 +741,7 @@
   });
   // the player's settings: what rests while nothing moves, after how long, a new song's title, the genre's line
   const settings = panel("settings");
-  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", ...(read(localStorage, SETUP) || {}) });
+  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", quality: "auto", ...(read(localStorage, SETUP) || {}) });
   const tune = () => {
     const t = setup();
     stage?.classList.toggle("keep-title", t.idle === "title");
@@ -678,12 +754,27 @@
     settings.elements.announce.checked = !!t.announce;
     settings.elements.details.checked = !!t.details;
     settings.querySelector('[data-for="fading"]').hidden = t.idle === "show";
+    quality();
+  };
+  // Streaming quality: its choice, and a line on what Automatic plays (or that this browser plays only the files)
+  const quality = () => {
+    const select = settings.elements.quality, down = read(sessionStorage, DOWN) | 0, now = rate() === "96" ? "Data saver" : "High";
+    select.value = opus ? chosen() : "original";
+    select.disabled = !opus;
+    let hint = "Automatic plays the original files at home, and High elsewhere.";
+    if (!opus) hint = "This browser plays only the original files.";
+    else if (chosen() === "auto" && navigator.connection?.saveData) hint = "Automatic plays Data saver, as this browser asks to save data.";
+    else if (chosen() === "auto" && down) hint = `Automatic plays ${now} after songs stalled, until the tab closes.`;
+    else if (chosen() === "auto" && !atHome) hint = "Automatic plays High here, and the original files at home.";
+    settings.querySelector('[data-show="quality-hint"]').textContent = hint;
   };
   settings?.addEventListener("submit", (e) => e.preventDefault());
   settings?.addEventListener("input", () => {
     const f = settings.elements;
-    write(localStorage, SETUP, { idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain" });
+    const was = rate();
+    write(localStorage, SETUP, { idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain", quality: opus ? f.quality.value : chosen() });
     tune();
+    if (rate() !== was) P.requality?.();  // (an engine from before a deploy has none)
   });
   // the waveform behind the stage's seek bar (Progress: Waveform): bars as loud as each stretch of the song, the
   // part played in the accent, a faint reflection below. A song without one (from elsewhere, or a file ffmpeg
@@ -783,7 +874,6 @@
         const art = picture(song), elsewhere = !song.key;
         show("title", (el) => { el.textContent = song.title; });
         show("artist", (el) => { el.textContent = song.artist; });
-        show("quality", (el) => { el.textContent = song.quality || ""; el.hidden = !song.quality; });
         show("cover", (el) => { el.hidden = true; if (art) el.src = art; else el.removeAttribute("src"); });
         show("feel", (el) => { el.hidden = true; });
         show("source", (el) => {
@@ -804,6 +894,12 @@
         upNext(true);
         waveform();
       } else if (what === "queue") upNext();
+      show("quality", (el) => {  // (the file's, or the smaller copy it streams as)
+        const q = streams(song), text = q ? `Opus ${q} kbps` : song.quality || "";
+        el.textContent = text;
+        el.title = q ? `A smaller copy of the ${song.quality === "Lossy" ? "lossy" : song.quality} file` : "";
+        el.hidden = !text;
+      });
       show("from", (el) => {  // (a word for a while, each sentence kept whole while it fits: style.css .noted)
         el.classList.toggle("noted", !!note);
         if (!note) el.textContent = s.from ? `From ${s.from}` : "";

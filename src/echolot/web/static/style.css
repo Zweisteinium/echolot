@@ -2463,3 +2463,5 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
   .stage-top:has(.stage-from.noted) { flex-wrap: wrap; }
   .stage-from.noted { order: 1; flex-basis: 100%; }
 }
+/* ==== streaming (player first, wave 2) ==== */
+.stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
