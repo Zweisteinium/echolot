@@ -2451,7 +2451,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 }
 /* the cover goes where the title would keep less than 100 px: the number (26 px), the quality (up to 100 px), the
    cover (36 px) and the gaps (29 px) take 191 px; 100 + 191 = 291 px */
-@container rows (max-width: 18.2rem) { .row-cover { display: none; } }
+@container rows (max-width: 18.2rem) { table.list-songs .row-cover { display: none; } }
 /* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
 @media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }
 
