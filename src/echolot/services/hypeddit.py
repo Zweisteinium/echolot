@@ -88,7 +88,8 @@ def read(url: str) -> Gate:
     """The gate at `url` (a hypeddit.com page). GateError if it is none (gone, or a link gate to a store)."""
     op = _opener()
     try:
-        page = op.open(url, timeout=30).read().decode("utf-8", "replace")
+        with op.open(url, timeout=30) as r:
+            page = r.read().decode("utf-8", "replace")
     except (*_NET, ValueError) as e:
         raise GateError(f"the page did not open ({e})") from e
 
@@ -123,7 +124,8 @@ def _post(gate: Gate, path: str, data: dict[str, str] | list[tuple[str, str]]) -
         },
     )
     try:
-        body = gate.opener.open(req, timeout=30).read()
+        with gate.opener.open(req, timeout=30) as r:
+            body = r.read()
     except _NET as e:
         raise GateError(f"Hypeddit did not answer ({e})") from e
     try:
