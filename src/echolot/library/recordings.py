@@ -125,9 +125,7 @@ def unlink_versions(con: sqlite3.Connection) -> list[str]:
     return [f"{r['artist']} - {r['title']}" for r in gone]
 
 
-def isrc_key(isrc: str | None) -> str:
-    """An ISRC as compared ('' for none): services write it with or without dashes, in either case."""
-    return (isrc or "").replace("-", "").upper()
+isrc_key = identity.standard  # an ISRC as compared ('' for none)
 
 
 def twins(rows: list[sqlite3.Row]) -> dict[str, str]:
