@@ -243,6 +243,7 @@ def test_a_song_listed_twice_is_missing_once(client: TestClient, settings: Setti
     likes = {r["key"]: r for r in stats.lists(con)}["spotify:likes:1"]
     assert (likes["songs"], likes["have"], likes["missing"]) == (5, 2, 1)
     assert len(stats.missing(con, "spotify:likes:1")) == 1  # what its link shows
+    assert stats.missing_count(con) == len(stats.missing(con))  # the sidebar's count
     con.close()
     link = '<a class="bad-text" href="/missing?list=spotify%3Alikes%3A1">1'
     assert f"{link}</a>" in client.get("/quality").text and ">Liked Songs (1)</option>" in client.get("/missing").text

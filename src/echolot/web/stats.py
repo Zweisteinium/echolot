@@ -776,6 +776,14 @@ def missing(
     return [_tried(r, waits) | {"in_lists": " · ".join(places.get(r["key"], []))} for r in rows]
 
 
+def missing_count(con: Connection, uid: int | None = None) -> int:
+    """How many songs the Missing page lists (missing, without what it shows of each)."""
+    mine, args = _mine(con, uid)
+    sql = f"SELECT s.key, s.isrc, s.length, NULL AS tries FROM wanted s WHERE s.file IS NULL AND {mine}"
+    rows = con.execute(sql, args).fetchall()
+    return len(rows) - len(recordings.twins(rows))
+
+
 def upload_songs(con: Connection, uid: int | None = None, key: str | None = None) -> list[Row]:
     """The songs an uploaded file can be (`key`: only that one), with their copy (quality, kbps, a fake
     FLAC's source, close match, shared: other songs with that file); not the unreleased songs (their file is
