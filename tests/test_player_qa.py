@@ -123,17 +123,45 @@ def test_a_newer_copy_ahead_stops_the_older_one(
     assert out["now"].status_code == 204 and out["next"].status_code == 204
 
 
-def test_a_browser_that_left_stops_waiting(settings: Settings) -> None:
-    """Its copy runs on only while someone waits."""
+def test_a_browser_that_left_stops_waiting(
+    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the whole app, its middlewares too: the browser goes 0.2 s after it asked, the request ends, and its
+    copy (nobody waits for it now) is dropped."""
+    monkeypatch.setattr(transcode, "GRACE_S", 0.05)
+    fake = Ffmpeg(threading.Event())  # (never done by itself)
+    monkeypatch.setattr(transcode.subprocess, "Popen", fake)
+    app = client.app
+    cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+    headers = [(b"host", b"testserver"), (b"cookie", cookie.encode())]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "headers": headers,
+    }
+    query = f"song={FLAC_SONG}&q=160".encode()
+    scope |= {"method": "GET", "scheme": "http", "path": "/player/warm", "raw_path": b"/player/warm", "root_path": ""}
+    scope |= {"query_string": query, "client": ("127.0.0.1", 50000), "server": ("testserver", 80)}
+    sent: list[dict] = []
+    asked = [{"type": "http.request", "body": b"", "more_body": False}]
 
-    class Gone:
-        async def is_disconnected(self) -> bool:
-            return True
+    async def receive() -> dict:
+        if asked:
+            return asked.pop()
+        await asyncio.sleep(0.2)
+        return {"type": "http.disconnect"}
 
-    job = transcode.Job(settings.library_dir / FLAC_FILE, settings.data_dir / "x-160.webm", 160)
+    async def send(message: dict) -> None:
+        sent.append(message)
+
     started = time.monotonic()
-    assert asyncio.run(player._wait(Gone(), job, 60, lambda: False)) is False  # type: ignore[arg-type]
-    assert time.monotonic() - started < 1
+    asyncio.run(app(scope, receive, send))  # type: ignore[operator]
+    assert time.monotonic() - started < 2 and sent[0]["status"] == 202
+    deadline = time.monotonic() + 3
+    while not fake.killed and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(fake.killed) == 1
 
 
 def test_safari_gets_the_first_bytes_of_a_copy_being_made(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

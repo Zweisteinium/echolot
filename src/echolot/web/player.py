@@ -126,11 +126,20 @@ async def _wait(request: Request, job: transcode.Job, seconds: float, enough: Ca
     is whole."""
     loop = asyncio.get_running_loop()
     end = loop.time() + seconds
-    while not job.finished.is_set() and loop.time() < end and not enough():
-        if await request.is_disconnected():
-            break
-        await asyncio.sleep(STEP_S)
+    left = asyncio.ensure_future(_left(request))
+    try:
+        while not job.finished.is_set() and loop.time() < end and not enough() and not left.done():
+            await asyncio.sleep(STEP_S)
+    finally:
+        left.cancel()
     return job.finished.is_set()
+
+
+async def _left(request: Request) -> None:
+    """Returns once the browser has gone. (request.is_disconnected() never sees it through the app's middlewares:
+    they answer a receive only after a checkpoint, which its cancelled scope does not pass.)"""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
 
 
 def _first_bytes(job: transcode.Job, last: int) -> Response | None:
