@@ -209,7 +209,20 @@ def remove(con: sqlite3.Connection, user_id: int, key: str, song: str, moved: bo
         raise Refused(NOT_YOURS)
     if not moved and song.startswith(f"{LOCAL}:") and in_lists(con, user_id, song) == [key]:
         raise Refused("It is on none of your other playlists. Move it into one, or delete the song.")
-    _store(con, key, [(k, added) for k, added in _songs_of(con, key) if k != song])
+    _take_out(con, key, song)
+
+
+def _take_out(con: sqlite3.Connection, key: str, song: str) -> None:
+    """The song's row out of the list, the rows after it one up (a long playlist is not written again). Two steps
+    through negative positions: the key (list, position) never holds twice."""
+    row = con.execute("SELECT position FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone()
+    if row is None:
+        return
+    after = "UPDATE list_songs SET position = -position WHERE list_key = ? AND position > ?"
+    with con:
+        con.execute("DELETE FROM list_songs WHERE list_key = ? AND position = ?", (key, row[0]))
+        con.execute(after, (key, row[0]))
+        con.execute("UPDATE list_songs SET position = -position - 1 WHERE list_key = ? AND position < 0", (key,))
 
 
 def delete_song(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) -> str:
@@ -228,7 +241,7 @@ def delete_song(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) 
             e = known.get(rel) or catalog.Entry(rel, 0, 0, False)
             filing.retire(con, paths, e, f"unreleased song deleted by hand: {row['artist']} – {row['title']}")
     for key in lists_in:
-        _store(con, key, [(k, added) for k, added in _songs_of(con, key) if k != song])
+        _take_out(con, key, song)
     with con:
         con.execute("DELETE FROM list_songs WHERE song_key = ?", (song,))
         con.execute("DELETE FROM songs WHERE key = ?", (song,))

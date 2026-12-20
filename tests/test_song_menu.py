@@ -210,3 +210,26 @@ def test_nobody_takes_someone_elses_unreleased_song(app, login: Callable[..., Te
     second = owner.post("/playlists/new", data={"name": "More"}, headers=JSON).json()["key"]
     assert owner.post("/playlists/add", data={"list": second, "song": "local:demo"}).json()["added"] is True
     assert songs_of(settings, theirs) == [] and songs_of(settings, second) == ["local:demo"]
+
+
+def test_a_long_own_playlist_pages_and_takes_out_one_row(app, login: Callable[..., TestClient], settings) -> None:
+    """An own playlist longer than a page loads in pages without drag handles; taking a song out moves only the
+    rows after it up, the numbers stay without gaps."""
+    from echolot.web import playlist
+
+    owner = login(app, "felix", admin=False)
+    key = owner.post("/playlists/new", data={"name": "Long"}, headers=JSON).json()["key"]
+    con = db.connect(settings.db_path)
+    keys = [f"spotify:x{n}" for n in range(playlist.ROWS + 5)]
+    with con:
+        song = "INSERT INTO songs (key, service, artist, title, file) VALUES (?, 'spotify', 'A', ?, ?)"
+        con.executemany(song, [(k, k, f"A/A - {k}.mp3") for k in keys])
+        on = "INSERT INTO list_songs (list_key, position, song_key, added) VALUES (?, ?, ?, '')"
+        con.executemany(on, [(key, n, k) for n, k in enumerate(keys)])
+    page = owner.get(f"/lists/{key}").text
+    assert 'drag-handle" data-drag' not in page and f"from={playlist.ROWS}" in page
+    unreleased.remove(con, user_id(settings, "felix"), key, keys[1])
+    rows = con.execute("SELECT position, song_key FROM list_songs WHERE list_key = ? ORDER BY position", (key,))
+    assert [tuple(r) for r in rows][:3] == [(0, keys[0]), (1, keys[2]), (2, keys[3])]
+    assert con.execute("SELECT max(position) FROM list_songs WHERE list_key = ?", (key,)).fetchone()[0] == len(keys) - 2
+    con.close()

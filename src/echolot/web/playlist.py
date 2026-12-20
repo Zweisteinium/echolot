@@ -17,7 +17,7 @@ from echolot.web.format import ago, source
 from echolot.web.sources import JOB
 
 router = APIRouter(include_in_schema=False)
-ROWS = 300  # a list's songs on its page at first and per scroll (an unreleased list, ordered by dragging: all)
+ROWS = 300  # a list's songs on its page at first and per scroll (an own playlist up to this long: all, dragged)
 From = Annotated[int, Query(alias="from", ge=0)]
 SHOW = {"missing": "Missing", "lossy": "Lossy"}  # a list page's filters besides the words: ?show=
 FILTER_FROM = 20  # songs: a longer list's page has the filter
@@ -50,7 +50,8 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     songs, same, names = cache.get(con, _index, key)  # (same: counted once in the quality bar)
     show = show if show in SHOW else ""
     chosen = stats.filter_songs(songs, q, show, names) if q or show else songs
-    stop = len(chosen) if lst["service"] == unreleased.LOCAL else start + ROWS
+    drag = lst["service"] == unreleased.LOCAL and len(songs) <= ROWS  # (its order by dragging: all its rows shown)
+    stop = len(chosen) if drag else start + ROWS
     shown = chosen[start:stop]
     marks = recording.marks(con, request.state.user.id, shown)
     marks |= {k: recording.Mark("original", why) for k, why in origin.marks(con, [s["key"] for s in shown]).items()}
@@ -60,7 +61,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     alone = set(unreleased.only_here(con, request.state.user.id, key)) if mine else set()
     rows = {"lst": lst, "songs": shown, "same": same, "marks": marks, "offers": offers, "links": links, "mine": mine}
     filters = {"q": q, "show": show, "shows": SHOW, "filter": len(songs) > FILTER_FROM}
-    rows |= {"alone": alone, "more": stop if stop < len(chosen) else None, **filters}
+    rows |= {"alone": alone, "more": stop if stop < len(chosen) else None, "drag": drag, **filters}
     if start or request.headers.get("hx-target") == "list-rows":
         return page(request, "_list_rows.html", **rows)
     rows["recordable"] = bool(recording.recordable(con, [key]))  # Record: songs Spotify plays
