@@ -172,11 +172,8 @@ class Fetcher:
             finally:
                 con.close()
             wanted = 0 if rules.mix_cut(want.title) else want.length
-            judged, rejected, terms = (
-                [],
-                collections.Counter(),
-                (wanted, opts.get("strict_artist", True), blocked, loosen),
-            )
+            terms = (wanted, opts.get("strict_artist", True), blocked, loosen)
+            judged, rejected = [], collections.Counter()
             versions = []  # other versions of the song by their names (a remix, live), the daemon's order
             for c in found:
                 if filing.was_rejected(before, c.name, c.length, c.size):
@@ -190,13 +187,8 @@ class Fetcher:
                 if kind(why) in ("another version", "lacks the version"):
                     versions.append((c.rank, c))
             depth = stage(tries) if self.purpose == "search" else 0
-            report = {
-                "stage": depth,
-                "results": len(found),
-                "fits": len(judged),
-                "rejected": dict(rejected),
-                "tried": [],
-            }
+            counted = {"results": len(found), "fits": len(judged), "rejected": dict(rejected)}
+            report = {"stage": depth, **counted, "tried": []}
             if not judged and not (versions and self.versions):
                 return Outcome("not found", f"{len(found)} results, none fits" if found else "no results", report)
             tried, seen = [], set()  # seen: sizes of files their content ruled out (an identical copy is too)
@@ -866,10 +858,9 @@ def fallback(run: "Run") -> str:
         try:
             listed = row["url"] if row["service"] == "youtube" else None
             track(run, want.key, "youtube")  # (its first site)
+            strict = row["service"] != "soundcloud"
             try:
-                action, report = _fallback_song(
-                    run, con, ydl, want, row["tries"], row["service"] != "soundcloud", listed, down
-                )
+                action, report = _fallback_song(run, con, ydl, want, row["tries"], strict, listed, down)
             except Exception:
                 _stamp_fallback(con, want.key, None)  # (else it comes first in every run, and fails it)
                 raise
@@ -955,9 +946,9 @@ def _fallback_song(
             prepared.path.unlink(missing_ok=True)  # the library has it under other names
             recordings.link(con, run.paths, want.key, want, same, "the same audio")
             return "linked", ""
-        if want.key.startswith("youtube:") and (
-            edit := recordings.another_edit(run.paths, prepared.path, want, cat, con=con)
-        ):
+        youtube = want.key.startswith("youtube:")
+        edit = youtube and recordings.another_edit(run.paths, prepared.path, want, cat, con=con)
+        if edit:
             e, share = edit  # by its audio, a library song's other edit
             if share >= recordings.SAME_EDIT:
                 prepared.path.unlink(missing_ok=True)
@@ -966,9 +957,8 @@ def _fallback_song(
             kept = filing.keep(run.paths, prepared.path, want.artist, want.title, source)  # probably: you decide
             info = {"source": source, "song": want.key, "artist": want.artist, "title": want.title, "url": r["url"]}
             info |= {"found": r["title"], "file_name": r["title"], "wanted_seconds": round(want.length)}
-            filing.event(
-                con, run.paths, "mismatch", kept, reason=recordings.EDIT_REASON.format(path=e.path, share=share), **info
-            )
+            reason = recordings.EDIT_REASON.format(path=e.path, share=share)
+            filing.event(con, run.paths, "mismatch", kept, reason=reason, **info)
             return EDIT_REVIEW, ""
         heard = want.heard(con, prepared.path)
         found = {"file_name": r["title"], "folders": (r["uploader"],), "fake": prepared.fake, "heard": heard}
@@ -982,9 +972,8 @@ def _fallback_song(
                 con.execute(sql, (want.key, int(time.time())))
         return action, ""
 
-    query = " ".join(
-        re.findall(r"[\w']+", f"{want.artist} {rules.release_title(want.title)}")
-    )  # "Was!?!?" finds nothing
+    # words only: "Was!?!?" finds nothing
+    query = " ".join(re.findall(r"[\w']+", f"{want.artist} {rules.release_title(want.title)}"))
     queries = {"youtube": [f'{query} "Provided to YouTube"', query], "soundcloud": [query]}  # releases' own audio first
     wanted = 0 if rules.mix_cut(want.title) else want.length
     before = filing.rejected_before(con, want.key)
@@ -992,11 +981,8 @@ def _fallback_song(
     others = []  # (how far off, site, result): the song by name, another length
     own = _video(ydl, listed, run.stop) if listed and "youtube" not in down else None
     named = own | {"title": f"{want.artist} - {want.title}", "uploader": want.artist} if own else {}
-    if (
-        own
-        and (not wanted or abs(own["duration"] - wanted) <= 3)
-        and not filing.was_rejected(before, named["title"], own["duration"])
-    ):
+    fits = own and (not wanted or abs(own["duration"] - wanted) <= 3)
+    if fits and not filing.was_rejected(before, named["title"], own["duration"]):
         action, detail = fetch("youtube", named)
         report["listed"] = [own["title"], action, detail]
         if action in FOUND:
