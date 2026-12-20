@@ -246,13 +246,12 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
   border-radius: var(--radius);
   padding: var(--pad);
   min-width: 0;
+  overflow-x: auto;
 }
-.card { overflow-x: auto; }
 .card > :first-child { margin-top: 0; }
 /* a panel's title alone sits in the same row as one beside a control (.card-head) */
 .card > :is(h2, h3):first-child { display: flex; align-items: center; gap: 0.4rem; min-height: var(--h); margin-bottom: 0.6rem; }
 .card > p:last-child { margin-bottom: 0; }
-/* explanations: no single word left on the last line */
 /* line breaks: never a word or two alone on a last line. Short texts wrap in even lines, and on wider screens break
    where a sentence ends (base.html makes each sentence of them a .s, kept whole while it fits a line). Other text,
    like names in tables: pretty, where the browser has it */
@@ -460,8 +459,7 @@ details.group table { margin-bottom: 0.75rem; }
 
 /* forms and buttons: one height (--h) for fields, buttons and segmented controls; --h-sm where they sit in a row
    of text, --h-lg for the search and the login */
-.row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
-.row-form { gap: 0.5rem; }
+.row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 form.spaced { margin-top: 0.75rem; }
 .grow { flex: 1; min-width: 220px; }
 input.short { width: 6rem; }
@@ -618,8 +616,6 @@ dialog#song-panel { width: min(40rem, calc(100vw - 2rem)); }
    in a narrower table (below) */
 td.file-cell > * { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
   white-space: normal; word-break: break-all; }
-/* a song's quality with its mark, then the offers for a better copy, wrapping where the column is narrow */
-.quality-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; }
 
 /* Tables fit their panel, not the screen: a panel with a table is a container, so the sidebar's state counts too.
    Its widths, wide to narrow (set by the columns, not by what is in them):
@@ -687,7 +683,8 @@ table.lists td:first-child { overflow: hidden; text-overflow: ellipsis; white-sp
 /* ------------------------------------------------------------------ pages */
 /* overview */
 /* the graphs beside the quality ring, a box each; both heads one row high, so their switches sit level */
-.stats { --head: 2.5rem; position: relative; isolation: isolate; }
+.stats { --head: 2.5rem; position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(19rem, 1fr);
+  gap: var(--gap); }
 .stats > :is(.growth-panels, .quality-side) { min-width: 0; padding: var(--pad); background: var(--surface);
   border: 1px solid var(--edge); border-radius: var(--radius); }
 .growth-panels { position: relative; }
@@ -734,7 +731,6 @@ table.lists td:first-child { overflow: hidden; text-overflow: ellipsis; white-sp
 .growth .end, .growth .mark { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
   background: var(--chart-c); box-shadow: 0 0 0 3px var(--surface); pointer-events: none; }
 .growth .end { animation: appear 0.4s 1s ease-out both; }
-.growth .end::after { content: none; }
 .growth .mark { background: var(--chart-b); }
 .growth .cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none;
   background: linear-gradient(transparent, color-mix(in srgb, var(--chart-b) 55%, transparent) 25%, color-mix(in srgb, var(--chart-b) 55%, transparent)); }
@@ -773,7 +769,6 @@ table.lists td:first-child { overflow: hidden; text-overflow: ellipsis; white-sp
 .growth-empty { margin: 2rem 0; }
 /* the quality ring beside the graphs: the views share one place, so switching moves nothing; a legend row per
    tier. Pointing at a slice or row lights both and puts its figure in the middle (overview.html) */
-.stats { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(19rem, 1fr); gap: var(--gap); }
 .quality-side { display: flex; flex-direction: column; gap: 1rem; container-type: inline-size; }
 .quality-views { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; align-content: center; }
 .quality-views > .quality-split { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 1.25rem; }
@@ -981,7 +976,6 @@ ol.steps form { margin-top: 0.5rem; }
 .artist-tools { display: flex; }
 .artist-found:empty { display: none; }  /* (no gap of main's for it) */
 .artist-found > p, .artist-found .discover-artists { margin: 0; }
-.pl-sub { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0.6rem 0 0; font-size: var(--fs-md); }
 .pl-aside { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .pl-actions .as-playlist[aria-pressed="true"] { color: var(--accent-text); border-color: transparent; background: var(--brand); }
 /* placeholders while the lists load */
@@ -1050,15 +1044,11 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
 .tried dl { grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 0.75rem; margin: 0.4rem 0 0.2rem; }
 .tried dt { color: inherit; font-weight: 600; }
 .tried dd { min-width: 0; }
-/* a tried file: its name (cut short, whole on hover), then what came of it; a rejected one: when, name, why */
-.tried .item, .tried .rejected-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; min-width: 0; }
+/* a tried file: its name (cut short, whole on hover), then what came of it */
+.tried .item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; min-width: 0; }
 .tried .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 4rem; flex: 0 1 auto; }
 .tried .item .said::before { content: "→ "; opacity: 0.6; }
 .tried .said { flex: 0 1 auto; min-width: 0; }
-.tried .rejected-item { margin: 0.1rem 0 0.3rem; }
-.tried .rejected-item .when { flex: none; white-space: nowrap; color: var(--muted); }
-.tried .rejected-item .name { flex: 1 1 8rem; }
-.tried .rejected-item .said { flex: 1 1 100%; color: var(--muted); }
 .stage { display: inline-flex; gap: 2px; margin: 0 0.25rem; vertical-align: 1px; }
 .stage i { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--track); }
 .stage i.on { background: var(--warn); }
@@ -1118,12 +1108,11 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .drop-text b { color: var(--accent); }
 .upload progress { width: 100%; margin-top: 0.75rem; accent-color: var(--accent); }
 .table-scroll { max-height: 55vh; overflow: auto; margin: 0 -0.2rem; }
-.upload-table td { vertical-align: top; }
 /* fixed columns, so nothing reflows when results replace placeholders */
 .upload-table { table-layout: fixed; width: 100%; }
 .upload-table th:nth-child(1) { width: 34%; } .upload-table th:nth-child(2) { width: 30%; }
 .upload-table th:nth-child(4) { width: 2.5rem; }
-.upload-table td { overflow-wrap: anywhere; }
+.upload-table td { vertical-align: top; overflow-wrap: anywhere; }
 .upload-file { max-width: 16rem; }
 .upload-file .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-facts { min-width: 11rem; }
@@ -1197,7 +1186,6 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 .download:hover { background: color-mix(in srgb, var(--track) 55%, transparent); }
 .download.active { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .download.kbd { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
-.title-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.75rem; }
 .keys-hint { white-space: nowrap; }
 @media (hover: none) { .keys-hint { display: none; } }
 .download.settled .download-body, .download.settled .play { opacity: 0.55; }
@@ -1618,8 +1606,7 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
 
 /* small screens: tighter job cards; .row-blocks tables become blocks */
 @media (max-width: 720px) {
-  .job-tiles { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-  .job-tiles { column-gap: 1.75rem; }
+  .job-tiles { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); column-gap: 1.75rem; }
   .step-foot { flex-wrap: wrap; }
   .step-rule { flex-basis: 100%; }
   .job-tiles > .step:only-child .step-rule { flex-basis: 0; }  /* still one line */
@@ -1638,9 +1625,8 @@ dialog.discogs-dialog { width: min(52rem, calc(100vw - 2rem)); }
   table.lists td { display: block; padding: 0; border: 0; background: none !important; }
   table.lists td.name { grid-column: 1 / -1; max-width: none; white-space: normal; overflow: visible; font-weight: 500; }
   table.lists td.bar { grid-column: 1 / -1; grid-row: 2; }
-  table.lists td.num { grid-row: 3; }
   table.lists td.bar .qbar { min-width: 0; }
-  table.lists td.num { text-align: left; font-size: var(--fs-sm); }
+  table.lists td.num { grid-row: 3; text-align: left; font-size: var(--fs-sm); }
   table.lists td.num::before { content: attr(data-label); display: block; font-size: var(--fs-2xs); font-weight: 600;
     color: var(--muted); }
 
@@ -2011,7 +1997,6 @@ html:has(dialog.stage[open]) { overflow: hidden; scrollbar-gutter: auto; }  /* (
 dialog.stage::backdrop { background: #04070d; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage-layer { pointer-events: none; }
-.stage-layer[hidden] { display: none; }
 .stage-ui { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 /* while nothing moves the controls rest (player.js wake): all of them, or all but the song's title (.keep-title), which
    also comes back for a while with a new song (.telling). The first tap only wakes them, it presses nothing */
@@ -2070,7 +2055,6 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-keys .player-toggle { width: 3rem; height: 3rem; margin: 0 0.35rem; }
 .stage .icon-button { color: var(--text); }
 .stage .icon-button:hover, .stage .icon-button:focus-visible { color: var(--accent); background: rgb(255 255 255 / 0.08); border-color: transparent; }
-.stage .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"] { color: var(--accent); }
 .stage-side { justify-content: flex-end; gap: 0.15rem; }
 .stage-seek { grid-column: 1 / -1; }
 /* the waveform (Player settings: Progress): two drawings behind the seek bar, the played one cut at the position */
@@ -2137,7 +2121,7 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-theme svg { display: none; }
 }
 
-/* ==== shell (player first) ==== */
+/* ==== the search field ==== */
 /* the search field at the top of every page (base.html, static/quick.js): slim, its list under it; the library's
    artists, songs and playlists as rows like Search's, the way to Search last */
 main > .quick { justify-self: start; }
@@ -2201,7 +2185,7 @@ main > .quick { justify-self: start; }
     max-height: calc(100dvh - 6.5rem - env(safe-area-inset-top)); }
 }
 
-/* ==== Home and Library (player first) ==== */
+/* ==== Home and Library ==== */
 /* a shelf: its title with a link at the right end, then its playlists, songs or figures */
 .shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; min-width: 0; container: shelf / inline-size; }
 .shelf + .shelf { margin-top: 0.75rem; }
@@ -2344,7 +2328,7 @@ tr.now .row-title { color: var(--accent); }
   .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 0.75rem; }
 }
 
-/* ==== playlist page and Sync (player first) ==== */
+/* ==== playlist page and Sync ==== */
 /* its head as a music app has it: the cover beside the kind, the name, the facts, the quality and the actions; the
    cover goes above them where the head is narrower than both side by side (13rem cover, 22rem text, gap) */
 .lp-hero { container: hero / inline-size; }
@@ -2413,13 +2397,10 @@ table.list-songs tr.now .row-title a { color: var(--accent); }
 table.list-songs th.quality-cell { width: 1%; }
 table.list-songs td.quality-cell { white-space: nowrap; }
 .song-line { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
-.row-cover { position: relative; flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; overflow: hidden;
-  border-radius: var(--radius-sm); background: var(--track); color: var(--muted); }
-.row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.row-cover { flex: none; border-radius: var(--radius-sm); color: var(--muted); }
 .row-cover:has(img) > .icon { visibility: hidden; }
 tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .song-name { display: grid; gap: 0.1rem; min-width: 0; }
-.row-title { font-weight: 500; }
 @media (hover: hover) {
   table.list-songs td.row-action .icon-button { opacity: 0.4; }
   table.list-songs tr:hover td.row-action .icon-button, table.list-songs td.row-action .icon-button:focus-visible { opacity: 1; }
@@ -2427,15 +2408,12 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 /* narrow: a block per song, the number and the song beside its quality (at the right end) over its buttons;
    offers under the song */
 @container rows (max-width: 36rem) {
-  table.list-songs tbody { grid-template-columns: auto minmax(0, 1fr) auto; }
   table.list-songs tr { align-items: center; row-gap: 0.1rem; padding: 0.45rem 0.25rem; border-top: 0; }
-  table.list-songs td.num { grid-area: 1 / 1 / span 2; }
-  table.list-songs td.song-cell { grid-area: 1 / 2 / span 2; }
   table.list-songs td.quality-cell { grid-area: 1 / 3; justify-self: end; align-self: end; }
   table.list-songs td.row-action { grid-area: 2 / 3; justify-self: end; align-self: start; }
   table.list-songs td.offers-cell { grid-area: 3 / 2 / auto / -1; }
   table.list-songs td.offers-cell:empty { display: none; }
-  table.list-songs td.song-cell { overflow-wrap: break-word; }  /* (a name breaks in a word only when it is wider than its place) */
+  table.list-songs td.song-cell { grid-area: 1 / 2 / span 2; overflow-wrap: break-word; }  /* (a name breaks in a word only when it is wider than its place) */
   .row-cover { width: 2.25rem; height: 2.25rem; }
   .song-line { gap: 0.6rem; }
 }
@@ -2445,7 +2423,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 /* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
 @media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }
 
-/* ==== player (player first) ==== */
+/* ==== the stage's notes ==== */
 /* a word on the stage's top line (an error, the volume) wraps instead of being cut off on a phone */
 .stage-from.noted { white-space: normal; text-wrap: balance; line-height: 1.3; }
 .stage-from.noted .s { display: inline-block; }
@@ -2454,7 +2432,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
   .stage-from.noted { order: 1; flex-basis: 100%; }
 }
 
-/* ==== song menu, own playlists, artists in your library (player first, wave 2) ==== */
+/* ==== song menu, artists in your library ==== */
 /* a song's menu (_player.html, static/songmenu.js): an item a line, as the user menu's; Add to playlist and Go to
    artist in its place, their lists scrolling when long */
 .song-menu[popover] { width: 17rem; }
@@ -2494,7 +2472,7 @@ table.artist-rows td.artist-songs { width: 1%; white-space: nowrap; }
 table.artist-rows td.artist-mark { width: 1%; white-space: nowrap; text-align: right; }
 table.artist-rows td.artist-mark:empty { padding-left: 0; padding-right: 0; }
 table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
-/* ==== hearts and plays (player first, wave 2) ==== */
+/* ==== hearts ==== */
 /* the song's heart in the line and on the stage (player.js heart): outlined, filled in the accent once given, faint
    while Navidrome does not answer */
 .player-heart { flex: none; }
@@ -2515,10 +2493,10 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 .stage-now .player-heart { transition: opacity 0.5s; }
 .stage.idle .stage-now .player-heart { opacity: 0; }
 
-/* ==== streaming (player first, wave 2) ==== */
+/* ==== streaming ==== */
 .stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
 
-/* ==== polish (player first, wave 3) ==== */
+/* ==== covers and tabs ==== */
 /* a playlist without a picture: its kind's icon on the accent's tint, as on its page (.lp-cover) */
 :is(.mix-cover, .lib-cover) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)),
   color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
@@ -2561,7 +2539,6 @@ html.has-player.panelled { --playbar: 17.5rem; }
 html.has-player.panelled .playbar { height: auto; grid-template-rows: 12.5rem 4.25rem; row-gap: 0; }
 .playbar-panel { position: relative; grid-column: 1 / -1; align-self: stretch; margin: 0 -0.75rem 0 -0.6rem; overflow: hidden;
   border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; background: #04070d; color-scheme: dark; }
-.playbar-panel[hidden] { display: none; }
 .playbar-panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .playbar-panel-keys { position: absolute; top: 0.75rem; right: 0.75rem; display: flex; gap: 0.4rem; }
 .panel-key { height: 2rem; padding: 0 0.75rem; gap: 0.4rem; border: 0; color: #e6e9ee; background: rgb(255 255 255 / 0.08); font-size: var(--fs-sm); }
