@@ -1,8 +1,9 @@
-"""Unreleased songs (library/unreleased): the upload dialog for them (the upload dialog's script, its own rows:
-each file named by hand, checked for a release first) and the Unreleased lists they go into (made in the
-dialog; renamed, deleted and songs taken out on their list page). A file that is a release after all can be
-imported as the released song instead (into Echolot · Wished, as web/upload does it). For admins and users with
-the upload permission."""
+"""Unreleased songs and the user's own playlists (library/unreleased): the upload dialog for unreleased songs (the
+upload dialog's script, its own rows: each file named by hand, checked for a release first), for admins and users
+with the upload permission, and the playlists they go into. A file that is a release after all can be imported as
+the released song instead (into Echolot · Wished, as web/upload does it). Every user renames, deletes and orders
+their own playlists on their page and takes songs out (web/songmenu makes them and adds songs). Deleting or editing
+an unreleased song needs the upload permission."""
 
 from typing import Annotated, Any
 
@@ -261,6 +262,12 @@ def _refused(key: str, e: songs.Refused) -> RedirectResponse:
     return back(f"/lists/{key}", error=str(e))
 
 
+def _may_delete(request: Request) -> None:
+    """Deleting an unreleased song (its file goes) needs the upload permission, as uploading it did."""
+    if not request.state.user.can("upload"):
+        raise HTTPException(403, "Deleting a song needs the upload permission.")
+
+
 @router.post("/unreleased/{key}/rename")
 def rename_list(request: Request, con: DB, key: str, name: Annotated[str, Form()]) -> RedirectResponse:
     try:
@@ -286,17 +293,19 @@ def playlist(request: Request, con: DB, key: str, show: Annotated[str, Form()] =
 @router.post("/unreleased/{key}/delete")
 def delete_list(request: Request, con: DB, key: str, songs_to: Annotated[str, Form()] = "") -> RedirectResponse:
     """The list goes; its songs on no other list into the list `songs_to`, or (DROP) deleted with it."""
+    if songs_to == songs.DROP:
+        _may_delete(request)
     try:
         n = songs.delete(con, uploads._paths(request), _user(request), key, songs_to)
     except songs.Refused as e:
         return _refused(key, e)
     request.app.state.worker.trigger("library")  # (its playlist goes)
     if not n:
-        return back("/library", ok="List deleted.")
+        return back("/library", ok="Playlist deleted.")
     what = f"{n} song{'s' if n != 1 else ''}"
     if songs_to == songs.DROP:
-        return back("/library", ok=f"List deleted with {what}. Their files are kept 30 days in inbox/replaced.")
-    return back(f"/lists/{songs_to}", ok=f"List deleted. Its {what} moved here.")
+        return back("/library", ok=f"Playlist deleted with {what}. Their files are kept 30 days in inbox/replaced.")
+    return back(f"/lists/{songs_to}", ok=f"Playlist deleted. Its {what} moved here.")
 
 
 @router.post("/unreleased/{key}/remove")
@@ -306,7 +315,7 @@ def remove_song(request: Request, con: DB, key: str, song: Annotated[str, Form()
     except songs.Refused as e:
         return _refused(key, e)
     request.app.state.worker.trigger("library")
-    return back(f"/lists/{key}", ok="Taken out of this list. It stays on your other lists.")
+    return back(f"/lists/{key}", ok="Taken out of this playlist.")
 
 
 @router.post("/unreleased/{key}/song")
@@ -316,18 +325,20 @@ def song_action(
     """A song of the list: move:<list> (into that list), add:<list> (into that one too), remove (out of this
     one), delete (the song)."""
     uid = _user(request)
+    if to == songs.DROP:
+        _may_delete(request)
     if key not in songs.in_lists(con, uid, song):
-        return _refused(key, songs.Refused("That song is no longer on this list."))
+        return _refused(key, songs.Refused("That song is no longer on this playlist."))
     try:
         if to.startswith("move:"):
             songs.move(con, uid, key, song, to[5:])
             done = "Moved."
         elif to.startswith("add:"):
             songs.add_to(con, uid, to[4:], song)
-            done = "Added to that list too."
+            done = "Added to that playlist too."
         elif to == "remove":
             songs.remove(con, uid, key, song)
-            done = "Taken out of this list. It stays on your other lists."
+            done = "Taken out of this playlist."
         elif to == songs.DROP:
             name = songs.delete_song(con, uploads._paths(request), uid, song)
             done = f"{name} deleted. Its file is kept 30 days in inbox/replaced."

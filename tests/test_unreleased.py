@@ -221,7 +221,7 @@ def test_its_lists_are_echolots_own(settings: Settings) -> None:
         "../../tracks/Unreleased/Felix - Night Drive.mp3",
     ]
     row = con.execute("SELECT * FROM lists WHERE key = ?", (key,)).fetchone()
-    assert playlists.comment(row) == "Unreleased songs you uploaded · kept as they are"
+    assert playlists.comment(row) == "Your playlist · made in Echolot"
     mine = next(r for r in stats.lists(con, OWNER) if r["key"] == key)
     assert (mine["grp"], mine["songs"], mine["best"]) == ("echolot", 1, 1)
     assert song not in [r["key"] for r in stats.upload_songs(con, OWNER)]  # (Upload files never takes it)
@@ -302,7 +302,7 @@ def test_upload_unreleased_songs(settings: Settings, login: Callable[..., TestCl
     client = login(create_app(settings))
     dialog = client.get("/unreleased/upload").text
     batch = re.search(r'data-batch="([0-9a-f]{16})"', dialog).group(1)
-    assert 'data-post="/unreleased/upload/' in dialog and '<option value="new" selected>New list…' in dialog
+    assert 'data-post="/unreleased/upload/' in dialog and '<option value="new" selected>New playlist…' in dialog
     files = {"file": ("Felix - Night Drive.mp3", (AUDIO / "silence.mp3").read_bytes(), "audio/mpeg")}
     row = client.post(f"/unreleased/upload/{batch}/file", files=files).text
     assert 'name="artist_1" value="Felix"' in row and 'name="title_1" value="Night Drive"' in row
@@ -423,7 +423,7 @@ def test_what_the_dialog_refuses(settings: Settings, login: Callable[..., TestCl
     client.post(f"/unreleased/upload/{batch}/file", files=files)
     form = {"list": "new", "new_list": " ", "song_1": "local", "artist_1": "Felix", "title_1": "Night Drive"}
     r = client.post(f"/unreleased/upload/{batch}/import", data=form)
-    assert r.status_code == 400 and r.json()["detail"] == "A list needs a name."
+    assert r.status_code == 400 and r.json()["detail"] == "A playlist needs a name."
     png = {"cover": ("c.png", b"\x89PNG\r\n\x1a\n", "image/png")}
     r = client.post(f"/unreleased/upload/{batch}/import", data=form | {"new_list": "Felix"}, files=png)
     assert r.status_code == 400 and "JPEG" in r.json()["detail"]
@@ -444,15 +444,16 @@ def test_only_its_owner_manages_an_unreleased_list(settings: Settings, login: Ca
     assert "/rename" not in page and "/delete" not in page and "/song/edit" not in page and "Upload" not in page
 
 
-def test_up_to_ten_lists(settings: Settings, login: Callable[..., TestClient]) -> None:
+def test_up_to_max_lists(settings: Settings, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(unreleased, "MAX_LISTS", 10)
     con = db.connect(settings.db_path)
     for n in range(unreleased.MAX_LISTS):
         unreleased.create(con, OWNER, f"List {n}")
-    with pytest.raises(unreleased.Refused, match="10 Unreleased lists already"):
+    with pytest.raises(unreleased.Refused, match="10 playlists of your own already"):
         unreleased.create(con, OWNER, "One more")
     con.close()
     dialog = login(create_app(settings)).get("/unreleased/upload").text
-    assert "List 9 (0)" in dialog and "New list…" not in dialog  # (the newest chosen)
+    assert "List 9 (0)" in dialog and "New playlist…" not in dialog  # (the newest chosen)
 
 
 def test_a_songs_menu_moves_adds_takes_out_and_deletes(settings: Settings, login: Callable[..., TestClient]) -> None:

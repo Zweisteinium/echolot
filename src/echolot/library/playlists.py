@@ -157,7 +157,7 @@ def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
     if row["service"] == sources.WISHED:
         return " · ".join(p for p in ("Songs you hearted before Echolot had them", "fetched by Echolot", lost) if p)
     if row["service"] == catalog.LOCAL:
-        return " · ".join(p for p in ("Unreleased songs you uploaded", "kept as they are", lost) if p)
+        return " · ".join(p for p in ("Your playlist", "made in Echolot", lost) if p)
     creator = row["creator"]
     if not creator and row["service"] == "soundcloud":
         creator = (row["url"] or "").removeprefix("https://soundcloud.com/").split("/", 1)[0]

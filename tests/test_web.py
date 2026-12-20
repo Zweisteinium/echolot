@@ -1049,7 +1049,7 @@ def test_a_songs_panel(client: TestClient, settings: Settings) -> None:
     assert "<html" in missing and '<h1 id="song-panel-title">Gone Song</h1>' in missing and "What was tried" in missing
     assert client.get("/song", params={"key": "spotify:nope"}).status_code == 404
     rows = client.get("/lists/spotify:likes:1").text
-    assert 'hx-get="/song?key=spotify%3As1" hx-target="#song-panel-body"' in rows and 'id="song-panel"' in rows
+    assert 'data-song-menu="spotify:s1"' in rows and 'id="song-menu"' in rows and 'id="song-panel"' in rows
 
 
 def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out(

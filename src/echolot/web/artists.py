@@ -1,5 +1,6 @@
 """Artists page and an artist's page (library/artists). The Artists page: the artists the user follows, those
-they follow on Spotify offered one by one, and the artists a name or a link finds. An artist's page: who they are
+they follow on Spotify offered one by one, and the artists a name or a link finds; its view In your library: every
+artist of the user's songs, the most songs first (stats.library_artists). An artist's page: who they are
 on Deezer, Spotify, SoundCloud and Apple Music, their newest releases, and for a followed artist where their songs
 come from and what their list takes: remixes too, and their songs only on SoundCloud. Those two are shared by
 everyone who follows them; a follower (or an admin) changes them there or on the artist's card."""
@@ -13,7 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
 from echolot import db
@@ -23,7 +24,7 @@ from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import discover, held
+from echolot.web import cache, discover, held, stats
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, back, came_from, page
 
@@ -35,6 +36,7 @@ KIND_NAMES = {"album": ("album", "albums"), "ep": ("EP", "EPs"), "single": ("sin
 KIND_NAMES["compile"] = ("compilation", "compilations")
 SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
 NO_ARTIST = "That link leads to no artist. Playlists sync on the Sync page."
+IN_LIBRARY = 100  # artists of the view In your library on the page at first and per scroll
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, artist) -> (when, facts)
 _lock = threading.Lock()
 
@@ -57,9 +59,23 @@ def _forget(aid: str) -> None:
 
 
 @router.get("/artists", response_class=HTMLResponse)
-def artists_page(request: Request, con: DB, q: str = "") -> HTMLResponse:
-    """The artists the user follows, those they follow on Spotify, and those the field finds (without script)."""
-    return page(request, "artists.html", nav="artists", **_cards(request, con), **_found(request, con, q))
+def artists_page(
+    request: Request, con: DB, q: str = "", view: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
+) -> HTMLResponse:
+    """The artists the user follows, those they follow on Spotify, and those the field finds (without script).
+    ?view=library: the artists of their songs, their first IN_LIBRARY (?q= narrows them by name, ?from= the next
+    rows, the rows alone for the field's htmx request)."""
+    if view != "library":
+        return page(request, "artists.html", nav="artists", view="", **_cards(request, con), **_found(request, con, q))
+    user = request.state.user
+    uid = stats.scope(user)
+    found = stats.library_artists_find(con, uid, user.id, q)
+    stop = start + IN_LIBRARY
+    rows = {"rows": found[start:stop], "more": stop if stop < len(found) else None, "q": q}
+    if start or request.headers.get("hx-target") == "artist-rows":
+        return page(request, "_artist_rows.html", **rows)
+    total = len(cache.get(con, stats.library_artists, uid, user.id))
+    return page(request, "artists.html", nav="artists", view="library", total=total, **rows)
 
 
 @router.get("/artists/find", response_class=HTMLResponse)
