@@ -455,8 +455,7 @@ def replace(
     name = row["stem"].removeprefix(catalog.UNRELEASED + "/")
     info = {"source": "manual", "matched": "by hand", "song": song, "artist": row["artist"], "title": row["title"]}
     with filing.LOCK:
-        entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
-        old = entries.get(row["file"] or "")
+        old = catalog.entry(con, row["file"] or "")
         why = f"replaced by a better copy of {label} uploaded by hand"
         retired = filing.retire(con, paths, old, why) if old else None
         try:

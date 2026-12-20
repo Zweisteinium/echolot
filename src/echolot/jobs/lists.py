@@ -1119,7 +1119,7 @@ def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: di
     (until a better copy comes)."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (old["file"], old["key"])).fetchone():
         return
-    entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == old["file"]), None)
+    entry = catalog.entry(con, old["file"])
     if entry is not None and (run.paths.tracks / entry.path).is_file():
         dest = filing.rename(con, run.paths, entry, meta["artist"], meta["title"], "named as on Spotify")
         rel = dest.relative_to(run.paths.tracks).as_posix()
