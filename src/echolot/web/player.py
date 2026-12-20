@@ -3,16 +3,21 @@ static/player.js (it builds the addresses), with each song's file (Range request
 (else the one the pages show of it), how loud it is along its length (the waveform) and, where an audio model has
 heard the song, what it heard (the feel file)."""
 
+import contextlib
+import functools
+import ipaddress
 import json
+import os
 import sqlite3
+import time
 import zlib
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from echolot.library import audio, sense
+from echolot.library import audio, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 
@@ -86,11 +91,124 @@ def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
 
 
 @router.api_route("/player/audio", methods=["GET", "HEAD"])
-def play(request: Request, con: DB, song: str, v: str = "") -> Response:
-    """The song's file, whole or by Range (seeking), its embedded pictures hidden (web/stream). Kept a year by
-    an address with its version: another file, or the file changed, has another address."""
+def play(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
+    """The song's file, whole or by Range (seeking), its embedded pictures hidden (web/stream), or the smaller
+    copy `q` asks for (streamed). Kept a year by an address with its version: another file, or the file changed,
+    has another address."""
     path = _file(request, con, song)
+    if (copy := streamed(request, con, path, q)) is not None:
+        return copy
     return stream.answer(request, path, MEDIA.get(path.suffix.lower()), SAVED if v else {})
+
+
+# ---- Streaming quality (the stage's Player panel): a smaller copy of the song for a slow line (library/transcode)
+OPUS, GROWING = "audio/webm", "audio/ogg"  # a whole copy, one still being made (library/transcode)
+FIRST_S = 5.0  # a copy that has not begun by then (ffmpeg busy with others) streams anyway: its bytes follow
+
+
+def _rate(request: Request, con: sqlite3.Connection, path: Path, q: str) -> int | None:
+    rel = path.relative_to(request.app.state.settings.library_dir).as_posix()
+    row = con.execute("SELECT kbps FROM files WHERE path = ?", (rel,)).fetchone()
+    return transcode.target(path, q, row[0] if row else None)
+
+
+def streamed(request: Request, con: sqlite3.Connection, path: Path, q: str) -> Response | None:
+    """The song's copy at the bitrate `q` asks for, None for its file (Original, a lossy file at or near the
+    bitrate, a file ffmpeg fails on). A whole copy answers as a file (Range, its length). One still being made
+    streams from its start as ffmpeg writes it, as Ogg without a length (the player shows the song's), kept by no
+    one: the next request gets it whole. A Range past its start waits until it is whole: a growing file has no
+    length to answer with, and an answer from byte 0 would break the browser's seek."""
+    rate = _rate(request, con, path, q)
+    copy = transcode.offer(request.app.state.settings.data_dir, path, rate) if rate else None
+    if copy is None:
+        return None
+    if isinstance(copy, Path):
+        return FileResponse(copy, media_type=OPUS, headers=SAVED)
+    growing = request.method == "GET" and request.headers.get("range", "bytes=0-").replace(" ", "") == "bytes=0-"
+    with transcode.waiting(copy):
+        until = time.monotonic() + (FIRST_S if growing else transcode.WAIT_S)
+        while not copy.finished.wait(0.01) and time.monotonic() < until and not (growing and copy.written()):
+            pass
+        if not growing and not copy.finished.is_set():
+            raise HTTPException(503, "The song’s smaller copy is not ready yet. Try again in a moment.")
+        if not copy.finished.is_set() and (part := transcode.opened(copy)) is not None:
+            headers = {"Cache-Control": "no-store"}
+            return StreamingResponse(transcode.grow(copy, part), media_type=GROWING, headers=headers)
+        copy.finished.wait()  # (whole just now: its part is gone)
+    return None if copy.failed else FileResponse(copy.final, media_type=OPUS, headers=SAVED)
+
+
+@router.get("/player/warm")
+def warm(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
+    """Makes the song's copy at `q` ahead and answers once it is whole (or plays as the file): the player asks
+    for the next song's while one plays, so its deck then loads a whole file, with its length."""
+    path = _file(request, con, song)
+    rate = _rate(request, con, path, q)
+    copy = transcode.offer(request.app.state.settings.data_dir, path, rate) if rate else None
+    if isinstance(copy, transcode.Job):
+        with transcode.waiting(copy):
+            copy.finished.wait(transcode.WAIT_S)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+LOCAL_NAMES = (".local", ".lan", ".home.arpa", ".internal", ".fritz.box")
+FORWARDS = ("x-forwarded-for", "x-real-ip", "forwarded")
+
+
+def at_home(request: Request) -> bool:
+    """Whether the listener is in the server's home network (Automatic plays the files as they are there): a
+    browser that reached Echolot itself, from a private address that is no proxy's and no gateway's, by a local
+    name. Never through a reverse proxy: there one address may stand for anyone (Nginx Proxy Manager's IPv6
+    listeners arrive as its network's gateway, a VPN's as Echolot's), and an outside listener is never taken for
+    one at home."""
+    if request.client is None or any(name in request.headers for name in FORWARDS):
+        return False
+    try:
+        ip = ipaddress.ip_address(request.client.host)
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if not ip.is_private or any(ip in net for net in _proxies()) or ip in _gateways():
+        return False
+    host = request.headers.get("host", "").strip().lower()
+    host = host[1:].partition("]")[0] if host.startswith("[") else host.rpartition(":")[0] or host
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return host == "localhost" or (bool(host) and "." not in host) or host.endswith(LOCAL_NAMES)
+
+
+@functools.cache
+def _proxies() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """The reverse proxies uvicorn trusts (FORWARDED_ALLOW_IPS): through them comes anyone. "*": every address."""
+    nets = []
+    for item in os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1").split(","):
+        if item.strip() == "*":
+            return (ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0"))
+        with contextlib.suppress(ValueError):
+            nets.append(ipaddress.ip_network(item.strip(), strict=False))
+    return tuple(nets)
+
+
+@functools.cache
+def _gateways() -> frozenset[ipaddress.IPv4Address]:
+    """The gateways of this host's (or container's) networks, as /proc/net/route has them, and each network's
+    first address (Docker's gateway): connections from another network, Docker's proxy or a VPN come from there."""
+    found = set()
+    try:
+        lines = Path("/proc/net/route").read_text().splitlines()[1:]
+    except OSError:
+        return frozenset()
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 8:
+            continue
+        dest, gate, mask = (ipaddress.IPv4Address(bytes.fromhex(x)[::-1]) for x in (parts[1], parts[2], parts[7]))
+        if int(gate):
+            found.add(gate)
+        elif int(dest) and int(mask):
+            found.add(dest + 1)
+    return frozenset(found)
 
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:

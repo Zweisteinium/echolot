@@ -2521,3 +2521,6 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 @media (max-width: 720px) { .playbar-now .player-heart { display: inline-flex; } }  /* (a phone's line has no right end) */
 .stage-now .player-heart { transition: opacity 0.5s; }
 .stage.idle .stage-now .player-heart { opacity: 0; }
+
+/* ==== streaming (player first, wave 2) ==== */
+.stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
