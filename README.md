@@ -439,16 +439,16 @@ the basics:
 
 | Job | Default | What it does |
 |---|---|---|
-| Spotify lists | every 3 min | reads the playlists that changed |
+| Spotify playlists | every 3 min | reads the playlists that changed |
 | New SoundCloud songs | every 5 min | reads the playlists that changed and downloads new songs |
-| Deezer lists | every 15 min | reads the playlists that changed |
-| YouTube lists | every 30 min | reads each playlist in full |
-| New songs search | after Spotify, YouTube and Deezer lists | the library first, then Soulseek |
+| Deezer playlists | every 15 min | reads the playlists that changed |
+| YouTube playlists | every 30 min | reads each playlist in full |
+| New songs search | after Spotify, YouTube and Deezer playlists | the library first, then Soulseek |
 | YouTube & SoundCloud search | every 2 h | the songs Soulseek lacks |
 | Missing songs | 20:00, weekends also 15:00 | Soulseek again for songs found nowhere |
 | FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
 | Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
-| Library upkeep | every 5 min | rescans the files, applies review decisions, writes the playlists |
+| Library upkeep | every 5 min | rescans the files, applies review decisions, writes the Navidrome playlists |
 | Your library | every hour | reads your own library, off until a folder is set |
 | Lyrics | every hour | lyrics from LRCLIB for the files that have none |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
