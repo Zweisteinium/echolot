@@ -2530,7 +2530,10 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* a playlist without a picture: its kind's icon on the accent's tint, as on its page (.lp-cover) */
 :is(.mix-cover, .lib-cover) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)),
   color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
-:is(.mix-cover, .lib-cover) .cover-note { color: color-mix(in srgb, var(--accent) 75%, transparent); }  /* (no opacity: the picture lies over it) */
+:is(.mix-cover, .lib-cover) .cover-note { color: color-mix(in srgb, var(--accent) 75%, transparent); }
+/* the note stays under the picture, also Echolot's mark (a mask paints in a layer of its own, as opacity does) */
+:is(.mix-cover, .lib-cover, .tile-cover) { isolation: isolate; }
+.cover-note { position: relative; z-index: -1; }
 /* the Library's tabs on a phone: one row as wide as the page, each tab on one line (four fit at 320 px with 0.35rem
    beside each word); larger text scrolls them */
 @media (max-width: 480px) {
