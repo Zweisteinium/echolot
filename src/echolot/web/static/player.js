@@ -19,14 +19,17 @@
   const STALL_MS = 8000;     // a song that waits this long for data, and none comes, loads again where it was
   const RETRIES = 2;         // a file that fails loads again this often (after 1 s, then 2 s) before the next song plays
   const KNOCK_MS = 5000;     // with the connection gone, how often to ask whether the server answers again
-  const QUIET = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+  const LONG = 1000;         // a longer queue is kept as its songs' keys, those near the song whole: sessionStorage holds some 5 MB, a song takes some 170 bytes, and a reload asks the list for the rest
+  const NEAR = [10, 60];     // songs before and after the song kept whole then (more than NEXT_SHOWN)
+  const QUIET = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";  // (10 ms of silence: Firefox decodes no empty file)
   const SOUNDCLOUD = "https://w.soundcloud.com/player/";
   const NAMES = { deezer: "Deezer", apple: "Apple Music", soundcloud: "SoundCloud" };
   const html = document.documentElement;
   const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // (iOS, iPadOS)
+  const webkit = apple || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent));  // (Safari, and every browser on iOS)
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
-  const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) {} };
+  const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };  // (false: full)
   const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
   // Streaming quality (the stage's Player panel, per device): the bitrate a library file streams at, the address's
@@ -48,9 +51,16 @@
     const q = song.key ? rate() : "", kbps = /^(\d+) kbps$/.exec(song.quality || "");
     return q && !(kbps && Number(kbps[1]) <= 1.1 * q) ? q : "";
   };
+  const copy = (song) => address(song, "audio") + (streams(song) ? `&q=${streams(song)}` : "");  // the file's address, or its copy's
+  const warmth = new Map();  // a copy's address -> true once it is whole, else the request that waits for it (engine: warm)
   // where a song's sound comes from, the one place for it: the library's file (or its smaller copy), or a song
-  // from elsewhere's own address (a Deezer preview's fresh one: `live`)
-  const source = (song) => (song.key ? address(song, "audio") + (streams(song) ? `&q=${streams(song)}` : "") : song.live || song.src);
+  // from elsewhere's own address (a Deezer preview's fresh one: `live`). Safari plays only a whole copy: it asks
+  // for a file's first two bytes and its length first, and a copy being made has none. Until then the file plays
+  const source = (song) => {
+    if (!song.key) return song.live || song.src;
+    const url = copy(song);
+    return webkit && url.includes("&q=") && warmth.get(url) !== true ? address(song, "audio") : url;
+  };
   // a song from elsewhere has no key: its own address and picture
   const id = (song) => (song.key ? song.key + song.v : song.src);
   const picture = (song) => (song.key ? address(song, "cover") : song.cover || "");
@@ -120,12 +130,13 @@
     // a song's troubles: a load that waits for several skips in a row to settle, the retries of a file that failed,
     // the watch on a song that waits for data, the connection lost (what plays on once it is back)
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
+    let held = false;  // a jump in a copy being made, held until the copy is whole (far): the song waits there, as it would for data
     const feels = new Map();  // each song's saved feel (web/player.py), asked for once
     const song = () => songs[order[at]] || null;
     const single = () => apple && document.hidden;  // (iOS may not let the spare deck start while the screen is locked)
     const upcoming = () => songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
-    const time = () => (pending ? asked.time : media.currentTime || 0);
-    const paused = () => (pending ? !asked.play : media.paused);
+    const time = () => (pending || held ? asked.time : media.currentTime || 0);
+    const paused = () => (pending || held ? !asked.play : media.paused);
     const feel = (s) => {
       if (!s.key) return Promise.resolve({});
       const name = id(s);
@@ -140,10 +151,43 @@
     const tell = (what = "state", detail = null) => {
       for (const fn of [...heard]) { try { fn(what, detail); } catch (e) { heard.delete(fn); } }  // (a page that is gone)
     };
+    // the queue and where it is, for the next page the frame cannot show and a reload (resume). A long queue goes as
+    // its songs' keys, those near the song and those put in the queue whole (each by its place in the songs), or
+    // only those if even the keys do not fit. One that fits in no way is not kept: an older one must not come back
+    let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
     const keep = (all) => {
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
-      if (all) write(sessionStorage, SONGS, { songs, from, list, order: shuffle ? order : null });
-      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now() });
+      if (all) {
+        const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
+        if (songs.length > LONG) songs.forEach((s, i) => { if (near.has(i) || s.queued || !s.key) whole[i] = s; });
+        const ways = songs.length <= LONG ? [{ ...base, songs }] : [{ ...base, whole, keys: songs.map((s) => s.key) }, { ...base, whole, keys: songs.map((s, i) => (i in whole ? s.key : 0)) }];
+        if (!ways.some((kept) => write(sessionStorage, SONGS, kept))) write(sessionStorage, SONGS, null);
+      }
+      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count });
+    };
+    // songs that are no more (a reload's list without them, or not kept): out of the queue. The song stays
+    const prune = (gone) => {
+      const moved = new Map(), left = [];
+      songs.forEach((s, i) => { if (!gone(s) || i === order[at]) { moved.set(i, left.length); left.push(s); } });
+      if (left.length === songs.length) return;
+      const now = moved.get(order[at]);
+      order = order.filter((i) => moved.has(i)).map((i) => moved.get(i));
+      songs = left;
+      at = Math.max(order.indexOf(now), 0);
+    };
+    // a long queue after a reload: the songs kept by their keys, from their list again
+    const refill = (key) => {
+      const mine = songs;
+      fetch(`/player/queue?${new URLSearchParams({ list: key })}`, { headers: { Accept: "application/json" } })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((found) => {
+          if (songs !== mine) return;  // (another queue plays since)
+          const by = new Map((found?.songs || []).map((e) => [e.key, e]));
+          songs.forEach((s, i) => { if (s.stub && by.has(s.key)) songs[i] = by.get(s.key); });
+          prune((s) => s.stub);
+          keep(true);
+          tell("queue");
+        });
     };
     const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the song at full level)
       if (graph) graph.gain.gain.value = muted ? 0 : level;
@@ -187,6 +231,7 @@
     };
     const begin = () => media.play().catch((e) => { if (e?.name === "NotAllowedError") unlock(); tell(); });  // (one interrupted by the next load or a pause is no error)
     const put = (s, play, time) => {  // the song's sound on its deck, from `time`
+      held = false;
       audio.preload = play ? "auto" : "metadata";
       audio.src = source(s);
       holds.set(audio, source(s));
@@ -229,7 +274,9 @@
       const by = s.kind === "soundcloud" ? sc : audio;
       asked = { play, time };
       for (const timer of [settle, retry, stall]) clearTimeout(timer);
-      pending = false; starving = false; lost = null; tries = 0;
+      current?.stop.abort();  // (the song before's copy, asked for a jump in it)
+      current = null;
+      pending = false; held = false; starving = false; lost = null; tries = 0;
       if (by !== media) { media.pause(); media = by; }
       if (media === sc) {
         if (stage()?.open) stage().close();  // (the visualizer cannot hear SoundCloud's player)
@@ -404,25 +451,52 @@
     // ---- Streaming quality: a smaller copy (web/player.py) is made whole before the next song's deck loads it, so a
     // skip lands on a file with its length. A song that streams while its copy is made has none (Infinity): the
     // player shows the song's, and a jump past what has come loads it again there once the copy is whole
-    const warmth = new Map();  // address -> true once its copy is whole, else the request that waits for it
-    const warmed = (s) => {
-      const url = source(s);
-      if (!url.includes("&q=") || warmth.get(url) === true) return true;
-      if (!warmth.has(url)) {
-        if (warmth.size > 100) warmth.clear();
-        const made = fetch(url.replace("/player/audio?", "/player/warm?"), { cache: "no-store" }).then((r) => r.text()).catch(() => {});
-        warmth.set(url, made.then(() => { warmth.set(url, true); }));
-      }
+    // The next song's request stops when a newer one goes (a skip: its copy is dropped unless it plays), the song's
+    // own (a jump, another quality) when another song plays. The server answers 204 once the copy is whole
+    let early = null, current = null;  // the next song's request, the song's own
+    const warm = (url, now) => {
+      const stop = new AbortController(), w = { stop, now };
+      w.done = fetch(url.replace("/player/audio?", "/player/warm?") + (now ? "&now=1" : ""), { cache: "no-store", signal: stop.signal })
+        .then((r) => { if (r.status !== 204) throw new Error(`copy ${r.status}`); warmth.set(url, true); })
+        .catch((e) => { if (warmth.get(url) === w) warmth.delete(url); throw e; });
+      w.done.catch(() => {});
+      warmth.set(url, w);
+      return w;
+    };
+    const warmed = (s) => {  // whether the (next) song's copy is whole: else it is made ahead
+      const url = copy(s);
+      if (!s.key || !url.includes("&q=") || warmth.get(url) === true) return true;
+      if (warmth.size > 200) for (const [key, value] of warmth) if (value === true) warmth.delete(key);
+      const w = warmth.get(url) || warm(url, false);
+      if (early && early !== w && !early.now) early.stop.abort();
+      early = w;
       return false;
     };
-    const whole = (s) => (warmed(s) ? Promise.resolve() : warmth.get(source(s)));
-    const far = (to) => {  // (the browser could only read on to it, Firefox not even that)
+    const whole = (s) => {  // the song's copy, once whole
+      const url = copy(s);
+      if (!s.key || !url.includes("&q=") || warmth.get(url) === true) return Promise.resolve();
+      const w = warmth.get(url)?.now ? warmth.get(url) : warm(url, true);
+      if (current && current !== w) current.stop.abort();
+      current = w;
+      return w.done;
+    };
+    const far = (to) => {  // (the browser could only read on to it, Firefox not even that): the song holds there until the copy is whole
       const s = song();
       if (media !== audio || Number.isFinite(audio.duration) || !s?.key || !holds.get(audio)?.includes("&q=")) return false;
       const { buffered } = audio;
-      for (let i = 0; i < buffered.length; i++) if (to >= buffered.start(i) && to < buffered.end(i) - 1) return false;
-      asked.time = to;
-      whole(s).then(() => { if (song() === s && asked.time === to) put(s, !paused(), to); });
+      for (let i = 0; i < buffered.length; i++) {
+        if (to < buffered.start(i) || to >= buffered.end(i) - 1) continue;
+        if (!held) return false;
+        held = false;  // (back where it has the sound: a jump held before is off)
+        audio.currentTime = to;
+        if (asked.play) begin();
+        return true;
+      }
+      asked = { play: !paused(), time: to };
+      held = true;
+      audio.pause();
+      const go = () => { if (song() === s && held && asked.time === to) put(s, asked.play, to); };
+      whole(s).then(go, go);  // (a copy that failed: the server sends the file)
       return true;
     };
     // Automatic's step down: a song that stalls twice (it waited for data while it played, not at its start or
@@ -478,15 +552,15 @@
       resume() {
         if (!song() || !paused()) return;
         asked.play = true;
-        if (pending) return tell();
+        if (pending || held) return tell();
         if (lost) { const go = lost; lost = null; return go(); }
         if (media === audio && (audio.error || !audio.getAttribute("src"))) { tries = 0; return put(song(), true, time()); }  // (it failed before: again)
         begin();
       },
       pause() { asked.play = false; media.pause(); tell(); },
       requality() {  // the song again at the quality now chosen, where it is: it plays on until its copy is whole
-        const s = song(), url = s?.key ? source(s) : "";
-        if (url && media === audio && !pending && holds.get(audio) !== url) whole(s).then(() => { if (song() === s && source(s) === url && holds.get(audio) !== url) put(s, !paused(), time()); });
+        const s = song(), url = s?.key ? copy(s) : "";  // (Safari's source is the file until the copy is whole)
+        if (url && media === audio && !pending && !held && holds.get(audio) !== url) whole(s).then(() => { if (song() === s && source(s) === url && holds.get(audio) !== url) put(s, !paused(), time()); }, () => {});
         tell();
       },
       forth() {
@@ -524,7 +598,7 @@
       close() {
         if (stage()?.open) stage().close();
         for (const timer of [settle, retry, stall]) clearTimeout(timer);
-        pending = false; lost = null; cut = false;
+        pending = false; held = false; lost = null; cut = false;
         sc.pause();
         for (const deck of decks) { deck.pause(); deck.removeAttribute("src"); deck.load(); }
         holds.clear();
@@ -630,29 +704,31 @@
 
     // plays (web/listening): a library song that starts is told to Navidrome as playing now, and as played once
     // half of it or 4 min has been heard (seeks and pauses left out, never a song under 30 s). Navidrome counts it
-    // and passes it on to Last.fm or ListenBrainz. Previews and SoundCloud's songs are not told
+    // and passes it on to Last.fm or ListenBrainz. Previews and SoundCloud's songs are not told. Its count
+    // (told: 1 playing now, 2 the play too; seconds heard) goes on after a reload (keep, resume)
     (() => {
-      let told = 0, heardFor = 0, last = -1, began = 0;  // told: 1 playing now, 2 the play too
+      let last = -1, wall = 0;  // the song's time and the clock's at the last step
       const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
       const send = (s, state) => {
-        const body = new URLSearchParams({ song: s.key, state, list, since: String(Math.round((Date.now() - began) / 1000)) });
+        const body = new URLSearchParams({ song: s.key, state, list, since: String(Math.round((Date.now() - count.began) / 1000)) });
         fetch("/player/played", { method: "POST", body, headers: { "X-CSRF-Token": token() }, keepalive: true }).catch(() => {});
       };
-      heard.add((what) => { if (what === "song") { told = 0; heardFor = 0; last = -1; } });  // (another song, or the same again)
+      heard.add((what) => { if (what === "song") { count = { name: song() ? id(song()) : "", told: 0, heard: 0, began: 0 }; last = -1; } });  // (another song, or the same again)
       on("playing", () => {
         const s = song();
-        if (!s?.key || told || pending || media !== audio) return;
-        told = 1;
-        began = Date.now();
+        if (!s?.key || count.told || pending || media !== audio) return;
+        count.told = 1;
+        count.began = Date.now();
         send(s, "now");
       });
       on("timeupdate", () => {
         const s = song();
         if (!s?.key || pending || media !== audio || audio.paused || audio.seeking) { last = -1; return; }
-        const t = audio.currentTime, step = t - last, length = (Number.isFinite(audio.duration) && audio.duration) || s.length || 0;
-        if (last >= 0 && step > 0 && step < 2) heardFor += step;  // (a jump is a seek)
+        const t = audio.currentTime, now = performance.now() / 1000, step = t - last, length = (Number.isFinite(audio.duration) && audio.duration) || s.length || 0;
+        if (last >= 0 && step > 0 && step <= now - wall + 1) count.heard += step;  // (a jump is a seek. A step as long as the time passed is heard: a page out of sight hears seldom)
         last = t;
-        if (told === 1 && length >= 30 && heardFor >= Math.min(length / 2, 240)) { told = 2; send(s, "done"); }
+        wall = now;
+        if (count.told === 1 && length >= 30 && count.heard >= Math.min(length / 2, 240)) { count.told = 2; send(s, "done"); keep(false); }
       });
     })();
 
@@ -663,13 +739,18 @@
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     loud();
-    const resume = () => {  // what played before this page: there again, and on if it just played
+    const resume = () => {  // what played before this page: there again, and on if it just played (and its play's count)
       const kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
-      if (!kept?.songs?.length || !was) return;
-      songs = kept.songs; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = !!was.repeat;
+      const stub = (key) => ({ key, title: "", artist: "", length: 0, quality: "", v: "", stub: true });  // (refill brings it)
+      const all = kept?.songs || kept?.keys?.map((key, i) => kept.whole?.[i] || stub(key));
+      if (!all?.length || !was) return;
+      songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = !!was.repeat;
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
+      prune((s) => s.stub && (!s.key || !list));  // (not kept, or no list to ask)
       load(!!was.playing && Date.now() - was.ts < AGAIN_MS, was.time || 0);
+      if (song() && was.count?.name === id(song())) count = { ...count, ...was.count };
+      if (songs.some((s) => s.stub)) refill(list);
     };
     resume();
     addEventListener("pagehide", () => keep(false));
@@ -930,15 +1011,18 @@
   // at once, and takes it back if Navidrome does not take it. A song the queue brought without one is asked for once
   const heart = (() => {
     const AWAY = "Navidrome does not answer, so hearts are off for now.";
-    const asked = new Set(), going = new Set();  // songs asked for (their keys), hearts on their way
+    const AGAIN = 60000;  // ms after which a heart Navidrome did not answer for is asked for again
+    const asked = new Map(), going = new Set(), given = new Map();  // song key -> when asked for; hearts on their way; key -> when last given or taken back
     const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
     const ask = (s) => {
-      if (asked.has(s.key)) return;
-      asked.add(s.key);
+      const since = performance.now();
+      if (asked.has(s.key) && (s.liked !== null || since - asked.get(s.key) < AGAIN)) return;
+      asked.set(s.key, since);
       fetch(`/player/like?song=${encodeURIComponent(s.key)}`, { headers: { Accept: "application/json" } })
         .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-        .then((found) => { if (!going.has(s.key)) P.liked(s.key, found ? !!found.liked : null); });
+        .then((found) => { if (!going.has(s.key) && !(given.get(s.key) >= since)) P.liked(s.key, found ? !!found.liked : null); });  // (not an answer from before a click)
     };
+    if (!above) for (const name of ["echolot:liked", "echolot:liking"]) addEventListener(name, (e) => given.set(e.detail?.song, performance.now()));  // (given in a song's menu, or a click on a line)
     const draw = (s) => {
       const own = !!s?.key && !!P.liked, on = !!s?.liked, away = own && s.liked === null;  // (an engine from before a deploy has no hearts)
       all('[data-player="like"]').forEach((b) => {
@@ -948,13 +1032,14 @@
         b.setAttribute("aria-label", on ? "Unlike" : "Like");
         b.title = away ? AWAY : on ? "Unlike" : "Like";
       });
-      if (own && s.liked === undefined && !above) ask(s);  // (the window above asks for its frame)
+      if (own && (s.liked === undefined || s.liked === null) && !above) ask(s);  // (the window above asks for its frame)
     };
     const toggle = () => {
       const s = P.state().song;
       if (!s?.key || !P.liked || going.has(s.key)) return;
       const was = s.liked, on = !was, key = s.key;
       going.add(key);
+      try { window.top.dispatchEvent(new CustomEvent("echolot:liking", { detail: { song: key } })); } catch (e) {}  // (the window that asks: an answer from before is old)
       P.liked(key, on);
       const body = new URLSearchParams({ song: key, on: on ? "1" : "0" });
       fetch("/player/like", { method: "POST", body, headers: { "X-CSRF-Token": token(), Accept: "application/json" } })
