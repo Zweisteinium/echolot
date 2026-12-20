@@ -25,7 +25,6 @@ from pathlib import Path
 from echolot.services.bandcamp import USER_AGENT
 
 BASE = "https://hypeddit.com"
-HOST = "hypeddit.com"
 MAX_BYTES = 1 << 30  # a 24-bit WAV of a long mix is some 300 MB
 _FILE_CHUNK = 1 << 20
 _NET = (OSError, http.client.HTTPException)  # URLError, timeouts, resets, a cut-off body
@@ -89,7 +88,8 @@ def read(url: str) -> Gate:
     """The gate at `url` (a hypeddit.com page). GateError if it is none (gone, or a link gate to a store)."""
     op = _opener()
     try:
-        page = op.open(url, timeout=30).read().decode("utf-8", "replace")
+        with op.open(url, timeout=30) as r:
+            page = r.read().decode("utf-8", "replace")
     except (*_NET, ValueError) as e:
         raise GateError(f"the page did not open ({e})") from e
 
@@ -124,7 +124,8 @@ def _post(gate: Gate, path: str, data: dict[str, str] | list[tuple[str, str]]) -
         },
     )
     try:
-        body = gate.opener.open(req, timeout=30).read()
+        with gate.opener.open(req, timeout=30) as r:
+            body = r.read()
     except _NET as e:
         raise GateError(f"Hypeddit did not answer ({e})") from e
     try:

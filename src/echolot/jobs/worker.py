@@ -140,8 +140,7 @@ def upkeep(run: Run) -> str:
     """The library upkeep job: users, review decisions, rescan, merges, playlists, slskd's share, hearts,
     the hourly snapshot and the daily purge (and the database's statistics); the covers of a Covers switch when
     they wait (covers.resync), the File tags job when files wait (filetags.due), the Genres and BPM job when it is
-    on and files wait (genres.due); downloads past their time, and
-    the export job for those waiting."""
+    on and files wait (genres.due); downloads past their time, and the export job for those waiting."""
     con = run.connect()
     try:
         parts = []
@@ -370,11 +369,8 @@ class Worker:
             running: dict[str, Run] = {}
             for r in self.runs.values():
                 held = running.get(r.job.resource)
-                if (
-                    held is None
-                    or held.give_way.is_set()
-                    or (not r.give_way.is_set() and r.job.priority > held.job.priority)
-                ):
+                urgent = held is not None and not r.give_way.is_set() and r.job.priority > held.job.priority
+                if held is None or held.give_way.is_set() or urgent:
                     running[r.job.resource] = r
             for job in schedule.JOBS:
                 if job.name in self.runs:
@@ -399,16 +395,8 @@ class Worker:
                 if budget is not None:
                     self._save_resume()
                 # manual: whatever the songs' waits; after: started by another job, with their waits
-                trigger = (
-                    "manual"
-                    if by_hand or how == "manual"
-                    else "after"
-                    if followup
-                    else "resume"
-                    if resume
-                    else "schedule"
-                )
-                run = Run(job, self.settings, self.vault, trigger)
+                trigger = "after" if followup else "resume" if resume else "schedule"
+                run = Run(job, self.settings, self.vault, "manual" if by_hand or how == "manual" else trigger)
                 run.budget, run.only, run.skip = budget, only if by_hand else None, skip
                 run.while_paused = paused
                 run.claim_resource, run.start_job = self._claim, self._follow

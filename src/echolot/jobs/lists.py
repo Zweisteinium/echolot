@@ -160,8 +160,8 @@ def _song(con: sqlite3.Connection, key: str, service: str, **meta: Any) -> bool:
     old = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
     if old and _blanked(meta.get("artist") or "", meta.get("artists")):
         meta = {k: v for k, v in meta.items() if k not in ("artist", "artists")}
-    cur = {k: meta.get(k) or (old[k] if old else None) for k in ("artist", "title", "album", "length",
-                                                                   "artists", "isrc", "url", *FACTS)}  # fmt: skip
+    fields = ("artist", "title", "album", "length", "artists", "isrc", "url", *FACTS)
+    cur = {k: meta.get(k) or (old[k] if old else None) for k in fields}
     if not cur["artist"] or not cur["title"]:
         return False
     con.execute(
@@ -314,10 +314,7 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             by_artist.setdefault(r["artist"], r)
     found = 0
     for r in blanked[:ALIASES_PER_RUN]:
-        names = [
-            (a.get("name") or "").strip()
-            for a in sp.track(r["key"].removeprefix("spotify:"), lang="en").get("artists") or []
-        ]
+        names = _english_names(sp, r["key"])
         with con:
             if names and not _blanked(names[0], names):
                 con.execute(
@@ -328,10 +325,7 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             else:
                 con.execute("UPDATE songs SET artist_alias = '' WHERE key = ?", (r["key"],))
     for artist, r in list(by_artist.items())[: max(0, ALIASES_PER_RUN - len(blanked))]:
-        names = [
-            (a.get("name") or "").strip()
-            for a in sp.track(r["key"].removeprefix("spotify:"), lang="en").get("artists") or []
-        ]
+        names = _english_names(sp, r["key"])
         alias = names[0] if names and names[0] and names[0] != artist and not _blanked(names[0], []) else ""
         with con:
             n = con.execute(
@@ -340,6 +334,11 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             ).rowcount
         found += n if alias else 0
     return found
+
+
+def _english_names(sp: spotify.Spotify, key: str) -> list[str]:
+    track = sp.track(key.removeprefix("spotify:"), lang="en")
+    return [(a.get("name") or "").strip() for a in track.get("artists") or []]
 
 
 def _active(con: sqlite3.Connection) -> list[int]:
@@ -407,10 +406,11 @@ def _read_spotify_list(
     listed = known.get(pid) or {} if pid else {}
     if pid and not listed.get("snapshot"):
         listed = sp.playlist(pid)  # not in the library
+    details = lambda: listed if "owner" in listed else sp.playlist(pid or "")  # noqa: E731 (asked once at most)
     snapshot = likes if pid is None else listed["snapshot"]
     row = con.execute("SELECT snapshot, fetched, creator FROM lists WHERE key = ?", (s.key,)).fetchone()
     if row and row["fetched"] and snapshot and row["snapshot"] == snapshot:  # unchanged
-        creator = sp.playlist(pid).get("owner") if pid and not row["creator"] else None  # (once: who made it)
+        creator = details().get("owner") if pid and not row["creator"] else None  # (once: who made it)
         title = s.title or listed.get("name") or (LIKES_TITLE if pid is None else None)  # renamed: same snapshot
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -424,7 +424,7 @@ def _read_spotify_list(
     if pid is None:
         title, cover = LIKES_TITLE, spotify.LIKED_SONGS_IMAGE
     else:
-        meta = sp.playlist(pid)
+        meta = details()
         title, cover, creator = meta["name"], meta["image"], meta.get("owner")
     reading = "SELECT song_key, added, position FROM {} WHERE list_key = ?"
     sql = f"{reading.format('list_songs')} UNION ALL {reading.format('list_held')} ORDER BY position"
@@ -1394,12 +1394,14 @@ def soundcloud(run: "Run") -> str:
     if new and not run.stop.is_set():
         run.claim()  # a running fallback gives way now
         run.say(f"downloading {len(new)} new songs")
+        with contextlib.closing(run.connect()) as con:
+            artists_known = _spotify_artists(con)  # (_names: once per run, not per song)
         batches: dict[float | None, list[tuple[str, str]]] = {}  # by the longest a song of it may be (takes)
         for tid, url in new:
             batches.setdefault(limits[f"soundcloud:{tid}"], []).append((tid, url))
         for d in (d for limit, batch in batches.items() for d in ydl.download(batch, work, run.stop, limit)):
             try:
-                filed = _file_sc(run, d, urls[d["id"]], work)
+                filed = _file_sc(run, d, urls[d["id"]], work, artists_known)
             except Exception:  # one song's trouble never stops the others, nor the lists' store after them
                 log.exception("soundcloud: filing %s", d["id"])
                 filed = 0
@@ -1416,8 +1418,8 @@ def soundcloud(run: "Run") -> str:
                 locked = meta is not None and not meta.get("formats")
                 limit = limits[f"soundcloud:{tid}"]
                 if meta and (locked or (limit and (meta.get("duration") or 0) > limit)):  # (a long one: held)
-                    artist, title = _names(con, meta.get("uploader") or "", meta.get("artist") or "",
-                                           meta.get("title") or "")  # fmt: skip
+                    named = (meta.get(k) or "" for k in ("uploader", "artist", "title"))
+                    artist, title = _names(con, *named, artists_known)
                     with con:
                         if _song(con, f"soundcloud:{tid}", "soundcloud", artist=artist, title=title,
                                  length=meta.get("duration") or 0, url=url) and locked:  # fmt: skip
@@ -1627,8 +1629,8 @@ def _filed_before(
         con.close()
 
 
-def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
-    """File one SoundCloud download (its title often holds the artist: _names)."""
+def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path, known: set[str]) -> int:
+    """File one SoundCloud download (its title often holds the artist: _names, `known`: _spotify_artists)."""
     key = f"soundcloud:{d['id']}"
     con = run.connect()
     try:
@@ -1643,10 +1645,10 @@ def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
     length = float(d["duration"] or 0) if d["duration"] not in ("NA", "") else 0
     con = run.connect()
     try:
-        artist, title = _names(con, d["uploader"], d["artist"], d["title"])
-        known = con.execute("SELECT artist FROM songs WHERE key = ?", (key,)).fetchone()
-        if known and rules.artist_key(known[0]) == rules.artist_key(artist):  # (as named: a followed artist's)
-            artist = known[0]
+        artist, title = _names(con, d["uploader"], d["artist"], d["title"], known)
+        stored = con.execute("SELECT artist FROM songs WHERE key = ?", (key,)).fetchone()
+        if stored and rules.artist_key(stored[0]) == rules.artist_key(artist):  # (as named: a followed artist's)
+            artist = stored[0]
         want = Want(artist, title, length, key)
         with con:
             _song(con, key, "soundcloud", artist=artist, title=title, length=length, url=url)

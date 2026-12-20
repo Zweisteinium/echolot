@@ -108,6 +108,7 @@ def test_two_users_lists_are_read_once(run: Run, monkeypatch: pytest.MonkeyPatch
     message = lists.fetch_spotify(run)
     assert FakeSpotify.calls.count("items AAA111") == 1 and FakeSpotify.calls.count("items ONLY2") == 1
     assert message == "4 playlists, 4 changed" and logins[-1] is None  # ONLY2: the app's
+    assert FakeSpotify.calls.count("playlist ONLY2") == 1  # (its details: one request)
 
 
 def test_a_spotify_account_is_asked_once_a_run(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
