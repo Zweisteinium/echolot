@@ -2552,4 +2552,7 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 .mix:hover .mix-owner, .mix:focus-within .mix-owner { padding-right: 2.25rem; }
 @media (hover: none) { .mix-owner { padding-right: 2.25rem; } }
 @container shelf (max-width: 30rem) { .mix-owner, .mix:is(:hover, :focus-within) .mix-owner { padding-right: 0; } }
+/* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
+   (the playlist page's .row-cover above greys the icon of a song without one) */
+button.row-cover { color: #fff; }
 
