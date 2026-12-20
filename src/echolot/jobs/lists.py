@@ -407,10 +407,11 @@ def _read_spotify_list(
     listed = known.get(pid) or {} if pid else {}
     if pid and not listed.get("snapshot"):
         listed = sp.playlist(pid)  # not in the library
+    details = lambda: listed if "owner" in listed else sp.playlist(pid or "")  # noqa: E731 (asked once at most)
     snapshot = likes if pid is None else listed["snapshot"]
     row = con.execute("SELECT snapshot, fetched, creator FROM lists WHERE key = ?", (s.key,)).fetchone()
     if row and row["fetched"] and snapshot and row["snapshot"] == snapshot:  # unchanged
-        creator = sp.playlist(pid).get("owner") if pid and not row["creator"] else None  # (once: who made it)
+        creator = details().get("owner") if pid and not row["creator"] else None  # (once: who made it)
         title = s.title or listed.get("name") or (LIKES_TITLE if pid is None else None)  # renamed: same snapshot
         with con:
             now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -424,7 +425,7 @@ def _read_spotify_list(
     if pid is None:
         title, cover = LIKES_TITLE, spotify.LIKED_SONGS_IMAGE
     else:
-        meta = sp.playlist(pid)
+        meta = details()
         title, cover, creator = meta["name"], meta["image"], meta.get("owner")
     reading = "SELECT song_key, added, position FROM {} WHERE list_key = ?"
     sql = f"{reading.format('list_songs')} UNION ALL {reading.format('list_held')} ORDER BY position"
