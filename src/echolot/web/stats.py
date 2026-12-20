@@ -779,7 +779,8 @@ def missing(
 def missing_count(con: Connection, uid: int | None = None) -> int:
     """How many songs the Missing page lists (missing, without what it shows of each)."""
     mine, args = _mine(con, uid)
-    sql = f"SELECT s.key, s.isrc, s.length, NULL AS tries FROM wanted s WHERE s.file IS NULL AND {mine}"
+    order = "ORDER BY s.artist COLLATE NOCASE, s.title COLLATE NOCASE"  # (as missing(): twins group in that order)
+    sql = f"SELECT s.key, s.isrc, s.length, NULL AS tries FROM wanted s WHERE s.file IS NULL AND {mine} {order}"
     rows = con.execute(sql, args).fetchall()
     return len(rows) - len(recordings.twins(rows))
 
