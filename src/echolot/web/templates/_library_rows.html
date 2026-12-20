@@ -6,7 +6,7 @@
 {% for s in rows %}
 <tr>
   <td class="cover-cell"><button type="button" class="row-cover" data-player-list="{{ queue }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ s.artist }} – {{ s.title }}"><img src="{{ s.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{{ play_marks(14) }}</button></td>
-  <td{% if s.title|width <= 40 %} class="short"{% endif %}><span class="row-title" data-player-list="{{ queue }}" data-player-song="{{ s.key }}">{{ s.title|breakable }}</span>{{ song_more(s.key, s.title) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
+  <td{% if s.title|width <= 40 %} class="short"{% endif %}><span class="row-title" data-player-list="{{ queue }}" data-player-song="{{ s.key }}">{{ s.title|breakable }}</span>{{ song_more(s.key, s.title, s.artist) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
   <td class="hide-narrow{{ ' short' if s.artist|width <= 30 }}">{{ s.artist|breakable }}</td>
   <td class="hide-narrow muted album-cell">{{ s.album|breakable }}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>

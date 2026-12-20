@@ -45,7 +45,7 @@ def test_the_sidebar_and_the_tab_bar(settings, login) -> None:
 
 def test_the_search_field_is_on_every_page_but_search(settings, login) -> None:
     client = login(create_app(settings))
-    for path in ("/missing", "/artists", "/jobs", "/lists/spotify:likes:1"):
+    for path in ("/missing", "/jobs", "/lists/spotify:likes:1"):  # (Artists has a field of its own: test_song_menu)
         html = client.get(path).text
         assert 'role="combobox"' in html and 'action="/search"' in html and "/static/quick.js" in html, path
     search = client.get("/search").text

@@ -72,6 +72,18 @@ def liked_files(request: Request, con: sqlite3.Connection) -> set[str] | None:
     return None if found is None else {file for file, _, _ in found}
 
 
+def hearts_of(request: Request, con: sqlite3.Connection, file: str) -> set[str] | None:
+    """A file's heart, asked for it alone (one song's menu while the hearts are not kept yet): {file} if it has the
+    user's, None while Navidrome does not answer at once."""
+    if (me := _me(request, con)) is None:
+        return None
+    try:
+        found = listening.song(navidrome.Listener(me.url, me.user, GLANCE), file, _folders(request, con)[0])
+    except navidrome.NavidromeError:
+        return None
+    return {file} if found and found.get("starred") else set()
+
+
 def _song(request: Request, con: sqlite3.Connection, song: str) -> Any:
     """The player's song (a song of the user's lists, any for an admin, or a file by its own key) with its file."""
     user = request.state.user

@@ -158,6 +158,8 @@ def test_a_heart_given_and_taken_back_in_the_player(client: TestClient, nd: Navi
     assert client.get("/player/like", params={"song": FIRST}).json() == {"liked": True}
     assert client.get("/player/like", params={"song": SECOND}).json() == {"liked": False}
     listening.forget()
+    one = client.get("/player/queue", params={"song": FIRST}).json()["songs"]  # (a song's menu: asked alone)
+    assert one[0]["liked"] is True
     queue(client, "spotify:likes:1")
     answered(listening.liked)  # (the hearts come in a thread)
     liked = {s["key"]: s["liked"] for s in queue(client, "spotify:likes:1")["songs"]}

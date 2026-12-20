@@ -36,8 +36,11 @@ def _entry(s: sqlite3.Row) -> dict[str, Any]:
 
 def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict[str, Any]]:
     """The songs as the player takes them, each with whether the user gave it a heart in Navidrome (liked), where
-    Navidrome has answered (web/listening; without, the player asks for the song that plays)."""
+    Navidrome has answered (web/listening; without, the player asks for the song that plays). One song (a song's
+    menu asks) is looked up alone then."""
     liked = listening.liked_files(request, con)
+    if liked is None and len(rows) == 1:
+        liked = listening.hearts_of(request, con, rows[0]["file"])
     return [_entry(s) | ({"liked": s["file"] in liked} if liked is not None else {}) for s in rows]
 
 

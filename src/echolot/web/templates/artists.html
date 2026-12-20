@@ -1,17 +1,53 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite, use %}
 {% block title %}Artists · Echolot{% endblock %}
+{# like Search, the page has a field of its own (it finds artists to follow, or narrows those of your library) in
+   place of the search field at the top of the other pages (base.html) #}
+{% block main %}
+<main>
+  {% if service_offer %}{% include "_service_offer.html" %}{% endif %}
+  {{ self.content() }}
+</main>
+{% endblock %}
 {% block content %}
 {% from "_macros.html" import how %}
 <div class="page-head">
+  {% if view == 'library' %}
+  <div class="page-title"><h1>Artists <span class="count">{{ total|num }}</span></h1>
+    <p class="lead">Everyone whose songs you have, the most songs first.</p></div>
+  {% else %}
   <div class="page-title"><h1>Artists <span class="count" id="artist-count">{{ cards|length|num }}</span></h1>
     {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Follow</b> takes their own releases and their songs on releases of others. Echolot checks each song before it comes in. <b>Remixes too</b> adds others' remixes and live versions. {{ use('playlist', 13) }} also makes them a playlist in the music server. Everyone who follows an artist shares their settings. Echolot lists the releases with Deezer, which needs no account. Deezer files artists of one name together, so a release comes in only when Spotify lists it for the same artist. MusicBrainz checks that it is the same where it knows them. The rest waits for you. Stopping deletes nothing.{% endcall %}</div>
+  {% endif %}
 </div>
+<nav class="tabs artist-tabs" aria-label="Artists">
+  <a href="/artists"{% if view != 'library' %} aria-current="page"{% endif %}>Following</a>
+  <a href="/artists?view=library"{% if view == 'library' %} aria-current="page"{% endif %}>In your library</a>
+</nav>
+{% if view == 'library' %}
+{% if total %}
+<section class="card artist-library">
+  <form class="list-filter" role="search" action="/artists" hx-get="/artists" hx-target="#artist-rows"
+        hx-trigger="input changed delay:250ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
+    <input type="hidden" name="view" value="library">
+    <input type="search" name="q" value="{{ q }}" placeholder="Find an artist of your songs" aria-label="Find an artist of your songs" autocomplete="off" data-page-field>
+  </form>
+  <table class="rows artist-rows">
+    <thead class="sr-only"><tr><th>Picture</th><th>Artist</th><th>Songs</th><th>Following</th></tr></thead>
+    <tbody id="artist-rows">
+    {% include "_artist_rows.html" %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<section class="card"><p class="muted">No artists yet. The artists of your songs show here once their songs are in the library.</p></section>
+{% endif %}
+{% else %}
 {{ sprite(['playlist', 'check', 'add', 'close']) }}
 {# the field finds artists by name or by a link to them (without script: the page again with ?q=); it also narrows
    the followed ones to those whose name holds it #}
 <form method="get" action="/artists" class="artist-tools" role="search" autocomplete="off">
-  <div class="omni">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Find an artist, or paste a link to them" aria-label="Find an artist, or paste a link to them" enterkeyhint="search"
+  <div class="omni">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Find an artist, or paste a link to them" aria-label="Find an artist, or paste a link to them" enterkeyhint="search" data-page-field
     hx-get="/artists/find" hx-trigger="input changed delay:400ms, search" hx-target="#artist-found" hx-swap="outerHTML" hx-sync="this:replace"></div>
 </form>
 {% include "_artists_found.html" %}
@@ -39,5 +75,18 @@
     document.addEventListener("htmx:load", (e) => { if (e.detail.elt.closest("#artist-cards")) narrow(); });
     narrow();
   })();
+</script>
+{% endif %}
+<script>
+  // / focuses the page's own field, as the search field's does on the other pages (static/quick.js)
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    const field = document.querySelector("[data-page-field]");
+    if (!field) return;
+    e.preventDefault();
+    field.focus();
+    field.select();
+  });
 </script>
 {% endblock %}

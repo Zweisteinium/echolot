@@ -20,3 +20,15 @@ def test_no_browser_dialogs() -> None:
     templates = {p.name: p.read_text().splitlines() for p in (ROOT / "src/echolot/web/templates").glob("*.html")}
     found = [f"{name}:{n}" for name, lines in templates.items() for n, line in enumerate(lines, 1) if call.search(line)]
     assert not found, f"browser dialogs in {found}: use data-confirm on the form or hx-confirm"
+
+
+def test_style_braces_balance() -> None:
+    """Every block in style.css is closed: a lost brace (a merge) puts all rules after it inside a media query."""
+    text = (ROOT / "src/echolot/web/static/style.css").read_text()
+    css = re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)  # (lines stay where they are)
+    depth, line = 0, 1
+    for ch in css:
+        line += ch == "\n"
+        depth += (ch == "{") - (ch == "}")
+        assert depth >= 0, f"style.css:{line}: a closing brace without an opening one"
+    assert depth == 0, f"style.css: {depth} block(s) not closed"

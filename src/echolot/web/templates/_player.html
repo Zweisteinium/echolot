@@ -30,7 +30,7 @@
 {%- endmacro %}
 {# the song's heart (web/listening): the user's in Navidrome, given or taken back here. A library song's only #}
 {% macro heart(size) -%}
-<button type="button" class="icon-button player-heart" data-player="like" aria-pressed="false" aria-label="Like" title="Like" hidden><span class="when-unliked">{{ icon('like', size) }}</span><span class="when-liked">{{ icon('liked', size) }}</span></button>
+<button type="button" class="icon-button player-heart" data-player="like" aria-pressed="false" aria-label="Like" title="Like" hidden><span class="when-unliked">{{ icon('heart', size) }}</span><span class="when-liked">{{ icon('heart-filled', size) }}</span></button>
 {%- endmacro %}
 {% macro volume() -%}
 <span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute" title="Mute (M)" aria-keyshortcuts="M"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
@@ -113,3 +113,32 @@
     </div>
   </div>
 </dialog>
+
+{# a song's menu (static/songmenu.js, web/songmenu): one for the page, opened by the ⋯ beside a song (data-song-menu)
+   and filled for it. Its parts: the song's, Add to playlist, and Go to artist for a song of several artists #}
+<div class="pop-menu song-menu" id="song-menu" popover role="menu" aria-label="Song">
+  <div class="song-menu-part" data-part="song" role="group">
+    <button type="button" role="menuitem" data-act="next">{{ icon('play-next', 18) }}<span>Play next</span></button>
+    <button type="button" role="menuitem" data-act="queue">{{ icon('queue', 18) }}<span>Add to queue</span></button>
+    <div class="sep" role="separator"></div>
+    <button type="button" role="menuitem" data-act="playlists" aria-haspopup="menu">{{ icon('playlist-add', 18) }}<span>Add to playlist</span>{{ icon('chevron-right', 18) }}</button>
+    <a role="menuitem" data-act="artist" href="/search">{{ icon('artist', 18) }}<span>Go to artist</span></a>
+    <button type="button" role="menuitem" data-act="artists" aria-haspopup="menu" hidden>{{ icon('artist', 18) }}<span>Go to artist</span>{{ icon('chevron-right', 18) }}</button>
+    <button type="button" role="menuitem" data-act="like"><span class="when-off">{{ icon('heart', 18) }}</span><span class="when-on">{{ icon('heart-filled', 18) }}</span><span data-label>Like</span></button>
+    <button type="button" role="menuitem" data-act="about">{{ icon('info', 18) }}<span>About this song</span></button>
+  </div>
+  <div class="song-menu-part" data-part="playlists" role="group" aria-label="Add to playlist" hidden>
+    <button type="button" role="menuitem" data-act="back">{{ icon('chevron-left', 18) }}<span>Add to playlist</span></button>
+    <div class="sep" role="separator"></div>
+    <button type="button" role="menuitem" data-act="new">{{ icon('add', 18) }}<span>New playlist</span></button>
+    <form class="song-menu-new" data-new hidden><input type="text" name="name" maxlength="80" required placeholder="Name" aria-label="Name of the new playlist" autocomplete="off"><button class="primary">Create</button></form>
+    <div class="song-menu-list" data-list role="none"></div>
+  </div>
+  <div class="song-menu-part" data-part="artists" role="group" aria-label="Go to artist" hidden>
+    <button type="button" role="menuitem" data-act="back">{{ icon('chevron-left', 18) }}<span>Go to artist</span></button>
+    <div class="sep" role="separator"></div>
+    <div class="song-menu-list" data-artists role="none"></div>
+  </div>
+  {% for name in ('check', 'playlist', 'artist') %}<template data-icon="{{ name }}">{{ icon(name, 18) }}</template>{% endfor %}
+</div>
+<script src="{{ asset('songmenu.js') }}" defer></script>

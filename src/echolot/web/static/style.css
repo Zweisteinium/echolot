@@ -2463,6 +2463,46 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
   .stage-top:has(.stage-from.noted) { flex-wrap: wrap; }
   .stage-from.noted { order: 1; flex-basis: 100%; }
 }
+
+/* ==== song menu, own playlists, artists in your library (player first, wave 2) ==== */
+/* a song's menu (_player.html, static/songmenu.js): an item a line, as the user menu's; Add to playlist and Go to
+   artist in its place, their lists scrolling when long */
+.song-menu[popover] { width: 17rem; }
+.song-menu[popover]:popover-open { display: block; }
+.song-menu-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.song-menu [role="menuitem"] { display: flex; align-items: center; gap: 0.65rem; width: 100%; height: var(--h); padding: 0 0.65rem; border: 0;
+  border-radius: var(--radius-sm); background: none; color: var(--text); font-weight: 400; text-align: left; white-space: nowrap; }
+.song-menu [role="menuitem"]:hover, .song-menu [role="menuitem"]:focus-visible { background: var(--track); text-decoration: none; }
+.song-menu [role="menuitem"]:focus-visible { outline-offset: -2px; }
+.song-menu [role="menuitem"] > span:not(.when-on, .when-off, .sr-only) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.song-menu [role="menuitem"] .icon { flex: none; color: var(--muted); }
+.song-menu [role="menuitem"] > .icon:last-child:not(:first-child) { margin-right: -0.25rem; }  /* (a part's ›) */
+.song-menu [role="menuitem"].has .icon { color: var(--accent); }
+.song-menu [data-act="like"] > .when-off, .song-menu [data-act="like"].on > .when-on { display: flex; flex: none; }
+.song-menu [data-act="like"] > .when-on, .song-menu [data-act="like"].on > .when-off { display: none; }
+.song-menu [data-act="like"].on .icon { color: var(--accent); }
+.song-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
+.song-menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: min(45vh, 18rem); overflow-y: auto;
+  overscroll-behavior: contain; }
+.song-menu-list:empty { display: none; }
+.song-menu-new { display: flex; gap: 0.4rem; padding: 0.15rem 0.2rem; margin: 0; }
+.song-menu-new input { flex: 1 1 0; width: 0; min-width: 0; }
+.song-menu-new button { flex: none; padding: 0 0.75rem; }
+/* the Artists view In your library: a row each, the picture (or the name's first letter), the name, the songs and
+   Following at the right end */
+.artist-tabs { justify-self: start; }
+table.artist-rows td { vertical-align: middle; }
+table.artist-rows td.artist-pic-cell { width: 3.25rem; padding-right: 0; }
+.artist-pic { position: relative; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; overflow: hidden; border-radius: 50%;
+  background: var(--track); color: var(--muted); font-weight: 500; }
+.artist-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+table.artist-rows td.artist-name { font-weight: 500; }
+table.artist-rows td.artist-name a { color: var(--text); }
+table.artist-rows td.artist-name a:hover { color: var(--accent); text-decoration: none; }
+table.artist-rows td.artist-songs { width: 1%; white-space: nowrap; }
+table.artist-rows td.artist-mark { width: 1%; white-space: nowrap; text-align: right; }
+table.artist-rows td.artist-mark:empty { padding-left: 0; padding-right: 0; }
+table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* ==== hearts and plays (player first, wave 2) ==== */
 /* the song's heart in the line and on the stage (player.js heart): outlined, filled in the accent once given, faint
    while Navidrome does not answer */
