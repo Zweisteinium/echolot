@@ -160,8 +160,8 @@ def _song(con: sqlite3.Connection, key: str, service: str, **meta: Any) -> bool:
     old = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
     if old and _blanked(meta.get("artist") or "", meta.get("artists")):
         meta = {k: v for k, v in meta.items() if k not in ("artist", "artists")}
-    cur = {k: meta.get(k) or (old[k] if old else None) for k in ("artist", "title", "album", "length",
-                                                                   "artists", "isrc", "url", *FACTS)}  # fmt: skip
+    fields = ("artist", "title", "album", "length", "artists", "isrc", "url", *FACTS)
+    cur = {k: meta.get(k) or (old[k] if old else None) for k in fields}
     if not cur["artist"] or not cur["title"]:
         return False
     con.execute(
@@ -314,10 +314,7 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             by_artist.setdefault(r["artist"], r)
     found = 0
     for r in blanked[:ALIASES_PER_RUN]:
-        names = [
-            (a.get("name") or "").strip()
-            for a in sp.track(r["key"].removeprefix("spotify:"), lang="en").get("artists") or []
-        ]
+        names = _english_names(sp, r["key"])
         with con:
             if names and not _blanked(names[0], names):
                 con.execute(
@@ -328,10 +325,7 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             else:
                 con.execute("UPDATE songs SET artist_alias = '' WHERE key = ?", (r["key"],))
     for artist, r in list(by_artist.items())[: max(0, ALIASES_PER_RUN - len(blanked))]:
-        names = [
-            (a.get("name") or "").strip()
-            for a in sp.track(r["key"].removeprefix("spotify:"), lang="en").get("artists") or []
-        ]
+        names = _english_names(sp, r["key"])
         alias = names[0] if names and names[0] and names[0] != artist and not _blanked(names[0], []) else ""
         with con:
             n = con.execute(
@@ -340,6 +334,11 @@ def _aliases(con: sqlite3.Connection, sp: spotify.Spotify) -> int:
             ).rowcount
         found += n if alias else 0
     return found
+
+
+def _english_names(sp: spotify.Spotify, key: str) -> list[str]:
+    track = sp.track(key.removeprefix("spotify:"), lang="en")
+    return [(a.get("name") or "").strip() for a in track.get("artists") or []]
 
 
 def _active(con: sqlite3.Connection) -> list[int]:
