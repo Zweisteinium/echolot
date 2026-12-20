@@ -691,9 +691,8 @@ def _zip(
     parts of at most PART bytes if split, each with the .m3u8 and the cover. The songs are stored as they are
     (audio does not compress)."""
     top = clean_name(title)
-    extras = [(f"{top}/{top}.m3u8", _m3u8(title, entries).encode())] + (
-        [(f"{top}/{cover[0]}", cover[1])] if cover else []
-    )
+    extras = [(f"{top}/{top}.m3u8", _m3u8(title, entries).encode())]
+    extras += [(f"{top}/{cover[0]}", cover[1])] if cover else []
     parts: list[Path] = []
     zf: zipfile.ZipFile | None = None
     used = 0

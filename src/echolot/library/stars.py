@@ -23,9 +23,8 @@ FOLLOWED = (  # each user's likes lists, read at least once
     "SELECT so.user_id, so.key FROM sources so JOIN users u ON u.id = so.user_id AND NOT u.disabled "
     "JOIN lists l ON l.key = so.key AND l.fetched WHERE so.likes AND so.enabled"
 )
-UNTIMED = (
-    f"SELECT 1 FROM ({FOLLOWED}) x JOIN list_songs ls ON ls.list_key = x.key WHERE x.user_id = ? AND ls.added IS NULL"
-)
+UNTIMED = f"SELECT 1 FROM ({FOLLOWED}) x JOIN list_songs ls ON ls.list_key = x.key WHERE x.user_id = ?"
+UNTIMED += " AND ls.added IS NULL"
 ORDER = "liked"  # the hearts' order (meta stars_order:<user id>): when the songs were liked
 
 
@@ -104,9 +103,8 @@ def sync(con: sqlite3.Connection, svc: "navidrome.Service", tracks: str, yours: 
         with con:
             if redo:
                 db.set_meta(con, f"stars_order:{uid}", ORDER)
-            con.executemany(
-                "DELETE FROM stars WHERE user_id = ? AND list_key = ? AND song_key = ?", [(uid, *k) for k in gone]
-            )
+            unstarred = "DELETE FROM stars WHERE user_id = ? AND list_key = ? AND song_key = ?"
+            con.executemany(unstarred, [(uid, *k) for k in gone])
             con.executemany("INSERT OR REPLACE INTO stars VALUES (?, ?, ?, ?, ?, ?)", rows)
     hearts -= again
     done = [f"{hearts} hearts given in Navidrome"] if hearts else []

@@ -163,9 +163,8 @@ def same_recording(a: Mapping | None, b: Mapping | None) -> bool:
         return False
     if a["isrc"] and b["isrc"]:
         return a["isrc"] == b["isrc"]
-    same_names = fold(a["artist"]) == fold(b["artist"]) and fold(release_title(a["title"])) == fold(
-        release_title(b["title"])
-    )
+    same_title = fold(release_title(a["title"])) == fold(release_title(b["title"]))
+    same_names = fold(a["artist"]) == fold(b["artist"]) and same_title
     return same_names and abs((a["length"] or 0) - (b["length"] or 0)) <= 2
 
 
@@ -185,11 +184,12 @@ def words(s: str | None) -> str:
     return " " + _CJK_GAP.sub("", re.sub(r"[\W_]+", " ", s).strip()) + " "
 
 
+_TRACK_NO = re.compile(r"^\s*(?:(?:cd|disc|disk)[\s\-_]?\d{1,2}|\d{1,2}-\d{1,3}|[a-z]?\d{1,4})[\s.\-_)]+(?=\S)", re.I)
+
+
 def _strip_track_no(s: str) -> str:
     """Without a leading track number: "07 ", "A2. ", disc-track "1-04 ", "CD-01 - ", "Disc 2 - "."""
-    return re.sub(
-        r"^\s*(?:(?:cd|disc|disk)[\s\-_]?\d{1,2}|\d{1,2}-\d{1,3}|[a-z]?\d{1,4})[\s.\-_)]+(?=\S)", "", s, flags=re.I
-    )
+    return _TRACK_NO.sub("", s)
 
 
 # ---------------------------------------------------------------- is this download the song?

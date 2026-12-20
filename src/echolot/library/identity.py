@@ -234,11 +234,10 @@ def _pieces(path: Path, seconds: float, length: float) -> list[bytes] | None:
     """Three `length` s pieces (mono WAV) of a file `seconds` long, at 1/4, 1/2, 3/4; None if ffmpeg failed."""
     out = []
     for at in (0.25, 0.5, 0.75):
-        cmd = ["ffmpeg", "-v", "error", "-ss", str(max(0.0, seconds * at - length / 2)), "-t", str(length)]
+        cut = ["-ss", str(max(0.0, seconds * at - length / 2)), "-t", str(length), "-i", str(path)]
+        cmd = ["ffmpeg", "-v", "error", *cut, "-ac", "1", "-f", "wav", "-"]
         try:
-            run = subprocess.run(
-                [*cmd, "-i", str(path), "-ac", "1", "-f", "wav", "-"], capture_output=True, timeout=120
-            )
+            run = subprocess.run(cmd, capture_output=True, timeout=120)
         except (OSError, subprocess.TimeoutExpired):
             return None
         out.append(run.stdout)

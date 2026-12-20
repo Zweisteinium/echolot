@@ -180,9 +180,8 @@ def latest(con: sqlite3.Connection) -> tuple[str | None, dict[str, dict[str, flo
     """The newest snapshot: (ts, {metric: {key: value}})."""
     ts = con.execute("SELECT max(ts) FROM snapshots").fetchone()[0]
     out: dict[str, dict[str, float]] = {}
-    for metric, key, value in con.execute(
-        "SELECT metric, key, value FROM snapshots WHERE ts = ? ORDER BY metric, key", (ts,)
-    ):
+    sql = "SELECT metric, key, value FROM snapshots WHERE ts = ? ORDER BY metric, key"
+    for metric, key, value in con.execute(sql, (ts,)):
         out.setdefault(metric, {})[key] = value
     return ts, out
 
@@ -196,9 +195,8 @@ def series(
         if value is not None:
             where.append(clause)
             args.append(value)
-    return con.execute(
-        f"SELECT ts, key, value FROM snapshots WHERE {' AND '.join(where)} ORDER BY ts, key", args
-    ).fetchall()
+    sql = f"SELECT ts, key, value FROM snapshots WHERE {' AND '.join(where)} ORDER BY ts, key"
+    return con.execute(sql, args).fetchall()
 
 
 def daily_events(con: sqlite3.Connection, days: int = 30) -> list[sqlite3.Row]:
@@ -232,9 +230,8 @@ def prometheus(con: sqlite3.Connection) -> str:
         "# HELP echolot_events_total Library events since the start (new, upgrade, wrong-song, ...)",
         "# TYPE echolot_events_total counter",
     ]
-    for action, source, n in con.execute(
-        "SELECT action, coalesce(source, ''), count(*) FROM events GROUP BY action, source ORDER BY 1, 2"
-    ):
+    sql = "SELECT action, coalesce(source, ''), count(*) FROM events GROUP BY action, source ORDER BY 1, 2"
+    for action, source, n in con.execute(sql):
         lines.append(f'echolot_events_total{{action="{_escape(action)}",source="{_escape(source)}"}} {n}')
     refreshed = con.execute("SELECT finished FROM jobs WHERE name = 'library'").fetchone()
     if refreshed and refreshed[0]:

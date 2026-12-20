@@ -17,9 +17,8 @@ SEARCHES = 200  # ISRC searches per refresh
 COLUMNS = "song_key, track_id, plays, how, found, checked"
 ISRC = "coalesce(nullif(s.isrc, ''), json_extract(k.plays, '$.isrc'), '')"  # the song's, else its last track's
 # a song only followed artists have is looked for once Soulseek did not find it (they bring hundreds at once)
-SEARCHED_FIRST = (
-    f"(NOT {followed.only_artists()} OR (s.file IS NULL AND s.key IN (SELECT song_key FROM attempts WHERE tries > 0)))"
-)
+_TRIED = "s.key IN (SELECT song_key FROM attempts WHERE tries > 0)"
+SEARCHED_FIRST = f"(NOT {followed.only_artists()} OR (s.file IS NULL AND {_TRIED}))"
 
 
 def _now() -> str:

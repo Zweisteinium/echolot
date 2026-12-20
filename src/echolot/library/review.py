@@ -767,9 +767,8 @@ def remove_close(con: sqlite3.Connection, paths: filing.Paths, key: str) -> str:
         raise ConfigError("That song is not covered by a close match.")
     others = con.execute("SELECT count(*) FROM songs WHERE file = ? AND key != ?", (song["file"], key)).fetchone()[0]
     if others:
-        raise ConfigError(
-            f"{song['file']} is also the file of {others} other song{'s' if others != 1 else ''}: it stays."
-        )
+        songs = f"{others} other song{'s' if others != 1 else ''}"
+        raise ConfigError(f"{song['file']} is also the file of {songs}: it stays.")
     entry = catalog.entry(con, song["file"])
     if entry is not None and (paths.tracks / entry.path).is_file():
         filing.retire(con, paths, entry, "close match removed by hand")

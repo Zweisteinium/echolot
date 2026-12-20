@@ -194,9 +194,8 @@ def exact_flac(path: Path, codec: str) -> Path:
     stays; above 24 bit as 32-bit FLAC (ffmpeg would cut to 24). Floats (pcm_f32/64) become 32-bit integers
     (FLAC has none): only what is below about -180 dB or above 0 dBFS goes."""
     floating = codec.startswith("pcm_f")
-    bits = max(
-        (int(v) for f in ("bits_per_raw_sample", "bits_per_sample") if (v := stream(path, f)).isdigit()), default=0
-    )
+    said = (stream(path, f) for f in ("bits_per_raw_sample", "bits_per_sample"))
+    bits = max((int(v) for v in said if v.isdigit()), default=0)
     wide = ["-strict", "experimental", "-sample_fmt", "s32", "-bits_per_raw_sample", "32"]
     flac = path.with_suffix(".flac")
     if not _to_flac(path, flac, "-c:a", "flac", *(wide if floating or bits > 24 else []), "-compression_level", "5"):
