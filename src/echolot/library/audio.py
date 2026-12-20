@@ -609,12 +609,9 @@ def write_lyrics(path: Path, text: str) -> bool:
                 spare.replace(path)
             finally:
                 spare.unlink(missing_ok=True)
-    except OSError as e:
-        if e.errno in (errno.ENOSPC, errno.EROFS, errno.EDQUOT):
-            raise
-        log.warning("lyrics of %s not written: %s", path, e)
-        return False
     except Exception as e:
+        if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EROFS, errno.EDQUOT):
+            raise
         log.warning("lyrics of %s not written: %s", path, e)
         return False
     return read_lyrics(path) == text.strip()
