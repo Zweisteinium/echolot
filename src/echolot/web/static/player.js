@@ -918,7 +918,7 @@
         waveform();
       } else if (what === "queue") upNext();
       show("quality", (el) => {  // (the file's, or the smaller copy it streams as)
-        const q = streams(song), text = q ? `Opus ${q} kbps` : song.quality || "";
+        const q = streams(song), text = q ? `Opus ${q}` : song.quality || "";
         el.textContent = text;
         el.title = q ? `A smaller copy of the ${song.quality === "Lossy" ? "lossy" : song.quality} file` : "";
         el.hidden = !text;
