@@ -777,7 +777,8 @@
         if (href) location.href = href;
       }, WAIT_MS);
     };
-    document.addEventListener("click", (e) => {
+    // (on the window: the page's own handlers on the document come first, as the search tab's that opens the field)
+    addEventListener("click", (e) => {
       const a = e.target.closest?.("a[href]");
       if (!a || !song() || framed || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const to = new URL(a.href, location.href);
@@ -786,7 +787,7 @@
       e.preventDefault();
       openFrame(to.href);
     });
-    document.addEventListener("submit", (e) => {
+    addEventListener("submit", (e) => {
       const form = e.target;
       if (!song() || framed || e.defaultPrevented || (form.target && form.target !== FRAME) || form.getAttribute("method")?.toLowerCase() === "dialog") return;
       const to = new URL(form.action, location.href);
