@@ -316,10 +316,29 @@
         tell();
       });
     };
-    const mix = (first) => {  // the songs in a new random order, `first` first
-      const rest = songs.map((_, i) => i).filter((i) => i !== first);
+    const mix = (first, next = []) => {  // the songs in a new random order, `first` first, then `next`
+      const rest = songs.map((_, i) => i).filter((i) => i !== first && !next.includes(i));
       for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-      return [first, ...rest];
+      return [first, ...next, ...rest];
+    };
+    // songs put into the queue from a song's menu (static/songmenu.js), as a music app has it: Play next right after
+    // the song, Add to queue after the others put there, both before the rest of the list. They go into the songs
+    // where they play (`queued`), so they stay next when shuffle is turned on or off and after a reload. With no song
+    // in the player they play at once, and a queue that has ended plays on with them
+    const queuedNext = () => { let n = 0; while (songs[order[at + 1 + n]]?.queued) n += 1; return n; };
+    const insert = (entries, soon) => {
+      const fresh = [...(entries || [])].map((e) => ({ ...e, queued: true }));  // (copies: a framed page's may go)
+      if (!fresh.length) return;
+      if (!song()) return player.play(fresh, 0, "", "");
+      const ended = !pending && media === audio && audio.ended, n = fresh.length, step = soon ? 0 : queuedNext();
+      const where = order[at + step] + 1;  // (in the songs: after the song, or the last one put there)
+      songs.splice(where, 0, ...fresh);
+      order = order.map((i) => (i >= where ? i + n : i));
+      order.splice(at + step + 1, 0, ...fresh.map((_, i) => where + i));
+      keep(true);
+      tell("queue");
+      if (ended) player.forth();
+      else ahead();
     };
     // the visualizer's ears: the song's mix and its two sides, each through an analyser, before the volume
     const tap = () => {
@@ -453,6 +472,8 @@
         keep(true);
         load(true);
       },
+      playNext(entries) { insert(entries, true); },  // (entries as /player/queue gives them)
+      enqueue(entries) { insert(entries, false); },
       toggle() { if (song()) paused() ? player.resume() : player.pause(); },
       resume() {
         if (!song() || !paused()) return;
@@ -493,8 +514,8 @@
       mute() { muted = !muted; loud(); tell(); },
       shuffle() {
         shuffle = !shuffle;
-        const now = order[at];
-        order = shuffle ? mix(now) : songs.map((_, i) => i);
+        const now = order[at], next = order.slice(at + 1, at + 1 + queuedNext());  // (those put in the queue stay next)
+        order = shuffle ? mix(now, next) : songs.map((_, i) => i);
         at = shuffle ? 0 : now;
         keep(true);
         tell("queue");
@@ -844,8 +865,10 @@
     };
     const list = (songs, here) => { const ol = make("ol"); ol.append(...songs.map((song) => row(song, here))); return ol; };
     const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", "Now playing"), list([s.song], true)];
-    if (next.length) parts.push(make("p", "stage-queue-label", s.shuffle ? "Next, shuffled" : "Next"), list(next, false));
-    else parts.push(make("p", "stage-queue-empty", s.repeat && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Play a list to fill the queue."));
+    const other = next.findIndex((song) => !song.queued), mine = other < 0 ? next.length : other;  // (put in the queue from a song's menu: first)
+    if (mine) parts.push(make("p", "stage-queue-label", "Next in queue"), list(next.slice(0, mine), false));
+    if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
+    if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
     if (more > 0) parts.push(make("p", "stage-queue-more", `and ${more.toLocaleString("en")} more`));
     body.replaceChildren(...parts);
     if (top) body.scrollTop = 0;
