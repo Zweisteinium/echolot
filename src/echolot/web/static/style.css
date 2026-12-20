@@ -2209,6 +2209,7 @@ main > .quick { justify-self: start; }
   .quick-close { display: inline-grid; place-items: center; flex: none; width: var(--h-lg); height: var(--h-lg); }
   .quick-pop { top: auto; left: 0.5rem; right: 0.5rem; margin-top: 0.5rem; max-height: calc(100vh - 6.5rem);
     max-height: calc(100dvh - 6.5rem - env(safe-area-inset-top)); }
+}
 
 /* ==== Home and Library (player first) ==== */
 /* a shelf: its title with a link at the right end, then its playlists, songs or figures */
