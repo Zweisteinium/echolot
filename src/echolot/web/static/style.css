@@ -2545,3 +2545,11 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
   .mix-name, .mix:is(:hover, :focus-within) .mix-name { padding-right: 0; overflow-wrap: break-word; font-size: var(--fs-sm); }
   .mix .cover-play { display: none; }
 }
+/* Home's playlist in the Everyone view: whose it is under its name (one line each) */
+.mix-text { display: grid; min-width: 0; line-height: 1.3; }
+.mix-text .mix-name { -webkit-line-clamp: 1; }
+.mix-owner { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix:hover .mix-owner, .mix:focus-within .mix-owner { padding-right: 2.25rem; }
+@media (hover: none) { .mix-owner { padding-right: 2.25rem; } }
+@container shelf (max-width: 30rem) { .mix-owner, .mix:is(:hover, :focus-within) .mix-owner { padding-right: 0; } }
+
