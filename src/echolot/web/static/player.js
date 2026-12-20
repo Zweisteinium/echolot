@@ -10,6 +10,7 @@
   "use strict";
   const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the player's settings on the stage (its panel)
+  const VIZ = "echolot:visualizer";  // how the visualizer shows in the line, per device (the setup card)
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -532,7 +533,7 @@
           if (!empty) deck.pause();  // (one with a song: let play, and still where it was)
         }
       },
-      // within a click: the visualizer's ears, for the line's glimpse (some browsers let sound through them only
+      // within a click: the visualizer's ears, for the line's panel (some browsers let sound through them only
       // when a click made them)
       listen() {
         const ears = tap();
@@ -819,7 +820,7 @@
   const all = (selector) => document.querySelectorAll(selector);
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
-  const wide = matchMedia("(min-width: 721px)");  // (not a phone: the line can show its glimpse)
+  const wide = matchMedia("(min-width: 721px)");  // (not a phone: the line's panel may hear the song)
   const others = new Set();  // the page's other players (Review's): one sound at a time
   const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes", bloom: "Flower", orbit: "Orbits", speaker: "Speaker" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
@@ -922,41 +923,47 @@
   // part played in the accent, a faint reflection below. A song without one (from elsewhere, or a file ffmpeg
   // cannot read) keeps the plain bar
   const track = stage?.querySelector(".seek-wave"), waves = new Map();
+  const levelsOf = (s) => {  // a song's waveform, asked for once
+    const name = id(s);
+    if (waves.size > 100) waves.clear();
+    if (!waves.has(name)) waves.set(name, fetch(address(s, "wave"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : [])).catch(() => []));
+    return waves.get(name);
+  };
   function waveform() {
     const s = P.state().song, wanted = !!track && !above && setup().bar === "wave" && !!s?.key;
     if (!wanted) { stage?.classList.remove("waved"); return; }
     const name = id(s);
-    if (waves.size > 100) waves.clear();
-    if (!waves.has(name)) waves.set(name, fetch(address(s, "wave"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : [])).catch(() => []));
-    waves.get(name).then((levels) => {
+    levelsOf(s).then((levels) => {
       const now = P.state().song;
       if (!now || id(now) !== name || setup().bar !== "wave") return;  // (a song or a choice since)
       const ok = Array.isArray(levels) && levels.length > 0;
       stage.classList.toggle("waved", ok);
-      if (ok) paintWave(name, levels);
+      const css = getComputedStyle(html), from = css.getPropertyValue("--accent").trim() || "#6aa6f5", to = css.getPropertyValue("--accent-2").trim() || "#3fc2c9";
+      const ink = (g, W) => { const line = g.createLinearGradient(0, 0, W, 0); line.addColorStop(0, from); line.addColorStop(1, to); return line; };
+      if (ok) paintWave(track, name, levels, { played: ink, rest: "rgba(255, 255, 255, 0.3)", restAlpha: 1 });
     });
   }
-  const paintWave = (name, levels) => {
-    const [base, played] = track.querySelectorAll("canvas"), box = track.getBoundingClientRect(), px = window.devicePixelRatio || 1;
+  // a waveform's bars in a seek bar's two canvases (the part played shows through the second's clip): `look` has the
+  // played part's ink (a colour, or one made for the width), the rest's colour and how strong it is
+  const paintWave = (where, name, levels, look) => {
+    const [base, played] = where.querySelectorAll("canvas"), box = where.getBoundingClientRect(), px = window.devicePixelRatio || 1;
     const W = Math.round(box.width * px), H = Math.round(box.height * px), drawn = `${name} ${W}x${H}`;
-    if (!W || !H || track.dataset.drawn === drawn) return;
-    track.dataset.drawn = drawn;
-    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1), floor = Math.round(0.7 * H);
+    if (!W || !H || where.dataset.drawn === drawn) return;
+    where.dataset.drawn = drawn;
+    const bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1), floor = Math.round(0.7 * H);
     for (const canvas of [base, played]) {
       canvas.width = W;
       canvas.height = H;
-      const g = canvas.getContext("2d"), ink = g.createLinearGradient(0, 0, W, 0);
-      ink.addColorStop(0, css.getPropertyValue("--accent").trim() || "#6aa6f5");
-      ink.addColorStop(1, css.getPropertyValue("--accent-2").trim() || "#3fc2c9");
-      g.fillStyle = canvas === base ? "rgba(255, 255, 255, 0.3)" : ink;
+      const g = canvas.getContext("2d"), strong = canvas === base ? look.restAlpha : 1;
+      g.fillStyle = canvas === base ? look.rest : typeof look.played === "function" ? look.played(g, W) : look.played;
       for (let i = 0; i < n; i++) {
         const from = Math.floor((i * levels.length) / n), to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / n));
         let most = 0;
         for (let j = from; j < to; j++) most = Math.max(most, levels[j] || 0);
         const h = Math.max(px, (most / 100) * (floor - px)), x = i * (bar + gap);
-        g.globalAlpha = 1;
+        g.globalAlpha = strong;
         g.fillRect(x, floor - h, bar, h);
-        g.globalAlpha = 0.3;
+        g.globalAlpha = 0.3 * strong;
         g.fillRect(x, floor + px, bar, 0.45 * h);
       }
     }
@@ -1078,7 +1085,7 @@
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
         all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
-        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
+        all('[data-player="stage"], [data-player="visualizer"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         const key = drawn;
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
@@ -1112,7 +1119,7 @@
       heart.draw(song);
       if (!s.paused && wasPaused) others.forEach((a) => a.pause());
       wasPaused = s.paused;
-      glance();
+      visualize();
     }
     const done = s.length ? Math.min(s.time / s.length, 1) : 0;
     show("time", (el) => { el.textContent = mmss(s.time); });
@@ -1130,61 +1137,104 @@
   const hear = (what, detail) => {
     if (stage && !above && stage.open !== onStage && (onStage = stage.open)) wake();  // (the stage opens: its controls rest from then on)
     if (stage?.classList.contains("idle") && P.state().paused) wake();  // (it pauses: they come back)
-    if (what === "song") told();
+    if (what === "song") { told(); offer(); fullOn(); }
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);
     window.toast?.(detail, "error");
   };
 
-  // the line's glimpse of the stage: its land small and live, a few lines of what the song sounds like (a calm
-  // one until a click on the player lets the visualizer's ears in), to show what opens there
-  const glance = (() => {
-    const canvas = document.querySelector(".playbar-glimpse canvas"), g = canvas?.getContext("2d");
+  // ---- the visualizer in the line, per device (the setup card, _player.html #viz-setup): Off, In the line (the seek
+  // bar as the song's waveform), Panel (the line grows upward into a small stage, folded open and shut with the
+  // Visualizer key) or Full screen (the stage opens with each new song). Its colors: one calm tone of the cover
+  // (feel.js tone) or the theme's blue on a ground tinted by the cover. Asked on a device's first song
+  const WAYS = ["off", "line", "panel", "full"], THEME_INK = [106, 169, 242], STAGE_GROUND = [4, 7, 13];
+  const way = () => { const v = read(localStorage, VIZ) || {}; return { mode: WAYS.includes(v.mode) ? v.mode : "panel", colors: v.colors === "theme" ? "theme" : "cover", open: v.open !== false }; };
+  const bar = document.getElementById("playbar"), panelBox = bar?.querySelector(".playbar-panel"), lineTrack = bar?.querySelector(".seek-wave"), card = document.getElementById("viz-setup");
+  const rgb = (c, a = 1) => `rgb(${c.join(" ")} / ${a})`;
+  const dark = matchMedia("(prefers-color-scheme: dark)"), still = matchMedia("(prefers-reduced-motion: reduce)");
+  // a song's tone, worked out once from its cover, where the picture can be read (one from elsewhere may not be)
+  const tones = new Map();
+  let feeling = null, tinted = { name: "", tone: null };
+  const toneOf = (s) => {
+    const name = id(s), art = picture(s);
+    if (!art || !stage?.dataset.feel) return Promise.resolve(null);
+    if (tones.size > 100) tones.clear();
+    if (!tones.has(name)) {
+      feeling ??= import(stage.dataset.feel);
+      const read255 = (t) => t && { dark: t.dark.map((v) => Math.round(255 * v)), light: t.light.map((v) => Math.round(255 * v)), ground: t.ground.map((v) => Math.round(255 * v)) };
+      tones.set(name, feeling.then((m) => new Promise((done) => {
+        const img = new Image();
+        img.onload = () => { try { done(read255(m.tone?.(img))); } catch (e) { done(null); } };
+        img.onerror = () => done(null);
+        img.src = art;
+      })).catch(() => null));
+    }
+    return tones.get(name);
+  };
+  const tint = (s) => {  // the song's tone: the panel and the line take it once its cover is read
+    const name = id(s);
+    if (tinted.name === name) return;
+    tinted = { name, tone: null };
+    toneOf(s).then((t) => { if (tinted.name !== name || !t) return; tinted.tone = t; visualize(); });
+  };
+  const inks = () => {  // the panel's lines and ground, the line's played part
+    const t = tinted.tone, own = way().colors === "cover" && t;
+    const accent = getComputedStyle(html).getPropertyValue("--accent").trim() || "#1f6bcf";
+    return { panel: own ? t.dark : THEME_INK, ground: t?.ground || STAGE_GROUND, line: own ? rgb(dark.matches ? t.dark : t.light) : accent };
+  };
+
+  // the panel: the stage's land small and live (rows of what the song sounds like, the back ones narrower, higher and
+  // fainter), a calm one until a click lets the visualizer's ears in. Drawn only while it shows and the song plays
+  const drawPanel = (() => {
+    const canvas = panelBox?.querySelector("canvas"), g = canvas?.getContext("2d");
     if (!g) return () => {};
-    const ROWS = 5, POINTS = 25, lines = [], level = new Float32Array(POINTS), still = matchMedia("(prefers-reduced-motion: reduce)");
-    let bins = null, last = 0, pushed = 0, frame = 0;
+    let lines = [], level = new Float32Array(0), bins = null, last = 0, pushed = 0, frame = 0;
     const draw = (time, live) => {
       const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
-      if (!w) return;
-      if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-      const ears = live ? P.ears?.() : null;  // (an engine from before a deploy has none)
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+      const rows = h < 140 ? 6 : 9, points = Math.min(Math.max(Math.round(w / 20), 16), 64), ears = live ? P.ears?.() : null;  // (an engine from before a deploy has none)
+      if (level.length !== points) { level = new Float32Array(points); lines = []; }
       if (ears) { bins ??= new Uint8Array(ears.all.frequencyBinCount); ears.all.getByteFrequencyData(bins); }
-      for (let i = 0; i < POINTS; i++) {
-        const side = Math.abs((2 * i) / (POINTS - 1) - 1);  // 0 in the middle, 1 at the edges: the low notes in the middle
-        const heard = ears ? bins[Math.min(bins.length - 1, Math.round(2 + 160 * side ** 1.7))] / 255 : 0.22 + 0.12 * Math.sin(time / 900 + i * 0.9) * Math.sin(time / 1400 + i * 0.4);
+      for (let i = 0; i < points; i++) {
+        const side = Math.abs((2 * i) / (points - 1) - 1), k = (25 * i) / points;  // (side: 0 in the middle, 1 at the edges: the low notes in the middle)
+        const heard = ears ? bins[Math.min(bins.length - 1, Math.round(2 + 160 * side ** 1.7))] / 255 : 0.22 + 0.12 * Math.sin(time / 900 + k * 0.9) * Math.sin(time / 1400 + k * 0.4);
         level[i] += (heard * (0.3 + 0.7 * side) - level[i]) * 0.4;  // (calm in the middle, as on the stage)
       }
-      if (!lines.length || time - pushed > 110) { lines.unshift(Float32Array.from(level)); lines.length = Math.min(lines.length, ROWS); pushed = time; }
+      const soft = level.map((v, i) => 0.25 * (level[i - 1] ?? v) + 0.5 * v + 0.25 * (level[i + 1] ?? v));  // (a calmer line than the bins')
+      if (!lines.length || time - pushed > 110) { lines.unshift(soft); lines.length = Math.min(lines.length, rows); pushed = time; }
+      const { panel: ink, ground } = inks();
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.globalCompositeOperation = "source-over";
       g.globalAlpha = 1;
-      g.clearRect(0, 0, w, h);
-      const glow = g.createRadialGradient(w / 2, h * 0.75, 0, w / 2, h * 0.75, w * 0.6);
-      glow.addColorStop(0, "rgb(106 169 242 / 0.28)");
-      glow.addColorStop(1, "rgb(106 169 242 / 0)");
+      g.fillStyle = rgb(ground);
+      g.fillRect(0, 0, w, h);
+      const glow = g.createRadialGradient(w / 2, h * 0.85, 0, w / 2, h * 0.85, w * 0.5);
+      glow.addColorStop(0, rgb(ink, 0.16));
+      glow.addColorStop(1, rgb(ink, 0));
       g.fillStyle = glow;
       g.fillRect(0, 0, w, h);
-      const ink = g.createLinearGradient(0, 0, w, 0);
-      ink.addColorStop(0, "#3fc1c9");
-      ink.addColorStop(0.5, "#8cc0ff");
-      ink.addColorStop(1, "#3fc1c9");
-      g.strokeStyle = ink;
+      g.strokeStyle = rgb(ink);
+      g.lineJoin = "round";
       g.globalCompositeOperation = "lighter";
-      for (let r = lines.length - 1; r >= 0; r--) {  // the back first, narrower and fainter
-        const far = r / ROWS, span = w * (1.05 - 0.13 * r), left = (w - span) / 2, base = h * (0.84 - 0.12 * r), lift = h * (0.62 - 0.07 * r);
+      for (let r = lines.length - 1; r >= 0; r--) {
+        const far = r / rows, span = w * (1.04 - 0.55 * far), left = (w - span) / 2, base = h * (0.88 - 0.62 * far), lift = h * 0.42 * (1 - 0.55 * far);
+        const at = (i) => [left + (span * i) / (points - 1), base - lines[r][i] * lift * Math.sin(Math.PI * (0.04 + (0.92 * i) / (points - 1)))];  // (the ends lie flat)
         g.beginPath();
-        lines[r].forEach((v, i) => { const x = left + (span * i) / (POINTS - 1), y = base - v * lift; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-        g.globalAlpha = 0.16 * (1 - far);
+        g.moveTo(...at(0));
+        for (let i = 1; i < points - 1; i++) { const [x, y] = at(i), [nx, ny] = at(i + 1); g.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2); }  // (through the middles: no corners)
+        g.lineTo(...at(points - 1));
+        g.globalAlpha = 0.12 * (1 - far);
         g.lineWidth = 3;
         g.stroke();
-        g.globalAlpha = 0.95 * (1 - 0.8 * far);
-        g.lineWidth = 1;
+        g.globalAlpha = 0.95 * (1 - 0.82 * far);
+        g.lineWidth = 1.1;
         g.stroke();
       }
     };
     const going = () => {
       const s = P.state();
-      return !!s.song && !s.paused && !s.staged && !document.hidden && canvas.clientWidth > 0 && !still.matches;
+      return !!s.song && !s.paused && !s.staged && !document.hidden && !panelBox.hidden && canvas.isConnected && !still.matches;
     };
     const tick = (time) => {
       frame = 0;
@@ -1192,13 +1242,89 @@
       if (time - last > 32) { last = time; draw(time, true); }  // (some 30 pictures a second)
       frame = requestAnimationFrame(tick);
     };
-    document.addEventListener("visibilitychange", () => glance());
-    return () => {
-      if (frame) return;
+    const kick = () => {
+      if (frame || panelBox.hidden || !canvas.isConnected) return;
       if (going()) frame = requestAnimationFrame(tick);
-      else if (P.state().song) draw(performance.now(), false);
+      else if (P.state().song) draw(performance.now(), false);  // (paused, out of sight or still: one picture)
     };
+    document.addEventListener("visibilitychange", kick);
+    if ("ResizeObserver" in window) new ResizeObserver(() => { if (!frame) kick(); }).observe(canvas);
+    return kick;
   })();
+
+  // In the line: the seek bar shows the song's waveform, the part played in the tone. A song without one keeps the
+  // plain bar
+  function lineWave() {
+    const s = P.state().song, wanted = !!lineTrack && way().mode === "line" && !!s?.key;
+    if (!wanted) { bar?.classList.remove("waved"); return; }
+    const name = id(s);
+    levelsOf(s).then((levels) => {
+      const now = P.state().song;
+      if (!now || id(now) !== name || way().mode !== "line") return;  // (a song or a choice since)
+      const ok = Array.isArray(levels) && levels.length > 0;
+      bar.classList.toggle("waved", ok);
+      const ink = inks().line, rest = getComputedStyle(html).getPropertyValue("--muted").trim() || "#5b6473";
+      if (ok) paintWave(lineTrack, `${name} ${ink}`, levels, { played: ink, rest, restAlpha: 0.4 });
+    });
+  }
+  if (lineTrack && "ResizeObserver" in window) new ResizeObserver(() => lineWave()).observe(lineTrack);
+
+  function visualize() {  // the line as the choice has it, for the song that plays
+    if (!bar?.isConnected) return;  // (a page in the frame draws it now)
+    const v = way(), s = P.state().song, can = !!s && s.kind !== "soundcloud", open = v.mode === "panel" && v.open && can;
+    if (s && (open || v.mode === "line")) tint(s);
+    html.classList.toggle("panelled", open);
+    panelBox.hidden = !open;
+    bar.dataset.viz = v.mode;
+    all('[data-player="visualizer"]').forEach((b) => {
+      if (v.mode === "panel") b.setAttribute("aria-expanded", String(v.open));
+      else b.removeAttribute("aria-expanded");
+      b.title = v.mode !== "panel" ? "Open the visualizer (V)" : v.open ? "Hide the visualizer" : "Show the visualizer";
+    });
+    lineWave();
+    drawPanel();
+  }
+  dark.addEventListener("change", () => { visualize(); waveform(); });
+  addEventListener("storage", (e) => { if (e.key === VIZ) visualize(); });  // (chosen in another page: the stage's, or the frame's)
+
+  // the card: the choice kept, else Panel in the cover's colors. Done keeps what it shows, Esc what was kept (or
+  // Panel, if nothing was: the card asks once)
+  let back = null, offered = false;
+  const ask = () => {
+    if (!card || card.open) return;
+    const v = way(), f = card.querySelector("form");
+    pick(f.elements.mode, v.mode);
+    pick(f.elements.colors, v.colors);
+    back = document.activeElement;
+    card.returnValue = "";
+    card.showModal();
+    [...f.elements.mode].find((r) => r.checked)?.focus();
+  };
+  card?.addEventListener("close", () => {
+    const f = card.querySelector("form"), v = way(), done = card.returnValue === "done", mode = f.elements.mode.value || v.mode;
+    if (done) write(localStorage, VIZ, { mode, colors: f.elements.colors.value || v.colors, open: mode === "panel" || v.open });
+    else if (!read(localStorage, VIZ)) write(localStorage, VIZ, v);
+    if (back?.isConnected) back.focus();
+    back = null;
+    visualize();
+    if (done && mode === "full" && P.state().song) P.stage(true);
+  });
+  // a device's first song: the card asks how the visualizer shows (in the page whose line is seen)
+  const offer = () => {
+    const s = P.state().song;
+    if (!s || offered || !bar?.isConnected || read(localStorage, VIZ) || s.kind === "soundcloud") return;
+    offered = true;
+    ask();
+  };
+  // Full screen: the stage opens with each new song that plays, once a click has been on the page (the engine's
+  // window does it, for every page)
+  let staged = "";
+  const fullOn = () => {
+    const s = P.state();
+    if (above || !s.song || s.paused || s.song.kind === "soundcloud" || way().mode !== "full" || staged === id(s.song) || navigator.userActivation?.hasBeenActive === false) return;
+    staged = id(s.song);
+    P.stage(true);
+  };
 
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
@@ -1236,7 +1362,7 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   };
-  const listen = () => { if (wide.matches) P.listen?.(); };  // (within the click: the glimpse hears the song from then on)
+  const listen = () => { if (wide.matches) P.listen?.(); };  // (within the click: the line's panel hears the song from then on)
   document.addEventListener("click", (e) => {
     const go = e.target.closest?.("[data-player-list], [data-player-song], [data-player-src]");
     if (go) { e.preventDefault(); listen(); return start(go); }
@@ -1248,6 +1374,7 @@
     if (!act || button.matches("input")) return;
     const song = P.state().song;
     if (["toggle", "prev", "next"].includes(act)) { P.prime(); listen(); }  // (within the click: both decks may play from then on)
+    if (act === "visualizer") listen();
     if (act === "toggle") P.toggle();
     else if (act === "prev") P.back();
     else if (act === "next") P.forth();
@@ -1260,6 +1387,9 @@
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
+    else if (act === "visualizer") { const v = way(); if (v.mode === "panel") { write(localStorage, VIZ, { ...v, open: !v.open }); visualize(); } else P.stage(); }
+    else if (act === "fold") { write(localStorage, VIZ, { ...way(), open: false }); visualize(); }
+    else if (act === "setup") ask();
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
@@ -1280,7 +1410,7 @@
   });
   // the time under the pointer, or under the thumb while it is dragged, above the seek bar (style.css [data-at])
   const hint = (range, share) => {
-    const length = P.state().length, holder = range.parentElement;
+    const length = P.state().length, holder = range.closest(".playbar-seek, .stage-seek") || range.parentElement;  // (not the waveform's track)
     if (!length || share === null) return delete holder.dataset.at;
     const box = range.getBoundingClientRect(), at = Math.min(Math.max(share, 0), 1);
     holder.dataset.at = mmss(at * length);
@@ -1298,7 +1428,7 @@
   // or next song, M mutes, V opens the stage. On the stage also ↑ ↓ (volume), F, N, P, T and L, and Esc closes a
   // panel before the stage
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song || card?.open) return;  // (the setup card keeps its keys, over the stage too)
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
     const dialog = !staged && !!document.querySelector("dialog[open]:not(.stage)");  // (a dialog over the page keeps its keys)
     const busy = e.target.matches?.("button, a, summary, input, label") || dialog;

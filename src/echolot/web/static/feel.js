@@ -112,6 +112,17 @@ function colours(image) {
   return { found, L: lightness / total, vivid: chroma / total, dark: tint(dark), light: tint(light) };
 }
 
+// one calm tone of a picture, for the player's line and panel (static/player.js): its leading colour (as the stage
+// picks it), muted, light for the dark panel and deeper for a light page, and its dark as the panel's ground. A
+// picture without colour gives none
+export function tone(image) {
+  const { found, dark } = colours(image), weight = (c) => Math.sqrt(c.w) * clamp(c.C / 0.09, 0.45, 2.2) * clamp((c.L - 0.05) / 0.25, 0.3, 1);
+  const lead = found.filter((c) => c.C >= 0.04 && c.L > 0.12).sort((x, y) => weight(y) - weight(x))[0];
+  if (!lead) return null;
+  const h = lead.h - 14 * sun(lead.h), C = clamp(0.6 * lead.C, 0.05, 0.1), deep = dark && dark.C > 0.008 ? dark : { C: 0.012, h: lead.h };
+  return { dark: colour(0.8 + 0.06 * sun(h), C, h), light: colour(0.5 + 0.12 * sun(h), C, h), ground: colour(0.15, clamp(0.5 * deep.C, 0.008, 0.025), deep.h) };
+}
+
 const hash = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
 const bytes = (text) => Uint8Array.from(atob(text || ""), (c) => c.charCodeAt(0));
 
