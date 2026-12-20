@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V69 = "DROP TABLE artist_pictures; "  # schema 69
+V70 = "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
+V69 = V70 + "DROP TABLE artist_pictures; "  # schema 69
 V68 = V69  # schema 68 (69 changed data only)
 V67 = V68 + "DROP TABLE existing; "  # schema 67
 V66 = V67 + (  # schema 66
@@ -303,7 +304,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V69} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V70} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -393,12 +394,32 @@ def test_an_artist_picture_can_be_chosen(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V69} PRAGMA user_version = 69;")
     con.close()
     db.init(path)
     con = db.connect(path)
     con.execute("INSERT INTO artist_pictures VALUES ('7', 'deezer', 'p', 'f', '2026-12-19')")
     assert [r[0] for r in con.execute("SELECT source FROM artist_pictures")] == ["deezer"]
+    con.close()
+
+
+def test_hearts_taken_back_and_playlists_played(tmp_path: Path) -> None:
+    """Schema 71: the hearts Echolot gave keep theirs, none taken back (stars.taken_back); when each user last
+    played from a playlist (list_plays)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    with con:
+        con.execute("INSERT INTO users (id, name, created) VALUES (1, 'luca', '2026-12-20')")
+        con.execute("INSERT INTO stars VALUES (1, 'spotify:likes:1', 'spotify:s1', 'A/A - B.flac', 1)")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert [tuple(r) for r in con.execute("SELECT file, ours, taken_back FROM stars")] == [("A/A - B.flac", 1, 0)]
+    con.execute("INSERT INTO list_plays VALUES (1, 'spotify:likes:1', '2026-12-20T10:00:00')")
+    con.execute("DELETE FROM users")
+    assert con.execute("SELECT count(*) FROM list_plays").fetchone()[0] == 0  # (with the user)
     con.close()
 
 

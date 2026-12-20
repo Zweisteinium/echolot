@@ -1,0 +1,44 @@
+{# the Library's Liked or Recently played (tab): the user's hearts or plays in Navidrome, from any app that plays
+   from it, the newest first, in rows like the Songs tab's; a click on one plays them all from it (the queue).
+   While Navidrome does not answer, a word on why the songs are not here #}
+{% from "_icons.html" import icon %}
+{% set liked = tab == 'liked' %}
+{% if away %}
+<section class="card home-empty">
+  <h2>Navidrome does not answer</h2>
+  <p class="muted">{{ 'Your hearts' if liked else 'Your plays' }} live in Navidrome. They show here once it answers again.</p>
+</section>
+{% elif found or q %}
+<section class="card">
+  <form class="list-filter lib-filter" role="search" action="/library" hx-get="/library" hx-target="#library-rows"
+        hx-trigger="input changed delay:250ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Find a song: artist, title or album" aria-label="Find a song" autocomplete="off">
+    <button type="button" id="library-play" class="lib-play-all" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
+  </form>
+  <table class="rows songs library-songs">
+    <thead><tr><th class="cover-cell"><span class="sr-only">Cover</span></th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
+    <tbody id="library-rows">
+    {% include "_library_rows.html" %}
+    </tbody>
+  </table>
+</section>
+<script>
+  // Play takes the songs as the filter now shows them (the rows' queue)
+  document.getElementById("library-rows").addEventListener("htmx:afterSwap", () => {
+    const first = document.querySelector("#library-rows [data-player-list]"), play = document.getElementById("library-play");
+    play.disabled = !first;
+    if (first) play.dataset.playerList = first.dataset.playerList;
+  });
+</script>
+{% elif liked %}
+<section class="card home-empty">
+  <h2>No liked songs yet</h2>
+  <p class="muted">Give a song a heart in the player. Hearts from any app that plays from Navidrome show here too.</p>
+</section>
+{% else %}
+<section class="card home-empty">
+  <h2>Nothing played yet</h2>
+  <p class="muted">The songs you play show here, from Echolot and from any app that plays from Navidrome.</p>
+</section>
+{% endif %}

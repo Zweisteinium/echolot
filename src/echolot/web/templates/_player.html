@@ -28,6 +28,10 @@
 {% macro switch(name, label, hint) -%}
 <label class="stage-row" title="{{ hint }}"><span>{{ label }}</span><span class="switch"><input type="checkbox" name="{{ name }}" role="switch"><span class="switch-track"></span></span></label>
 {%- endmacro %}
+{# the song's heart (web/listening): the user's in Navidrome, given or taken back here. A library song's only #}
+{% macro heart(size) -%}
+<button type="button" class="icon-button player-heart" data-player="like" aria-pressed="false" aria-label="Like" title="Like" hidden><span class="when-unliked">{{ icon('heart', size) }}</span><span class="when-liked">{{ icon('heart-filled', size) }}</span></button>
+{%- endmacro %}
 {% macro volume() -%}
 <span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute" title="Mute (M)" aria-keyshortcuts="M"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
 {%- endmacro %}
@@ -36,6 +40,7 @@
   <div class="playbar-now">
     <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
     <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
+    {{ heart(18) }}
     <button type="button" class="playbar-glimpse" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><canvas aria-hidden="true"></canvas><span class="playbar-open">{{ icon('fullscreen', 18) }}</span></button>
   </div>
   <div class="playbar-middle">
@@ -43,6 +48,7 @@
     <div class="playbar-seek">{{ seek() }}</div>
   </div>
   <div class="playbar-more">
+    {{ heart(18) }}
     {{ volume() }}
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
@@ -99,6 +105,7 @@
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" hidden>{{ icon('songs', 28) }}</div>
         <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
+        {{ heart(22) }}
       </div>
       <div class="stage-keys">{{ keys(20, 26) }}</div>
       <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button></div>

@@ -490,6 +490,13 @@
         return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
       },
       poke: (what) => view?.poke(what),
+      // the song's heart in Navidrome (web/listening), on each of the queue's entries of it: true, false, or null
+      // while Navidrome does not answer. `save`: kept for the next page too (a heart given or taken back)
+      liked(key, value, save = false) {
+        for (const s of songs) if (s.key === key) s.liked = value;
+        if (save) keep(true);
+        tell("heart");
+      },
       // a framed page has loaded (or come back): from its first one on, the frame is the window
       shown(win) {
         if (!frame || win !== frame.contentWindow) return;
@@ -544,6 +551,38 @@
         nexttrack: () => player.forth(), seekto: (e) => player.seek(e.seekTime), seekbackward: (e) => by(e, -1), seekforward: (e) => by(e, 1) };
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
     }
+
+    // plays (web/listening): a library song that starts is told to Navidrome as playing now, and as played once
+    // half of it or 4 min has been heard (seeks and pauses left out, never a song under 30 s). Navidrome counts it
+    // and passes it on to Last.fm or ListenBrainz. Previews and SoundCloud's songs are not told
+    (() => {
+      let told = 0, heardFor = 0, last = -1, began = 0;  // told: 1 playing now, 2 the play too
+      const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
+      const send = (s, state) => {
+        const body = new URLSearchParams({ song: s.key, state, list, since: String(Math.round((Date.now() - began) / 1000)) });
+        fetch("/player/played", { method: "POST", body, headers: { "X-CSRF-Token": token() }, keepalive: true }).catch(() => {});
+      };
+      heard.add((what) => { if (what === "song") { told = 0; heardFor = 0; last = -1; } });  // (another song, or the same again)
+      on("playing", () => {
+        const s = song();
+        if (!s?.key || told || pending || media !== audio) return;
+        told = 1;
+        began = Date.now();
+        send(s, "now");
+      });
+      on("timeupdate", () => {
+        const s = song();
+        if (!s?.key || pending || media !== audio || audio.paused || audio.seeking) { last = -1; return; }
+        const t = audio.currentTime, step = t - last, length = (Number.isFinite(audio.duration) && audio.duration) || s.length || 0;
+        if (last >= 0 && step > 0 && step < 2) heardFor += step;  // (a jump is a seek)
+        last = t;
+        if (told === 1 && length >= 30 && heardFor >= Math.min(length / 2, 240)) { told = 2; send(s, "done"); }
+      });
+    })();
+
+    // a heart given or taken back elsewhere (a song's menu, static/songmenu.js; the line of a page): every entry of
+    // the song in the queue has it, and the line and the stage show it
+    addEventListener("echolot:liked", (e) => { if (e.detail?.song) player.liked(e.detail.song, !!e.detail.liked, true); });
 
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
@@ -796,6 +835,51 @@
     fill();
     tune();
   };
+  // the song's heart in the line and on the stage (web/listening): the user's in Navidrome. A click shows the change
+  // at once, and takes it back if Navidrome does not take it. A song the queue brought without one is asked for once
+  const heart = (() => {
+    const AWAY = "Navidrome does not answer, so hearts are off for now.";
+    const asked = new Set(), going = new Set();  // songs asked for (their keys), hearts on their way
+    const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
+    const ask = (s) => {
+      if (asked.has(s.key)) return;
+      asked.add(s.key);
+      fetch(`/player/like?song=${encodeURIComponent(s.key)}`, { headers: { Accept: "application/json" } })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((found) => { if (!going.has(s.key)) P.liked(s.key, found ? !!found.liked : null); });
+    };
+    const draw = (s) => {
+      const own = !!s?.key && !!P.liked, on = !!s?.liked, away = own && s.liked === null;  // (an engine from before a deploy has no hearts)
+      all('[data-player="like"]').forEach((b) => {
+        b.hidden = !own;
+        b.classList.toggle("away", away);
+        b.setAttribute("aria-pressed", String(on));
+        b.setAttribute("aria-label", on ? "Unlike" : "Like");
+        b.title = away ? AWAY : on ? "Unlike" : "Like";
+      });
+      if (own && s.liked === undefined && !above) ask(s);  // (the window above asks for its frame)
+    };
+    const toggle = () => {
+      const s = P.state().song;
+      if (!s?.key || !P.liked || going.has(s.key)) return;
+      const was = s.liked, on = !was, key = s.key;
+      going.add(key);
+      P.liked(key, on);
+      const body = new URLSearchParams({ song: key, on: on ? "1" : "0" });
+      fetch("/player/like", { method: "POST", body, headers: { "X-CSRF-Token": token(), Accept: "application/json" } })
+        .then((r) => r.json().catch(() => ({})).then((said) => {
+          if (!r.ok) throw Object.assign(said, { status: r.status });
+          P.liked(key, !!said.liked, true);
+          try { window.top.dispatchEvent(new CustomEvent("echolot:liked", { detail: { song: key, liked: !!said.liked } })); } catch (e) {}  // (a song's menu hears of it)
+        }))
+        .catch((e) => {
+          P.liked(key, was === undefined && e?.status === 503 ? null : was);  // (back as it was: unknown is away)
+          hear("error", typeof e?.detail === "string" ? e.detail : "The heart did not reach Navidrome. Try it again.");
+        })
+        .finally(() => going.delete(key));
+    };
+    return { draw, toggle };
+  })();
   const paint = (what = "state") => {
     const s = P.state(), song = s.song;
     html.classList.toggle("has-player", !!song);
@@ -843,6 +927,7 @@
       all('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });  // (nothing after it)
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
+      heart.draw(song);
       if (!s.paused && wasPaused) others.forEach((a) => a.pause());
       wasPaused = s.paused;
       glance();
@@ -988,6 +1073,7 @@
     else if (act === "shuffle") P.shuffle();
     else if (act === "repeat") P.repeat();
     else if (act === "close") P.close();
+    else if (act === "like") heart.toggle();
     else if (act === "about" && song && !song.key) { if (song.page) window.open(song.page, "_blank", "noopener"); }  // (a song from elsewhere: its page)
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });

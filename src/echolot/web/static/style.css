@@ -2451,7 +2451,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 }
 /* the cover goes where the title would keep less than 100 px: the number (26 px), the quality (up to 100 px), the
    cover (36 px) and the gaps (29 px) take 191 px; 100 + 191 = 291 px */
-@container rows (max-width: 18.2rem) { .row-cover { display: none; } }
+@container rows (max-width: 18.2rem) { table.list-songs .row-cover { display: none; } }
 /* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
 @media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }
 
@@ -2503,3 +2503,21 @@ table.artist-rows td.artist-songs { width: 1%; white-space: nowrap; }
 table.artist-rows td.artist-mark { width: 1%; white-space: nowrap; text-align: right; }
 table.artist-rows td.artist-mark:empty { padding-left: 0; padding-right: 0; }
 table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
+/* ==== hearts and plays (player first, wave 2) ==== */
+/* the song's heart in the line and on the stage (player.js heart): outlined, filled in the accent once given, faint
+   while Navidrome does not answer */
+.player-heart { flex: none; }
+.player-heart .when-liked, .player-heart[aria-pressed="true"] .when-unliked { display: none; }
+.player-heart[aria-pressed="true"] .when-liked { display: contents; }
+.player-heart.away { opacity: 0.45; }
+/* the line's heart sits beside the names while they keep 8rem, else at the right end. A side is a 3.5th of the line
+   less its two 1.25rem gaps. It holds the cover (3rem), the names, the heart (2.25rem), their gaps (0.75rem each) and,
+   above 58.5rem, the glimpse with its gap (3.75rem): 19rem, so 3.5 × 19rem + 2.5rem. Without the glimpse 15.5rem */
+.playbar-more .player-heart { display: none; }
+@container playbar (width <= 56.75rem) or ((width > 58.5rem) and (width < 69rem)) {
+  .playbar-now .player-heart { display: none; }
+  .playbar-more .player-heart { display: inline-flex; }
+}
+@media (max-width: 720px) { .playbar-now .player-heart { display: inline-flex; } }  /* (a phone's line has no right end) */
+.stage-now .player-heart { transition: opacity 0.5s; }
+.stage.idle .stage-now .player-heart { opacity: 0; }

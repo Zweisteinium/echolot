@@ -34,6 +34,13 @@
     known.set(key, value);
     return value;
   };
+  // a heart given elsewhere (the player's line, static/player.js): its song is asked again at its menu's next opening
+  const hearted = (e) => known.delete(e.detail?.song);
+  try {
+    window.top.addEventListener("echolot:liked", hearted);
+    addEventListener("pagehide", () => window.top.removeEventListener("echolot:liked", hearted));
+    addEventListener("pageshow", (e) => { if (e.persisted) window.top.addEventListener("echolot:liked", hearted); });
+  } catch (e) {}
   const icon = (name) => menu.querySelector(`template[data-icon="${name}"]`).content.firstElementChild.cloneNode(true);
   const entry = (tag, props, name, text) => {  // a menu item of a part's list: its icon and its words
     const el = Object.assign(document.createElement(tag), props);

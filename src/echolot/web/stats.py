@@ -1221,6 +1221,25 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
     return library_find(con, uid, sort, query)
 
 
+def _library_files(con: Connection, uid: int | None) -> dict[str, dict[str, Any]]:
+    return {s["file"]: s for s in cache.get(con, library_songs, uid)}
+
+
+def library_files(con: Connection, uid: int | None, files: Iterable[str], query: str = "") -> list[dict[str, Any]]:
+    """Library files in this order as the Library's songs show them (library_songs), a file of no song of the
+    (user's) lists by its own key (FILE, without its release's picture and album); those whose artist, title or
+    album hold every word of `query` (library_find). A file the library lacks is left out."""
+    songs, words, out = cache.get(con, _library_files, uid), rules.words(query).split(), []
+    known = cache.get(con, _library_words, uid) if words else {}
+    for file in dict.fromkeys(files):
+        if not (s := songs.get(file) or ((row := _a_file(con, file)) and {"album": "", "image": None, **row})):
+            continue
+        text = (known.get(file) or rules.words(f"{s['artist']} {s['title']} {s['album']}")) if words else ""
+        if all(f" {w}" in text for w in words):
+            out.append(s)
+    return out
+
+
 GROUPS = {  # a list's group (GROUP) -> its filter on the Library's playlists
     "spotify": "Spotify",
     "soundcloud": "SoundCloud",
@@ -1260,9 +1279,16 @@ def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any
     return recent_first(out)
 
 
-def recent_first(playlists: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Home's and the Library's order: the latest changed first (a song came in), then the latest synced."""
-    return sorted(playlists, key=lambda r: (r["changed"], r["fetched_at"] or ""), reverse=True)
+def recent_first(playlists: list[dict[str, Any]], played: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Home's and the Library's order: the latest played from first (played: list key -> when, list_plays), then
+    the latest changed (a song came in), then the latest synced."""
+    last = played or {}
+    return sorted(playlists, key=lambda r: (last.get(r["key"], ""), r["changed"], r["fetched_at"] or ""), reverse=True)
+
+
+def played_lists(con: Connection, user_id: int) -> dict[str, str]:
+    """When the user last played a song from each playlist (list key -> local time)."""
+    return dict(con.execute("SELECT list_key, played FROM list_plays WHERE user_id = ?", (user_id,)).fetchall())
 
 
 NEW_DAYS = 90  # a followed artist's release this recent is new (Home)
