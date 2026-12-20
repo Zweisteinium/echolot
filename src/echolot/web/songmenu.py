@@ -21,10 +21,13 @@ NOT_YOURS = "That is not one of your playlists."
 
 def _song(request: Request, con: sqlite3.Connection, key: str) -> str:
     """The song a key of the pages or the player names (a file's own key: a song that has it), if the user may
-    put it on a playlist of theirs: one with a library file, a song of their lists, any song for an admin."""
+    put it on a playlist of theirs: one with a library file, a song of their playlists, any song for an admin.
+    Never someone else's unreleased song: its owner's playlists decide what happens to it (library/unreleased)."""
     song = stats.file_song(con, key)
     row = con.execute("SELECT file FROM songs WHERE key = ?", (song,)).fetchone()
     user = request.state.user
+    if song.startswith(f"{unreleased.LOCAL}:") and not unreleased.in_lists(con, user.id, song):
+        raise HTTPException(403, "That unreleased song belongs to someone else.")
     if row is not None and (user.admin or row["file"]):
         return song
     mine, args = facts.mine(con, user.id)

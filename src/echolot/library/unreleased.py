@@ -175,11 +175,15 @@ _SEEN = (  # a song in a list's history: seen first, or again, today
 
 
 def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
-    """The song at the end of the user's playlist `key` (whether the user may have it there: the caller's)."""
+    """The song at the end of the user's playlist `key` (whether the user may have it there: the caller's). An
+    unreleased song only for a user who has it on a playlist already: the rules for its last playlist and its
+    deletion take its owner as the one whose playlists have it."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     if con.execute("SELECT 1 FROM songs WHERE key = ?", (song,)).fetchone() is None:
         raise Refused("That song is not in the library.")
+    if song.startswith(f"{LOCAL}:") and not in_lists(con, user_id, song):  # (its owner's playlists rule it)
+        raise Refused("That unreleased song belongs to someone else.")
     if con.execute("SELECT 1 FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone():
         raise Refused("It is on that playlist already.")
     today, last = date.today().isoformat(), "SELECT coalesce(max(position), -1) + 1 FROM list_songs WHERE list_key = ?"

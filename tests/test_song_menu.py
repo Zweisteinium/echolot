@@ -183,3 +183,30 @@ def test_the_artists_page_has_one_field(client: TestClient) -> None:
         page = client.get("/artists", params=params).text
         assert "data-quick>" not in page and 'role="combobox"' not in page and page.count(" data-page-field") == 1
     assert 'placeholder="Find an artist, or paste a link to them"' in client.get("/artists").text
+
+
+def test_nobody_takes_someone_elses_unreleased_song(app, login: Callable[..., TestClient], settings) -> None:
+    """An unreleased song stays on its owner's playlists: another user cannot add it (and so cannot delete or edit
+    it through a playlist of theirs), its owner can put it on a second playlist."""
+    owner, other = login(app, "felix", admin=False), login(app, "newbie", admin=False)
+    first = owner.post("/playlists/new", data={"name": "Demos"}, headers=JSON).json()["key"]
+    con = db.connect(settings.db_path)
+    with con:
+        song = "INSERT INTO songs (key, service, artist, title, file) VALUES ('local:demo', 'local', ?, ?, ?)"
+        con.execute(song, ("Felix", "Demo", "Unreleased/Felix - Demo.mp3"))
+        on = "INSERT INTO list_songs (list_key, position, song_key, added) VALUES (?, 0, 'local:demo', '')"
+        con.execute(on, (first,))
+    con.close()
+    theirs = other.post("/playlists/new", data={"name": "Theirs"}, headers=JSON).json()["key"]
+    r = other.post("/playlists/add", data={"list": theirs, "song": "local:demo"})
+    assert r.status_code == 403 and "belongs to someone else" in r.text
+    assert other.post("/playlists/new", data={"name": "Grab", "song": "local:demo"}, headers=JSON).status_code == 403
+    with pytest.raises(unreleased.Refused):
+        con = db.connect(settings.db_path)
+        try:
+            unreleased.add_to(con, user_id(settings, "newbie"), theirs, "local:demo")
+        finally:
+            con.close()
+    second = owner.post("/playlists/new", data={"name": "More"}, headers=JSON).json()["key"]
+    assert owner.post("/playlists/add", data={"list": second, "song": "local:demo"}).json()["added"] is True
+    assert songs_of(settings, theirs) == [] and songs_of(settings, second) == ["local:demo"]
