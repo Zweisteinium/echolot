@@ -45,6 +45,11 @@ def scope(user: Any) -> int | None:
     return None if user.everyone else user.id
 
 
+def reach(user: Any) -> int | None:
+    """The user's id, or None for an admin: whose songs and lists they may open."""
+    return None if user.admin else user.id
+
+
 def _mine(con: Connection, uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
     """(SQL condition, args) for rows of the user's songs (on the lists they follow); always true for None."""
     return facts.mine(con, uid, column)
