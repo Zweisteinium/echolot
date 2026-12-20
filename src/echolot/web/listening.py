@@ -3,6 +3,7 @@ looked up, given or taken back, and a play told. The Library's Liked and Recentl
 user's hearts and plays in Navidrome (from any app that plays from it), as the library's songs."""
 
 import logging
+import math
 import sqlite3
 import time
 from typing import Annotated, Any
@@ -145,7 +146,8 @@ def played(
         if state == "now" and key and stats.get_list(con, key, None if user.admin else user.id):
             listening.list_played(con, user.id, key)
         if me := _me(request, con):
-            at = time.time() - min(max(since, 0), LONGEST) if state == "done" else None
+            since = min(max(since, 0), LONGEST) if math.isfinite(since) else 0  # (nan passes the form's float)
+            at = time.time() - since if state == "done" else None
             version, tracks = f"{row['size']}:{row['mtime']}", _folders(request, con)[0]
             listening.tell(listening.Play(me, row["file"], version, tracks, at))
     finally:
