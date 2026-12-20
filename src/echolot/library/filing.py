@@ -447,8 +447,8 @@ def file_into(
         info["peer_bytes"] = peer_bytes or None
         info["peer"], info["peer_path"], info["arrived"] = peer[0] or None, peer[1] or None, peer[2] or None
         tol = 3 if source == "soulseek" else 6  # videos have intros
-        names = (tag_artists, tag_title, file_name, folders)
-        match, why = identify(want.artist, want.title, *names, dur, length, tol, want.aliases)
+        given = (tag_artists, tag_title, file_name, folders)
+        match, why = identify(want.artist, want.title, *given, dur, length, tol, want.aliases)
         if match == "probable" and probable and rules.CORE_TITLE in why:  # reviews confirmed these (rules)
             match = "exact"
         credited = [want.artist, *want.artists, *want.aliases]
