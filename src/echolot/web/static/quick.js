@@ -120,7 +120,7 @@
       choose(down ? (active + 1) % all.length : active <= 0 ? all.length - 1 : active - 1);
     } else if (e.key === "Enter" && !pop.hidden && active >= 0) {
       e.preventDefault();
-      pick(all[active]);
+      all[active].click();  // (a song closes the list: the list's click handler below)
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (html.classList.contains("quick-open")) cover(false);
@@ -128,11 +128,6 @@
       else input.blur();
     }
   });
-  // a row: a song plays (player.js takes the click), a link opens (in the page frame while music plays)
-  const pick = (row) => {
-    row.click();
-    if (row.matches("[data-player-song]")) open(false);
-  };
   pop.addEventListener("mousedown", (e) => e.preventDefault());  // (the field keeps the focus: the click comes)
   list.addEventListener("click", (e) => {
     const song = e.target.closest("[data-player-song]");
