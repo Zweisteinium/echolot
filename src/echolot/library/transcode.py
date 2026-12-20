@@ -136,15 +136,17 @@ def _make(job: Job) -> None:
                 said = "took too long"
             except OSError as e:
                 said = str(e)
-    ok = ok and not job.dropped and _remux(job.part, job.final)
-    with _lock:
-        ok = ok and not job.dropped
+    remuxed = _remux(job.part, job.final) if ok and not job.dropped else None
+    with _lock:  # (only the job's own files: a dropped job's final name may be a newer job's copy by now)
+        ok = remuxed is not None and not job.dropped
+        if ok:
+            remuxed.replace(job.final)
+        elif remuxed is not None:
+            remuxed.unlink(missing_ok=True)
         job.part.unlink(missing_ok=True)  # (a reader has it open: it reads on)
-        if not ok:
-            job.final.unlink(missing_ok=True)
-            if not job.dropped:
-                _failed[job.final] = time.monotonic()
-                log.warning("streaming copy of %s failed: %s", job.source.name, said[-300:] or "no output")
+        if not ok and not job.dropped:
+            _failed[job.final] = time.monotonic()
+            log.warning("streaming copy of %s failed: %s", job.source.name, said[-300:] or "no output")
         job.failed = not ok
         if _jobs.get(job.final) is job:
             del _jobs[job.final]
@@ -153,22 +155,26 @@ def _make(job: Job) -> None:
         job.finished.set()
 
 
-def _remux(ogg: Path, final: Path) -> bool:
-    """The Ogg copy as WebM with its index in front, under its final name once whole (some 0.1 s)."""
-    part = final.with_name(f"{final.stem}.{secrets.token_hex(4)}.webm.part")
+def remux_command(ogg: Path, out: Path) -> list[str]:
+    """ffmpeg's arguments that put the Ogg copy's sound as it is into WebM, its index (cues) in front."""
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(ogg), "-map", "0:a:0", "-c", "copy"]
+    return [*cmd, "-cues_to_front", "1", "-f", "webm", str(out)]
+
+
+def _remux(ogg: Path, final: Path) -> Path | None:
+    """The Ogg copy as WebM with its index in front (some 0.1 s): its own part beside `final`, None if it failed."""
+    part = final.with_name(f"{final.stem}.{secrets.token_hex(4)}.webm.part")
     try:
-        done = subprocess.run([*cmd, "-cues_to_front", "1", "-f", "webm", str(part)], capture_output=True, timeout=120)
+        done = subprocess.run(remux_command(ogg, part), capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
         log.warning("streaming copy of %s not remuxed: %s", ogg.name, e)
         part.unlink(missing_ok=True)
-        return False
+        return None
     if done.returncode:
         log.warning("streaming copy of %s not remuxed: %s", ogg.name, done.stderr.decode(errors="replace")[-300:])
         part.unlink(missing_ok=True)
-        return False
-    part.replace(final)
-    return True
+        return None
+    return part
 
 
 @contextlib.contextmanager
