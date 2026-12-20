@@ -867,9 +867,9 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
             if key:
                 _link(con, key, other, want.title, close=False)
             p.unlink()
-            filing.event(con, paths, "linked", paths.tracks / hits[0].path, song=key or None, artist=want.artist,
-                         title=want.title, source=d["source"], matched="review",
-                         reason=f"same recording as {hits[0].path} ({other})")  # fmt: skip
+            credit = {"song": key or None, "artist": want.artist, "title": want.title, "source": d["source"]}
+            reason = f"same recording as {hits[0].path} ({other})"
+            filing.event(con, paths, "linked", paths.tracks / hits[0].path, matched="review", reason=reason, **credit)
             return f"linked {hits[0].path}"
     # it is the song whatever its length: the song's own lossy copy is replaced, under its name (not a file of
     # another song named alike: no link without a length before it is filed)

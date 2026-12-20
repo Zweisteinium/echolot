@@ -22,6 +22,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from echolot import db
 from echolot.library import audio, catalog, filing, identity, rules
 from echolot.library.filing import Paths, Want
 
@@ -60,12 +61,12 @@ class Index:
 def link(con: sqlite3.Connection, paths: Paths, key: str, want: Want, e: catalog.Entry, why: str) -> None:
     """The song is file `e` from now on, found by its name and length as a review link (the length tells
     "I Remember" 3:21 from "I Remember (9m54s)")."""
+    named_as = (e.path.partition("/")[0], e.title, round(e.duration), key)
     with con:
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-        con.execute("UPDATE songs SET link = json_array(?, ?, ?), close_match = 0 WHERE key = ?",
-                    (e.path.partition("/")[0], e.title, round(e.duration), key))  # fmt: skip
-    filing.event(con, paths, "linked", paths.tracks / e.path, song=key, artist=want.artist, title=want.title,
-                 reason=f"same recording as {e.path} ({why})")  # fmt: skip
+        con.execute("UPDATE songs SET link = json_array(?, ?, ?), close_match = 0 WHERE key = ?", named_as)
+    reason, file = f"same recording as {e.path} ({why})", paths.tracks / e.path
+    filing.event(con, paths, "linked", file, song=key, artist=want.artist, title=want.title, reason=reason)
 
 
 def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
@@ -105,8 +106,6 @@ def unlink_versions(con: sqlite3.Connection) -> list[str]:
     """Once (meta VERSION_LINKS): the songs a preview or an ISRC alone linked to a file of another version (before
     in_library and link_isrc compared the version words: "Despacito" to "Despacito - Remix") are missing again,
     searched for themselves. Links made by hand or by the same audio stay. Returns their names."""
-    from echolot import db
-
     if db.get_meta(con, VERSION_LINKS):
         return []
     sql = (
@@ -178,8 +177,6 @@ def merge_same(con: sqlite3.Connection, paths: Paths) -> list[str]:
     """Library files of different songs that are the same audio (a like title and length, same_master): the
     better is kept, the other's songs are linked to it and the other retired. Close matches, DJ-mix cuts and
     unreleased songs' files (there is no other copy) are left alone."""
-    from echolot import db
-
     checked = json.loads(db.get_meta(con, SAME_CHECKED, "{}"))
     entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
     sizes = dict(con.execute("SELECT path, size FROM files").fetchall())
@@ -307,7 +304,6 @@ def merge_edits(con: sqlite3.Connection, paths: Paths) -> list[str]:
     """YouTube songs whose own file is another edit of a library file under their names: from SAME_EDIT linked
     to it and their own retired; from ALIKE up for review again. Each pair is compared once (meta
     edits_checked)."""
-    from echolot import db
     from echolot.library import review
 
     checked = json.loads(db.get_meta(con, "edits_checked", "{}"))
@@ -333,9 +329,8 @@ def merge_edits(con: sqlite3.Connection, paths: Paths) -> list[str]:
             share = checked[pair]
             if share >= SAME_EDIT:
                 link(con, paths, row["key"], want, e, f"another edit, audio {share:.2f}")
-                others = con.execute(
-                    "SELECT 1 FROM songs WHERE file = ? AND key != ?", (own.path, row["key"])
-                ).fetchone()
+                sql = "SELECT 1 FROM songs WHERE file = ? AND key != ?"
+                others = con.execute(sql, (own.path, row["key"])).fetchone()
                 if not others and (paths.tracks / own.path).is_file():
                     filing.retire(con, paths, own, f"another edit of {e.path}, which the song has now")
                 done.append(f"{want.artist} - {want.title} -> {e.path}")
