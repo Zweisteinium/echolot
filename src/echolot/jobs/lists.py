@@ -1394,12 +1394,14 @@ def soundcloud(run: "Run") -> str:
     if new and not run.stop.is_set():
         run.claim()  # a running fallback gives way now
         run.say(f"downloading {len(new)} new songs")
+        with contextlib.closing(run.connect()) as con:
+            artists_known = _spotify_artists(con)  # (_names: once per run, not per song)
         batches: dict[float | None, list[tuple[str, str]]] = {}  # by the longest a song of it may be (takes)
         for tid, url in new:
             batches.setdefault(limits[f"soundcloud:{tid}"], []).append((tid, url))
         for d in (d for limit, batch in batches.items() for d in ydl.download(batch, work, run.stop, limit)):
             try:
-                filed = _file_sc(run, d, urls[d["id"]], work)
+                filed = _file_sc(run, d, urls[d["id"]], work, artists_known)
             except Exception:  # one song's trouble never stops the others, nor the lists' store after them
                 log.exception("soundcloud: filing %s", d["id"])
                 filed = 0
@@ -1416,8 +1418,8 @@ def soundcloud(run: "Run") -> str:
                 locked = meta is not None and not meta.get("formats")
                 limit = limits[f"soundcloud:{tid}"]
                 if meta and (locked or (limit and (meta.get("duration") or 0) > limit)):  # (a long one: held)
-                    artist, title = _names(con, meta.get("uploader") or "", meta.get("artist") or "",
-                                           meta.get("title") or "")  # fmt: skip
+                    named = (meta.get(k) or "" for k in ("uploader", "artist", "title"))
+                    artist, title = _names(con, *named, artists_known)
                     with con:
                         if _song(con, f"soundcloud:{tid}", "soundcloud", artist=artist, title=title,
                                  length=meta.get("duration") or 0, url=url) and locked:  # fmt: skip
@@ -1627,8 +1629,8 @@ def _filed_before(
         con.close()
 
 
-def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
-    """File one SoundCloud download (its title often holds the artist: _names)."""
+def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path, known: set[str]) -> int:
+    """File one SoundCloud download (its title often holds the artist: _names, `known`: _spotify_artists)."""
     key = f"soundcloud:{d['id']}"
     con = run.connect()
     try:
@@ -1643,10 +1645,10 @@ def _file_sc(run: "Run", d: dict[str, str], url: str, work: Path) -> int:
     length = float(d["duration"] or 0) if d["duration"] not in ("NA", "") else 0
     con = run.connect()
     try:
-        artist, title = _names(con, d["uploader"], d["artist"], d["title"])
-        known = con.execute("SELECT artist FROM songs WHERE key = ?", (key,)).fetchone()
-        if known and rules.artist_key(known[0]) == rules.artist_key(artist):  # (as named: a followed artist's)
-            artist = known[0]
+        artist, title = _names(con, d["uploader"], d["artist"], d["title"], known)
+        stored = con.execute("SELECT artist FROM songs WHERE key = ?", (key,)).fetchone()
+        if stored and rules.artist_key(stored[0]) == rules.artist_key(artist):  # (as named: a followed artist's)
+            artist = stored[0]
         want = Want(artist, title, length, key)
         with con:
             _song(con, key, "soundcloud", artist=artist, title=title, length=length, url=url)
