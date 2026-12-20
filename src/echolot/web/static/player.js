@@ -1269,10 +1269,11 @@
   }
   if (lineTrack && "ResizeObserver" in window) new ResizeObserver(() => lineWave()).observe(lineTrack);
 
+  let seen = "", settle = 0;  // the song last drawn for: a new one's cover and waveform are read once skips settle
   function visualize() {  // the line as the choice has it, for the song that plays
     if (!bar?.isConnected) return;  // (a page in the frame draws it now)
     const v = way(), s = P.state().song, can = !!s && s.kind !== "soundcloud", open = v.mode === "panel" && v.open && can;
-    if (s && (open || v.mode === "line")) tint(s);
+    if (s && id(s) !== seen) { seen = id(s); clearTimeout(settle); settle = setTimeout(() => { settle = 0; visualize(); }, SETTLE_MS); }
     html.classList.toggle("panelled", open);
     panelBox.hidden = !open;
     bar.dataset.viz = v.mode;
@@ -1281,7 +1282,8 @@
       else b.removeAttribute("aria-expanded");
       b.title = v.mode !== "panel" ? "Open the visualizer (V)" : v.open ? "Hide the visualizer" : "Show the visualizer";
     });
-    lineWave();
+    if (!settle) { if (s && (open || v.mode === "line")) tint(s); lineWave(); }
+    else if (v.mode !== "line") bar.classList.remove("waved");
     drawPanel();
   }
   dark.addEventListener("change", () => { visualize(); waveform(); });

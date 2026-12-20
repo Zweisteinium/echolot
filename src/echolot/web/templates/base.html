@@ -13,7 +13,7 @@
      login) leaves the player's frame for the whole window and forgets the queue, so the next user does not get it #}
   <script>try {
     {% if user %}if (sessionStorage.getItem("echolot:player")) document.documentElement.classList.add("has-player");
-    var viz = JSON.parse(localStorage.getItem("echolot:visualizer") || "{}");  // (Panel, open: the line's room with it)
+    const viz = JSON.parse(localStorage.getItem("echolot:visualizer") || "{}");  // (Panel, open: the line's room with it)
     if ((viz.mode || "panel") === "panel" && viz.open !== false) document.documentElement.classList.add("panelled");
     {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
     else { sessionStorage.removeItem("echolot:player"); sessionStorage.removeItem("echolot:player:at"); }{% endif %}
