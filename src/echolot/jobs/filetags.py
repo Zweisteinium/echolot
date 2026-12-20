@@ -90,7 +90,7 @@ def _one(run: "Run", con: sqlite3.Connection, rel: str) -> str:
             _done(con, rel)
             return "put back" if back else "unchanged"
         now = tagging.read(path)
-        if not now["download"] and tagging.conflict(now["title"], tags.title):  # (names another song: as normalize)
+        if not now["download"] and tagging.names_another(now["title"], tags):  # (names another song: as normalize)
             back = bool(tags.original and tagging.restore(path, tags.original))  # (cleaned before it did)
             _done(con, rel, originals.state(con, rel)["album"])
             return "put back" if back else "left alone"

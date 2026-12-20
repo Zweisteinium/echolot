@@ -212,6 +212,24 @@ def test_conflict(tags: str, song: str, conflict: bool) -> None:
     assert tagging.conflict(tags, song) is conflict
 
 
+@pytest.mark.parametrize(
+    ("tags", "conflict"),
+    [
+        ("Redlight, Memphis Lk (Original Mix) 134", False),  # the artists and the BPM: no title at all
+        ("Memphis LK", False),
+        ("Redlight, Memphis Lk - Lost Signal", True),  # the artists and another song
+        ("Oots (Original Mix) 145", True),
+        ("1999", True),  # a number alone is a title
+        ("Track03", False),  # placeholders name no song
+        ("CD Track 03", False),
+        ("Title Name Unavailable", False),
+        ("Track 3 of Hearts", True),
+    ],
+)
+def test_conflict_artists_only(tags: str, conflict: bool) -> None:
+    assert tagging.conflict(tags, "Cherry N Coke", ["RedLight", "Memphis LK"]) is conflict
+
+
 def test_normalize(env, tmp_path: Path) -> None:
     """A dry run writes nothing; a run backs up and writes, then is idempotent; a file whose tags name
     another song is left for review; a file no song has is left alone."""

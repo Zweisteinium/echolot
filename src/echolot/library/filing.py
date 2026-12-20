@@ -450,7 +450,8 @@ def file_into(
         )
         if match == "probable" and probable and rules.CORE_TITLE in why:  # reviews confirmed these (rules)
             match = "exact"
-        if match == "exact" and tagging.conflict(tag_title, want.title):  # named the song, tagged as another
+        credited = [want.artist, *want.artists, *want.aliases]
+        if match == "exact" and tagging.conflict(tag_title, want.title, credited):  # named the song, tagged as another
             match, why = "probable", f"the file's tags name another song: '{tag_title}'"
         if match == "probable" and heard.verdict == "same":
             match = "exact"  # the audio confirms it

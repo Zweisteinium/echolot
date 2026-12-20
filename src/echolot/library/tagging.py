@@ -11,7 +11,7 @@ leaves a file alone whose tags name another song, changes nothing on a second ru
 import json
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -683,17 +683,34 @@ def backup_line(rel: str, path: Path) -> str:
     return json.dumps({"file": rel, **now}, ensure_ascii=False)
 
 
-def conflict(current: str, wanted: str) -> bool:
+PLACEHOLDER = re.compile(r"(track|cd|disc|title|name|unavailable|unknown|untitled)?\d*")  # (words of conflict)
+
+
+def conflict(current: str, wanted: str, artists: Iterable[str] = ()) -> bool:
     """The tags' title names another song: no word of the wanted title's core in it, nor in either side of
     an "A - B" title ("Artist - Title", "Title - Original Mix", "Title - Artist"), and the other way round
-    ("I Want It" for "Come & Go (with Marshmello)"). Decoration or a missing title is no conflict."""
+    ("I Want It" for "Come & Go (with Marshmello)"). Decoration or a missing title is no conflict, nor a
+    title of only the song's `artists` and a number ("Redlight, Memphis Lk (Original Mix) 134": the BPM), nor
+    a ripper's placeholder ("Track03", "CD Track 03", "Title Name Unavailable")."""
     if not current.strip():
         return False
     want = set(rules.words(rules.title_key(rules.release_title(wanted))).split())
     if not want:
         return False
+    whole = rest = rules.words(rules.title_key(current))
+    for name in sorted({rules.words(rules.title_key(a)) for a in artists if a.strip()}, key=len, reverse=True):
+        rest = rest.replace(name, " ") if name.strip() else rest
+    if rest != whole and all(w.isdigit() for w in rest.split()):
+        return False
+    if any(not w.isdigit() for w in whole.split()) and all(PLACEHOLDER.fullmatch(w) for w in whole.split()):
+        return False
     parts = [current, *current.split(" - ", 1)] if " - " in current else [current]
     return not any(want & set(rules.words(rules.title_key(part)).split()) for part in parts)
+
+
+def names_another(current: str, tags: Tags) -> bool:
+    """conflict() for a library file's title tag and the tags its song gives it."""
+    return conflict(current, tags.title, [*tags.artists, tags.albumartist])
 
 
 def supported(path: Path) -> bool:
@@ -724,7 +741,7 @@ def normalize(con: sqlite3.Connection, tracks: Path, *, dry_run: bool, backup: P
                 report["no song"] += 1
                 continue
             now = read(p)
-            if not now["download"] and conflict(now["title"], tags.title):
+            if not now["download"] and names_another(now["title"], tags):
                 keys = [r[0] for r in con.execute("SELECT key FROM songs WHERE file = ?", (rel,))]
                 report["conflicts"].append({"file": rel, "keys": keys, "tags": now["title"], "song": tags.title})
                 continue

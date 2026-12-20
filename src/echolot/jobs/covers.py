@@ -621,7 +621,7 @@ def _retag(run: "Run", con: sqlite3.Connection, rel: str, backups: Path) -> bool
     if not tagging.supported(path) or (tags := tagging.for_file(con, rel, path)) is None:
         return False
     now = tagging.read(path)
-    if (not now["download"] and tagging.conflict(now["title"], tags.title)) or not tagging.differs(path, tags):
+    if (not now["download"] and tagging.names_another(now["title"], tags)) or not tagging.differs(path, tags):
         return False
     with (backups / "tags.jsonl").open("a", encoding="utf-8") as f:
         f.write(tagging.backup_line(rel, path) + "\n")
