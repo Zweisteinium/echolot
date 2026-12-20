@@ -23,8 +23,7 @@ LONGEST = 600  # minutes: the longest a rule's "longest song" may be
 
 
 def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
-    user = request.state.user
-    lst = stats.get_list(con, key, None if user.admin else user.id)
+    lst = stats.get_list(con, key, stats.reach(request.state.user))
     if lst is None:
         raise HTTPException(404, "No such playlist, or not yours.")
     return lst

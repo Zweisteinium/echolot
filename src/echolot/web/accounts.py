@@ -197,8 +197,8 @@ def connection_line(request: Request, con: DB) -> HTMLResponse:
 @router.get("/accounts/soulseek", response_class=HTMLResponse)
 def soulseek_fragment(request: Request, con: DB) -> HTMLResponse:
     """The Soulseek card (polled while the daemon logs in)."""
-    return page(request, "_soulseek.html", s=status(request, con),
-                has_daemon_dir=request.app.state.settings.daemon_dir is not None)  # fmt: skip
+    has_daemon_dir = request.app.state.settings.daemon_dir is not None
+    return page(request, "_soulseek.html", s=status(request, con), has_daemon_dir=has_daemon_dir)
 
 
 # ------------------------------------------------------------ Spotify
@@ -252,14 +252,18 @@ def spotify_login(request: Request, con: DB) -> Response:
     return RedirectResponse(url, status_code=303)
 
 
+STALE_LOGIN = (
+    "That is not the address of the last Spotify login, or it is older than 30 min. Click Connect Spotify again."
+)
+
+
 def _finish_login(request: Request, con: sqlite3.Connection, query: dict[str, list[str]]) -> RedirectResponse:
     if error := (query.get("error") or [""])[0]:
         return back(SPOTIFY_ACCOUNT, error=f"Spotify: {error.replace('_', ' ')}.")
     code, state, uid = (query.get("code") or [""])[0], (query.get("state") or [""])[0], request.state.user.id
     expected, started, redirect = ([*db.get_meta(con, f"{STATE}:{uid}").split(" "), "", ""])[:3]
     if not code or not state or state != expected or not redirect or time.time() - int(started or 0) > 1800:
-        return back(SPOTIFY_ACCOUNT, error="That is not the address of the last Spotify login, "
-                                       "or it is older than 30 min. Click Connect Spotify again.")  # fmt: skip
+        return back(SPOTIFY_ACCOUNT, error=STALE_LOGIN)
     try:
         spotify.exchange(con, request.app.state.vault, code, redirect, uid)  # the URI the login used
     except spotify.SpotifyError as e:

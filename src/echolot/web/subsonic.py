@@ -58,6 +58,19 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _trusted(key: str) -> bool:
+    """Whether Navidrome accepted this login within CHECK_SECONDS."""
+    with _lock:
+        return time.monotonic() - _checked.get(key, -CHECK_SECONDS) < CHECK_SECONDS
+
+
+def _trust(key: str) -> None:
+    with _lock:
+        if len(_checked) > 1000:
+            _checked.clear()
+        _checked[key] = time.monotonic()
+
+
 def _one(params: Params, name: str, default: str = "") -> str:
     return next((v for k, v in params if k == name), default)
 
@@ -140,16 +153,11 @@ def _user(con: sqlite3.Connection, params: Params) -> auth.User | bool | None:
     if not name:
         return False
     key = hashlib.sha256(repr(login).encode()).hexdigest()
-    with _lock:
-        fresh = time.monotonic() - _checked.get(key, -CHECK_SECONDS) < CHECK_SECONDS
-    if not fresh:
+    if not _trusted(key):
         status, _, body = _navidrome(con, "ping.view", [*login, ("f", "json")])
         if status != 200 or not _ok(body):
             return False
-        with _lock:
-            if len(_checked) > 1000:
-                _checked.clear()
-            _checked[key] = time.monotonic()
+        _trust(key)
     return auth.get_user(con, name)
 
 
@@ -248,15 +256,11 @@ def _search3(request: Request, params: Params) -> Response:
         status, kind, body = _navidrome(con, "search3.view", params)
         query = _one(params, "query").strip().strip('"*').strip()
         wanted = _one(params, "songOffset", "0") == "0" and _one(params, "songCount", "20") != "0"
-        if status != 200 or not _one(params, "f").startswith("json") or not wanted or len(query) < MIN_QUERY:
+        json_ok = status == 200 and _one(params, "f").startswith("json") and _ok(body)
+        if not json_ok or not wanted or len(query) < MIN_QUERY:
             return Response(body, status, media_type=kind or None)
-        try:
-            answer = json.loads(body)
-            result = answer["subsonic-response"]
-        except (ValueError, KeyError):
-            return Response(body, status, media_type=kind or None)
-        if result.get("status") != "ok":
-            return Response(body, status, media_type=kind or None)
+        answer = json.loads(body)
+        result = answer["subsonic-response"]
         user = auth.get_user(con, _one(params, "u"))
         found = result.setdefault("searchResult3", {})
         found["song"] = list(found.get("song") or []) + _found(request, con, query, user)
@@ -337,21 +341,16 @@ def _token_user(con: sqlite3.Connection, header: str) -> str | None:
     except (IndexError, ValueError, KeyError, TypeError):
         return None
     key = hashlib.sha256(token.encode()).hexdigest()
-    with _lock:
-        fresh = time.monotonic() - _checked.get(key, -CHECK_SECONDS) < CHECK_SECONDS
-    if not fresh:
-        request = urllib.request.Request(
-            f"{navidrome.address(con)}/api/song?_start=0&_end=1", headers={"X-ND-Authorization": f"Bearer {token}"}
-        )
+    if not _trusted(key):
+        url, headers = f"{navidrome.address(con)}/api/song?_start=0&_end=1", {"X-ND-Authorization": f"Bearer {token}"}
         try:
-            with urllib.request.urlopen(request, timeout=10):
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10):
                 pass
         except urllib.error.HTTPError:
             return None
         except OSError as e:
             raise navidrome.NavidromeError(f"Navidrome not reachable: {e}") from e
-        with _lock:
-            _checked[key] = time.monotonic()
+        _trust(key)
     return name if isinstance(name, str) else None
 
 
@@ -450,24 +449,9 @@ def _soundcloud_stream(request: Request, page: str) -> str:
 
 async def _mp3(url: str) -> AsyncIterator[bytes]:
     """The stream (or a library file) transcoded to MP3 on the fly; a player that disconnects stops ffmpeg."""
-    p = await asyncio.create_subprocess_exec(
-        "ffmpeg",
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-i",
-        url,
-        "-vn",
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        "192k",
-        "-f",
-        "mp3",
-        "pipe:1",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    args = ["-nostdin", "-loglevel", "error", "-i", url, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"]
+    pipe, quiet = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
+    p = await asyncio.create_subprocess_exec("ffmpeg", *args, "pipe:1", stdout=pipe, stderr=quiet)
     try:
         assert p.stdout is not None
         while chunk := await p.stdout.read(65536):

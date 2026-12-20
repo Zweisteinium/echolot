@@ -59,7 +59,7 @@ def graphs(request: Request, con: DB) -> HTMLResponse:
 def library_tabs(con: sqlite3.Connection, uid: int | None) -> dict[str, int | None]:
     """The sidebar's counts of things to do: Missing (as its page lists them), Buy, and Discogs (None while Discogs
     is off: no entry)."""
-    missing, buy = len(stats.missing(con, uid=uid)), len(stats.buy(con, uid))
+    missing, buy = stats.missing_count(con, uid), len(stats.buy(con, uid))
     return {"missing": missing, "buy": buy, "discogs": discogs.to_add(con, uid)}
 
 

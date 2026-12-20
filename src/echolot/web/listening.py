@@ -87,8 +87,7 @@ def hearts_of(request: Request, con: sqlite3.Connection, file: str) -> set[str] 
 
 def _song(request: Request, con: sqlite3.Connection, song: str) -> Any:
     """The player's song (a song of the user's lists, any for an admin, or a file by its own key) with its file."""
-    user = request.state.user
-    if (row := stats.playable(con, song, None if user.admin else user.id)) is None:
+    if (row := stats.playable(con, song, stats.reach(request.state.user))) is None:
         raise HTTPException(404, "No file of this song is in the library.")
     return row
 
@@ -140,10 +139,10 @@ def played(
     user = request.state.user
     con = db.connect(request.app.state.settings.db_path)  # (not the page's: a play drops no figures, web/cache)
     try:
-        row = stats.playable(con, song, None if user.admin else user.id)
+        row = stats.playable(con, song, stats.reach(user))
         if row is None or state not in ("now", "done"):
             return Response(status_code=204)
-        if state == "now" and key and stats.get_list(con, key, None if user.admin else user.id):
+        if state == "now" and key and stats.get_list(con, key, stats.reach(user)):
             listening.list_played(con, user.id, key)
         if me := _me(request, con):
             since = min(max(since, 0), LONGEST) if math.isfinite(since) else 0  # (nan passes the form's float)

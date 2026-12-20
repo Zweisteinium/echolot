@@ -45,6 +45,11 @@ def scope(user: Any) -> int | None:
     return None if user.everyone else user.id
 
 
+def reach(user: Any) -> int | None:
+    """The user's id, or None for an admin: whose songs and lists they may open."""
+    return None if user.admin else user.id
+
+
 def _mine(con: Connection, uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
     """(SQL condition, args) for rows of the user's songs (on the lists they follow); always true for None."""
     return facts.mine(con, uid, column)
@@ -115,13 +120,8 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         for name in dict.fromkeys(names):
             spellings[rules.artist_key(name)][name] += 1
             counts[rules.artist_key(name)] += 1
-    theirs, user = (" AND user_id = ?", (uid,)) if uid is not None else ("", ())
-    sources = f"SELECT DISTINCT key FROM sources WHERE service = ? AND enabled{theirs}"
-    rows = con.execute(sources, (followed.SERVICE, *user))
-    mine_ids = {aid: followed.name_of(con, aid) for (key,) in rows if (aid := followed.artist_of(key))}
-    ids = dict(con.execute("SELECT name, deezer_id FROM artist_suggestions WHERE deezer_id IS NOT NULL"))
-    ids |= dict(con.execute("SELECT name, artist FROM artist_settings WHERE name IS NOT NULL"))
-    by_key = {rules.artist_key(name): aid for name, aid in (ids | {n: a for a, n in mine_ids.items()}).items() if name}
+    mine_ids = _followed(con, uid)
+    by_key = _by_key(con, mine_ids)
     for name in mine_ids.values():
         spellings[rules.artist_key(name)][name] += 0
     pictures = followed.pictures(con, set(by_key.values()))
@@ -130,7 +130,7 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         name, aid = names.most_common(1)[0][0], by_key.get(key, "")
         a = {"key": key, "name": name, "songs": counts[key], "id": aid, "picture": pictures.get(aid, "")}
         found.append(a | {"following": aid in mine_ids, "words": rules.words(name)})
-    where = f" AND l.key IN ({_FOLLOWS})" if uid is not None else ""
+    where, user = (f" AND l.key IN ({_FOLLOWS})", (uid,)) if uid is not None else ("", ())
     lists = con.execute(
         f"SELECT l.key, l.title, {GROUP} AS grp, l.cover_url, count(ls.song_key) AS songs FROM lists l "
         f"LEFT JOIN list_songs ls ON ls.list_key = l.key WHERE l.service != ?{where} GROUP BY l.key ORDER BY l.position",
@@ -140,14 +140,29 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
     return {"songs": songs, "artists": found, "playlists": playlists}
 
 
-def artist_ids(con: Connection) -> dict[str, str]:
-    """Artist key (rules.artist_key of a name) -> Deezer's id, for each artist Echolot knows by name: followed by
-    anyone, followed by a user on Spotify (artist_suggestions), named in their settings."""
+def _followed(con: Connection, uid: int | None = None) -> dict[str, str]:
+    """Deezer id -> name (library/artists.name_of) of each artist followed (by the user)."""
+    theirs, args = (" AND user_id = ?", (uid,)) if uid is not None else ("", ())
+    sql = f"SELECT DISTINCT key FROM sources WHERE service = ? AND enabled{theirs}"
+    rows = con.execute(sql, (followed.SERVICE, *args))
+    aids = [aid for (key,) in rows if (aid := followed.artist_of(key))]
+    names = dict(con.execute("SELECT artist, name FROM artist_settings WHERE name > ''"))
+    titles = dict(con.execute("SELECT key, title FROM lists WHERE key LIKE ? AND title > ''", (followed.KEY + "%",)))
+    return {aid: names.get(aid) or titles.get(followed.key_of(aid)) or "" for aid in aids}
+
+
+def _by_key(con: Connection, following: dict[str, str]) -> dict[str, str]:
+    """Artist key (rules.artist_key of a name) -> Deezer's id, for each artist Echolot knows by name: followed by a
+    user on Spotify (artist_suggestions), named in their settings, and those `following` (_followed)."""
     ids = dict(con.execute("SELECT name, deezer_id FROM artist_suggestions WHERE deezer_id IS NOT NULL"))
     ids |= dict(con.execute("SELECT name, artist FROM artist_settings WHERE name IS NOT NULL"))
-    rows = con.execute("SELECT DISTINCT key FROM sources WHERE service = ? AND enabled", (followed.SERVICE,))
-    ids |= {followed.name_of(con, aid): aid for (key,) in rows if (aid := followed.artist_of(key))}
+    ids |= {name: aid for aid, name in following.items()}
     return {rules.artist_key(name): aid for name, aid in ids.items() if name}
+
+
+def artist_ids(con: Connection) -> dict[str, str]:
+    """_by_key with the artists anyone follows."""
+    return _by_key(con, _followed(con))
 
 
 def artist_page(con: Connection, name: str) -> str:
@@ -759,6 +774,14 @@ def missing(
     rows = [r for r in rows if r["key"] not in twins]
     waits = cache.get(con, review.waiting, paths.music) if paths is not None else set()  # shared: it reads the inbox
     return [_tried(r, waits) | {"in_lists": " · ".join(places.get(r["key"], []))} for r in rows]
+
+
+def missing_count(con: Connection, uid: int | None = None) -> int:
+    """How many songs the Missing page lists (missing, without what it shows of each)."""
+    mine, args = _mine(con, uid)
+    sql = f"SELECT s.key, s.isrc, s.length, NULL AS tries FROM wanted s WHERE s.file IS NULL AND {mine}"
+    rows = con.execute(sql, args).fetchall()
+    return len(rows) - len(recordings.twins(rows))
 
 
 def upload_songs(con: Connection, uid: int | None = None, key: str | None = None) -> list[Row]:
