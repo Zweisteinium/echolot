@@ -70,7 +70,7 @@
   <form class="list-filter" role="search" action="/lists/{{ lst.key|urlencode }}" hx-get="/lists/{{ lst.key|urlencode }}" hx-target="#list-rows"
         hx-trigger="input changed delay:250ms from:input[type=search], change from:input[type=radio], submit" hx-replace-url="true" hx-sync="this:replace">
     <input type="search" name="q" value="{{ q }}" placeholder="Find in this playlist: artist or title" aria-label="Find in this playlist" autocomplete="off">
-    <span class="segmented small-seg" role="radiogroup" aria-label="Show">
+    <span class="segmented" role="radiogroup" aria-label="Show">
       <label><input type="radio" name="show" value=""{% if not show %} checked{% endif %}> All</label>
       {% for value, label in shows.items() %}<label><input type="radio" name="show" value="{{ value }}"{% if show == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </span>

@@ -2299,7 +2299,7 @@ main > .quick { justify-self: start; }
 .lib-chips label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-chips .n { font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
 .lib-sort { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
-.lib-sort select { height: var(--h); }
+.lib-sort select { height: var(--h-sm); padding: 0 0.5rem; font-size: var(--fs-sm); }  /* (as high as the chips beside it) */
 /* its playlists: covers in a grid, the name, songs and last sync under each, a thin quality bar at the foot */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 1.4rem 1rem; }
 .lib-card { position: relative; display: flex; flex-direction: column; min-width: 0; container: card / inline-size; }
@@ -2536,4 +2536,12 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 @media (max-width: 480px) {
   .library-tabs { display: flex; justify-self: stretch; }
   .library-tabs a { flex: 1 0 auto; padding: 0 0.35rem; white-space: nowrap; }
+}
+/* Home's playlists where two in a row leave a name less than 8rem (a shelf under 30rem): a smaller cover, no Play
+   over it (the playlist's page has Play), and a name breaks within a word only when the word is wider than its place */
+@container shelf (max-width: 30rem) {
+  .mix-link { grid-template-columns: 3rem minmax(0, 1fr); gap: 0.6rem; min-height: 3rem; padding-right: 0.5rem; }
+  .mix-cover { width: 3rem; min-height: 3rem; }
+  .mix-name, .mix:is(:hover, :focus-within) .mix-name { padding-right: 0; overflow-wrap: break-word; font-size: var(--fs-sm); }
+  .mix .cover-play { display: none; }
 }
