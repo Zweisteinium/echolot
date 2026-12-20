@@ -756,7 +756,7 @@ def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) ->
     """The close match a song was covered by, retired with its upload; not while another song has that file."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (path, key)).fetchone():
         return (f"{path}: kept, another song has it", None)
-    entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == path), None)
+    entry = catalog.entry(con, path)
     if entry is None or not (paths.tracks / path).is_file():
         return (f"{path}: already gone", None)
     filing.retire(con, paths, entry, "close match removed by hand")

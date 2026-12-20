@@ -770,7 +770,7 @@ def remove_close(con: sqlite3.Connection, paths: filing.Paths, key: str) -> str:
         raise ConfigError(
             f"{song['file']} is also the file of {others} other song{'s' if others != 1 else ''}: it stays."
         )
-    entry = next((e for e in catalog.Catalog.from_db(con).entries if e.path == song["file"]), None)
+    entry = catalog.entry(con, song["file"])
     if entry is not None and (paths.tracks / entry.path).is_file():
         filing.retire(con, paths, entry, "close match removed by hand")
     search_again(con, key)
@@ -800,8 +800,7 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         if d["source"] == "mitschnitt" and key.startswith("spotify:"):  # what Spotify plays is another recording
             recording.block(con, key, None, "other", f"No match in Review: {d['found'] or 'the recording'}")
         with filing.LOCK:
-            cat = catalog.Catalog.from_db(con)
-            entry = next((e for e in cat.entries if e.path == d["path"]), None)
+            entry = catalog.entry(con, d["path"])
             result = "already gone"
             if entry and (paths.tracks / entry.path).is_file():
                 filing.retire(con, paths, entry, "no match in review")
@@ -849,7 +848,7 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
     if song:
         want = Want.of(song)
     if key and (m := recordings.EDIT_RE.fullmatch(d["reason"] or "")):  # another edit of a library song
-        e = next((x for x in catalog.Catalog.from_db(con).entries if x.path == m["path"]), None)
+        e = catalog.entry(con, m["path"])
         if e is not None:  # the song is that file: nothing filed twice
             p.unlink()
             recordings.link(con, paths, key, want, e, "confirmed in review: another edit")

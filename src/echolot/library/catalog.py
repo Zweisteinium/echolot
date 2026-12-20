@@ -220,21 +220,33 @@ class Catalog:
         return sorted(hits.values(), key=Entry.rank, reverse=True)
 
 
-def _estimates(con: sqlite3.Connection) -> dict[str, str]:
+def entry(con: sqlite3.Connection, path: str) -> Entry | None:
+    """One of Echolot's own files by its path, as Catalog.from_db has it; None if the library has no such file."""
+    row = con.execute(f"SELECT duration, kbps FROM files WHERE path = ? AND {OWN}", (path,)).fetchone()
+    if row is None:
+        return None
+    stem = path.rpartition(".")[0]
+    fake = con.execute("SELECT source FROM lossy_sourced WHERE stem = ?", (stem,)).fetchone()
+    source = (fake[0] if fake else "") or _estimates(con, path).get(path, "")
+    e = Entry(path, row[0], row[1], fake is not None, source)
+    return e if e.ext in AUDIO else None
+
+
+def _estimates(con: sqlite3.Connection, path: str | None = None) -> dict[str, str]:
     """path -> the lossy check's source estimate (for fakes without their own): lossprint's format and bitrate
-    where it is sure (as audio.judge trusts it), else the spectrum's."""
+    where it is sure (as audio.judge trusts it), else the spectrum's. `path`: that file's only."""
+    sql = "SELECT path, lossprint, spectrum FROM lossy_checks WHERE verdict != 'ok'"
+    rows = con.execute(sql + " AND path = ?", (path,)) if path else con.execute(sql)
     out = {}
-    for path, lossprint, spectrum in con.execute(
-        "SELECT path, lossprint, spectrum FROM lossy_checks WHERE verdict != 'ok'"
-    ).fetchall():
+    for p, lossprint, spectrum in rows.fetchall():
         try:
             lp, sp = json.loads(lossprint or "null") or {}, json.loads(spectrum or "null") or {}
         except ValueError:
             continue
         if (lp.get("p") or 0) >= LOSSPRINT_FAKE and lp.get("kbps"):
-            out[path] = f"{lp.get('encoder') or ''} ~{round(lp['kbps'])} kbps"
+            out[p] = f"{lp.get('encoder') or ''} ~{round(lp['kbps'])} kbps"
         elif sp.get("source"):
-            out[path] = sp["source"]
+            out[p] = sp["source"]
     return out
 
 
@@ -295,7 +307,7 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
 def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
     """The song is that library file: linked by its name and length (Catalog.song), as an exact match, never
     searched. False if the file is not in the library."""
-    e = next((x for x in Catalog.from_db(con).entries if x.path == rel), None)
+    e = entry(con, rel)
     if e is None:
         return False
     with con:
