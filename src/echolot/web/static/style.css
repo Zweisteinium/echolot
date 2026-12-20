@@ -2470,5 +2470,14 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .player-heart .when-liked, .player-heart[aria-pressed="true"] .when-unliked { display: none; }
 .player-heart[aria-pressed="true"] .when-liked { display: contents; }
 .player-heart.away { opacity: 0.45; }
+/* the line's heart sits beside the names while they keep 8rem, else at the right end. A side is a 3.5th of the line
+   less its two 1.25rem gaps. It holds the cover (3rem), the names, the heart (2.25rem), their gaps (0.75rem each) and,
+   above 58.5rem, the glimpse with its gap (3.75rem): 19rem, so 3.5 × 19rem + 2.5rem. Without the glimpse 15.5rem */
+.playbar-more .player-heart { display: none; }
+@container playbar (width <= 56.75rem) or ((width > 58.5rem) and (width < 69rem)) {
+  .playbar-now .player-heart { display: none; }
+  .playbar-more .player-heart { display: inline-flex; }
+}
+@media (max-width: 720px) { .playbar-now .player-heart { display: inline-flex; } }  /* (a phone's line has no right end) */
 .stage-now .player-heart { transition: opacity 0.5s; }
 .stage.idle .stage-now .player-heart { opacity: 0; }

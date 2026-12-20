@@ -293,7 +293,8 @@ def test_home_shows_what_you_played_and_your_playlists_so(client: TestClient, nd
 
 def test_the_player_has_a_heart_in_its_line_and_on_its_stage(client: TestClient) -> None:
     page = client.get("/").text
-    assert page.count('data-player="like"') == 2 and 'aria-label="Like"' in page
+    hearts = page.count('data-player="like"')  # (the line's beside the names and at its end, the stage's)
+    assert hearts == 3 and 'aria-label="Like"' in page
 
 
 def test_kept_answers_are_renewed_behind_the_page(monkeypatch: pytest.MonkeyPatch, nd: Navidrome) -> None:

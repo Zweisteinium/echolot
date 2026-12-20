@@ -1187,10 +1187,12 @@ def library_files(con: Connection, uid: int | None, files: Iterable[str], query:
     (user's) lists by its own key (FILE, without its release's picture and album); those whose artist, title or
     album hold every word of `query` (library_find). A file the library lacks is left out."""
     songs, words, out = cache.get(con, _library_files, uid), rules.words(query).split(), []
+    known = cache.get(con, _library_words, uid) if words else {}
     for file in dict.fromkeys(files):
-        s = songs.get(file) or ((row := _a_file(con, file)) and {"album": "", "image": None, **row})
-        text = rules.words(f"{s['artist']} {s['title']} {s['album']}") if s and words else ""
-        if s and all(f" {w}" in text for w in words):
+        if not (s := songs.get(file) or ((row := _a_file(con, file)) and {"album": "", "image": None, **row})):
+            continue
+        text = (known.get(file) or rules.words(f"{s['artist']} {s['title']} {s['album']}")) if words else ""
+        if all(f" {w}" in text for w in words):
             out.append(s)
     return out
 
