@@ -138,9 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters.update(FILTERS)
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
-    templates.env.globals["why"] = stats.why  # a rejection's reason in a few words
-    templates.env.globals["plainly"] = stats.plainly  # a download's reason in Review
-    templates.env.globals["outcome"] = stats.outcome  # what a free download came to (Buy)
+    templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
     templates.env.globals.update(version=__version__, commit=COMMIT)
     templates.env.globals["asset"] = asset_urls(HERE / "static")
     templates.env.globals["at_home"] = player.at_home  # (Streaming quality's Automatic: the files as they are)
