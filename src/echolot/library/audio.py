@@ -66,6 +66,9 @@ class Damaged(Rejected):
 SHORT = 0.5  # s: decoding this much shorter than the header says is cut off (a short last frame is less)
 
 
+FIRST_STREAM = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries"]
+
+
 def _run(args: list[str], timeout: float = 600) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, timeout=timeout)
 
@@ -73,8 +76,7 @@ def _run(args: list[str], timeout: float = 600) -> subprocess.CompletedProcess:
 def stream(path: Path, field: str) -> str:
     """One field of the first audio stream ('' if unknown); only the first value (ffprobe may print "flac,")."""
     try:
-        r = _run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", f"stream={field}",
-                  "-of", "csv=p=0", str(path)], 60)  # fmt: skip
+        r = _run([*FIRST_STREAM, f"stream={field}", "-of", "csv=p=0", str(path)], 60)
     except (OSError, subprocess.TimeoutExpired):  # (a hanging file: unknown, so prepare rejects it)
         return ""
     line = r.stdout.decode(errors="replace").strip().splitlines()
@@ -100,10 +102,9 @@ def levels(path: Path) -> tuple[float | None, float | None]:
     """(peak, RMS) of the whole file in dBFS, all channels; None where unreadable or silent. Releases peak
     near 0 dB; one recorded at 25 % volume about -12 dB."""
     stats = "astats=measure_perchannel=none:measure_overall=Peak_level+RMS_level"
+    cmd = ["ffmpeg", "-v", "info", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", stats, "-f", "null", "-"]
     try:
-        r = _run(
-            ["ffmpeg", "-v", "info", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", stats, "-f", "null", "-"]
-        )
+        r = _run(cmd)
     except (OSError, subprocess.TimeoutExpired):
         return None, None
     err = r.stderr.decode(errors="replace")
@@ -139,9 +140,8 @@ def _stream_bytes(path: Path) -> tuple[int, int]:
         start += 10 if head[5] & 0x10 else 0  # ID3v2 footer
     if tail[-128:-125] == b"TAG":
         end = 128
-    ape = tail[
-        -end - 32 : len(tail) - end
-    ]  # APEv2 footer: "APETAGEX", version, size (items + footer), count, flags (bit 31: a header too)
+    # APEv2 footer: "APETAGEX", version, size (items + footer), count, flags (bit 31: a header too)
+    ape = tail[-end - 32 : len(tail) - end]
     if ape[:8] == b"APETAGEX":
         end += int.from_bytes(ape[12:16], "little") + (32 if int.from_bytes(ape[20:24], "little") >> 31 else 0)
     return start, size - end
@@ -180,8 +180,8 @@ def damage(path: Path) -> str:
 def _to_flac(src: Path, dest: Path, *extra: str) -> bool:
     """src's first audio stream encoded (or copied) into dest as FLAC, with the tags; False if that failed."""
     tmp = dest.with_name(dest.name + ".tmp")
-    r = _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:a:0", *extra,
-              "-map_metadata", "0", "-f", "flac", str(tmp)])  # fmt: skip
+    out = ["-map_metadata", "0", "-f", "flac", str(tmp)]
+    r = _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:a:0", *extra, *out])
     if r.returncode == 0 and _flac_ok(tmp):
         tmp.replace(dest)
         return True
@@ -273,9 +273,9 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
     rate = int(stream(path, "sample_rate") or 0)
     if ext == "flac" and rate > 48000 and not keep_hires:  # (an original exact_flac kept is left alone)
         target = "44100" if rate % 44100 == 0 else "48000"
-        _to_flac(path, path, "-af", "aresample=resampler=soxr:precision=28", "-ar", target,
-                 "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
-                 "-compression_level", "5")  # fmt: skip
+        resample = ["-af", "aresample=resampler=soxr:precision=28", "-ar", target]
+        bits = ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"]
+        _to_flac(path, path, *resample, "-c:a", "flac", *bits, "-compression_level", "5")
     result = spectrum(path)
     lp = lossprint(path) if lossprint_on() else None
     if lp is None:  # off or not installed: the spectrum check alone
@@ -398,10 +398,7 @@ def spectrum(path: Path) -> dict:
     the encoder's traces (_flicker): genuine files through steep 19.5 and 20 kHz filters stayed under 0.027,
     MP3 320/V0 transcodes mostly far above. verdict: lossy (with the likely source), ok, or unknown (too short
     or quiet). MP3 320 without an edge and AAC near 20 kHz go unseen; they are nearly transparent."""
-    import numpy as np
-
-    r = _run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-              "stream=sample_rate:format=duration", "-of", "json", str(path)], 60)  # fmt: skip
+    r = _run([*FIRST_STREAM, "stream=sample_rate:format=duration", "-of", "json", str(path)], 60)
     info = json.loads(r.stdout or b"{}")
     sr = int((info.get("streams") or [{}])[0].get("sample_rate") or 0)
     dur = float((info.get("format") or {}).get("duration") or 0)
@@ -411,8 +408,8 @@ def spectrum(path: Path) -> dict:
     win = np.hanning(nfft).astype(np.float32)
     acc, frames, pieces = np.zeros(nfft // 2 + 1), 0, []
     for pos in (0.3, 0.5, 0.7):
-        raw = _run(["ffmpeg", "-v", "error", "-ss", f"{dur * pos:.1f}", "-t", "15", "-i", str(path),
-                    "-ac", "1", "-f", "f32le", "-"], 120).stdout  # fmt: skip
+        excerpt = ["-ss", f"{dur * pos:.1f}", "-t", "15", "-i", str(path)]
+        raw = _run(["ffmpeg", "-v", "error", *excerpt, "-ac", "1", "-f", "f32le", "-"], 120).stdout
         x = np.frombuffer(raw, dtype=np.float32)
         pieces.append(x)
         for i in range(0, len(x) - nfft, hop):
@@ -451,8 +448,6 @@ def _flicker(pieces: list, sr: int, cut: int) -> float | None:
     others, so a bin there flips between content and a hole (25 dB under the band); filtered audio does not.
     The share of flips in the 2.2 kHz below the edge, over loud frames well above 16-bit rounding; None when
     too few."""
-    import numpy as np
-
     nfft = 1024
     win = np.hanning(nfft).astype(np.float32)
     f = np.fft.rfftfreq(nfft, 1 / sr)
@@ -477,13 +472,18 @@ def _flicker(pieces: list, sr: int, cut: int) -> float | None:
 # ---------------------------------------------------------------- tags and covers
 
 
-def read_tags(path: Path) -> tuple[list[str], str]:
-    """(artist and album artist tags, title tag)."""
+def _easy_tags(path: Path):
+    """mutagen's easy tags of the file ({} if none); raises if unreadable."""
     from mutagen import File
 
+    m = File(path, easy=True)
+    return m.tags if m is not None and m.tags is not None else {}
+
+
+def read_tags(path: Path) -> tuple[list[str], str]:
+    """(artist and album artist tags, title tag)."""
     try:
-        m = File(path, easy=True)
-        t = m.tags if m is not None and m.tags is not None else {}
+        t = _easy_tags(path)
 
         def get(k: str) -> list[str]:
             return [v for v in (t.get(k) or []) if v]
@@ -495,11 +495,8 @@ def read_tags(path: Path) -> tuple[list[str], str]:
 
 def read_credit(path: Path) -> tuple[str, str]:
     """(artist, title) tags for showing ('' where missing)."""
-    from mutagen import File
-
     try:
-        m = File(path, easy=True)
-        t = m.tags if m is not None and m.tags is not None else {}
+        t = _easy_tags(path)
         return ", ".join(v.strip() for v in t.get("artist") or [] if v.strip()), ((t.get("title") or [""])[0]).strip()
     except Exception:
         return "", ""
@@ -507,11 +504,8 @@ def read_credit(path: Path) -> tuple[str, str]:
 
 def read_isrc(path: Path) -> str:
     """The ISRC tag ('' if none)."""
-    from mutagen import File
-
     try:
-        m = File(path, easy=True)
-        return ((m.tags.get("isrc") if m is not None and m.tags is not None else None) or [""])[0].strip()
+        return (_easy_tags(path).get("isrc") or [""])[0].strip()
     except Exception:
         return ""
 
