@@ -2509,6 +2509,9 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
   .playbar-more .player-heart { display: inline-flex; }
 }
 @media (max-width: 720px) { .playbar-now .player-heart { display: inline-flex; } }  /* (a phone's line has no right end) */
+/* the smallest phones: the names would keep 3 letters (measured at 320 px) beside the heart, the Visualizer key, play
+   and next. Liking stays in the song menu and on the stage */
+@media (max-width: 359px) { .playbar-now .player-heart { display: none; } }
 .stage-now .player-heart { transition: opacity 0.5s; }
 .stage.idle .stage-now .player-heart { opacity: 0; }
 
