@@ -2469,7 +2469,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
    artist in its place, their lists scrolling when long */
 .song-menu[popover] { width: 17rem; }
 .song-menu[popover]:popover-open { display: block; }
-.song-menu-part { display: grid; gap: 2px; }
+.song-menu-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .song-menu [role="menuitem"] { display: flex; align-items: center; gap: 0.65rem; width: 100%; height: var(--h); padding: 0 0.65rem; border: 0;
   border-radius: var(--radius-sm); background: none; color: var(--text); font-weight: 400; text-align: left; white-space: nowrap; }
 .song-menu [role="menuitem"]:hover, .song-menu [role="menuitem"]:focus-visible { background: var(--track); text-decoration: none; }
@@ -2482,7 +2482,8 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .song-menu [data-act="like"] > .when-on, .song-menu [data-act="like"].on > .when-off { display: none; }
 .song-menu [data-act="like"].on .icon { color: var(--accent); }
 .song-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
-.song-menu-list { display: grid; gap: 2px; max-height: min(45vh, 18rem); overflow-y: auto; overscroll-behavior: contain; }
+.song-menu-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: min(45vh, 18rem); overflow-y: auto;
+  overscroll-behavior: contain; }
 .song-menu-list:empty { display: none; }
 .song-menu-new { display: flex; gap: 0.4rem; padding: 0.15rem 0.2rem; margin: 0; }
 .song-menu-new input { flex: 1 1 0; width: 0; min-width: 0; }

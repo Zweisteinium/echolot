@@ -158,7 +158,7 @@
     const about = await s.about;
     if (song !== s || shown !== "playlists") return;
     list.replaceChildren(...(about?.playlists || []).map((p) => {
-      const b = entry("button", { type: "button", className: p.has ? "has" : "" }, p.has ? "check" : "playlist", p.title);
+      const b = entry("button", { type: "button", className: p.has ? "has" : "", title: p.title }, p.has ? "check" : "playlist", p.title);
       b.dataset.add = p.key;
       if (p.has) b.append(Object.assign(document.createElement("span"), { className: "sr-only", textContent: ", has this song" }));
       return b;
