@@ -1,26 +1,24 @@
-// The player (templates/_player.html, web/player.py): songs played in the browser. The library's songs play their
-// files. A song from elsewhere (Search) plays its 30 s preview, or SoundCloud's own player.
+// The player (templates/_player.html, web/player.py). Library songs play their files, songs from elsewhere their
+// 30 s preview or SoundCloud's player.
 //
-// Echolot's pages are whole pages: a click loads the next one, and a song in the page would stop with it. So
-// the first page that plays a song becomes the engine: it keeps the audio and the queue, and opens every next
-// page in a frame over itself (the page frame). A framed page finds the engine in the window above it and
-// draws the player's line from its state. Its buttons call the engine. A page the frame cannot show (a
-// download, another site) goes the old way, and the song picks up where it was (sessionStorage).
+// Pages are whole pages, so a song would stop with each click. The first page that plays becomes the engine: it
+// keeps the audio and the queue and opens every next page in a frame over itself. A framed page draws the line from
+// the engine in the window above. A page the frame cannot show goes the old way, and the song resumes from
+// sessionStorage.
 (() => {
   "use strict";
   const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
-  const SETUP = "echolot:stage";  // the player's settings on the stage (its panel)
-  const PANEL = "echolot:panel";  // the visualizer's panel over the line, open or shut, per device
+  const SETUP = "echolot:stage", PANEL = "echolot:panel";  // the stage's settings, the line's panel open or shut
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
   const BURST_MS = 700;      // a skip this soon after the last one is one of several in a row…
   const SETTLE_MS = 350;     // …and the song they end on loads once no other came for this long
-  const AHEAD_S = 10;        // seconds of the song loaded ahead of where it plays before the next song loads beside it
-  const STALL_MS = 8000;     // a song that waits this long for data, and none comes, loads again where it was
-  const RETRIES = 2;         // a file that fails loads again this often (after 1 s, then 2 s) before the next song plays
-  const KNOCK_MS = 5000;     // with the connection gone, how often to ask whether the server answers again
-  const LONG = 1000;         // a longer queue is kept as its songs' keys, those near the song whole: sessionStorage holds some 5 MB, a song takes some 170 bytes, and a reload asks the list for the rest
+  const AHEAD_S = 10;        // seconds loaded ahead before the next song loads on the spare deck
+  const STALL_MS = 8000;     // a song that waits this long for data loads again where it was
+  const RETRIES = 2;         // a failed file loads again this often (after 1 s, then 2 s) before the next song
+  const KNOCK_MS = 5000;     // with the connection gone, how often to ask the server
+  const LONG = 1000;         // a longer queue is kept as keys (sessionStorage holds some 5 MB, a song some 170 bytes)
   const NEAR = [10, 60];     // songs before and after the song kept whole then (more than NEXT_SHOWN)
   const QUIET = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";  // (10 ms of silence: Firefox decodes no empty file)
   const SOUNDCLOUD = "https://w.soundcloud.com/player/";
@@ -31,12 +29,12 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };  // (false: full)
+  const csrf = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
   const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
-  // Streaming quality (the stage's Player panel, per device): the bitrate a library file streams at, the address's
-  // q (web/player.py streamed). Automatic: the file at home, High elsewhere, Data saver where the browser asks to
-  // save data, and a step smaller for the rest of the tab's session after two stalls in a song. A copy streams as
-  // Ogg while it is made and is WebM once whole: a browser without both (Safari before 18.4) plays the files
+  // Streaming quality, per device (q, web/player.py streamed). Automatic: the file at home, High elsewhere, Data saver
+  // when the browser asks to save data, a step smaller for the tab after two stalls in a song. A copy streams as Ogg
+  // while it is made and as WebM once whole: a browser without both (Safari before 18.4) plays the files
   const RATES = { auto: "", original: "", high: "160", saver: "96" }, STEPS = ["", "160", "96"], DOWN = "echolot:quality:down";
   const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
   const atHome = document.getElementById("playbar")?.dataset.home === "1";  // (the server's word, with the page)
@@ -47,30 +45,26 @@
     if (navigator.connection?.saveData) return "96";
     return STEPS[Math.min((atHome ? 0 : 1) + (read(sessionStorage, DOWN) | 0), 2)];
   };
-  // a song's q: none for a lossy file at or near the bitrate, which plays as it is (transcode.NEAR)
+  // no q for a lossy file at or near the bitrate (transcode.NEAR)
   const streams = (song) => {
     const q = song.key ? rate() : "", kbps = /^(\d+) kbps$/.exec(song.quality || "");
     return q && !(kbps && Number(kbps[1]) <= 1.1 * q) ? q : "";
   };
-  const copy = (song) => address(song, "audio") + (streams(song) ? `&q=${streams(song)}` : "");  // the file's address, or its copy's
-  const warmth = new Map();  // a copy's address -> true once it is whole, else the request that waits for it (engine: warm)
-  // where a song's sound comes from, the one place for it: the library's file (or its smaller copy), or a song
-  // from elsewhere's own address (a Deezer preview's fresh one: `live`). Safari plays only a whole copy: it asks
-  // for a file's first two bytes and its length first, and a copy being made has none. Until then the file plays
+  const copy = (song) => address(song, "audio") + (streams(song) ? `&q=${streams(song)}` : "");
+  const warmth = new Map();  // a copy's address -> true once it is whole, else the request that waits for it
+  // Safari plays only a whole copy: it asks for the first two bytes and the length, and a copy being made has none
   const source = (song) => {
     if (!song.key) return song.live || song.src;
     const url = copy(song);
     return webkit && url.includes("&q=") && warmth.get(url) !== true ? address(song, "audio") : url;
   };
-  // a song from elsewhere has no key: its own address and picture
   const id = (song) => (song.key ? song.key + song.v : song.src);
   const picture = (song) => (song.key ? address(song, "cover") : song.cover || "");
 
   let above = null;  // the engine of the window this page is framed in
   try { if (window.top !== window && window.top.EcholotPlayer) above = window.top.EcholotPlayer; } catch (e) {}
 
-  // SoundCloud's player, for a song only SoundCloud has: its widget in a hidden frame, driven like the audio (the
-  // same few properties, methods and events)
+  // SoundCloud's widget in a hidden frame, with the few properties, methods and events of an audio element
   function soundcloud() {
     const m = Object.assign(new EventTarget(), { src: "", paused: true, duration: NaN, seeking: false, playbackRate: 1 });
     let widget = null, ready = null, at = 0, level = 100, wanted = false;  // (wanted: to play, as last asked)
@@ -117,22 +111,19 @@
   }
 
   function engine() {
-    // two decks: the song plays on one while the next one loads on the other, so a skip or a song's end starts at
-    // once. Both feed the visualizer's ears (each deck its own source, made once)
+    // two decks: the song plays on one while the next loads on the other, so a skip starts at once
     const decks = [new Audio(), new Audio()];
-    for (const deck of decks) deck.crossOrigin = "anonymous";  // (a preview from elsewhere reaches the visualizer too: Deezer and Apple allow it)
-    let audio = decks[0], spare = decks[1];  // the song's deck, and the next song's
-    const holds = new Map(), primed = new Set();  // deck -> the song it has loaded (id), the decks a click let play
+    for (const deck of decks) deck.crossOrigin = "anonymous";  // (previews reach the visualizer too: Deezer and Apple allow it)
+    let audio = decks[0], spare = decks[1];
+    const holds = new Map(), primed = new Set();  // deck -> the source it has loaded, the decks a click let play
     const sc = soundcloud();
     const heard = new Set();  // each page's listener: (what, detail) => …
     let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false, media = audio;  // media: what plays the song
     let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0, making = null;
-    let asked = { play: false, time: 0 };  // (how the song was last asked for: to play or not, from where)
-    // a song's troubles: a load that waits for several skips in a row to settle, the retries of a file that failed,
-    // the watch on a song that waits for data, the connection lost (what plays on once it is back)
+    let asked = { play: false, time: 0 };  // how the song was last asked for
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
-    let held = false;  // a jump in a copy being made, held until the copy is whole (far): the song waits there, as it would for data
-    const feels = new Map();  // each song's saved feel (web/player.py), asked for once
+    let held = false;  // a jump in a copy being made, held until the copy is whole (far)
+    const feels = new Map();  // each song's saved feel (web/player.py)
     const song = () => songs[order[at]] || null;
     const single = () => apple && document.hidden;  // (iOS may not let the spare deck start while the screen is locked)
     const upcoming = () => songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
@@ -145,16 +136,15 @@
       if (!feels.has(name)) feels.set(name, fetch(address(s, "feel"), { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
       return feels.get(name);
     };
-    const show = () => {  // the visualizer learns what plays
+    const show = () => {
       const s = song();
       view?.song(s ? { key: s.key || s.src, v: s.v || "", title: s.title, artist: s.artist, length: s.length, cover: picture(s), saved: feel(s) } : null);
     };
     const tell = (what = "state", detail = null) => {
       for (const fn of [...heard]) { try { fn(what, detail); } catch (e) { heard.delete(fn); } }  // (a page that is gone)
     };
-    // the queue and where it is, for the next page the frame cannot show and a reload (resume). A long queue goes as
-    // its songs' keys, those near the song and those put in the queue whole (each by its place in the songs), or
-    // only those if even the keys do not fit. One that fits in no way is not kept: an older one must not come back
+    // the queue for a reload (resume). A long one goes as keys with the songs near the song whole, or only those if
+    // even the keys do not fit. One that fits in no way is not kept: an older one must not come back
     let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
     const keep = (all) => {
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
@@ -166,7 +156,6 @@
       }
       write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count });
     };
-    // songs that are no more (a reload's list without them, or not kept): out of the queue. The song stays
     const prune = (gone) => {
       const moved = new Map(), left = [];
       songs.forEach((s, i) => { if (!gone(s) || i === order[at]) { moved.set(i, left.length); left.push(s); } });
@@ -176,7 +165,6 @@
       songs = left;
       at = Math.max(order.indexOf(now), 0);
     };
-    // a long queue after a reload: the songs kept by their keys, from their list again
     const refill = (key) => {
       const mine = songs;
       fetch(`/player/queue?${new URLSearchParams({ list: key })}`, { headers: { Accept: "application/json" } })
@@ -190,7 +178,7 @@
           tell("queue");
         });
     };
-    const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the song at full level)
+    const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the full level)
       if (graph) graph.gain.gain.value = muted ? 0 : level;
       else for (const deck of decks) { deck.volume = level; deck.muted = muted; }
       sc.volume(muted ? 0 : level);
@@ -202,22 +190,22 @@
       const art = picture(s);
       navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: from, artwork: art ? [{ src: new URL(art, location.href).href }] : [] });
     };
-    const position = () => {  // the system's media controls: whether it plays, and where in the song
+    const position = () => {
       if (!("mediaSession" in navigator)) return;
       navigator.mediaSession.playbackState = !song() ? "none" : paused() ? "paused" : "playing";
       const length = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length;  // (a copy still being made has none)
       if (!Number.isFinite(length) || !length || !navigator.mediaSession.setPositionState) return;
       try { navigator.mediaSession.setPositionState({ duration: length, position: Math.min(time(), length), playbackRate: media.playbackRate || 1 }); } catch (e) {}
     };
-    const ahead = () => {  // the next song's picture and feel, ready for a quick change
+    const ahead = () => {
       const s = upcoming();
       if (!s) return;
       if (picture(s)) new Image().src = picture(s);
       feel(s);
       warmed(s);
     };
-    // a browser that lets sound start only after a click (after a reload): the next click or key on the page plays
-    // the song on. Not one that is the player's own: that one does what it says
+    // a browser that lets sound start only after a click (after a reload): the next click or key plays on, unless
+    // it is one of the player's own
     let unlocking = false;
     const unlock = () => {
       if (unlocking) return;
@@ -231,7 +219,7 @@
       for (const name of ["click", "keydown"]) document.addEventListener(name, go, true);
     };
     const begin = () => media.play().catch((e) => { if (e?.name === "NotAllowedError") unlock(); tell(); });  // (one interrupted by the next load or a pause is no error)
-    const put = (s, play, time) => {  // the song's sound on its deck, from `time`
+    const put = (s, play, time) => {
       held = false;
       audio.preload = play ? "auto" : "metadata";
       audio.src = source(s);
@@ -239,12 +227,12 @@
       if (time) audio.currentTime = time;
       if (play) begin();
     };
-    const again = (s) => {  // the same song once more, where it was (its deck, or SoundCloud's player)
+    const again = (s) => {
       const time = good.name === id(s) ? good.time : asked.time;
       if (s.kind === "soundcloud") sc.load(s.src, asked.play, time);
       else put(s, asked.play, time);
     };
-    const take = (s, play, time) => {  // the song from the spare deck where it is loaded already: at once
+    const take = (s, play, time) => {  // from the spare deck where it is loaded already
       if (holds.get(spare) !== source(s) || spare.error || single()) return put(s, play, time);
       [audio, spare] = [spare, audio];
       media = audio;
@@ -252,17 +240,15 @@
       if (play) begin();
       position();
     };
-    // the next song on the spare deck, once the song plays safely: well loaded ahead (a browser loads only some 3 MB
-    // ahead by itself), or to its end, so that on a slow line the next one never takes the song's bandwidth. The
-    // seconds loaded are summed: the browser guesses their times from the bytes, and a file's header (its hidden
-    // picture: web/stream) leaves a gap at the start
+    // the next song on the spare deck once the song is well loaded ahead or to its end, so that on a slow line it
+    // never takes the song's bandwidth. The seconds are summed: a file's header (web/stream) leaves a gap at the start
     const prepare = () => {
       const next = upcoming();
       if (!next || next.kind === "soundcloud" || media !== audio || audio.paused || pending || single() || audio.readyState < 4) return;
       const { buffered } = audio, t = audio.currentTime;
       let loaded = 0, end = 0;
       for (let i = 0; i < buffered.length; i++) { loaded += Math.max(buffered.end(i) - Math.max(buffered.start(i), t), 0); end = buffered.end(i); }
-      const rests = !Number.isFinite(audio.duration) && audio.networkState === HTMLMediaElement.NETWORK_IDLE;  // (a copy streamed while made: buffered shows only what is decoded, some 2 s. Its loading rests once it is all here)
+      const rests = !Number.isFinite(audio.duration) && audio.networkState === HTMLMediaElement.NETWORK_IDLE;  // (a copy being made buffers only some 2 s decoded: idle once all is here)
       if (loaded < AHEAD_S && !(audio.duration - end <= 1) && !rests) return;  // (a length not known yet: not loaded to its end)
       if (spare.preload !== "auto") spare.preload = "auto";  // (it goes on, after it rested while the song waited)
       if (holds.get(spare) === source(next) || !warmed(next)) return;  // (a copy being made: it loads once whole)
@@ -284,7 +270,7 @@
         sc.load(s.src, play, time);
       } else {
         audio.pause();
-        // a skip right after another (several in a row): only the last one plays, once they settle
+        // several skips in a row: only the last one loads, once they settle
         if (play && performance.now() - chose < BURST_MS) {
           pending = true;
           settle = setTimeout(() => { pending = false; take(s, asked.play, asked.time); tell(); }, SETTLE_MS);
@@ -305,7 +291,6 @@
       put(s, asked.play || !audio.paused, asked.time);
       return true;
     };
-    // what kept a song from playing, as the server answers for its file
     const trouble = (s) => {
       if (!s.key) return Promise.resolve(s.kind === "soundcloud" ? "soundcloud" : "preview");
       return fetch(source(s), { headers: { Range: "bytes=0-1" }, cache: "no-store" }).then((r) => {
@@ -315,7 +300,7 @@
         return r.ok ? "format" : "server";
       }, () => "offline");
     };
-    const TROUBLE = {  // (what happened, and what to do when no next song plays)
+    const TROUBLE = {  // what happened, and what to do when no next song plays
       gone: [(t) => `“${t}” is no longer in the library.`, ""],
       server: [(t) => `The server could not send “${t}”.`, "Try it again later."],
       format: [(t) => `This browser cannot play the file of “${t}”.`, "Try it in another browser."],
@@ -324,8 +309,7 @@
       soundcloud: [() => "SoundCloud’s player did not load.", "Try it again later."],
     };
     const OFFLINE = "The connection is gone. The song plays on once it is back.";
-    // the connection is gone: the song goes on where it was once it is back (the browser says so, or the server
-    // answers again)
+    // the connection is gone: the song goes on once the browser is online or the server answers again
     const away = (s) => {
       if (!cut) tell("error", OFFLINE);  // (once, until a song plays again)
       cut = true;
@@ -340,8 +324,7 @@
       clearTimeout(retry);
       knock();
     };
-    // a song that failed (its file did not load, or stopped coming): again where it was, twice, then the next song
-    // with a word on why. Not through a whole list of them
+    // a failed song: again where it was, twice, then the next song with a word on why (not through a whole list)
     const recover = () => {
       const s = song();
       for (const timer of [retry, stall]) clearTimeout(timer);
@@ -369,10 +352,8 @@
       for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
       return [first, ...next, ...rest];
     };
-    // songs put into the queue from a song's menu (static/songmenu.js), as a music app has it: Play next right after
-    // the song, Add to queue after the others put there, both before the rest of the list. They go into the songs
-    // where they play (`queued`), so they stay next when shuffle is turned on or off and after a reload. With no song
-    // in the player they play at once, and a queue that has ended plays on with them
+    // Play next and Add to queue (static/songmenu.js): right after the song, or after the others put there. They go
+    // into the songs where they play (`queued`), so they stay next across shuffle and reloads
     const queuedNext = () => { let n = 0; while (songs[order[at + 1 + n]]?.queued) n += 1; return n; };
     const insert = (entries, soon) => {
       const fresh = [...(entries || [])].map((e) => ({ ...e, queued: true }));  // (copies: a framed page's may go)
@@ -388,7 +369,7 @@
       if (ended) player.forth();
       else ahead();
     };
-    // the visualizer's ears: the song's mix and its two sides, each through an analyser, before the volume
+    // the visualizer's ears: the mix and both sides, each through an analyser, before the volume
     const tap = () => {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (graph || !Context) return graph;
@@ -403,8 +384,7 @@
       sides.connect(left, 0);
       sides.connect(right, 1);
       into.connect(gain).connect(ctx.destination);
-      // where the song is, for the visualizer: the audio's own time moves in steps of some 40 ms, too coarse for a beat.
-      // Between its steps the time runs on with the wall clock
+      // the audio's time moves in steps of some 40 ms, too coarse for a beat: between them it runs on with the clock
       let ahead = null;
       const clock = () => {
         const wall = performance.now() / 1000, time = audio.currentTime || 0, by = time - wall;
@@ -422,24 +402,23 @@
     };
     const stage = () => document.getElementById("stage");
     let themeWanted = "";
-    const themed = (name) => {  // a theme instead of the fountain: its module comes the first time one is chosen (static/themes.js)
+    const themed = (name) => {  // static/themes.js, loaded the first time a theme is chosen
       themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
-      // (only if it is still the one wanted when the module comes: a choice made meanwhile wins)
       import(stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => console.error(e));
     };
-    const draw = async () => {  // the visualizer comes with the stage's first opening
+    const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
       try {
         const ears = tap();
         if (ears) ears.ctx.resume().catch(() => {});
-        if (!view && ears) {  // (three modules, each by its own address: static/visualizer.js, feel.js, figures.js. Made once)
+        if (!view && ears) {
           making ??= Promise.all(["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name]))).then(([visualizer, feeling, figures]) => {
             view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
-            const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;  // (the piece last chosen with L)
+            const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;
             if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
-            view?.want(visuals());  // (the theme, style and colors chosen on the stage)
+            view?.want(visuals());
             themed(visuals().theme);
             show();
           });
@@ -449,11 +428,9 @@
       } catch (e) { making = null; console.error(e); }
     };
 
-    // ---- Streaming quality: a smaller copy (web/player.py) is made whole before the next song's deck loads it, so a
-    // skip lands on a file with its length. A song that streams while its copy is made has none (Infinity): the
-    // player shows the song's, and a jump past what has come loads it again there once the copy is whole
-    // The next song's request stops when a newer one goes (a skip: its copy is dropped unless it plays), the song's
-    // own (a jump, another quality) when another song plays. The server answers 204 once the copy is whole
+    // ---- Streaming quality: the next song's copy (web/player.py) is made whole before its deck loads it, so a skip
+    // lands on a file with a length. A song streamed while its copy is made has none: a jump past what has come
+    // waits for the whole copy. The server answers 204 once it is whole
     let early = null, current = null;  // the next song's request, the song's own
     const warm = (url, now) => {
       const stop = new AbortController(), w = { stop, now };
@@ -464,7 +441,7 @@
       warmth.set(url, w);
       return w;
     };
-    const warmed = (s) => {  // whether the (next) song's copy is whole: else it is made ahead
+    const warmed = (s) => {  // whether the next song's copy is whole, else it is made ahead
       const url = copy(s);
       if (!s.key || !url.includes("&q=") || warmth.get(url) === true) return true;
       if (warmth.size > 200) for (const [key, value] of warmth) if (value === true) warmth.delete(key);
@@ -473,7 +450,7 @@
       early = w;
       return false;
     };
-    const whole = (s) => {  // the song's copy, once whole
+    const whole = (s) => {
       const url = copy(s);
       if (!s.key || !url.includes("&q=") || warmth.get(url) === true) return Promise.resolve();
       const w = warmth.get(url)?.now ? warmth.get(url) : warm(url, true);
@@ -481,7 +458,7 @@
       current = w;
       return w.done;
     };
-    const far = (to) => {  // (the browser could only read on to it, Firefox not even that): the song holds there until the copy is whole
+    const far = (to) => {  // a jump past what has come (Firefox cannot even read on to it): held until the copy is whole
       const s = song();
       if (media !== audio || Number.isFinite(audio.duration) || !s?.key || !holds.get(audio)?.includes("&q=")) return false;
       const { buffered } = audio;
@@ -500,8 +477,8 @@
       whole(s).then(go, go);  // (a copy that failed: the server sends the file)
       return true;
     };
-    // Automatic's step down: a song that stalls twice (it waited for data while it played, not at its start or
-    // after a jump) streams one step smaller from there on, and so does every song after it in this tab
+    // Automatic's step down: two stalls in a song while it plays (not at its start or after a jump) stream it and the
+    // rest of the tab one step smaller
     let flowing = false, stalls = { name: "", n: 0 };
     const stalled = () => {
       const s = song();
@@ -523,7 +500,7 @@
       on: (fn) => heard.add(fn),
       off: (fn) => heard.delete(fn),
       owns: (el) => decks.includes(el),
-      prime() {  // within a click: a browser that lets only a click start sound then lets each deck play later
+      prime() {  // within a click: a browser that lets only a click start sound lets each deck play later
         for (const deck of decks) {
           if (primed.has(deck) || !deck.paused) continue;
           primed.add(deck);
@@ -533,9 +510,7 @@
           if (!empty) deck.pause();  // (one with a song: let play, and still where it was)
         }
       },
-      // within a click: the visualizer's ears, for the line's panel (some browsers let sound through them only
-      // when a click made them)
-      listen() {
+      listen() {  // within a click: some browsers let sound through the ears only when a click made them
         const ears = tap();
         ears?.ctx.resume().catch(() => {});
       },
@@ -547,7 +522,7 @@
         keep(true);
         load(true);
       },
-      playNext(entries) { insert(entries, true); },  // (entries as /player/queue gives them)
+      playNext(entries) { insert(entries, true); },
       enqueue(entries) { insert(entries, false); },
       toggle() { if (song()) paused() ? player.resume() : player.pause(); },
       resume() {
@@ -559,8 +534,8 @@
         begin();
       },
       pause() { asked.play = false; media.pause(); tell(); },
-      requality() {  // the song again at the quality now chosen, where it is: it plays on until its copy is whole
-        const s = song(), url = s?.key ? copy(s) : "";  // (Safari's source is the file until the copy is whole)
+      requality() {  // the song at the quality now chosen, once its copy is whole
+        const s = song(), url = s?.key ? copy(s) : "";
         if (url && media === audio && !pending && !held && holds.get(audio) !== url) whole(s).then(() => { if (song() === s && source(s) === url && holds.get(audio) !== url) put(s, !paused(), time()); }, () => {});
         tell();
       },
@@ -576,11 +551,11 @@
         load(true);
       },
       jump(index) { const to = order.indexOf(index); if (to >= 0) { at = to; load(true); } },
-      seek(seconds) {  // (before the file is known, its length is the song's)
+      seek(seconds) {
         const end = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length || 0;
         if (!end) return;
         const to = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
-        if (song()) good = { name: id(song()), time: to };  // (a song that waits for the connection goes on from there)
+        if (song()) good = { name: id(song()), time: to };
         if (pending) asked.time = to;
         else if (!far(to)) media.currentTime = to;
         tell("time");
@@ -614,7 +589,7 @@
         if (show && !dialog.open && media === audio) { dialog.showModal(); draw(); tell(); }
         else if (!show && dialog.open) dialog.close();
       },
-      drawn: () => view?.stats() ?? null,  // (for a look from the console: the drawing's scale and a frame's time)
+      drawn: () => view?.stats() ?? null,  // (for the console)
       feel: () => (song() ? feel(song()) : Promise.resolve({})),
       look(name) {  // the piece in the middle: the next one, or the one named ("": the song's own again)
         if (!view) return "";
@@ -623,21 +598,20 @@
         write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
       },
-      visual(choice) {  // the picture's theme, style, colors, rotation and spiral ({theme, style, colour, own, turn, spiral}): kept, and told to the visualizer
+      visual(choice) {  // {theme, style, colour, own, turn, spiral}
         if (choice) write(localStorage, VISUAL, choice);
         const kept = visuals();
         if (choice && view) { view.want(kept); themed(kept.theme); }
         return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
       },
       poke: (what) => view?.poke(what),
-      // the song's heart in Navidrome (web/listening), on each of the queue's entries of it: true, false, or null
-      // while Navidrome does not answer. `save`: kept for the next page too (a heart given or taken back)
+      // the song's heart in Navidrome (web/listening): true, false, or null while Navidrome does not answer
       liked(key, value, save = false) {
         for (const s of songs) if (s.key === key) s.liked = value;
         if (save) keep(true);
         tell("heart");
       },
-      // a framed page has loaded (or come back): from its first one on, the frame is the window
+      // a framed page has loaded: from the first one on, the frame is the window
       shown(win) {
         if (!frame || win !== frame.contentWindow) return;
         clearTimeout(waiting);
@@ -658,13 +632,13 @@
     const on = (name, fn) => { for (const m of [...decks, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
     on("ended", () => { if (!quiet()) player.forth(); });
-    on("playing", () => { failed = 0; tries = 0; starving = false; cut = false; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
+    on("playing", () => { failed = 0; tries = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
       recover();
     });
-    // a song that waits for its data, and none comes for a while (a dropped connection), loads again where it was
+    // a song that waits for data and none comes (a dropped connection) loads again where it was
     const watch = () => {
       clearTimeout(stall);
       if (starving && media === audio && !lost) stall = setTimeout(recover, STALL_MS);
@@ -673,13 +647,12 @@
       starving = true;
       watch();
       if (spare.networkState === HTMLMediaElement.NETWORK_LOADING) spare.preload = "metadata";
+      stalled();
     });
     on("progress", () => { watch(); prepare(); });
-    on("waiting", stalled);
-    on("playing", () => { flowing = true; });
     for (const e of ["seeking", "emptied", "play"]) on(e, () => { flowing = false; });  // (a wait after these is a start)
-    // a jump: the next song stops loading, so the song has the line to itself (on a slow line a jump in an Ogg file
-    // asks for some five pieces of it one after another). prepare loads the next one again once the song is ahead
+    // a jump: the next song stops loading (on a slow line a jump in an Ogg file asks for some five pieces in a row).
+    // prepare loads it again once the song is ahead
     on("seeking", () => {
       if (spare.networkState !== HTMLMediaElement.NETWORK_LOADING || !holds.has(spare)) return;
       spare.removeAttribute("src");
@@ -703,16 +676,13 @@
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
     }
 
-    // plays (web/listening): a library song that starts is told to Navidrome as playing now, and as played once
-    // half of it or 4 min has been heard (seeks and pauses left out, never a song under 30 s). Navidrome counts it
-    // and passes it on to Last.fm or ListenBrainz. Previews and SoundCloud's songs are not told. Its count
-    // (told: 1 playing now, 2 the play too; seconds heard) goes on after a reload (keep, resume)
+    // plays (web/listening): a library song is told to Navidrome as playing now, and as played once half of it or
+    // 4 min was heard (seeks and pauses left out, never a song under 30 s). count.told: 1 playing now, 2 played
     (() => {
       let last = -1, wall = 0;  // the song's time and the clock's at the last step
-      const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
       const send = (s, state) => {
         const body = new URLSearchParams({ song: s.key, state, list, since: String(Math.round((Date.now() - count.began) / 1000)) });
-        fetch("/player/played", { method: "POST", body, headers: { "X-CSRF-Token": token() }, keepalive: true }).catch(() => {});
+        fetch("/player/played", { method: "POST", body, headers: { "X-CSRF-Token": csrf() }, keepalive: true }).catch(() => {});
       };
       heard.add((what) => { if (what === "song") { count = { name: song() ? id(song()) : "", told: 0, heard: 0, began: 0 }; last = -1; } });  // (another song, or the same again)
       on("playing", () => {
@@ -733,14 +703,13 @@
       });
     })();
 
-    // a heart given or taken back elsewhere (a song's menu, static/songmenu.js; the line of a page): every entry of
-    // the song in the queue has it, and the line and the stage show it
+    // a heart given elsewhere (a song's menu, a framed page's line)
     addEventListener("echolot:liked", (e) => { if (e.detail?.song) player.liked(e.detail.song, !!e.detail.liked, true); });
 
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     loud();
-    const resume = () => {  // what played before this page: there again, and on if it just played (and its play's count)
+    const resume = () => {  // what played before this page, on if it just played
       const kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
       const stub = (key) => ({ key, title: "", artist: "", length: 0, quality: "", v: "", stub: true });  // (refill brings it)
       const all = kept?.songs || kept?.keys?.map((key, i) => kept.whole?.[i] || stub(key));
@@ -757,7 +726,7 @@
     addEventListener("pagehide", () => keep(false));
     addEventListener("pageshow", (e) => { if (e.persisted && !framed) resume(); });
 
-    // the page frame: while a song is the player's, a link or a form of this page opens in it
+    // the page frame: while a song is loaded, links and forms of this page open in it
     const openFrame = (href, form = null) => {
       if (!frame) {
         frame = Object.assign(document.createElement("iframe"), { id: FRAME, name: FRAME, title: "Echolot", className: "loading" });
@@ -768,7 +737,7 @@
       clearTimeout(waiting);  // (a click while its first page loads: the frame takes that one instead)
       const since = Date.now();
       waiting = setTimeout(function wait() {
-        let arrived = false;  // (a page of Echolot's that has come and is drawn: it may take longer, the song plays on)
+        let arrived = false;  // (an Echolot page that has come may take longer)
         try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
         if (arrived && Date.now() - since < 4 * WAIT_MS) { waiting = setTimeout(wait, 1000); return; }
         frame.remove();
@@ -778,7 +747,7 @@
         if (href) location.href = href;
       }, WAIT_MS);
     };
-    // (on the window: the page's own handlers on the document come first, as the search tab's that opens the field)
+    // (on the window: the page's own handlers on the document come first)
     addEventListener("click", (e) => {
       const a = e.target.closest?.("a[href]");
       if (!a || !song() || framed || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -796,8 +765,7 @@
       openFrame("", form);
       form.target = FRAME;  // (its answer lands in the frame)
     });
-    // Back or Forward to an entry of this window (the page before the frame, or the frame's first): the frame shows
-    // it, and the song plays on
+    // Back or Forward to an entry of this window: the frame shows it
     addEventListener("popstate", () => {
       if (!framed || !frame) return;
       let there = "";
@@ -816,16 +784,16 @@
   const P = above || engine();
   window.EcholotPlayer = P;
 
-  // ---- this page's line, its stage and its lists' rows: drawn from the engine's state, their buttons call it
+  // ---- this page's line, stage and rows: drawn from the engine's state, their buttons call it
   const all = (selector) => document.querySelectorAll(selector);
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
-  const wide = matchMedia("(min-width: 721px)");  // (not a phone: the line's panel may hear the song)
+  const wide = matchMedia("(min-width: 721px)");  // (not a phone)
   const others = new Set();  // the page's other players (Review's): one sound at a time
   const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes", bloom: "Flower", orbit: "Orbits", speaker: "Speaker" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
-  // the player's song wherever the page lists it: its ▶ and its row (style.css .row-play, .discover-play)
+  // the player's song wherever the page lists it (style.css .row-play, .discover-play)
   const rows = (s) => {
     for (const el of all("[data-player-song], [data-player-src]")) {
       const now = !!s.song && (s.song.key ? el.dataset.playerSong === s.song.key : el.dataset.playerSrc === s.song.src);
@@ -839,20 +807,19 @@
       el.classList.toggle("playing", !!s.song && s.list === el.dataset.playerList && !s.paused);
     }
   };
-  // the stage's panels, one at a time: the picture, the player's settings, the queue
+  // the stage's panels, one at a time
   const PANELS = ["visual", "settings", "queue"];
   const panel = (name) => stage?.querySelector(`[data-show="${name}"]`);
   const opened = () => PANELS.find((name) => panel(name)?.hidden === false) || "";
   const pick = (radios, value) => { const all = [...radios]; (all.find((r) => r.value === value) || all[0]).checked = true; };  // (else the first)
-  // the picture's settings: the theme, the look, the style, the colors (one to three of their own)
   const visual = panel("visual");
   const colours = () => [...(visual?.querySelectorAll('input[name="own"]') || [])];
-  const shades = () => {  // (the row of their own colors: shown for Your own, with a button to add one and one to take one away)
+  const shades = () => {  // what shows for the choices made
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
     visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks and the rotation are the fountain's)
     visual.querySelector('[data-for="spiral"]').hidden = !["", "pulse"].includes(visual.elements.theme.value);  // (the fountain's rings, Pulse's whirls)
-    for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {  // (the sliders: filled to their value, which is shown beside)
+    for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {
       const range = visual.elements[name];
       range.style.setProperty("--v", `${50 * range.value}%`);
       visual.querySelector(`[data-show="${name}"]`).textContent = Number(range.value) ? `${range.value}×` : none;
@@ -876,13 +843,12 @@
     P.visual({ theme: visual.elements.theme.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), turn: Number(visual.elements.turn.value), spiral: Number(visual.elements.spiral.value) });
     shades();
   };
-  const changed = (change) => { const { look, ...kept } = P.visual(); P.visual({ ...kept, ...change }); fill(); };  // (a key's change, as the form's)
+  const changed = (change) => { const { look, ...kept } = P.visual(); P.visual({ ...kept, ...change }); fill(); };  // (a key's change)
   visual?.addEventListener("submit", (e) => e.preventDefault());
   visual?.addEventListener("input", (e) => {
     if (e.target.name === "look") P.look(e.target.value);
     else choose();
   });
-  // the player's settings: what rests while nothing moves, after how long, a new song's title, the genre's line
   const settings = panel("settings");
   const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", quality: "auto", ...(read(localStorage, SETUP) || {}) });
   const tune = () => {
@@ -899,7 +865,6 @@
     settings.querySelector('[data-for="fading"]').hidden = t.idle === "show";
     quality();
   };
-  // Streaming quality: its choice, and a line on what Automatic plays (or that this browser plays only the files)
   const quality = () => {
     const select = settings.elements.quality, down = read(sessionStorage, DOWN) | 0, now = rate() === "96" ? "Data saver" : "High";
     select.value = opus ? chosen() : "original";
@@ -919,9 +884,7 @@
     tune();
     if (rate() !== was) P.requality?.();  // (an engine from before a deploy has none)
   });
-  // the waveform behind the stage's seek bar (Progress: Waveform): bars as loud as each stretch of the song, the
-  // part played in the accent, a faint reflection below. A song without one (from elsewhere, or a file ffmpeg
-  // cannot read) keeps the plain bar
+  // the waveform behind the stage's seek bar (Progress: Waveform). A song without one keeps the plain bar
   const track = stage?.querySelector(".seek-wave"), waves = new Map();
   function waveform() {
     const s = P.state().song, wanted = !!track && !above && setup().bar === "wave" && !!s?.key;
@@ -963,7 +926,6 @@
     }
   };
   if (track && !above && "ResizeObserver" in window) new ResizeObserver(() => waveform()).observe(track);
-  // the queue: the song that plays, then what plays next, each with its cover and length
   const queue = panel("queue");
   const span = (s) => (s >= 36000 ? `${Math.round(s / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
   const make = (tag, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
@@ -987,7 +949,7 @@
     };
     const list = (songs, here) => { const ol = make("ol"); ol.append(...songs.map((song) => row(song, here))); return ol; };
     const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", "Now playing"), list([s.song], true)];
-    const other = next.findIndex((song) => !song.queued), mine = other < 0 ? next.length : other;  // (put in the queue from a song's menu: first)
+    const other = next.findIndex((song) => !song.queued), mine = other < 0 ? next.length : other;
     if (mine) parts.push(make("p", "stage-queue-label", "Next in queue"), list(next.slice(0, mine), false));
     if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
     if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
@@ -997,7 +959,7 @@
     const count = left ? `${left.toLocaleString("en")} ${left === 1 ? "song" : "songs"}${seconds ? ` · ${span(seconds)}` : ""}` : "";
     queue.querySelector('[data-show="queue-count"]').textContent = count;
   };
-  const open = (name) => {  // a panel ("": none), the others closed. Focus in a closing one goes back to its button
+  const open = (name) => {  // a panel ("": none). Focus in a closing one goes back to its button
     const had = PANELS.find((n) => n !== name && panel(n)?.contains(document.activeElement));
     for (const n of PANELS) {
       if (!panel(n)) continue;
@@ -1009,13 +971,11 @@
     fill();
     tune();
   };
-  // the song's heart in the line and on the stage (web/listening): the user's in Navidrome. A click shows the change
-  // at once, and takes it back if Navidrome does not take it. A song the queue brought without one is asked for once
+  // the song's heart (web/listening): a click shows at once and is taken back if Navidrome does not take it
   const heart = (() => {
     const AWAY = "Navidrome does not answer, so hearts are off for now.";
-    const AGAIN = 60000;  // ms after which a heart Navidrome did not answer for is asked for again
-    const asked = new Map(), going = new Set(), given = new Map();  // song key -> when asked for; hearts on their way; key -> when last given or taken back
-    const token = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
+    const AGAIN = 60000;  // ms after which a heart Navidrome did not answer for is asked again
+    const asked = new Map(), going = new Set(), given = new Map();  // key -> when asked; hearts on their way; key -> when last given
     const ask = (s) => {
       const since = performance.now();
       if (asked.has(s.key) && (s.liked !== null || since - asked.get(s.key) < AGAIN)) return;
@@ -1044,7 +1004,7 @@
       try { window.top.dispatchEvent(new CustomEvent("echolot:liking", { detail: { song: key } })); } catch (e) {}  // (the window that asks: an answer from before is old)
       P.liked(key, on);
       const body = new URLSearchParams({ song: key, on: on ? "1" : "0" });
-      fetch("/player/like", { method: "POST", body, headers: { "X-CSRF-Token": token(), Accept: "application/json" } })
+      fetch("/player/like", { method: "POST", body, headers: { "X-CSRF-Token": csrf(), Accept: "application/json" } })
         .then((r) => r.json().catch(() => ({})).then((said) => {
           if (!r.ok) throw Object.assign(said, { status: r.status });
           P.liked(key, !!said.liked, true);
@@ -1094,7 +1054,7 @@
         el.title = q ? `A smaller copy of the ${song.quality === "Lossy" ? "lossy" : song.quality} file` : "";
         el.hidden = !text;
       });
-      show("from", (el) => {  // (a word for a while, each sentence kept whole while it fits: style.css .noted)
+      show("from", (el) => {  // (a note for a while, each sentence kept whole: style.css .noted)
         el.classList.toggle("noted", !!note);
         if (!note) el.textContent = s.from ? `From ${s.from}` : "";
         else el.replaceChildren(...note.split(/(?<=[.!?])\s+/).flatMap((text, i) => (i ? [" ", make("span", "s", text)] : [make("span", "s", text)])));
@@ -1137,14 +1097,14 @@
     window.toast?.(detail, "error");
   };
 
-  // the panel over the line (the Visualizer key): open until it is shut, per device, in the theme's blue
+  // the panel over the line (the Visualizer key): open until it is shut, per device
   const INK = [106, 169, 242], GROUND = [4, 7, 13];
   const bar = document.getElementById("playbar"), panelBox = bar?.querySelector(".playbar-panel");
   const rgb = (c, a = 1) => `rgb(${c.join(" ")} / ${a})`;
   const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-  // the panel: the stage's land small and live (rows of what the song sounds like, the back ones narrower, higher and
-  // fainter), a calm one until a click lets the visualizer's ears in. Drawn only while it shows and the song plays
+  // rows of the spectrum like the stage's land, the back ones narrower, higher and fainter; a calm one until a click
+  // lets the ears in. Drawn only while it shows and the song plays
   const drawPanel = (() => {
     const canvas = panelBox?.querySelector("canvas"), g = canvas?.getContext("2d");
     if (!g) return () => {};
@@ -1254,7 +1214,7 @@
       P.play(found.songs, found.start, found.title, list);
     } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }  // (not the browser's words for a failed request)
   };
-  const full = () => {  // the whole page fills the screen: a dialog itself cannot, and the stage lies over the page
+  const full = () => {  // the page fills the screen: a dialog cannot
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   };
@@ -1303,7 +1263,7 @@
     hint(range, null);
     P.seek((range.value / 1000) * P.state().length);
   });
-  // the time under the pointer, or under the thumb while it is dragged, above the seek bar (style.css [data-at])
+  // the time under the pointer or the dragged thumb, above the seek bar (style.css [data-at])
   const hint = (range, share) => {
     const length = P.state().length, holder = range.closest(".playbar-seek, .stage-seek") || range.parentElement;  // (not the waveform's track)
     if (!length || share === null) return delete holder.dataset.at;
@@ -1319,9 +1279,7 @@
     document.addEventListener(name, () => setTimeout(() => { if (seeking) { hint(seeking, null); seeking = false; paint("time"); } }));
   }
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
-  // keys, on any page while nothing is typed: Space plays or pauses, ← → go 10 s back or on, Shift+← → the previous
-  // or next song, M mutes, V opens the stage. On the stage also ↑ ↓ (volume), F, N, P, T and L, and Esc closes a
-  // panel before the stage
+  // keys while nothing is typed: Space, ← →, Shift+← →, M and V. On the stage also ↑ ↓, F, N, P, T and L
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
@@ -1365,20 +1323,18 @@
     word = (word + key).slice(-5);
     if (word === "cubes") P.poke("cubes");  // (the visualizer's first piece, back as a guest)
   });
-  // the stage's button for the full screen says what it does next
   document.addEventListener("fullscreenchange", () => {
     const on = !!document.fullscreenElement, label = on ? "Leave full screen" : "Fill the screen";
     stage?.classList.toggle("full", on);
     all('[data-player="full"]').forEach((b) => { b.setAttribute("aria-label", label); b.title = `${label} (F)`; });
   });
-  // another player of the page starts (a download in Review): the song pauses, and the other way round
+  // one sound at a time: another player of the page (Review's) pauses the song, and the other way round
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
     if (!P.owns(this)) { others.add(this); if (!P.state().paused) P.pause(); }
     return play.apply(this, args);
   };
-  // the stage's controls rest while nothing moves (the settings say which, after how long), and come back with the
-  // pointer or a key. Not while it pauses, a panel is open, or the pointer or the keys are on a control
+  // the stage's controls rest while nothing moves, unless it pauses, a panel is open or a control has the pointer
   const pointing = matchMedia("(hover: hover)");  // (a phone keeps :hover on the last button tapped)
   const rest = () => {
     const on = (pointing.matches ? ".stage-ui :is(button, input, select):hover, " : "") + ".stage-ui :focus-visible";
