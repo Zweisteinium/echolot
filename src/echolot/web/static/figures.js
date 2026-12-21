@@ -1284,33 +1284,110 @@ function cubes() {
   };
 }
 
-// lasers over a rave: beams from the middle, fanned, in a cone or crossing, each as bright as its band. One pattern
-// fades into the next
+// lasers over a rave, as a rig of scanners plays them: a pattern a phrase of eight bars, and the next fades in while
+// the beams glide over. A fan that opens and closes, a turning cone whose halves fire in turn, mirrored sweeps from
+// both sides that cross in the middle, a chase along a fan, a slow scan of the sky while a drop builds, and stabs on
+// the beat after it. Each beam moves on a spring and fires by its own envelope (on at once, off softly), as bright as
+// its band, fading with distance as in haze
+const FAN = 0, CONE = 1, MIRROR = 2, CHASE = 3, SCAN = 4, STAB = 5;
+const RIG = [[9, 0.45, 0.18, 0.18], [12, 0.25, 0.12, 0.22], [8, 0.55, 0.2, 0.2], [12, 0.03, 0.15, 0.32], [6, 0.7, 0.45, 0.5], [12, 0, 0.08, 0.13]];  // (a pattern's beams, its light between beats, its spring's and its fall's seconds)
+const REACH = [0.3, 1.4, 3.2, 6, 10, 15];  // (a beam's pieces: each dimmer, as in haze)
 function lasers() {
-  const beats = steady();
-  let turn = 0, open = 0, shown = -1, was = -1, into = 1;
+  const N = 12, beats = steady(), dir = new Float32Array(3 * N), turning = new Float32Array(3 * N), from = new Float32Array(3 * N), moving = new Float32Array(3 * N);
+  const lit = new Float32Array(N), hue = new Float32Array(3 * N), core = [0, 0, 0], glow = [0, 0, 0];
+  let rig = 0, pos = 0, sweep = 0, turn = 0, scan = 0, haze = 0, burst = 0, open = 0.6, shown = -1, into = 1, since = 99, scanning = false, duo = 0, seen = 0;
+  let tx = 0, ty = 1, tz = 0, ox = 0, oy = 0, oz = 0, gate = 0, tone = 0;  // (a beam's aim, origin, gate and place between the two colours)
+  const spring = (x, v, i, to, dt, time) => {  // critically damped: it never overshoots, and moves the same at any frame rate
+    const w = 2 / time, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k), off = x[i] - to, t = (v[i] + w * off) * dt;
+    v[i] = (v[i] - w * t) * e;
+    x[i] = to + (off + t) * e;
+  };
+  const fire = (delay, base, sure, hit) => (sure ? (frac(pos - delay) < 0.14 ? 1 : base) : base + (1 - base) * hit);  // (lit just after its beat)
+  const fanned = (f, px, pz, bx, bz, lean) => { tx = Math.sin(f) * px - lean * bx; ty = Math.cos(f); tz = Math.sin(f) * pz - lean * bz; };
+  // where beam i of n points and how much it should shine, in this pattern (R: across the view, B: away from it)
+  const place = (kind, i, n, s, rx, rz, bx, bz, cx, cz) => {
+    const sure = s.now.beat.lock > 0.5, hit = s.felt.hit, middle = (n - 1) / 2, side = Math.abs(i - middle) / middle, beat = Math.floor(pos);
+    ox = cx; oy = 0.1; oz = cz; tone = i & 1;
+    if (kind === FAN) {
+      const sway = 0.35 * Math.sin(turn * 0.4), px = rx * Math.cos(sway) + bx * Math.sin(sway), pz = rz * Math.cos(sway) + bz * Math.sin(sway);
+      fanned((i / (n - 1) - 0.5) * 2 * open + 0.12 * Math.sin(2 * sweep - 0.8 * i), px, pz, bx, bz, 0.2);  // (a wave runs along it)
+      gate = fire((Math.floor(pos / 4) & 1 ? 1 - side : side) * 0.25, RIG[kind][1], sure, hit);
+      tone = i / (n - 1);
+    } else if (kind === CONE) {
+      const a = turn + (i * TAU) / n, th = 0.14 + 0.42 * open;
+      tx = Math.sin(th) * Math.cos(a); ty = Math.cos(th); tz = Math.sin(th) * Math.sin(a);
+      gate = (i + beat) & 1 ? 1 : RIG[kind][1];
+    } else if (kind === MIRROR) {
+      const k = i < n / 2 ? -1 : 1, j = i % (n / 2), f = -k * (0.3 + 0.55 * Math.sin(sweep)) + (j - 1.5) * 0.13 * (0.6 + open);
+      ox = cx + 3.4 * k * rx - 0.6 * bx; oy = 0.4; oz = cz + 3.4 * k * rz - 0.6 * bz;
+      fanned(f, rx, rz, bx, bz, 0.25);
+      gate = fire(j * 0.06, RIG[kind][1], sure, hit);
+      tone = k > 0 ? 1 : 0;
+    } else if (kind === CHASE) {
+      const go = (pos * 2) % (2 * n - 2), at = Math.floor(go < n ? go : 2 * n - 2 - go), sway = 0.25 * Math.sin(turn * 0.3), out = Math.floor(pos * 2) % n;
+      fanned((i / (n - 1) - 0.5) * 2.3, rx * Math.cos(sway) + bx * Math.sin(sway), rz * Math.cos(sway) + bz * Math.sin(sway), bx, bz, 0.15);
+      gate = (Math.floor(pos / 8) & 1 ? Math.abs(i - middle) * 2 === (out % (n / 2)) * 2 + 1 : i === at) ? 1 : RIG[kind][1];  // (to and fro, or from the middle out on both sides)
+      tone = i / (n - 1);
+    } else if (kind === SCAN) {
+      const a = (i * TAU) / n + 0.9 * Math.sin(scan * 0.7 + i * 1.9), th = (0.22 + 0.4 * (0.5 + 0.5 * Math.sin(scan + i * 2.4))) * (1 - 0.6 * s.now.tension);
+      tx = Math.sin(th) * Math.cos(a); ty = Math.cos(th); tz = Math.sin(th) * Math.sin(a);
+      gate = RIG[kind][1] + 0.3 * Math.sin(scan * 0.8 + i * 1.3);
+    } else {
+      const flip = beat & 1 ? 0.4 : -0.4, px = rx * Math.cos(flip) + bx * Math.sin(flip), pz = rz * Math.cos(flip) + bz * Math.sin(flip);
+      fanned((i / (n - 1) - 0.5) * 2.6, px, pz, bx, bz, 0.2);
+      gate = fire(0, RIG[kind][1], sure, hit);
+    }
+  };
   return (pen, s) => {
-    const { now, dt, felt } = s, much = now.lasers * (1 - 0.5 * now.hush), { speed, lag } = now.temper;
-    if (much < 0.03) { shown = -1; return; }
-    const { low, mid, bands, hit } = felt, p = now.palette, N = 10, pos = beats(now.beat, now.beat.lock > 0.5, 2, dt), bar = Math.floor(pos / 4);
-    const pattern = now.hush > 0.6 ? 3 : pick(now.seed + Math.floor(bar / 4) * 3 + now.part, 3);
-    if (shown < 0) shown = pattern;
-    if (pattern !== shown) { was = shown; shown = pattern; into = 0; }
-    into = Math.min(into + dt / (0.6 * lag), 1);
-    turn += dt * (0.25 + 1.3 * mid) * (1 + 2 * now.tension) * speed;
-    open = follow(open, (0.3 + 0.45 * low + 0.5 * felt.drop) * (1 - 0.92 * now.tension), dt, 0.12 * lag);
-    for (const [kind, by] of [[shown, ease(into)], [was, 1 - ease(into)]]) {
-      if (by < 0.01) continue;
-      for (let i = 0; i < N; i++) {
-        let dx, dy, dz;
-        if (kind === 0) { const f = (i / (N - 1) - 0.5) * 2.4 * open; dx = Math.sin(f) * Math.cos(turn); dy = Math.cos(f); dz = Math.sin(f) * Math.sin(turn); }
-        else if (kind === 1) { const a = turn + (i * TAU) / N, th = 0.12 + 0.9 * open; dx = Math.sin(th) * Math.cos(a); dy = Math.cos(th); dz = Math.sin(th) * Math.sin(a); }
-        else if (kind === 2) { const f = (((i >> 1) / (N / 2 - 1)) - 0.5) * 2 * open + 0.35 * Math.sin(pos * Math.PI * 0.5) * (i & 1 ? 1 : -1), pl = turn * 0.4 + (i & 1 ? Math.PI / 2 : 0); dx = Math.sin(f) * Math.cos(pl); dy = Math.cos(f); dz = Math.sin(f) * Math.sin(pl); }
-        else { const a = (i * TAU) / 4 + turn * 0.2, th = 0.1 + 0.12 * Math.sin(s.time * 0.5 + i); dx = Math.sin(th) * Math.cos(a); dy = Math.cos(th); dz = Math.sin(th) * Math.sin(a); if (i >= 4) continue; }
-        const level = bands[i % 8], lit = (0.1 + 0.55 * level + 0.35 * hit + 0.5 * felt.drop + 0.5 * now.tension) * much * by;
-        pen.ink(blend(i & 1 ? p.a : p.b, p.hot, 0.4 * Math.min(hit, 1)), lit, 1.5);
-        pen.at(dx * 0.4, 0.08 + dy * 0.4, dz * 0.4);
-        for (let j = 1; j <= 4; j++) pen.to(dx * (0.4 + 3.4 * j), 0.08 + dy * (0.4 + 3.4 * j), dz * (0.4 + 3.4 * j));  // (in pieces: one that passes the view goes dark alone)
+    const { now, dt, felt, view } = s, { speed, lag } = now.temper, p = now.palette, calm = s.still < 1;
+    if (s.time - seen > 0.5) { rig = 0; shown = -1; }  // (back after a piece without lasers: they come in anew)
+    seen = s.time;
+    rig = follow(rig, now.lasers * (1 - 0.5 * now.hush), dt, now.lasers > rig ? 0.3 : 1.2 * lag);
+    if (rig < 0.02) { shown = -1; return; }
+    const was = pos;
+    pos = beats(now.beat, now.beat.lock > 0.5, 2, dt);
+    const step = shown < 0 ? 0 : clamp(pos - was, 0, 0.5);
+    since = now.dropped ? 0 : since + step;
+    burst = now.dropped && !calm ? 1 : burst * Math.exp(-dt / 0.12);  // (a drop fires every beam at once)
+    scanning = now.tension > (scanning ? 0.2 : 0.35) || now.hush > 0.6;
+    const wanted = scanning ? SCAN : since < 8 && !calm ? STAB : pick(now.seed * 31 + Math.floor(pos / 32) * 7 + now.part * 13, 4);
+    const fresh = shown < 0;
+    if (wanted !== shown) { shown = wanted; into = fresh || wanted === STAB ? 1 : 0; duo = pick(now.seed + Math.floor(pos / 32) * 5 + wanted, 4); }
+    into = Math.min(into + dt / (0.9 * lag), 1);
+    sweep += step * (TAU / 8) * (1 + 3 * now.tension);
+    turn += dt * (0.15 + 0.6 * felt.mid) * (1 + 2 * now.tension) * speed;
+    scan += dt * (0.25 + 1.8 * now.tension) * speed;
+    haze += dt * 0.5;
+    open = follow(open, (0.3 + 0.55 * (0.5 - 0.5 * Math.cos(sweep * 0.5)) + 0.3 * felt.low + 0.4 * felt.drop) * (1 - 0.7 * now.tension), dt, 0.25 * lag);
+    const ex = view.eye[0], ez = view.eye[2], far = Math.hypot(ex, ez) || 1, bx = -ex / far, bz = -ez / far, rx = bz, rz = -bx;
+    const spec = RIG[shown], n = spec[0], fall = spec[3], cx = 1.4 * bx, cz = 1.4 * bz, glide = (into < 1 ? 0.35 : spec[2]) * Math.sqrt(lag), dim = rig * (1 - 0.5 * Math.sin(Math.PI * into));
+    const first = duo < 2 ? p.a : p.b, second = duo === 0 ? p.a : duo === 3 ? p.c : p.b;  // (one colour or two)
+    for (let i = 0; i < N; i++) {
+      if (i < n) place(shown, i, n, s, rx, rz, bx, bz, cx, cz);
+      const target = i < n ? Math.max(calm ? Math.max(gate, 0.6) : gate, burst) : 0;
+      lit[i] = follow(lit[i], target, dt, target > lit[i] ? 0.025 * felt.quick : fall * lag);
+      const o = 3 * i;
+      if (i >= n) { if (lit[i] < 0.01) continue; }
+      else if (lit[i] < 0.02 || fresh) { dir[o] = tx; dir[o + 1] = ty; dir[o + 2] = tz; from[o] = ox; from[o + 1] = oy; from[o + 2] = oz; turning.fill(0, o, o + 3); moving.fill(0, o, o + 3); }
+      else {
+        spring(dir, turning, o, tx, dt, glide); spring(dir, turning, o + 1, ty, dt, glide); spring(dir, turning, o + 2, tz, dt, glide);
+        spring(from, moving, o, ox, dt, glide); spring(from, moving, o + 1, oy, dt, glide); spring(from, moving, o + 2, oz, dt, glide);
+      }
+      for (let c = 0; c < 3; c++) {  // its colour: the pattern's two, more saturated, as a laser's
+        const want = mix(first[c], second[c], tone), grey = 0.3 * mix(first[0], second[0], tone) + 0.59 * mix(first[1], second[1], tone) + 0.11 * mix(first[2], second[2], tone);
+        hue[o + c] = fresh ? Math.max(grey + 1.5 * (want - grey), 0) : follow(hue[o + c], Math.max(grey + 1.5 * (want - grey), 0), dt, 0.5);
+      }
+      const band = felt.bands[Math.min(7, Math.round((shown === CONE ? i % 8 : Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) * 7)))];
+      const level = dim * lit[i] * (0.3 + 0.45 * band + 0.25 * now.intensity + 0.5 * felt.drop + 0.3 * now.tension);
+      if (level < 0.01) continue;
+      const len = Math.hypot(dir[o], dir[o + 1], dir[o + 2]) || 1, dx = dir[o] / len, dy = dir[o + 1] / len, dz = dir[o + 2] / len, x = from[o], y = from[o + 1], z = from[o + 2];
+      for (let c = 0; c < 3; c++) { glow[c] = hue[o + c]; core[c] = mix(hue[o + c], 1, 0.3); }
+      pen.ink(glow, 0.16 * level, 11).at(x, y, z).to(x + dx * 9, y + dy * 9, z + dz * 9);  // (the haze around it)
+      pen.ink(core, 0.7 * level, 4).line(x, y, z, x, y, z);  // (the spot where it leaves the scanner)
+      pen.at(x + dx * REACH[0], y + dy * REACH[0], z + dz * REACH[0]);
+      for (let j = 1; j < REACH.length; j++) {
+        const r = REACH[j], k = Math.exp(-0.5 * (REACH[j - 1] + r) / 11) * (1 + 0.15 * Math.sin(haze + j * 1.7 + i * 2.9));
+        pen.ink(core, 1.3 * level * k, 2.2).to(x + dx * r, y + dy * r, z + dz * r);
       }
     }
   };
