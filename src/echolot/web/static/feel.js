@@ -63,13 +63,29 @@ const VIVID = { calm: 0.85, intense: 1.12 };  // how colourful a style is (else 
 // a picture's own colours: its pixels (in OKLab, the middle counting a little more) gathered into up to eight
 // colours, each with its share of the picture, how light and colourful it is overall, and the tints of its dark and
 // its light parts
-function colours(image) {
-  const side = 48, n = side * side, mid = (side - 1) / 2, box = document.createElement("canvas");
-  box.width = box.height = side;
+const SIDE = 48;  // (the picture's side, in pixels, its colours are gathered from: player.js makes them so small)
+const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 0));
+// work done a step at a time in the frames' spare time (`steps` yields between them), some 5 ms at most at once: run
+// once a song, the code is still slow (some 13 ms for the colours in one go)
+const slowly = (steps, done) => {
+  const go = (deadline) => {
+    const until = performance.now() + 5;
+    let step;
+    try { do step = steps.next(); while (!step.done && deadline?.timeRemaining?.() > 3 && performance.now() < until); } catch (e) { return done(null); }
+    if (step.done) done(step.value); else idle(go);
+  };
+  idle(go);
+};
+const pixels = (image) => {  // (on the main thread: where player.js could not make them)
+  const box = document.createElement("canvas");
+  box.width = box.height = SIDE;
   const g = box.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingQuality = "high";
-  g.drawImage(image, 0, 0, side, side);
-  const px = g.getImageData(0, 0, side, side).data, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
+  g.drawImage(image, 0, 0, SIDE, SIDE);
+  return g.getImageData(0, 0, SIDE, SIDE).data;
+};
+function* colours(px) {  // (px: SIDE x SIDE of them, RGBA)
+  const side = SIDE, n = side * side, mid = (side - 1) / 2, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
   let total = 0, lightness = 0, chroma = 0;
   for (let i = 0; i < n; i++) {
     const [L, A, B] = lab(px[4 * i] / 255, px[4 * i + 1] / 255, px[4 * i + 2] / 255), x = (i % side) / mid - 1, y = Math.floor(i / side) / mid - 1;
@@ -77,6 +93,7 @@ function colours(image) {
     at[3 * i] = L; at[3 * i + 1] = A; at[3 * i + 2] = B; weight[i] = w;
     total += w; lightness += w * L; chroma += w * Math.hypot(A, B);
     dark[0] += d; dark[1] += d * A; dark[2] += d * B; light[0] += l; light[1] += l * A; light[2] += l * B;
+    if (i % 576 === 575) yield;
   }
   // k-means: the first centre the mean, each next the pixel farthest from all before it (a small vivid patch gets one)
   const K = 8, gap = (i, c) => 0.6 * (at[3 * i] - c[0]) ** 2 + (at[3 * i + 1] - c[1]) ** 2 + (at[3 * i + 2] - c[2]) ** 2, nearest = new Float32Array(n).fill(9);
@@ -87,6 +104,7 @@ function colours(image) {
     let far = 0;
     for (let i = 0; i < n; i++) { nearest[i] = Math.min(nearest[i], gap(i, c)); if (nearest[i] > nearest[far]) far = i; }
     centres.push([at[3 * far], at[3 * far + 1], at[3 * far + 2]]);
+    yield;
   }
   let sums = [];
   for (let round = 0; round < 8; round++) {
@@ -98,6 +116,7 @@ function colours(image) {
       s[0] += w; s[1] += w * at[3 * i]; s[2] += w * at[3 * i + 1]; s[3] += w * at[3 * i + 2];
     }
     sums.forEach((s, k) => { if (s[0]) centres[k] = [s[1] / s[0], s[2] / s[0], s[3] / s[0]]; });
+    yield;
   }
   const groups = [];  // (two that came out nearly alike are one)
   for (const k of [...centres.keys()].sort((x, y) => sums[y][0] - sums[x][0])) {
@@ -209,7 +228,7 @@ export function create(heard, style) {
   for (const m of MOODS) traits[m] = 0.3;
   const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false };
   const now = {
-    traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
+    traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false, accent: 0,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
     temper: { speed: 1, swing: 1, lag: 1, hits: 1, glow: 1, detail: 1 },
     // (c: a third colour, the picture's where it has one. shares: how much of the picture each of a, b and c is.
@@ -236,6 +255,12 @@ export function create(heard, style) {
   // the bar's first beat by ear (tally): the last two beats' sound, and per place in the bar its beats' votes
   const meter = { sum: null, last: null, frames: 0, sub: 0, lastSub: 0, kick: 0, snare: 0, since: 9, heard: 0, landed: 0, votes: new Float32Array(4), cues: [0, 1, 2, 3].map(() => ({ mean: 0, spread: 0 })) };
 
+  // a ring's highlight (now.accent: how clear, on the frame it falls, else 0): a peak of the lows' rise (a kick) or of
+  // the whole spectrum's (a strum, a snare) that stands out from its last 1.5 s as far as its strongest peaks of the
+  // last seconds do, and is not small against those of the last half minute. Where the beat's clock is sure, only on
+  // its beats. Never closer than half a beat (one and a half from FAST beats a minute, as the pings went before)
+  const RISES = [{ floor: 0.25, near: 0.6, weight: 1 }, { floor: 0.06, near: 0.9, weight: 0.6 }].map((r) => ({ ...r, was: 0, before: 0, level: 0, top: 0, far: 0 })), FAST = 160;
+  let accented = -9;
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
     slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; moved = 0; lastCount = null; decided = 0; age = 0;
@@ -247,8 +272,11 @@ export function create(heard, style) {
     for (const cue of meter.cues) Object.assign(cue, { mean: 0, spread: 0 });
     Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0, intensity: 0.4 });
     Object.assign(loudness, { low: 0.3, high: 0.6 });
+    for (const r of RISES) Object.assign(r, { was: 0, before: 0, level: 0, top: 0, far: 0 });
+    accented = -9;
   };
   const seeked = () => {  // another place in the song: what was building there is gone, and its drop may come again
+    accented = -9;
     build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
     Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
     watch.sums.fill(0);
@@ -563,6 +591,27 @@ export function create(heard, style) {
     p.warm = colour(0.78, 0.15, now.weather === "storm" ? 75 : 50);
   };
 
+  const accent = (t, dt, playing) => {
+    const sure = beat.lock > 0.5;
+    let clear = 0;
+    RISES.forEach((r, k) => {
+      const x = (k ? heard.burst : heard.punch) || 0, peak = r.was > r.before && r.was >= x ? r.was : 0;  // (the frame before was the top)
+      r.before = r.was; r.was = x;
+      if (peak > r.floor) {
+        const most = Math.max(r.top, (sure ? r.near : Math.max(r.near, 0.8)) * r.far);
+        clear = Math.max(clear, r.weight * clamp((peak - r.level) / Math.max(most - r.level, 1e-3)));
+        r.top = Math.max(r.top, peak); r.far = Math.max(r.far, peak);
+      }
+      r.level = follow(r.level, x, dt, 1.5);
+      r.top *= Math.exp(-dt / 3); r.far *= Math.exp(-dt / 30);
+    });
+    const period = beat.bpm ? beat.period : 0.5, racing = beat.bpm >= FAST, least = sure ? 0.45 : 0.6;
+    const off = wrap(beat.pos) * period, onBeat = !sure || (off > -0.05 && off < 0.07), apart = t - accented > period * (racing ? 1.5 : sure ? 0.5 : 0.7);
+    if (!playing || clear < least || !onBeat || !apart) return 0;
+    accented = t;
+    return 0.35 + 0.65 * clamp((clear - least) / (0.9 - least));
+  };
+
   const step = (dt, clock) => {
     const t = clock.time || 0, playing = !clock.paused, off = Math.abs(t - was - (playing ? dt : 0)), steady = playing && off < 0.4;
     was = t;
@@ -577,6 +626,7 @@ export function create(heard, style) {
     live.kicks += (rate(heard.beat) - live.kicks) * pace;
     live.sparks += (rate(heard.sparked) - live.sparks) * pace;
     tick(t, dt, playing);
+    now.accent = accent(t, dt, playing);
     // the floor: the bass in the song's full parts (it rises with them at once and sinks over some three minutes, over
     // ten while it is gone). It is gone where the bass is some 16 dB under it (back within 10 dB), or where the kick is
     // gone: a build grows there, and the drop is where it comes back
@@ -751,12 +801,17 @@ export function create(heard, style) {
     now.style = manner({}, "", eggs);
     now.pair = false;
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
-    if (info.cover) {
+    // the picture's pixels, made small by player.js off the main thread (a big cover drawn whole on a canvas took
+    // some 25 ms of a frame), else here. A preview's picture from elsewhere gives them where its site allows
+    const gather = (px) => slowly(colours(px), (found) => { if (song === info) cover = found || { found: [], vivid: 0 }; });
+    Promise.resolve(info.pixels).then((px) => {
+      if (px?.length === 4 * SIDE * SIDE) return gather(px);
+      if (!info.cover || song !== info) return;
       const image = new Image();
-      image.crossOrigin = "anonymous";  // (a preview's picture from elsewhere: its colours, where its site allows)
-      image.onload = () => { if (song === info) { try { cover = colours(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
+      image.crossOrigin = "anonymous";
+      image.onload = () => { try { gather(pixels(image)); } catch (e) {} };
       image.src = info.cover;
-    }
+    }, () => {});
   };
 
   // the listener's choice on the stage: a style ("", calm, lively, intense) and the colours (cover, mood, own with

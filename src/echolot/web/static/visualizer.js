@@ -51,11 +51,11 @@ const LOOKS = {
 };
 // How the floor flows. Whatever the tempo, the rings travel outwards at one easy pace the eye can follow: each lives
 // some three seconds (pace: a factor on the looks' rates). A strong moment, an energetic song and a lively style move
-// it only a little faster (scene()). The beats show in the rings at the song's tempo: as a ping on each beat (every
-// other one from `fast` beats a minute on) and in the rings' heights. A column's level glides into the next ring, so
-// that the rings make waves rather than flicker: it rises in `rise` seconds and falls in `low` (the bass, to keep the
-// kicks sharp) to `high` (the treble's hiss). Each ring keeps the loudest moment since the one before it
-const FLOW = { pace: 0.5, rise: 0.03, low: 0.04, high: 0.25, fast: 160 };
+// it only a little faster (scene()). The beats show in the rings at the song's tempo: as a ping on each clear beat
+// (feel.js: accent), as bright as it is clear, and in the rings' heights. A column's level glides into the next ring,
+// so that the rings make waves rather than flicker: it rises in `rise` seconds and falls in `low` (the bass, to keep
+// the kicks sharp) to `high` (the treble's hiss). Each ring keeps the loudest moment since the one before it
+const FLOW = { pace: 0.5, rise: 0.03, low: 0.04, high: 0.25 };
 const WEATHER = {  // what a title's words do to the specks
   rain: { rise: -0.55, swirl: 0, wobble: 0, streak: 1, lit: 0.34, glitter: 0.15 },
   snow: { rise: -0.05, swirl: 0.01, wobble: 0.5, size: 1.7, lit: 0.3, glitter: 0.15 },
@@ -326,7 +326,7 @@ function listener(ears) {
     levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw, left: sideL, right: sideR,
     struck: new Float32Array(COLS), leads: new Float32Array(COLS), lead: 0, leadAt: 0, held: 0, sub: 0,  // (sub: the lows below 90 Hz as loud as they are, not ranged)
     wide: new Float32Array(WIDE),
-    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, beat: false, sparked: false,
+    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, punch: 0, burst: 0, beat: false, sparked: false,
   };
   // the layers: what holds a note (a voice, keys, pads, the bass line) against what strikes (the drums), much as
   // harmonic-percussive separation splits them. A column's middle over its last HOLD frames is what it holds. A hit
@@ -350,7 +350,12 @@ function listener(ears) {
   // for the beat's clock (static/feel.js): how much louder the lows just got, by amplitude. There a kick stands far
   // above the bass around it, which it does not in decibels
   const THUMP = [Math.max(1, Math.round(30 / hz)), Math.round(150 / hz) + 1];
-  let thumpWas = 0, thumpTop = 0.002;
+  let thumpWas = 0, thumpTop = 0.002, thumpFar = 0.002;
+  // for a ring's highlight (feel.js: accent): how far the lows (punch) and the whole spectrum (burst) rose over the
+  // last 40 ms, from their lowest in that time. Whatever the frame rate: a kick's rise spans several frames at 120 Hz
+  const RISE = 0.04, PAST = 12, thumps = new Float32Array(PAST), spectra = new Float32Array(PAST * COLS), stamps = new Float64Array(PAST).fill(-1);
+  const lowest = new Float32Array(COLS);
+  let pastFrame = 0, ticks = 0;
   const onset = (dt) => {
     let power = 0;
     for (let i = THUMP[0]; i < THUMP[1]; i++) power += 10 ** (dB[i] / 10);
@@ -358,6 +363,21 @@ function listener(ears) {
     thumpTop = Math.max(thumpTop * Math.exp(-dt / 8), thump, 0.002);
     heard.jump = Math.max(thump - thumpWas, 0) / thumpTop;
     thumpWas = thump;
+    ticks += dt;
+    let least = thump, burst = 0;
+    lowest.set(raw);
+    for (let k = 0; k < PAST; k++) {
+      if (stamps[k] < 0 || ticks - stamps[k] > RISE) continue;
+      least = Math.min(least, thumps[k]);
+      for (let c = 0; c < COLS; c++) lowest[c] = Math.min(lowest[c], spectra[k * COLS + c]);
+    }
+    for (let c = 0; c < COLS; c++) burst += (raw[c] - lowest[c]) / COLS;
+    thumpFar = Math.max(thumpFar * Math.exp(-dt / 30), thump, 0.002);
+    heard.punch = (thump - least) / thumpFar;
+    heard.burst = burst;
+    thumps[pastFrame] = thump; stamps[pastFrame] = ticks;
+    spectra.set(raw, pastFrame * COLS);
+    pastFrame = (pastFrame + 1) % PAST;
   };
   // a column's level from the bins between a and b (never the first: it holds the wave's offset), its highs raised
   // by tilt: 0 (FLOOR) to 1.2
@@ -502,7 +522,7 @@ export function create(canvas, ears, parts) {
   const feel = parts.feel.create(heard, getComputedStyle(canvas)), now = feel.now, figures = parts.figures.create();
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
-  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, pinged = 9, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
+  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
@@ -695,11 +715,7 @@ export function create(canvas, ears, parts) {
       loudest[c] = Math.max(loudest[c], levels[c]);
       hardest[c] = Math.max(hardest[c], heard.struck[c]);
     }
-    // (a fast beat pings on every other beat. Before the beat is sure, a kick pings only some way past the last ping)
-    pinged += dt;
-    const racing = now.beat.bpm >= FLOW.fast, apart = 0.7 * now.beat.period * (racing ? 2 : 1);
-    const pings = now.beat.lock > 0.5 ? !racing || now.beat.inBar % 2 === 0 : pinged > apart;
-    if ((beat && pings) || now.dropped) { ping = 1; pinged = 0; }
+    ping = Math.max(ping, now.dropped ? 1 : now.accent);
     scroll += dt * set.rate;
     gl.activeTexture(gl.TEXTURE0);
     while (scroll >= 1) {

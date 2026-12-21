@@ -48,7 +48,7 @@
 <div class="playbar" id="playbar" role="region" aria-label="Player" data-home="{{ 1 if at_home(request) else 0 }}">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
   <div class="playbar-now">
-    <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
+    <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
     <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
     {{ heart(18) }}
     {{ visual_key(false) }}
@@ -122,7 +122,7 @@
     </section>
     <div class="stage-foot">
       <div class="stage-now">
-        <div class="stage-cover"><img alt="" data-show="cover" hidden>{{ icon('songs', 28) }}</div>
+        <div class="stage-cover"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 28) }}</div>
         <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
         {{ heart(22) }}
       </div>
