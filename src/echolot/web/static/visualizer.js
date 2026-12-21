@@ -45,7 +45,7 @@ const LOOKS = {
     hollow: 1, size: 1.7, lit: 0.2, glitter: 0.5, camH: 3.9, camFar: 9.9, camSpeed: 0.025, aimY: 1.4 },
   cubes: { steps: 7, sides: 4, poly: 0.6 },
   bloom: { rate: 18, gain: 0.9, jet: 0.33, start: 2.2, reach: 0.11, ringLit: 1.4, waveY: 0.06, waveR: 2.05, waveSwing: 0.2, waveLit: 0.6, size: 1.3, lit: 0.1, glitter: 0.6,
-    camH: 3.8, camFar: 8.9, aimY: 1.5 },
+    camH: 3.4, camFar: 8.6, aimY: 1.5 },
   orbit: { twist: 0.3, jet: 0.4, start: 2, waveY: 0.06, waveR: 2.7, waveSwing: 0.2, waveLit: 0.5, rise: 0.006, swirl: 0.09, glitter: 1.2, camH: 4.4, camFar: 10, aimY: 1.75 },
   speaker: { sides: 4, poly: 0.3, sharp: 0.35, gain: 1.1, jet: 0.5, start: 2, waveY: 0.06, waveR: 2.3, waveSwing: 0.2, camH: 4.3, camFar: 9.9, aimY: 1.85 },
 };
