@@ -1,6 +1,6 @@
 {# Home's and the Library's covers and tiles (web/home.py). A picture that does not load leaves the note under it
    (style.css .cover-note). The page has the icons' sprite (icons) #}
-{% from "_icons.html" import icon, play_marks, sprite, use %}
+{% from "_icons.html" import icon, play_marks, sprite, use %}{% from "_macros.html" import qbar %}
 {% set ICONS = ['spotify', 'soundcloud', 'youtube', 'deezer', 'artist', 'playlist', 'songs'] %}
 {% macro icons() %}{{ sprite(ICONS) }}{% endmacro %}
 
@@ -21,6 +21,21 @@
 {# a playlist's Play over its cover: the list's songs that are in the library (player.js plays the list) #}
 {% macro list_play(p) -%}
 {%- if p.have %}<button type="button" class="cover-play" data-player-list="{{ p.key }}" title="Play" aria-label="Play {{ p.title }}">{{ play_marks(18) }}</button>{% endif -%}
+{%- endmacro %}
+
+{# a playlist as a cover with its name and facts, the Library's and Search's (groups: stats.GROUPS, the names of
+   their sources; whose: the users who follow it, when the page shows everyone's) #}
+{% macro playlist_card(p, groups, whose='', order=0) -%}
+{%- set synced = 'unreleased songs' if p.service == 'local' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
+<article class="lib-card" data-grp="{{ p.grp }}" data-name="{{ p.title|lower }}" data-size="{{ p.songs }}" data-order="{{ order }}">
+  <a class="lib-link" href="/lists/{{ p.key }}">
+    <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>
+    <span class="lib-name" title="{{ p.title }}">{{ p.title }}</span>
+    <span class="lib-meta"{% if whose and synced %} title="{{ synced|sentence }}"{% endif %}><span class="nowrap">{{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span>{% if whose %} · {{ whose }}{% elif synced %} · <span class="nowrap">{{ synced }}</span>{% endif %}</span>
+  </a>
+  {{ list_play(p) }}
+  {% if p.songs and p.tiers %}{{ qbar(p.tiers) }}{% endif %}
+</article>
 {%- endmacro %}
 
 {# a song as a tile: its cover, title and a line under it. It plays with `queue` from this song on, or, with

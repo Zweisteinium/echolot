@@ -3,15 +3,31 @@
 {% set page_field = true %}{# its own field in place of the search field at the top (base.html) #}
 {% block title %}Search · Echolot{% endblock %}
 {% block content %}
-<div class="page-head"><div class="page-title"><h1>Search</h1><p class="lead">Find any song, or paste a link to a playlist or a song.</p></div></div>
+<div class="page-head"><div class="page-title"><h1>Search</h1><p class="lead">Find songs, artists and playlists, or paste a link.</p></div></div>
 <section class="card discover">
   <form method="get" action="/search" class="discover-search" role="search">
-    <span class="search-icon" aria-hidden="true">{{ icon('search', 20) }}</span>
-    <input type="search" name="q" value="{{ q }}" placeholder="Artist, title, or a link" aria-label="Search songs or paste a link" autocomplete="off" autofocus data-page-field
-           hx-get="/discover/results" hx-trigger="input changed delay:350ms, search" hx-target="#discover-results" hx-sync="this:replace" hx-indicator=".discover-search">
-    <span class="spinner" aria-hidden="true"></span>
+    <div class="discover-field">
+      <span class="search-icon" aria-hidden="true">{{ icon('search', 20) }}</span>
+      <input type="search" name="q" value="{{ q }}" placeholder="Artist, title, or a link" aria-label="Search songs, artists and playlists or paste a link" autocomplete="off" autofocus data-page-field
+             hx-get="/discover/results" hx-include="closest form" hx-trigger="input changed delay:350ms, search" hx-target="#discover-results" hx-sync="this:replace" hx-indicator=".discover-search">
+      <span class="spinner" aria-hidden="true"></span>
+    </div>
+    <div class="segmented discover-filters" role="radiogroup" aria-label="Show"
+         hx-get="/discover/results" hx-include="closest form" hx-trigger="change" hx-target="#discover-results" hx-sync="input[name=q]:replace" hx-indicator=".discover-search">
+      {% for value, label in filters.items() %}<label><input type="radio" name="only" value="{{ value }}"{% if value == only %} checked{% endif %}>{{ label }}</label>{% endfor %}
+    </div>
   </form>
   <div id="discover-results" aria-live="polite">{% include "_discover_results.html" %}</div>
 </section>
 {% include "_discover_wished.html" %}
+<script>
+  // a section's "More …" shows that section alone: its filter chosen, as if clicked
+  document.getElementById("discover-results").addEventListener("click", (e) => {
+    const more = e.target.closest("[data-only]");
+    const radio = more && document.querySelector(`.discover-filters input[value="${more.dataset.only}"]`);
+    if (!radio) return;
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+</script>
 {% endblock %}

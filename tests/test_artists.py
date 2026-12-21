@@ -579,9 +579,9 @@ def lists_snapshot(con) -> str:
 def test_follow_an_artist_from_search(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Search shows the artists it names with Follow and the choice of their songs; following one sets the rule
-    for everyone, starts the job, and the card says so (and asks the Artists page to show them); a link to them on
-    Deezer, Spotify or Apple Music shows their card."""
+    """Search shows the artists it names, each leading to their page; following one sets the rule for everyone,
+    starts the job, and the card says so (and asks the Artists page to show them); a link to them on Deezer,
+    Spotify or Apple Music shows their card."""
     found = [{"id": AID, "name": "Avicii", "picture": "p", "fans": 9, "releases": 3, "url": URL}]
     found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
     found += [{"id": "3", "name": "Someone Else", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
@@ -589,10 +589,11 @@ def test_follow_an_artist_from_search(
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
     monkeypatch.setattr(discover_page, "search", lambda *a, **k: discover_page.Found([], {}, [], 0.0, set()))
     discover_page._artist_cache.clear()
+    discover_page._artists_asked.clear()
     client = login(create_app(settings))
-    page = client.get("/discover/results", params={"q": "avicii"}).text
-    assert "Avicii Tribute Band" in page and "Someone" not in page and "Remixes too" in page  # (nor their duet)
-    assert "9 fans · 3 releases" in page and "Nothing found" not in page
+    page = client.get("/discover/results", params={"q": "avicii", "more": 1, "only": "artists"}).text
+    assert "Avicii Tribute Band" in page and "Someone" not in page and f'href="/artists/{AID}"' in page  # (no duet)
+    assert page.index(">Avicii<") < page.index("Avicii Tribute Band") and "No artists found" not in page
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "artist", "takes": "all"}
     answer = client.post("/sources/follow", data=data, headers={"HX-Request": "true"})
     card = answer.text

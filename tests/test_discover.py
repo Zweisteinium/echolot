@@ -176,15 +176,19 @@ def test_the_sources_answers_become_hits(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Any user may search. Library songs are marked; a failing source is named, the others show; answers
-    are cached (case and spacing aside) only when every source answered."""
+    """Any user may search. The library's songs answer at once, the catalogues' in the next answer: one of them
+    the library has is its row once, with their pages. A failing source is named, the others show. Answers are
+    cached (case and spacing aside) only when every source answered."""
+    import threading
+
     from echolot.web import create_app
     from echolot.web import discover as page
 
-    asked: list[str] = []
+    asked, go = [], threading.Event()
 
     def deezer(q: str) -> list[Hit]:
         asked.append(q)
+        go.wait(5)
         return [Hit("deezer", 0, "Artist A", "First Song", 0, "An Album", url="https://www.deezer.com/t/1")]
 
     def apple(q: str, country: str = "US") -> list[Hit]:
@@ -194,7 +198,7 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(catalogs, "deezer", deezer)
     monkeypatch.setattr(catalogs, "apple", apple)
     monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")
-    monkeypatch.setattr(sc_api, "search", lambda token, q: soundcloud)
+    monkeypatch.setattr(sc_api, "search", lambda token, q: go.wait(5) and soundcloud)
     page._cache.clear()
     page._asked.clear()
     page._resting.clear()
@@ -203,22 +207,78 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     r = client.get("/discover/results", params={"q": "first song"})
     html = r.text
     assert r.headers["HX-Replace-Url"] == "/search?q=first+song"  # the address bar keeps the search page
-    assert "In your library" in html and "Apple Music did not answer" in html
-    assert html.count("<li class=") == 1  # Deezer's and SoundCloud's hit: one song
+    assert "Asking Deezer and SoundCloud" in html and "<li" not in html  # (timon's library: none of his lists)
+    assert 'hx-get="/discover/results?q=first+song&amp;more=1&amp;only=all"' in html
+    go.set()
+    html = client.get("/discover/results", params={"q": "first song", "more": 1}).text
+    assert "Apple Music did not answer" in html and "more=" not in html
+    assert html.count('<li class="discover-item') == 1  # the library's song, Deezer's and SoundCloud's hit of it
     assert 'href="https://www.deezer.com/t/1"' in html and 'href="https://soundcloud.com/a/first"' in html
-    client.get("/discover/results", params={"q": "first song"})
+    assert 'class="get-here"' in html and "In your library" not in html and "Download" not in html
+    client.get("/discover/results", params={"q": "first song", "more": 1})
     assert len(asked) == 2  # Apple Music failed: asked again
     monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
     page._resting.clear()  # Apple Music failed: it rested
-    client.get("/discover/results", params={"q": "First  Song"})
+    client.get("/discover/results", params={"q": "First  Song", "more": 1})
     client.get("/discover/results", params={"q": "first song"})
     assert len(asked) == 3  # every source answered: kept (the same query, any case or spacing)
     assert "Type a few more letters" in client.get("/discover/results", params={"q": "x"}).text
 
 
+def test_search_sections_and_filters(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Search has three sections: artists (the library's and Deezer's as one), songs (the library's at once, a
+    SoundCloud file the catalogues lack too, the catalogues' joining; one the library has shows once, as its row)
+    and the library's playlists. A filter shows its section alone and stays in the address."""
+    import threading
+
+    from echolot.services import deezer
+    from echolot.web import create_app
+    from echolot.web import discover as page
+
+    go = threading.Event()
+    hits = [
+        Hit("deezer", 0, "Uploader", "Trance Tune", 400, url="https://www.deezer.com/track/5"),
+        Hit("deezer", 1, "DJ X", "Trance Anthem", 300, url="https://www.deezer.com/track/6"),
+    ]
+    artist = {"id": "77", "name": "Trance Artist", "fans": 1000, "releases": 3, "picture": "https://i/a.jpg"}
+    monkeypatch.setattr(catalogs, "deezer", lambda q: go.wait(5) and hits)
+    monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
+    monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: lambda q: [])
+    monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")
+    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: go.wait(5) and [artist])
+    for kept in (page._cache, page._resting, page._asked, page._artist_cache, page._artists_asked):
+        kept.clear()
+    client = login(create_app(settings), "owner")
+    html = client.get("/discover/results", params={"q": "trance"}).text
+    assert 'data-player-song="soundcloud:1001"' in html and "Trance Anthem" not in html  # the library's at once
+    assert 'href="/lists/soundcloud:someone/sets/trance"' in html and 'class="lib-card"' in html
+    assert "/artists/77" not in html and "more=1" in html
+    go.set()
+    html = client.get("/discover/results", params={"q": "trance", "more": 1}).text
+    assert html.count(">Trance Tune</div>") == 1 and 'href="https://www.deezer.com/track/5"' in html
+    assert html.index("Trance Tune") < html.index("Trance Anthem") and ">Download</span>" in html
+    assert 'href="/artists/77"' in html and "Trance Artist" in html and "more=" not in html
+    assert html.index('id="found-artists"') < html.index('id="found-songs"') < html.index('id="found-playlists"')
+    r = client.get("/discover/results", params={"q": "trance", "only": "songs"})
+    assert r.headers["HX-Replace-Url"] == "/search?q=trance&only=songs"
+    assert 'id="found-songs"' in r.text and "found-artists" not in r.text and "found-playlists" not in r.text
+    html = client.get("/discover/results", params={"q": "trance", "only": "playlists"}).text
+    assert 'id="found-playlists"' in html and "found-songs" not in html and "found-artists" not in html
+    html = client.get("/discover/results", params={"q": "trance", "only": "artists"}).text
+    assert 'id="found-artists"' in html and "found-songs" not in html and "found-playlists" not in html
+    page_html = client.get("/search", params={"q": "trance", "only": "artists"}).text
+    assert 'value="artists" checked' in page_html and 'value="all" checked' not in page_html
+    monkeypatch.setattr(catalogs, "deezer", lambda q: [])
+    monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: [])
+    html = client.get("/discover/results", params={"q": "zzqx", "more": 1}).text
+    assert "No songs, artists or playlists found for “zzqx”." in html
+    html = client.get("/discover/results", params={"q": "zzqx", "only": "playlists"}).text
+    assert "None of your playlists matches “zzqx”." in html
+
+
 def test_a_slow_source_joins_in_the_second_answer(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Search shows what came within FIRST. A source still answering goes on, and the page's second answer
-    (more) has its songs too: each source asked once."""
+    """Search's second answer shows what came within FIRST. A source still answering goes on, and the page's third
+    answer has its songs too: each source asked once."""
     import threading
 
     from echolot.web import create_app
@@ -240,10 +300,12 @@ def test_a_slow_source_joins_in_the_second_answer(settings, login, monkeypatch: 
         kept.clear()
     client = login(create_app(settings), "timon", admin=False)
     html = client.get("/discover/results", params={"q": "song"}).text
-    assert "Quick Song" in html and "Slow Song" not in html and "SoundCloud still answering" in html
-    assert 'hx-get="/discover/results?q=song&amp;more=1"' in html
-    go.set()
+    assert "Slow Song" not in html and "more=1" in html  # the library's at once, and what came by then
     html = client.get("/discover/results", params={"q": "song", "more": 1}).text
+    assert "Quick Song" in html and "Slow Song" not in html and "SoundCloud still answering" in html
+    assert 'hx-get="/discover/results?q=song&amp;more=2&amp;only=all"' in html
+    go.set()
+    html = client.get("/discover/results", params={"q": "song", "more": 2}).text
     assert "Quick Song" in html and "Slow Song" in html and "still answering" not in html and "more=1" not in html
     assert asked == ["song"]
 
@@ -438,11 +500,11 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     requested: set[str] = set()
     monkeypatch.setattr(client.app.state.worker, "state", lambda: (runs, requested))
     monkeypatch.setattr(client.app.state.worker, "trigger", lambda name, only=None: requested.add(name) or True)
-    html = client.get("/discover/results", params={"q": "new song"}).text
-    assert 'data-player-src="https://p/9" data-kind="preview"' in html  # a preview first
+    html = client.get("/discover/results", params={"q": "new song", "more": 1, "only": "songs"}).text
+    assert 'data-player-src="https://p/9" data-kind="preview"' in html  # a preview first (a loose match too: Songs)
     assert 'data-player-src="https://soundcloud.com/o/edit" data-kind="soundcloud"' in html  # else SoundCloud's player
     assert "data-player-song" not in html
-    assert html.count('class="discover-get"') == 2
+    assert html.count('class="get-box get-download"') == 2 and ">Download</span>" in html and "Get" not in html
     con = db.connect(settings.db_path)
     sid = con.execute("SELECT id FROM discover_songs WHERE data LIKE '%New Song%'").fetchone()[0]
     other = con.execute("SELECT id FROM discover_songs WHERE data LIKE '%Other Artist%'").fetchone()[0]
@@ -468,23 +530,23 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     wished = poll(sid)
     assert "Waiting for its search" in wished and "every 5s" in wished  # waiting for its job: the slow poll
     assert "On its way" in oob(wished, sid)
-    results = client.get("/discover/results", params={"q": "new song"})
+    results = client.get("/discover/results", params={"q": "new song", "only": "songs"})
     assert results.headers["HX-Trigger"] == "wished"  # (the poll starts, should it not run)
-    assert f'name="shown" value="{sid}"' in results.text and results.text.count('class="discover-get"') == 1
+    assert f'name="shown" value="{sid}"' in results.text and results.text.count('class="get-box get-download"') == 1
 
     requested.discard("search_new")
     runs["search_new"] = types.SimpleNamespace(fetching={key: {"stage": "searching", "done": 0, "total": 0}})
     wished = poll(sid)
-    assert "Searching Soulseek" in wished and "every 2s" in wished and "wish-progress sweep" in wished
+    assert "Searching Soulseek" in wished and "every 2s" in wished and "get-busy sweep" in item(wished, sid)
     assert 'class="echo' not in wished and " busy" not in wished  # (a plain bar: no mark, no spinner)
     assert "Searching" in oob(wished, sid) and 'class="echo' not in oob(wished, sid)  # (a plain badge)
     runs["search_new"].fetching[key] = {"stage": "downloading", "done": 2_000_000, "total": 8_000_000}
     wished = poll(sid)
-    assert "Downloading · 2 MB of 8 MB" in wished and 'aria-valuenow="25"' in wished
+    assert "Downloading · 2 MB of 8 MB" in wished and "--done: 25%" in item(wished, sid)
     assert "25 %" in oob(wished, sid) and "--done: 25%" in oob(wished, sid)
     runs["search_new"].fetching[key] = {"stage": "checking", "done": 0, "total": 0}
     wished = poll(sid)
-    assert "Checking the audio" in wished and "width: 100%" in wished
+    assert "Checking the audio" in wished and "--done: 100%" in wished
     runs["search_new"].fetching[key] = {"stage": "filing", "done": 0, "total": 0}
     assert "Adding it to your library" in poll(sid) and "Adding" in oob(poll(sid), sid)
 
@@ -496,26 +558,26 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     assert "Adding it to your library" in wished and "every 2s" in wished  # (not in the library before it plays)
     runs.clear()  # the run over, the file not matched yet: in the library, and its ▶ once it plays the file
     wished = poll(sid)
-    assert "In your library" in item(wished, sid) and "every 5s" in wished  # (it asks until the file plays)
-    assert "data-player-s" not in item(wished, sid) and "wish-progress" not in item(wished, sid)  # (no preview)
-    assert "In your library" in oob(wished, sid) and f'name="shown" value="{sid}"' in oob(wished, sid)
+    assert ">Added</span>" in item(wished, sid) and "every 5s" in wished  # (it asks until the file plays)
+    assert "data-player-s" not in item(wished, sid) and "get-busy" not in item(wished, sid)  # (no preview)
+    assert ">Added</span>" in oob(wished, sid) and f'name="shown" value="{sid}"' in oob(wished, sid)
     assert "data-player-s" not in oob(wished, sid, "play")  # nor the result's ▶
-    found = client.get("/discover/results", params={"q": "new song"}).text
-    assert "In your library" in found and "data-player-s" not in found.split(f'id="play-{sid}"')[1].split("</span>")[0]
+    found = client.get("/discover/results", params={"q": "new song", "only": "songs"}).text
+    assert ">Added</span>" in found and "data-player-s" not in found.split(f'id="play-{sid}"')[1].split("</span>")[0]
     catalog.match_song(con, key)  # (acquire.filed)
     assert con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()[0] == path
     wished = poll(sid)
     assert f'data-player-song="{key}"' in item(wished, sid) and "every" not in wished  # its file plays: done
     assert f'data-player-song="{key}"' in oob(wished, sid, "play") and 'name="shown"' not in oob(wished, sid)
-    found = client.get("/discover/results", params={"q": "new song"}).text
-    in_library = "In your library" in found and f'data-player-song="{key}"' in found
+    found = client.get("/discover/results", params={"q": "new song", "only": "songs"}).text
+    in_library = 'class="get-here"' in found and f'data-player-song="{key}"' in found
     assert in_library and 'data-player-src="https://p/9"' not in found
     assert f'data-player-song="{key}"' in client.post(f"/discover/{sid}/get").text  # (Get again: its ▶ too)
     requested.clear()
     with con:  # an upgrade filed at another path, the old file retired, not matched yet: no ▶ until it is
         con.execute("UPDATE files SET path = 'New Artist/New Artist - New Song.opus' WHERE path = ?", (path,))
     wished = poll(sid)
-    assert "In your library" in item(wished, sid) and "data-player-s" not in item(wished, sid) and "every 5s" in wished
+    assert ">Added</span>" in item(wished, sid) and "data-player-s" not in item(wished, sid) and "every 5s" in wished
     catalog.match_song(con, key)
     assert "New Song.opus" in con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()[0]
     assert f'data-player-song="{key}"' in item(poll(sid), sid)
@@ -524,7 +586,7 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
         sql = "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('library', ?, ?, 1, '')"
         con.execute(sql, ("2999-01-01T00:00:00", "2999-01-01T00:00:01"))
     wished = poll(sid)
-    assert "In your library" not in item(wished, sid) and "every" not in wished
+    assert ">Added</span>" not in item(wished, sid) and "get-here" not in item(wished, sid) and "every" not in wished
 
     client.post(f"/discover/{other}/get")
     with con:
@@ -539,7 +601,7 @@ def test_get_on_the_page_and_the_wished_progress(settings, login, monkeypatch: p
     runs.clear()
     wished = poll(other)
     assert "12 results on Soulseek, none fit</button> · again in" in wished and "every" not in wished
-    assert "at=tried" in wished and "Not found yet" in oob(wished, other)  # what was tried, in the song's panel
+    assert "at=tried" in wished and ">Not found</span>" in oob(wished, other)  # what was tried, in the song's panel
     monkeypatch.setattr(page, "_review", lambda request, con: {other_key})
     wished = poll(other)
     assert "A download of another length waits in Review." in wished and 'href="/review"' in oob(wished, other)

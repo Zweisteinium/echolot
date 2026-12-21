@@ -1,11 +1,12 @@
-{% from "_icons.html" import icon, sprite %}{% from "_macros.html" import quality %}{% from "_discover_macros.html" import play_button, play_slot, get_action %}
+{% from "_icons.html" import icon, sprite %}{% from "_music.html" import icons, playlist_card %}{% from "_discover_macros.html" import song_row %}
+{# Search's answer (discover._answer): its sections Artists, Songs and Playlists, or one alone (only). While a source
+   is still answering the page asks again, and its finds join (discover.STEPS) #}
 {% set follow = link.follow if link else none %}
 {% set asking = coming|join(' and ') %}
-{# a source still answering: the page asks again, and its songs join (discover.FIRST) #}
-{% if coming %}<span hidden hx-get="/discover/results?{{ {'q': q, 'more': 1}|urlencode }}" hx-trigger="load" hx-target="#discover-results" hx-swap="morph:innerHTML" hx-sync="input[name=q]:replace" hx-indicator=".discover-search"></span>{% endif %}
-{% if artists or (link and link.artist) %}{{ sprite(['playlist', 'check', 'add']) }}{% endif %}
-{% if artists %}<div class="discover-artists">{% for c in artists %}{% include "_discover_artist.html" %}{% endfor %}</div>{% endif %}
+{% set every = only == 'all' %}
+{% if coming %}<span hidden hx-get="/discover/results?{{ {'q': q, 'more': step + 1, 'only': only}|urlencode }}" hx-trigger="load" hx-target="#discover-results" hx-swap="morph:innerHTML" hx-sync="input[name=q]:replace" hx-indicator=".discover-search"></span>{% endif %}
 {% if link and link.artist %}
+{{ sprite(['playlist', 'check', 'add']) }}
 {% set c = link.artist %}{% include "_discover_artist.html" %}
 <p class="muted small">Follow gets their songs, and new ones as they come out. Manage them under <a href="/artists">Artists</a>.</p>
 {% elif follow %}
@@ -15,35 +16,46 @@
 <p class="warn-text">{{ link.error }} Song links from Spotify, SoundCloud and YouTube work too.</p>
 {% elif q and q|length < 2 %}
 <p class="muted small">Type a few more letters.</p>
-{% elif q and not results and not failed and not artists and not coming %}
-<p class="muted">Nothing found for “{{ q }}”.</p>
-{% elif results %}
-{% if link and link.song %}<p class="small discover-from">{{ icon('songs', 14) }} From your link: <b>{{ link.song[0] }} – {{ link.song[1] }}</b></p>{% endif %}
-<p class="muted small discover-meta">{{ results|length }} song{{ 's' if results|length != 1 }} · {{ '%.1f'|format(seconds) }} s{% if coming %} · {{ asking }} still answering{% endif %}{% for name, why in failed.items() %} · <span class="warn-text" title="{{ why }}">{{ names[name] }} did not answer</span>{% endfor %}</p>
-<ol class="discover-list">
-  {% for r in results %}
-  {% set mine = have.get(loop.index0) %}
-  <li class="discover-item{{ ' in-library' if mine }}">
-    <div class="discover-cover">{{ icon('songs', 22) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-      {% if mine %}{{ play_button(plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}{% else %}{{ play_slot(ids[loop.index0], plays.get(loop.index0), r.title, r.artist, r.cover, songs.get(loop.index0)) }}{% endif %}
-    </div>
-    <div class="discover-body">
-      <div class="discover-title">{{ r.title }}</div>
-      <div class="muted small">{{ r.artist }}{% if r.album and r.album != r.title %} · {{ r.album }}{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</div>
-    </div>
-    <div class="discover-facts">
-      {% if mine %}<span class="pill ok-pill" title="{{ mine.path }}">{{ icon('check', 13) }} In your library</span>{{ quality(mine.quality, mine.kbps) }}{% endif %}
-      <span class="num muted small">{{ r.seconds|mmss if r.seconds else '' }}</span>
-      <span class="discover-sources">{% for h in r.sources %}<a class="src-{{ h.source }}" href="{{ h.url }}" target="_blank" rel="noopener" title="{{ names[h.source] }}{{ ': ' ~ h.artist ~ ' – ' ~ h.title if h.title != r.title or h.artist != r.artist else '' }}" aria-label="{{ names[h.source] }}">{{ icon(h.source, 15) }}</a>{% endfor %}</span>
-      {% if not mine %}{{ get_action(states[loop.index0]) }}{% endif %}
-    </div>
-  </li>
-  {% endfor %}
-</ol>
-{% elif coming %}
-<p class="muted small discover-meta">Asking {{ asking }}</p>
-{% elif failed %}
-<p class="warn-text">{% for name, why in failed.items() %}{{ names[name] }}: {{ why }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
+{% elif not q %}
+<p class="muted small discover-hint">Searches your library, Deezer, Apple Music and SoundCloud. Finds artists and your playlists too.</p>
+{% elif not artists and not songs and not playlists and not coming and not failed %}
+<p class="muted discover-none">{{ {'all': 'No songs, artists or playlists found for', 'songs': 'No songs found for', 'artists': 'No artists found for', 'playlists': 'None of your playlists matches'}[only] }} “{{ q }}”.</p>
 {% else %}
-<p class="muted small discover-hint">{{ icon('deezer', 15) }} {{ icon('apple', 15) }} {{ icon('soundcloud', 15) }} &nbsp;Searches your library, Deezer, Apple Music and SoundCloud. Finds artists to follow, too.</p>
+{% if link and link.song %}<p class="small discover-from">{{ icon('songs', 14) }} From your link: <b>{{ link.song[0] }} – {{ link.song[1] }}</b></p>{% endif %}
+{% if artists %}
+{% set shown = artists[:limits.artists] if every else artists %}
+<section class="discover-section" aria-labelledby="found-artists">
+  <div class="discover-head"><h2 id="found-artists">Artists <span class="count">{{ artists|length }}</span></h2>
+    {% if every and artists|length > shown|length %}<button type="button" class="link-button discover-more" data-only="artists">More artists</button>{% endif %}</div>
+  <div class="found-artists{{ ' found-row' if every }}">
+    {% for a in shown %}
+    <a class="artist-tile" href="{{ '/artists/' ~ a.id if a.id else '/search?' ~ {'q': a.name}|urlencode }}">
+      <span class="discover-cover artist-pic">{{ icon('artist', 28) }}{% if a.picture %}<img src="{{ a.picture }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
+      <span class="tile-name" title="{{ a.name }}">{{ a.name }}</span>
+      <span class="tile-meta">{% if a.songs %}{{ a.songs|num }} song{{ 's' if a.songs != 1 }} here{% elif a.following %}Following{% else %}Artist{% endif %}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if songs or (only in ('all', 'songs') and (coming or failed)) %}
+{% set strong = songs|selectattr('strong')|list %}
+{% set shown = (strong or songs)[:limits.songs] if every else songs %}
+<section class="discover-section" aria-labelledby="found-songs">
+  <div class="discover-head"><h2 id="found-songs">Songs{% if songs %} <span class="count">{{ songs|length }}</span>{% endif %}</h2>
+    {% set notes = [asking ~ ' still answering' if songs else 'Asking ' ~ asking] if coming else (['%.1f s'|format(seconds)] if seconds else []) %}
+    {% if notes or failed %}<p class="muted small discover-meta">{{ notes|join }}{% for name, why in failed.items() %}{{ ' · ' if notes or not loop.first }}<span class="warn-text" title="{{ why }}">{{ names[name] }} did not answer</span>{% endfor %}</p>{% endif %}
+    {% if every and songs|length > shown|length %}<button type="button" class="link-button discover-more" data-only="songs">More songs</button>{% endif %}</div>
+  {% if shown %}<ol class="discover-list">{% for r in shown %}{{ song_row(r) }}{% endfor %}</ol>{% endif %}
+</section>
+{% endif %}
+{% if playlists %}
+{% set shown = playlists[:limits.playlists] if every else playlists %}
+<section class="discover-section" aria-labelledby="found-playlists">
+  {{ icons() }}
+  <div class="discover-head"><h2 id="found-playlists">Playlists <span class="count">{{ playlists|length }}</span></h2>
+    {% if every and playlists|length > shown|length %}<button type="button" class="link-button discover-more" data-only="playlists">More playlists</button>{% endif %}</div>
+  <div class="{{ 'found-row found-lists' if every else 'lib-grid' }}">{% for p in shown %}{{ playlist_card(p, groups, '', loop.index0) }}{% endfor %}</div>
+</section>
+{% endif %}
 {% endif %}
