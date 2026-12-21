@@ -1967,9 +1967,6 @@ tr.now > td:has(.song-more), tr.now > td:has(.song-more) > a { color: var(--acce
   .row-play > span:first-child { visibility: hidden; }
   .row-play:not(.now) > .mark-play { visibility: visible; }
 }
-@media (max-width: 900px) {  /* (beside the menu's rail, the line's right holds the volume's key without its slider) */
-  .playbar-volume .seek-range { display: none; }
-}
 @media (max-width: 720px) {  /* a phone: over the tab bar, with the cover, the names and two keys; its top edge shows how far the song is */
   html.has-player { --playbar: 4rem; }
   html.has-player main { padding-bottom: calc(5.25rem + var(--playbar) + env(safe-area-inset-bottom)); }
@@ -2479,9 +2476,9 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 .player-heart[aria-pressed="true"] .when-liked { display: contents; }
 .player-heart.away { opacity: 0.45; }
 /* the line's heart sits beside the names while they keep 8rem, else at the right end (measured with a long title: the
-   right end holds the Visualizer key, the volume and the close key) */
+   sides are equal for centred keys, so the left holds a third of the rest) */
 .playbar-more .player-heart { display: none; }
-@container playbar (width <= 56rem) {
+@container playbar (width <= 68rem) {
   .playbar-now .player-heart { display: none; }
   .playbar-more .player-heart { display: inline-flex; }
 }
@@ -2527,15 +2524,24 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
    (the playlist page's .row-cover above greys the icon of a song without one) */
 button.row-cover { color: #fff; }
-/* ==== the line's Visualizer key: it opens the stage ==== */
-.playbar-visual { flex: none; gap: 0.45rem; padding: 0 0.75rem 0 0.6rem; font-size: var(--fs-sm); }
-.playbar-visual > .icon { color: var(--accent); }
+/* ==== the line's Visualizer key (it opens the stage) and its quality tag (a menu of the choices) ==== */
+.playbar-visual { flex: none; }
+.playbar :is(.playbar-visual, .playbar-visual-narrow) .icon { color: var(--accent); }
 .playbar-visual-narrow { display: none; }
-/* a narrower line gives up the volume's slider first (its key and M stay), then the key's name (measured: the right end
-   then leaves the names 8rem) */
-@container playbar (width <= 60rem) { .playbar-volume .seek-range { display: none; } }
-@container playbar (width <= 50rem) {
-  .playbar-visual { width: var(--h); padding: 0; }
-  .playbar-visual-name { display: none; }
+.playbar-quality { flex: none; min-width: 4.5rem; padding: 0 0.6rem; color: var(--muted); font-size: var(--fs-sm); }
+.playbar-quality:disabled { opacity: 1; cursor: default; border-color: transparent; background: none; }
+.quality-menu > button[aria-checked="false"] .icon { visibility: hidden; }
+.quality-menu > button[aria-checked="true"] .icon { color: var(--accent); }
+/* a narrower line gives up the volume's slider with the heart's move (its key and M stay), then moves the Visualizer
+   key beside play (the names keep 8rem down to a 47rem line), then drops the tag (the choice stays in the stage's
+   settings) */
+@container playbar (width <= 68rem) { .playbar-volume .seek-range { display: none; } }
+@container playbar (width <= 58rem) {
+  .playbar-visual { display: none; }
+  .playbar-visual-narrow { display: inline-flex; }
 }
-@media (max-width: 720px) { .playbar-visual-narrow { display: inline-flex; } }  /* (a phone: the key beside play) */
+@container playbar (width <= 52rem) { .playbar-quality { display: none; } }
+@media (max-width: 720px) {  /* (a phone: the key beside play) */
+  .playbar-visual { display: none; }
+  .playbar-visual-narrow { display: inline-flex; }
+}

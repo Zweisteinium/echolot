@@ -872,12 +872,16 @@
     settings.querySelector('[data-show="quality-hint"]').textContent = hint;
   };
   settings?.addEventListener("submit", (e) => e.preventDefault());
+  const retune = (t) => {
+    const was = rate();
+    write(localStorage, SETUP, t);
+    tune();
+    paint();
+    if (rate() !== was) P.requality?.();  // (an engine from before a deploy has none)
+  };
   settings?.addEventListener("input", () => {
     const f = settings.elements;
-    const was = rate();
-    write(localStorage, SETUP, { idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain", quality: opus ? f.quality.value : chosen() });
-    tune();
-    if (rate() !== was) P.requality?.();  // (an engine from before a deploy has none)
+    retune({ idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain", quality: opus ? f.quality.value : chosen() });
   });
   // the waveform behind the stage's seek bar (Progress: Waveform). A song without one keeps the plain bar
   const track = stage?.querySelector(".seek-wave"), waves = new Map();
@@ -1049,6 +1053,14 @@
         el.title = q ? `A smaller copy of the ${song.quality === "Lossy" ? "lossy" : song.quality} file` : "";
         el.hidden = !text;
       });
+      show("rate", (el) => {  // (the line's tag: what streams now. A preview has no choice, SoundCloud's player no tag)
+        const q = streams(song), text = song.kind === "soundcloud" ? "" : !song.key ? "Preview" : q ? `Opus ${q}` : song.quality || "Original";
+        el.textContent = text;
+        el.hidden = !text;
+        el.disabled = !song.key || !opus;
+        el.title = !song.key ? "A 30 s preview" : opus ? "Streaming quality" : "This browser plays only the original files";
+      });
+      all('[data-rate]').forEach((b) => b.setAttribute("aria-checked", String(b.dataset.rate === chosen())));
       show("from", (el) => {  // (a note for a while, each sentence kept whole: style.css .noted)
         el.classList.toggle("noted", !!note);
         if (!note) el.textContent = s.from ? `From ${s.from}` : "";
@@ -1150,6 +1162,7 @@
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
+    else if (act === "rate") retune({ ...setup(), quality: button.dataset.rate });
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
