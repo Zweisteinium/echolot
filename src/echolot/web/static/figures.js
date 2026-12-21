@@ -46,12 +46,20 @@ const steady = () => {
     return at;
   };
 };
-// a change of shape (more arms, other petals) never at once: the piece dims, changes and comes back
+// a change of shape (more arms, other petals) never at once and never in the thick of it: it waits for a new song
+// or a stretch that is quiet for a second or more, then the piece dims a little, changes and comes back. Once begun
+// it goes through
 const morph = () => {
-  const m = { shown: null, fade: 1 };
-  m.step = (wanted, dt, tau) => {
+  const m = { shown: null, fade: 1, going: false, seed: null, age: 0 };
+  m.step = (wanted, s, tau) => {
+    const { now, dt } = s, quiet = now.hush > 0.6 && now.intensity < 0.4;
+    m.age = now.seed === m.seed ? m.age + dt : 0;
+    m.seed = now.seed;
     if (m.shown === null) m.shown = wanted;
-    if (wanted !== m.shown) { m.fade = follow(m.fade, 0, dt, tau); if (m.fade < 0.04) m.shown = wanted; } else m.fade = follow(m.fade, 1, dt, tau);
+    const fresh = m.age < 3;  // (a new song's first seconds, while its style settles)
+    m.going = wanted !== m.shown && (m.going || fresh || quiet || s.clock.paused);
+    if (!m.going) m.fade = follow(m.fade, 1, dt, tau);
+    else if ((m.fade = follow(m.fade, 0.5, dt, tau)) < 0.68) { m.shown = wanted; m.going = false; }
     return m.shown;
   };
   return m;
@@ -869,7 +877,7 @@ function mandala() {
     draw(pen, s) {
       const { heard, now, dt, view, felt } = s, { low, mid, high, hit } = felt, { levels, struck } = heard, p = now.palette, { speed, swing, lag, hits, detail } = now.temper, Y = 1.75;
       // as many arms as the part asks for, two fewer or more where the style wants less or more detail
-      const S = arms.step(clamp([6, 8, 10, 12][pick(now.seed + now.part * 5, 4)] + 2 * felt.rank, 6, 12), dt, 0.3 * lag), wedge = TAU / S, half = wedge / 2;  // (12 at most: the strokes it takes are near the pen's limit)
+      const S = arms.step(clamp([6, 8, 10, 12][pick(now.seed + now.part * 5, 4)] + 2 * felt.rank, 6, 12), s, 0.3 * lag), wedge = TAU / S, half = wedge / 2;  // (12 at most: the strokes it takes are near the pen's limit)
       const fade = pen.fade;
       pen.fade *= arms.fade;
       if (now.dropped) bloom = Math.max(bloom, now.drop);
@@ -1038,7 +1046,7 @@ function flower() {
     poke() { burst = 1; },
     draw(pen, s) {
       const { heard, now, dt, view, felt } = s, { low, mid, bands } = felt, p = now.palette, beat = now.beat, strong = now.intensity, { speed, swing, lag, detail } = now.temper;
-      const n = petals.step(clamp(5 + pick(now.seed, 4) + felt.rank, 4, 9), dt, 0.3 * lag);  // (one fewer in a calm style, one more in an intense one)
+      const n = petals.step(clamp(5 + pick(now.seed, 4) + felt.rank, 4, 9), s, 0.3 * lag);  // (one fewer in a calm style, one more in an intense one)
       const fade = pen.fade;
       pen.fade *= petals.fade;
       const wants = clamp(0.2 + 0.6 * strong + 0.15 * mid - 0.4 * now.hush - 0.3 * now.tension);
