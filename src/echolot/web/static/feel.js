@@ -63,13 +63,29 @@ const VIVID = { calm: 0.85, intense: 1.12 };  // how colourful a style is (else 
 // a picture's own colours: its pixels (in OKLab, the middle counting a little more) gathered into up to eight
 // colours, each with its share of the picture, how light and colourful it is overall, and the tints of its dark and
 // its light parts
-function colours(image) {
-  const side = 48, n = side * side, mid = (side - 1) / 2, box = document.createElement("canvas");
-  box.width = box.height = side;
+const SIDE = 48;  // (the picture's side, in pixels, its colours are gathered from: player.js makes them so small)
+const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 0));
+// work done a step at a time in the frames' spare time (`steps` yields between them), some 5 ms at most at once: run
+// once a song, the code is still slow (some 13 ms for the colours in one go)
+const slowly = (steps, done) => {
+  const go = (deadline) => {
+    const until = performance.now() + 5;
+    let step;
+    try { do step = steps.next(); while (!step.done && deadline?.timeRemaining?.() > 3 && performance.now() < until); } catch (e) { return done(null); }
+    if (step.done) done(step.value); else idle(go);
+  };
+  idle(go);
+};
+const pixels = (image) => {  // (on the main thread: where player.js could not make them)
+  const box = document.createElement("canvas");
+  box.width = box.height = SIDE;
   const g = box.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingQuality = "high";
-  g.drawImage(image, 0, 0, side, side);
-  const px = g.getImageData(0, 0, side, side).data, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
+  g.drawImage(image, 0, 0, SIDE, SIDE);
+  return g.getImageData(0, 0, SIDE, SIDE).data;
+};
+function* colours(px) {  // (px: SIDE x SIDE of them, RGBA)
+  const side = SIDE, n = side * side, mid = (side - 1) / 2, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
   let total = 0, lightness = 0, chroma = 0;
   for (let i = 0; i < n; i++) {
     const [L, A, B] = lab(px[4 * i] / 255, px[4 * i + 1] / 255, px[4 * i + 2] / 255), x = (i % side) / mid - 1, y = Math.floor(i / side) / mid - 1;
@@ -77,6 +93,7 @@ function colours(image) {
     at[3 * i] = L; at[3 * i + 1] = A; at[3 * i + 2] = B; weight[i] = w;
     total += w; lightness += w * L; chroma += w * Math.hypot(A, B);
     dark[0] += d; dark[1] += d * A; dark[2] += d * B; light[0] += l; light[1] += l * A; light[2] += l * B;
+    if (i % 576 === 575) yield;
   }
   // k-means: the first centre the mean, each next the pixel farthest from all before it (a small vivid patch gets one)
   const K = 8, gap = (i, c) => 0.6 * (at[3 * i] - c[0]) ** 2 + (at[3 * i + 1] - c[1]) ** 2 + (at[3 * i + 2] - c[2]) ** 2, nearest = new Float32Array(n).fill(9);
@@ -87,6 +104,7 @@ function colours(image) {
     let far = 0;
     for (let i = 0; i < n; i++) { nearest[i] = Math.min(nearest[i], gap(i, c)); if (nearest[i] > nearest[far]) far = i; }
     centres.push([at[3 * far], at[3 * far + 1], at[3 * far + 2]]);
+    yield;
   }
   let sums = [];
   for (let round = 0; round < 8; round++) {
@@ -98,6 +116,7 @@ function colours(image) {
       s[0] += w; s[1] += w * at[3 * i]; s[2] += w * at[3 * i + 1]; s[3] += w * at[3 * i + 2];
     }
     sums.forEach((s, k) => { if (s[0]) centres[k] = [s[1] / s[0], s[2] / s[0], s[3] / s[0]]; });
+    yield;
   }
   const groups = [];  // (two that came out nearly alike are one)
   for (const k of [...centres.keys()].sort((x, y) => sums[y][0] - sums[x][0])) {
@@ -782,12 +801,17 @@ export function create(heard, style) {
     now.style = manner({}, "", eggs);
     now.pair = false;
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
-    if (info.cover) {
+    // the picture's pixels, made small by player.js off the main thread (a big cover drawn whole on a canvas took
+    // some 25 ms of a frame), else here. A preview's picture from elsewhere gives them where its site allows
+    const gather = (px) => slowly(colours(px), (found) => { if (song === info) cover = found || { found: [], vivid: 0 }; });
+    Promise.resolve(info.pixels).then((px) => {
+      if (px?.length === 4 * SIDE * SIDE) return gather(px);
+      if (!info.cover || song !== info) return;
       const image = new Image();
-      image.crossOrigin = "anonymous";  // (a preview's picture from elsewhere: its colours, where its site allows)
-      image.onload = () => { if (song === info) { try { cover = colours(image); } catch (e) { cover = { found: [], vivid: 0 }; } } };
+      image.crossOrigin = "anonymous";
+      image.onload = () => { try { gather(pixels(image)); } catch (e) {} };
       image.src = info.cover;
-    }
+    }, () => {});
   };
 
   // the listener's choice on the stage: a style ("", calm, lively, intense) and the colours (cover, mood, own with

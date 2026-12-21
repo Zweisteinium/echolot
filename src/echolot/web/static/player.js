@@ -138,7 +138,8 @@
     };
     const show = () => {
       const s = song();
-      view?.song(s ? { key: s.key || s.src, v: s.v || "", title: s.title, artist: s.artist, length: s.length, cover: picture(s), saved: feel(s) } : null);
+      const art = s && picture(s), pixels = art ? small(art).then((made) => made.pixels) : null;
+      view?.song(s ? { key: s.key || s.src, v: s.v || "", title: s.title, artist: s.artist, length: s.length, cover: art, pixels, saved: feel(s) } : null);
     };
     const tell = (what = "state", detail = null) => {
       for (const fn of [...heard]) { try { fn(what, detail); } catch (e) { heard.delete(fn); } }  // (a page that is gone)
@@ -184,11 +185,50 @@
       sc.volume(muted ? 0 : level);
       write(localStorage, VOLUME, { level, muted });
     };
+    // the song's picture, made small in a worker: a copy for the lock screen and the line, and the visualizer's pixels
+    // (feel.js: SIDE). On the main thread Chrome decodes the lock screen's picture whole (some 20 ms for a 1000 px
+    // cover), and the graphics card draws the line's and shrinks the visualizer's, right as the visualizer changes songs
+    const SHRINK = `onmessage = async ({ data: url }) => {
+      try {
+        const r = await fetch(url), whole = await createImageBitmap(await r.blob());
+        const draw = (w, h) => {  // (on the processor: the graphics card draws the visualizer)
+          const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+          g.imageSmoothingQuality = "high";
+          g.drawImage(whole, 0, 0, w, h);
+          return g;
+        };
+        const copy = draw(512, Math.round((512 * whole.height) / whole.width)).canvas, pixels = draw(48, 48).getImageData(0, 0, 48, 48).data;
+        whole.close();
+        if (!r.ok) throw r;
+        postMessage({ url, blob: await copy.convertToBlob({ type: "image/jpeg", quality: 0.9 }), pixels }, [pixels.buffer]);
+      } catch (e) { postMessage({ url, blob: null, pixels: null }); }
+    };`;
+    const smalls = new Map();  // a cover's address -> a promise of { src: its small copy's address (else its own), pixels }
+    let shrinker = null;
+    const small = (url) => {
+      const full = new URL(url, location.href).href;
+      if (smalls.size > 20) { for (const made of smalls.values()) made.then(({ src }) => src.startsWith("blob:") && URL.revokeObjectURL(src)); smalls.clear(); }
+      if (!smalls.has(full)) {
+        smalls.set(full, new Promise((resolve) => {
+          try { shrinker ??= new Worker(URL.createObjectURL(new Blob([SHRINK], { type: "text/javascript" }))); } catch (e) { return resolve({ src: full, pixels: null }); }
+          const done = ({ data }) => {
+            if (data.url !== full) return;
+            shrinker.removeEventListener("message", done);
+            resolve({ src: data.blob ? URL.createObjectURL(data.blob) : full, pixels: data.pixels });
+          };
+          shrinker.addEventListener("message", done);
+          shrinker.postMessage(full);
+        }));
+      }
+      return smalls.get(full);
+    };
     const announce = () => {
       const s = song();
       if (!s || !("mediaSession" in navigator)) return;
-      const art = picture(s);
-      navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: from, artwork: art ? [{ src: new URL(art, location.href).href }] : [] });
+      const art = picture(s), album = from;
+      Promise.resolve(art && small(art)).then((made) => {
+        if (song() === s) navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album, artwork: made ? [{ src: made.src }] : [] });
+      });
     };
     const position = () => {
       if (!("mediaSession" in navigator)) return;
@@ -200,7 +240,7 @@
     const ahead = () => {
       const s = upcoming();
       if (!s) return;
-      if (picture(s)) new Image().src = picture(s);
+      if (picture(s)) small(picture(s));
       feel(s);
       warmed(s);
     };
@@ -515,6 +555,7 @@
         ears?.ctx.resume().catch(() => {});
       },
       ears: () => (media === audio ? graph : null),
+      small: (url) => small(url).then((made) => made.src),  // the song's picture, as a small copy
       play(queue, start, title, key) {
         songs = queue; from = title || ""; list = key || ""; failed = 0;
         order = shuffle ? mix(start) : songs.map((_, i) => i);
@@ -1028,7 +1069,9 @@
         const art = picture(song), elsewhere = !song.key;
         show("title", (el) => { el.textContent = song.title; });
         show("artist", (el) => { el.textContent = song.artist; });
-        show("cover", (el) => { el.hidden = true; if (art) el.src = art; else el.removeAttribute("src"); });
+        const key = drawn;
+        show("cover", (el) => { el.hidden = true; el.removeAttribute("src"); });
+        if (art) Promise.resolve(P.small ? P.small(art) : art).then((src) => { if (drawn === key) show("cover", (el) => { el.src = src; }); });  // (an engine from before a deploy has none)
         show("feel", (el) => { el.hidden = true; });
         show("source", (el) => {
           el.hidden = !elsewhere;
@@ -1040,7 +1083,6 @@
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
         all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
         all('[data-player="stage"], [data-player="visualizer"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
-        const key = drawn;
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
