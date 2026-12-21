@@ -1400,7 +1400,9 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
 }
 
 /* Search (Discover) */
-.discover-search { position: relative; margin: 0 0 0.75rem; }
+.discover-search { margin: 0 0 1.25rem; }
+.discover-field { position: relative; }
+.discover-filters { margin-top: 0.75rem; }
 .discover-search input { -webkit-appearance: none; appearance: none; width: 100%; font: inherit; font-size: var(--fs-lg); color: var(--text);
   height: var(--h-lg); padding: 0 2.8rem 0 2.9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
   transition: border-color 0.15s, box-shadow 0.15s; }
@@ -1416,11 +1418,25 @@ dialog.record-dialog { width: min(34rem, calc(100vw - 2rem)); }
   border: 2px solid var(--border); border-top-color: var(--accent); opacity: 0; transition: opacity 0.2s; animation: spin 0.8s linear infinite; }
 .discover-search.htmx-request .spinner { opacity: 1; }
 a.chip:hover { text-decoration: none; }
-.discover-meta { margin: 0 0 0.5rem; }
-.discover-hint { margin: 0; }
-.discover-hint .icon { vertical-align: -3px; }
+.discover-hint, .discover-none { margin: 0; }
+/* its sections: Artists, Songs, Playlists, each with its head (count, the sources' notes, More …) */
+.discover-section + .discover-section { margin-top: 1.75rem; }
+.discover-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0 0 0.6rem; }
+.discover-head h2 { margin: 0; }
+.discover-head .count { font-size: var(--fs-md); }
+.discover-meta { margin: 0; }
+.discover-more { margin-left: auto; font-size: var(--fs-sm); }
+.found-artists { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 1.1rem 0.9rem; }
+.found-row { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 7rem; gap: 0.9rem; overflow-x: auto;
+  scrollbar-width: thin; }  /* (All: one row, it scrolls where it does not fit) */
+.found-row.found-lists { grid-auto-columns: 10rem; }
+.artist-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem; min-width: 0; color: inherit; text-align: center; }
+.artist-tile:hover { text-decoration: none; }
+.artist-tile:hover .tile-name { color: var(--accent); }
+.artist-tile .artist-pic { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 0.4rem; border-radius: 50%; }
 .discover-list { list-style: none; margin: 0; padding: 0; }
-.discover-item { display: grid; grid-template-columns: 3.25rem 1fr auto; gap: 0.85rem; align-items: center; padding: 0.55rem 0; border-top: 1px solid var(--rule); }
+/* a song: cover | title and its second line | length | one box of a fixed size: Download, where it is, its quality */
+.discover-item { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) 3rem 7.5rem; gap: 0.85rem; align-items: center; padding: 0.55rem 0; border-top: 1px solid var(--rule); }
 .discover-item:first-child { border-top: 0; }
 .discover-cover { position: relative; width: 3.25rem; height: 3.25rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--track); display: grid; place-items: center; color: var(--muted); }
 .discover-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -1437,25 +1453,30 @@ a.chip:hover { text-decoration: none; }
 .discover-item.now .discover-title { color: var(--accent); }
 .discover-body { min-width: 0; }
 .discover-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.discover-body .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.discover-facts { display: flex; align-items: center; gap: 0.6rem; justify-content: flex-end; }
-.discover-sources { display: grid; grid-template-columns: repeat(3, 15px); gap: 0.35rem; }  /* a column a source: rows line up */
-.discover-sources .src-deezer { grid-column: 1; }
-.discover-sources .src-apple { grid-column: 2; }
-.discover-sources .src-soundcloud { grid-column: 3; }
-.discover-sources a { color: var(--muted); line-height: 0; }
-.discover-sources a:hover { color: var(--accent); }
-.discover-get { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.65rem; border-radius: var(--radius-sm); color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: transparent; }
-.discover-get:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.discover-get.htmx-request { opacity: 0.6; pointer-events: none; }
-/* a result's Get, or where its song is: one width for every state (the widest measured, "In your library"), so the
-   row's facts stay put as it moves on, and so does the badge itself as its words change */
-.get-state { --get-w: 7.5rem; display: inline-flex; justify-content: flex-end; min-width: var(--get-w); }
-.get-state > .pill { min-width: var(--get-w); justify-content: center; }
+.discover-sub { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.discover-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discover-sources { display: inline-flex; flex: none; gap: 0.4rem; }
+.discover-sources a { color: var(--muted); line-height: 0; opacity: 0.8; }
+.discover-sources a:hover { color: var(--accent); opacity: 1; }
+.discover-length { text-align: right; font-variant-numeric: tabular-nums; }
+/* the box: one size in every state (the widest, "Download" with its icon), so nothing moves as the song moves on */
+.get-state { display: flex; align-items: center; min-width: 0; }
+.get-box { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; width: 100%; height: 2rem; padding: 0 0.5rem;
+  border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--fs-sm); font-weight: 500; line-height: 1; white-space: nowrap;
+  font-variant-numeric: tabular-nums; text-decoration: none; }
+a.get-box:hover { text-decoration: none; filter: brightness(1.12); }
+.get-download { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: transparent; }
+.get-download:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.get-download.htmx-request { opacity: 0.6; pointer-events: none; }
 @property --done { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
-.pill.wish-pill { font-variant-numeric: tabular-nums; transition: --done 2s linear;
+.get-busy { color: var(--accent); transition: --done 2s linear;  /* (a download fills it, at the poll's pace) */
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) var(--done), color-mix(in srgb, var(--accent) 13%, transparent) var(--done)); }
+.get-busy.sweep { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 22%, transparent), transparent) no-repeat -100% 0 / 40% 100%,
+  color-mix(in srgb, var(--accent) 13%, transparent); animation: get-sweep 1.4s ease-in-out infinite; }
+@keyframes get-sweep { to { background-position: 200% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .get-busy.sweep { animation: none; } }
+.get-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.get-muted { color: var(--muted); background: color-mix(in srgb, var(--track) 80%, transparent); }
 .discover-body .wish-line { margin: 0.2rem 0 0; white-space: normal; }  /* (it wraps: what it says matters) */
 .discover-forget { color: var(--muted); line-height: 0; padding: 0.2rem; min-width: 1.5rem; min-height: 1.5rem; display: inline-grid; place-items: center; }
 .discover-forget:hover { color: var(--bad); }
@@ -1464,7 +1485,12 @@ a.chip:hover { text-decoration: none; }
 .wish-progress.sweep span { width: 35% !important; animation: wish-busy 1.4s ease-in-out infinite; }
 @keyframes wish-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .wish-progress.sweep span { animation: none; width: 100% !important; opacity: 0.5; } }
-@media (max-width: 640px) { .discover-item { grid-template-columns: 3rem 1fr; } .discover-facts { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; } .get-state { min-width: 0; } }
+.discover-wished .discover-item { grid-template-columns: 3.25rem minmax(0, 1fr) 3rem 7.5rem 1.5rem; }
+@media (max-width: 640px) {  /* (the length goes: the title keeps room beside the box) */
+  .discover-item { grid-template-columns: 2.75rem minmax(0, 1fr) 6.75rem; gap: 0.65rem; }
+  .discover-wished .discover-item { grid-template-columns: 2.75rem minmax(0, 1fr) 6.75rem 1.5rem; }
+  .discover-item .discover-cover { width: 2.75rem; height: 2.75rem; }
+  .discover-length { display: none; } }
 
 .link-card { display: grid; grid-template-columns: 4.5rem 1fr auto; gap: 1rem; align-items: center; padding: 0.85rem; margin-bottom: 0.5rem;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--track) 40%, transparent); }

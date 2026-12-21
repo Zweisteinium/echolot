@@ -1,5 +1,5 @@
-"""Search page (Discover): Deezer, Apple Music and SoundCloud at once, merged by library/discover, and the
-artists the search names on Deezer, to follow (library/artists).
+"""Search page (Discover): the library's artists, songs and playlists, and Deezer, Apple Music and SoundCloud at
+once, merged by library/discover, with the artists the search names on Deezer.
 
 Sources are asked in parallel for at most WAIT s; answers are cached CACHE_SECONDS (Apple Music allows about
 20 searches a minute). A failed source rests REST s (Apple answers 403 when asked too often, and players
@@ -36,7 +36,7 @@ from echolot.web.format import pct, sentence, size, until
 
 router = APIRouter(include_in_schema=False)
 WAIT = 8.0  # s for all sources together; a slower one is left out
-FIRST = 2.0  # s Search's first answer waits for its quick sources at most; a slow one joins in its second answer
+FIRST = 2.0  # s Search's second answer waits for its quick sources at most; a slow one joins in its third
 SHOWN = 40  # songs Search shows at most
 CACHE_SECONDS = 600
 MIN_LENGTH = 2  # characters a query needs
@@ -45,7 +45,8 @@ _resting: dict[str, tuple[float, str]] = {}  # source -> (until, why)
 _cache: dict[tuple[str, bool], tuple[float, list[Hit], dict[str, str]]] = {}
 _asked: dict[tuple[str, bool], tuple[float, dict[str, Future], dict[str, str]]] = {}  # (when, sources asked, resting)
 _artist_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-ARTISTS = 3  # artist cards above the songs at most
+_artists_asked: dict[str, tuple[float, Future]] = {}
+ARTISTS = 3  # artists find_artists offers at most
 _lock = threading.Lock()
 _pool = ThreadPoolExecutor(6, thread_name_prefix="discover")
 SC_FOUND = 10  # SoundCloud's results without a login (yt-dlp: each 5 more take some 1 s)
@@ -140,9 +141,10 @@ def discover_redirect(request: Request) -> RedirectResponse:
 
 
 @router.get("/search", response_class=HTMLResponse)
-def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "") -> HTMLResponse:
-    states = _states(request, con)
-    return page(request, "discover.html", nav="search", q=q, **{**_wished(states), **_answer(request, con, q, states)})
+def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "", only: str = "all") -> HTMLResponse:
+    states, only = _states(request, con), only if only in ONLY else "all"
+    answer = _answer(request, con, q, states, only=only)
+    return page(request, "discover.html", nav="search", q=q, filters=ONLY, **{**_wished(states), **answer})
 
 
 QUICK = {"artists": 3, "songs": 4, "playlists": 3}  # rows of each the search field shows at most
@@ -160,9 +162,17 @@ def quick_search(request: Request, con: DB, q: str = "") -> HTMLResponse:
 
 
 def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+    """The library's best matches (in_library), at most QUICK of each."""
+    found = in_library(con, query, uid)
+    if found:
+        found["songs"] = [s | {"cover": _cover(s)} for s in found["songs"][: QUICK["songs"]]]
+    return {name: rows[: QUICK[name]] for name, rows in found.items()}
+
+
+def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, list[dict[str, Any]]]:
     """The (user's) library's artists, songs and playlists (stats.quick_index) whose names have a word starting
     with each word of `query` (an artist's also its name written as one: "memphisl"), the best named first
-    (library/discover.match, as Search ranks); at most QUICK of each."""
+    (library/discover.match, as Search ranks)."""
     index, words, joined = cache.get(con, stats.quick_index, uid), rules.words(query).split(), rules.artist_key(query)
     if not words:
         return {}
@@ -178,9 +188,7 @@ def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, lis
     library, following = {a["key"] for a in artists if a["songs"]}, {a["id"] for a in artists if a["following"]}
     artists = discover.rank_artists(artists, query, library, following)  # (their songs here count as fans do)
     playlists = sorted((p for p in index["playlists"] if named(p)), key=lambda p: -discover.match(query, p["title"]))
-    covered = [s | {"cover": _cover(s)} for s in songs[: QUICK["songs"]]]
-    shown = {"artists": artists, "songs": covered, "playlists": playlists}
-    return {name: rows[: QUICK[name]] for name, rows in shown.items()}
+    return {"artists": artists, "songs": songs, "playlists": playlists}
 
 
 def _lead(name: str) -> str:
@@ -194,73 +202,156 @@ def _cover(song: dict[str, Any]) -> str:
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
-def discover_results(request: Request, con: DB, q: Annotated[str, Query()] = "", more: bool = False) -> HTMLResponse:
-    """The catalogues' results: what came within FIRST, and with `more` (the page asks while a source is still
-    answering) all. The address bar shows the search page with the query (reload, share). A song on its way among
-    them starts the Wished list's poll, which brings its state along."""
-    answer = _answer(request, con, q, _states(request, con), more)
+def discover_results(
+    request: Request, con: DB, q: Annotated[str, Query()] = "", more: int = 0, only: str = "all"
+) -> HTMLResponse:
+    """Search's answer: the library's at once, and with `more` (the page asks while a source is still answering)
+    the catalogues' (STEPS). The address bar shows the search page with the query and filter (reload, share). A
+    song on its way among them starts the Wished list's poll, which brings its state along."""
+    only = only if only in ONLY else "all"
+    answer = _answer(request, con, q, _states(request, con), min(max(more, 0), len(STEPS) - 1), only)
     response = page(request, "_discover_results.html", q=q, **answer)
-    query = urllib.parse.urlencode({"q": q.strip()})
+    query = urllib.parse.urlencode({"q": q.strip()} | ({"only": only} if only != "all" else {}))
     response.headers["HX-Replace-Url"] = f"/search?{query}" if q.strip() else "/search"
-    if any(s["pace"] for s in answer["states"].values()):
+    if any(r["state"] and r["state"]["pace"] for r in answer["songs"]):
         response.headers["HX-Trigger"] = "wished"
     return response
 
 
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
+ONLY = {"all": "All", "songs": "Songs", "artists": "Artists", "playlists": "Playlists"}  # Search's filters
+STEPS = (0.0, FIRST, WAIT)  # s each answer waits: the library's at once, then the quick sources', then all
+STRONG = 0.75  # discover.match from which a song is a clear match ("Toby Fox" for "tobu" is not: below the rest)
+FOUND = {"artists": 24, "songs": 50, "playlists": 48}  # of each Search shows at most (songs: the library's)
+ALL = {"artists": 5, "songs": 10, "playlists": 6}  # of each it shows with All
 
 
-def _answer(request: Request, con: DB, q: str, states: dict[str, dict[str, Any]], more: bool = False) -> dict:
-    """The results, by index: what ▶ plays (plays: a preview, or the library's song that plays its file),
-    the library's entry (have) or the id to Get it by (ids) and where its song is for the user (states: of
-    _states, else new); the sources still answering (coming). The first answer has the quick sources' songs,
-    `more` all."""
+def _answer(
+    request: Request, con: DB, q: str, states: dict[str, dict[str, Any]], step: int = 0, only: str = "all"
+) -> dict:
+    """Search's sections, each best first: artists (the library's, followed and Deezer's, as one), songs (_songs)
+    and playlists (the library's); with `only` that one alone. The first answer (step 0) has the library's and
+    what the catalogues answered before, the next ones what they answered since (STEPS); coming: the sources
+    still answering."""
     q = q.strip()
-    out: dict = {"results": [], "failed": {}, "coming": [], "names": NAMES}
-    out |= {name: {} for name in ("have", "ids", "states", "plays", "songs")}
+    out: dict = {"artists": [], "songs": [], "playlists": [], "failed": {}, "coming": [], "seconds": 0}
+    out |= {"names": NAMES, "only": only, "step": step, "limits": ALL, "groups": stats.GROUPS}
     if len(q) < MIN_LENGTH:
-        return {**out, "seconds": 0}
-    t0 = time.monotonic()
+        return out
     if LINK.match(q):  # a list or an artist to follow, or a song searched by its names
         out["link"] = link = _link(request, con, q)
         if "song" not in link:
-            return {**out, "seconds": time.monotonic() - t0}
+            return out
         q = " ".join(link["song"])
-    named = _pool.submit(_deezer_artists, q) if "link" not in out else None
-    got = search(request, con, q, wait=WAIT if more else FIRST, quick=not more)
+    uid = stats.scope(request.state.user)
+    mine = in_library(con, q, uid) or {"artists": [], "songs": [], "playlists": []}
+    if only in ("all", "artists") and "link" not in out:
+        out["artists"], artists_coming = _artists(con, q, mine["artists"], step)
+        out["coming"] += ["Deezer"] if artists_coming else []
+    if only in ("all", "playlists"):
+        tiles = {p["key"]: p for p in cache.get(con, stats.library_lists, uid)}
+        found = mine["playlists"][: FOUND["playlists"]]
+        out["playlists"] = [tiles.get(p["key"]) or p | {"cover": p["cover_url"]} for p in found]
+    if only in ("all", "songs"):
+        songs = _songs(request, con, q, mine["songs"][: FOUND["songs"]], states, step)
+        out |= songs | {"coming": list(dict.fromkeys(songs["coming"] + out["coming"]))}
+    return out
+
+
+def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states: dict, step: int) -> dict[str, Any]:
+    """The songs found, as rows: the library's (own: in_library's) first, then the catalogues'; the clear matches
+    (STRONG) before the loose ones. A catalogue's song the library has is the library's row, with its pages.
+    Each row: what ▶ plays (play: a preview; song: the library's song that plays its file), the library's file
+    (have) or the id to get it by and where its song is for the user (id, state: of _states, else new)."""
+    got = search(request, con, q, wait=STEPS[step], quick=step < len(STEPS) - 1)
     user, library = request.state.user, library_artists(con)
-    ids, keys = followed_artists(con, user.id)
-    if named:  # (none if Deezer does not answer within WAIT)
-        try:
-            found = rank_artists(named.result(timeout=max(0.0, WAIT - (time.monotonic() - t0))), q, library, ids)
-        except (TimeoutError, deezer.DeezerError):
-            found = []
-        state = sources_page._state(con, user.id)
-        pictures = followed.pictures(con, [a["id"] for a in found])
-        out["artists"] = [sources_page._card(_artist_card(a, pictures), state) for a in found]
+    keys = followed_artists(con, user.id)[1]
     results = discover.rank(discover.merge(got.hits), q, library, keys)
-    if more:  # (the songs shown stay in their order, the slow sources' join among them)
+    if step == len(STEPS) - 1:  # (the songs shown stay in their order, the slow sources' join among them)
         first = discover.merge(h for h in got.hits if h.source not in got.slow)
         results = discover.steady(results, discover.rank(first, q, library, keys)[:SHOWN])
-    results = results[:SHOWN]
+    mine = {s["file"]: _own_row(s, q) for s in own}
+    theirs, filed = [], []
     cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
-    for n, r in enumerate(results):
-        out["plays"][n] = play(r.sources)
+    for r in results[:SHOWN]:
         wished = states.get(wishes.sid_of(wishes.record(r)))  # (its state until its file plays: just filed)
         if (wished is None or wished["song"]) and (entries := cat.song(r.artist, r.title, r.seconds)):
-            out["have"][n] = entries[0]
-        else:
-            out["ids"][n] = sid = wishes.keep(con, r, now)[0]
-            out["states"][n] = states.get(sid) or _new(sid)
-    files = stats.playing_files(con, [e.path for e in out["have"].values()], stats.scope(user))
-    out["songs"] = {n: files[e.path] for n, e in out["have"].items() if e.path in files}
-    for n, s in out["states"].items():  # (got here: its file plays, or nothing until it does, as on Wished)
-        if s["phase"] == "here":
-            out["songs"][n], out["plays"][n] = s["song"], s["play"]
+            e = entries[0]
+            if e.path not in mine:
+                filed.append(e.path)
+                have = {"path": e.path, "quality": e.quality, "kbps": e.kbps}
+                mine[e.path] = _row(r, q) | {"have": have, "seconds": r.seconds or e.duration}
+            row = mine[e.path]
+            row |= {k: row[k] or v for k, v in _row(r, q).items() if k in ("sources", "album", "year")}
+            continue
+        sid = wishes.keep(con, r, now)[0]
+        s = states.get(sid) or _new(sid)
+        row = _row(r, q) | {"id": sid, "state": s, "play": play(r.sources)}
+        if s["phase"] == "here":  # (got here: its file plays, or nothing until it does, as on Wished)
+            row |= {"song": s["song"], "play": s["play"]}
+        theirs.append(row)
+    files = stats.playing_files(con, filed, stats.scope(user))
+    for path in filed:
+        mine[path]["song"] = files.get(path)
     wishes.forget_old(con)
     con.commit()
-    out["coming"] = [NAMES[n] for n in got.coming]
-    return {**out, "results": results, "failed": got.failed, "seconds": got.seconds or time.monotonic() - t0}
+    rows = [*mine.values(), *theirs]
+    rows = [r for r in rows if r["strong"]] + [r for r in rows if not r["strong"]]
+    coming = [NAMES[n] for n in got.coming]
+    return {"songs": rows, "failed": got.failed, "coming": coming, "seconds": got.seconds}
+
+
+def _row(r: discover.Result, q: str) -> dict[str, Any]:
+    """A catalogues' song as Search lists it."""
+    strong = max(discover.match(q, h.artist, h.title) for h in r.hits) >= STRONG
+    row = {"title": r.title, "artist": r.artist, "album": r.album if r.album != r.title else "", "year": r.year}
+    row |= {"seconds": r.seconds, "cover": r.cover, "sources": r.sources, "strong": strong}
+    return row | {"play": None, "song": None, "have": None, "id": None, "state": None}
+
+
+def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
+    """A library's song (stats.quick_index) as Search lists it: it plays its file."""
+    row = {"title": s["title"], "artist": s["names"], "album": "", "year": "", "seconds": s["length"]}
+    row |= {"cover": _cover(s), "sources": [], "strong": discover.match(q, s["names"], s["title"]) >= STRONG}
+    have = {"path": s["file"], "quality": s["quality"], "kbps": s["kbps"]}
+    return row | {"play": None, "song": s["key"], "have": have, "id": None, "state": None}
+
+
+def _artists(con: DB, q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str, Any]], bool]:
+    """The artists found, best first: the library's and those followed (own: in_library's), and Deezer's of the
+    same name merged with them (their page, picture and fans); whether Deezer is still answering."""
+    since, named = _named(q)
+    try:
+        found = named.result(timeout=max(0.0, min(STEPS[step], since + WAIT - time.monotonic())))
+    except (TimeoutError, deezer.DeezerError):
+        found = []
+    tiles = {a["key"]: dict(a) for a in own}
+    pictures = followed.pictures(con, [a["id"] for a in found])
+    for a in found:
+        key = rules.artist_key(a["name"])
+        tile = tiles.setdefault(key, {"key": key, "name": a["name"], "songs": 0, "id": "", "picture": ""})
+        tile |= {"id": tile["id"] or a["id"], "picture": tile["picture"] or pictures.get(a["id"]) or a["picture"]}
+        tile |= {"fans": a["fans"] or 0, "following": tile.get("following", False)}
+    library = {k for k, a in tiles.items() if a["songs"]}
+    following = {a["id"] for a in tiles.values() if a["following"]}
+    ranked = rank_artists(list(tiles.values()), q, library, following, FOUND["artists"])
+    return ranked, not named.done() and time.monotonic() - since < WAIT
+
+
+def _named(query: str) -> tuple[float, Future]:
+    """Deezer's artists for a query (_deezer_artists), asked once while Search's answers come (STEPS): when it was
+    asked and its answer."""
+    key, now = " ".join(query.casefold().split()), time.monotonic()
+    with _lock:
+        if (cached := _artist_cache.get(key)) and now - cached[0] < CACHE_SECONDS:
+            ready: Future = Future()
+            ready.set_result(cached[1])
+            return now, ready
+        for old in [k for k, (since, _) in _artists_asked.items() if now - since > WAIT]:
+            del _artists_asked[old]
+        if key not in _artists_asked:
+            _artists_asked[key] = (now, _pool.submit(_deezer_artists, query))
+        return _artists_asked[key]
 
 
 LINK = re.compile(
@@ -285,13 +376,15 @@ def _deezer_artists(query: str) -> list[dict[str, Any]]:
     return found
 
 
-def rank_artists(found: list[dict[str, Any]], query: str, library: set[str], ids: set[str]) -> list[dict[str, Any]]:
-    """Of the artists found, those the search names, the best first (discover.rank_artists), at most ARTISTS; not
+def rank_artists(
+    found: list[dict[str, Any]], query: str, library: set[str], ids: set[str], most: int = ARTISTS
+) -> list[dict[str, Any]]:
+    """Of the artists found, those the search names, the best first (discover.rank_artists), at most `most`; not
     the duets of one named exactly (Deezer lists many pairs apart)."""
     ranked, exact = discover.rank_artists(found, query, library, ids), rules.artist_key(query)
     if any(rules.artist_key(a["name"]) == exact for a in ranked):
         ranked = [a for a in ranked if not _duet_of(a["name"], exact)]
-    return ranked[:ARTISTS]
+    return ranked[:most]
 
 
 def find_artists(con: sqlite3.Connection, user_id: int, query: str) -> list[dict[str, Any]]:
@@ -473,7 +566,7 @@ FILED = ("new", "upgrade", "duplicate", "linked")  # events after which a song h
 FALLBACK_AGAIN = 7 * 86400  # s until acquire.fallback tries a song again
 SID = re.compile(r"ex-[0-9a-f]{20}")
 ASKED = 100  # results' states a poll answers at most
-REVIEW = {"phase": "review", "badge": "In review", "text": "A download of another length waits in Review."}
+REVIEW = {"phase": "review", "badge": "Review", "text": "A download of another length waits in Review."}
 
 
 def _new(sid: str) -> dict[str, Any]:
@@ -502,9 +595,10 @@ def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, An
     filed = f"SELECT 1 FROM events e JOIN files f ON f.path = e.path WHERE e.song = so.key AND e.action IN {FILED}"
     filed += " AND e.ts >= ?"  # (not matched yet: a Library upkeep since would have matched it)
     rows = con.execute(
-        f"SELECT s.id, s.data, l.liked, so.file, a.tries, a.last_try, a.last_fallback, a.result, EXISTS ({filed}) "
-        "AS filed FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so ON so.key = "
-        "'discover:' || substr(s.id, 4) LEFT JOIN attempts a ON a.song_key = so.key WHERE l.user_id = ? "
+        f"SELECT s.id, s.data, l.liked, so.file, fi.quality, fi.kbps, a.tries, a.last_try, a.last_fallback, a.result, "
+        f"EXISTS ({filed}) AS filed FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id LEFT JOIN songs so "
+        "ON so.key = 'discover:' || substr(s.id, 4) LEFT JOIN files fi ON fi.path = so.file LEFT JOIN attempts a ON "
+        "a.song_key = so.key WHERE l.user_id = ? "
         "ORDER BY l.liked DESC",
         (upkeep[0] if upkeep else "", request.state.user.id),
     ).fetchall()
@@ -516,7 +610,8 @@ def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, An
         s = {**d, "id": r["id"], "key": key, "play": play(d["hits"]), "file": r["file"], "song": files.get(r["file"])}
         s["percent"], f = None, fetching.get(key)
         if r["file"] or (r["filed"] and not f):  # (filed while its run still tags and matches it: its stage)
-            s |= {"phase": "here", "badge": "In your library", "text": "", "pace": "" if s["song"] else "slow"}
+            s |= {"phase": "here", "badge": "Added", "text": "", "pace": "" if s["song"] else "slow"}
+            s |= {"quality": r["quality"], "kbps": r["kbps"]}
             s["play"] = s["play"] if s["song"] else None
         elif f:
             s |= _stage(f)
@@ -557,7 +652,7 @@ def _after(r: sqlite3.Row, jobs: set[str], failed: str | None) -> dict[str, Any]
         return {"phase": "queued", "badge": "On its way", "text": text, "pace": "slow"}
     when = until(int(acquire.next_search(tries, r["last_try"] or 0)))
     why, again = _why(r["result"], tries), f"again {'soon' if when == 'due now' else when}"
-    missing = {"phase": "missing", "badge": "Not found yet", "text": f"{why} · {again}", "pace": ""}
+    missing = {"phase": "missing", "badge": "Not found", "text": f"{why} · {again}", "pace": ""}
     return missing | {"why": why, "again": again}
 
 
