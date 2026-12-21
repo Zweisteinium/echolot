@@ -562,6 +562,7 @@ table.rows { width: 100%; border-collapse: collapse; }
   letter-spacing: 0.02em;
   border-bottom: 1px solid var(--rule); }
 .rows th.num { text-align: right; }
+table.songs tr > .num:first-child { width: 1%; }  /* (the number column no wider than its numbers) */
 .rows td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--rule); vertical-align: middle; }
 .rows tr:first-child td { border-top: none; }
 /* a row's tint on the row, not its cells: whole also where the row is a block (narrow tables, below) */
@@ -2377,7 +2378,7 @@ tr.now .row-title { color: var(--accent); }
 .lp-facts { margin: 0; color: var(--muted); }
 .lp-facts > span { white-space: nowrap; }
 .lp-facts .link { font-size: inherit; }
-.lp-quality { width: fit-content; min-width: min(16rem, 100%); max-width: 100%; }  /* (the bar as wide as its legend) */
+.lp-quality { justify-self: stretch; padding-right: 1.75rem; }  /* (as far from the page's edge as from the cover) */
 .lp-quality .legend { gap: 0.2rem 1rem; margin-top: 0.5rem; }
 .lp-quality .legend li { font-size: var(--fs-xs); }
 .lp-actions { margin-top: 0.35rem; }
@@ -2385,6 +2386,7 @@ tr.now .row-title { color: var(--accent); }
 @container hero (max-width: 37rem) {
   .lp-hero-in { flex-direction: column; align-items: stretch; gap: 1.1rem; }
   .lp-cover { width: 10rem; }
+  .lp-quality { padding-right: 0; }
   .lp-hero h1 { font-size: var(--fs-2xl); }
 }
 /* Shuffle and Download by their icons alone where the four buttons with their words do not fit in a row (366 px) */

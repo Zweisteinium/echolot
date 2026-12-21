@@ -93,8 +93,6 @@
         <option value="orbit">Orbits</option><option value="speaker">Speaker</option><option value="chains">Chains</option><option value="mandala">Mandala</option>
         <option value="deep">Deep sea</option><option value="cubes">Cubes</option>
       </select></label>
-      <label class="stage-row" data-for="fountain"><span>Rotation</span><span class="stage-turn"><input type="range" class="seek-range" name="turn" min="0" max="2" step="0.1" value="1" aria-label="Rotation speed"><output class="num muted small" data-show="turn">1×</output></span></label>
-      <label class="stage-row" data-for="spiral"><span>Spiral</span><span class="stage-turn"><input type="range" class="seek-range" name="spiral" min="0" max="2" step="0.1" value="1" aria-label="Spiral strength"><output class="num muted small" data-show="spiral">1×</output></span></label>
       <div class="stage-row"><span>Style</span>{{ choices('style', [('', 'Auto'), ('calm', 'Calm'), ('lively', 'Lively'), ('intense', 'Intense')]) }}</div>
       <div class="stage-row"><span>Colors</span>{{ choices('colour', [('cover', 'Cover'), ('mood', 'Mood'), ('own', 'Your own')]) }}</div>
       <div class="stage-colors" hidden>
@@ -102,6 +100,8 @@
         <button type="button" class="icon-button" data-player="colour-add" aria-label="Add a color" title="Add a color">{{ icon('add', 18) }}</button>
         <button type="button" class="icon-button" data-player="colour-drop" aria-label="Remove a color" title="Remove a color">{{ icon('close', 18) }}</button>
       </div>
+      <label class="stage-row" data-for="fountain"><span>Rotation</span><span class="stage-turn"><input type="range" class="seek-range" name="turn" min="0" max="2" step="0.1" value="1" aria-label="Rotation speed"><output class="num muted small" data-show="turn">1×</output></span></label>
+      <label class="stage-row" data-for="spiral"><span>Spiral</span><span class="stage-turn"><input type="range" class="seek-range" name="spiral" min="0" max="2" step="0.1" value="1" aria-label="Spiral strength"><output class="num muted small" data-show="spiral">1×</output></span></label>
     </form>
     <form class="stage-panel stage-settings" id="stage-settings" data-show="settings" aria-label="Player settings" hidden>
       <div class="stage-panel-head"><h3>Player</h3></div>

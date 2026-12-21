@@ -945,7 +945,7 @@
     const W = Math.round(box.width * px), H = Math.round(box.height * px), drawn = `${name} ${W}x${H}`;
     if (!W || !H || track.dataset.drawn === drawn) return;
     track.dataset.drawn = drawn;
-    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1), floor = Math.round(0.7 * H);
+    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1);
     for (const canvas of [base, played]) {
       canvas.width = W;
       canvas.height = H;
@@ -957,11 +957,8 @@
         const from = Math.floor((i * levels.length) / n), to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / n));
         let most = 0;
         for (let j = from; j < to; j++) most = Math.max(most, levels[j] || 0);
-        const h = Math.max(px, (most / 100) * (floor - px)), x = i * (bar + gap);
-        g.globalAlpha = 1;
-        g.fillRect(x, floor - h, bar, h);
-        g.globalAlpha = 0.3;
-        g.fillRect(x, floor + px, bar, 0.45 * h);
+        const h = Math.max(2 * px, (most / 100) * H);
+        g.fillRect(i * (bar + gap), Math.round((H - h) / 2), bar, h);
       }
     }
   };
