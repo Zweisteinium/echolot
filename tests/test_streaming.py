@@ -272,9 +272,9 @@ def _request(client: str, headers: dict[str, str] | None = None) -> Request:
     return Request({"type": "http", "client": (client, 50000), "headers": raw, "method": "GET", "path": "/"})
 
 
-def test_only_a_listener_who_reached_echolot_itself_is_at_home(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Through a reverse proxy nobody is: one address may stand for anyone there (prod: the proxy's IPv6 listeners
-    arrive as its network's gateway, a VPN's as Echolot's)."""
+def test_who_is_at_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Directly from a private address by a local name, or through a proxy from the public address the name points
+    to; through a proxy never from a private one (one address may stand for anyone there)."""
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "192.168.112.1")
     player._proxies.cache_clear()
     monkeypatch.setattr(player, "_gateways", lambda: frozenset([ipaddress.IPv4Address("192.168.96.1")]))
@@ -289,6 +289,15 @@ def test_only_a_listener_who_reached_echolot_itself_is_at_home(monkeypatch: pyte
     assert not player.at_home(_request("192.168.96.1", lan))  # (a gateway of Echolot's networks)
     assert not player.at_home(_request("172.24.0.1", lan | {"X-Forwarded-For": "172.24.0.1"}))  # (proxied)
     assert not player.at_home(_request("192.168.178.20", lan | {"X-Real-IP": "192.168.178.20"}))
+    home = [ipaddress.ip_address("93.184.215.7"), ipaddress.ip_address("2606:2800:21f:1::10")]
+    monkeypatch.setattr(player, "_resolved", lambda host: frozenset(home) if host == "echolot.example.org" else ())
+    proxied = {"Host": "echolot.example.org", "X-Forwarded-For": "x"}
+    assert player.at_home(_request("93.184.215.7", proxied))  # (round through the home router)
+    assert player.at_home(_request("2606:2800:21f:1::99", proxied))  # (the same /64)
+    assert not player.at_home(_request("2606:2800:21f:2::99", proxied))
+    assert not player.at_home(_request("93.184.216.34", proxied))  # (from outside)
+    assert not player.at_home(_request("93.184.215.7", proxied | {"CF-Ray": "x"}))  # (relayed by a CDN)
+    assert not player.at_home(_request("93.184.215.7", proxied | {"Host": "other.example.org"}))
     assert not player.at_home(_request("192.168.178.20", {"Host": "echolot.example.org"}))  # (a public name)
     assert not player.at_home(_request("testclient", lan))
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")

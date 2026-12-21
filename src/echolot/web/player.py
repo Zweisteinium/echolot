@@ -10,7 +10,10 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import sqlite3
+import threading
+import time
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -204,29 +207,69 @@ async def warm(request: Request, con: DB, song: str, v: str = "", q: str = "", n
 
 LOCAL_NAMES = (".local", ".lan", ".home.arpa", ".internal", ".fritz.box")
 FORWARDS = ("x-forwarded-for", "x-real-ip", "forwarded")
+CDNS = ("cf-ray", "cf-connecting-ip", "cf-worker", "x-amz-cf-id", "via")  # (a CDN may relay any claimed address)
+NAME_S = 300  # how long the addresses a name resolves to are kept
 
 
 def at_home(request: Request) -> bool:
-    """Whether the listener is in the server's home network (Automatic plays the files as they are there): a
-    browser that reached Echolot itself, from a private address that is no proxy's and no gateway's, by a local
-    name. Never through a reverse proxy: there one address may stand for anyone (Nginx Proxy Manager's IPv6
-    listeners arrive as its network's gateway, a VPN's as Echolot's), and an outside listener is never taken for
-    one at home."""
-    if request.client is None or any(name in request.headers for name in FORWARDS):
+    """Whether the listener is in the server's home network (Automatic plays the files as they are there).
+    Directly: from a private address that is no proxy's and no gateway's, by a local name. Through a reverse
+    proxy: from the public address the server's name resolves to (the home router's, a listener at home comes
+    round through it), never a private one (there one address may stand for anyone: Docker's gateways, a VPN)."""
+    if request.client is None:
         return False
     try:
         ip = ipaddress.ip_address(request.client.host)
     except ValueError:
         return False
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    if not ip.is_private or any(ip in net for net in _proxies()) or ip in _gateways():
-        return False
     host = request.headers.get("host", "").strip().lower()
     host = host[1:].partition("]")[0] if host.startswith("[") else host.rpartition(":")[0] or host
+    if any(name in request.headers for name in FORWARDS):
+        return not any(name in request.headers for name in CDNS) and ip.is_global and _ours(ip, host)
+    if not ip.is_private or any(ip in net for net in _proxies()) or ip in _gateways():
+        return False
     try:
         return ipaddress.ip_address(host).is_private
     except ValueError:
         return host == "localhost" or (bool(host) and "." not in host) or host.endswith(LOCAL_NAMES)
+
+
+def _ours(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, host: str) -> bool:
+    """Whether ip is where the name host points (an IPv6 address: in its /64)."""
+    if "." not in host or host.endswith(LOCAL_NAMES):
+        return False
+    with contextlib.suppress(ValueError):
+        ipaddress.ip_address(host)
+        return False
+    for addr in _resolved(host):
+        if ip == addr or (ip.version == addr.version == 6 and ip in ipaddress.ip_network((addr, 64), strict=False)):
+            return True
+    return False
+
+
+_names: dict[str, tuple[float, frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]]] = {}
+
+
+def _resolved(host: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The addresses host resolves to, kept NAME_S and refreshed in the background (only a name's first lookup
+    waits, at most a second)."""
+    seen = _names.get(host)
+    if seen is None or time.monotonic() - seen[0] > NAME_S:
+        if len(_names) > 16:
+            _names.clear()
+        _names[host] = (time.monotonic(), seen[1] if seen else frozenset())
+        lookup = threading.Thread(target=_resolve, args=(host,), daemon=True)
+        lookup.start()
+        if seen is None:
+            lookup.join(1.0)
+    return _names[host][1]
+
+
+def _resolve(host: str) -> None:
+    with contextlib.suppress(OSError, UnicodeError):
+        found = {ipaddress.ip_address(info[4][0].partition("%")[0]) for info in socket.getaddrinfo(host, None)}
+        _names[host] = (time.monotonic(), frozenset(found))
 
 
 @functools.cache
