@@ -117,20 +117,53 @@ PLACES = {  # the pages a back link leads to (came_from): name, menu item
     "/activity": ("History", "activity"),
     "/changes": ("Changes", "changes"),
     "/availability": ("Availability", "availability"),
+    "/account": ("Your account", "account"),
+    "/users": ("Users", "users"),
+    "/settings": ("Server settings", "settings"),
 }
 
 
 def came_from(request: Request, home: str | Back = "/library") -> Back:
     """The back link of a page opened from another (a list, a song): the page it came from (the Referer, on this
-    site), with its query, when that is one of PLACES; else `home` (one of PLACES, or any page as a Back). The menu
-    goes on showing that page."""
+    site), with its query, when that is one of PLACES or a playlist's, artist's or song's page; else `home` (one of
+    PLACES, or any page as a Back). The menu goes on showing that page. The page itself (its tabs, a form sent back
+    to it) does not count."""
     ref = urllib.parse.urlsplit(request.headers.get("referer", ""))
-    if ref.netloc != request.url.netloc or ref.path not in PLACES:
-        if isinstance(home, Back):
-            return home
-        ref = urllib.parse.urlsplit(home)
-    name, nav = PLACES[ref.path]
-    return Back(name, ref.path + (f"?{ref.query}" if ref.query else ""), nav)
+    href = ref.path + (f"?{ref.query}" if ref.query else "")
+    if ref.netloc == request.url.netloc and ref.path != request.url.path:
+        if ref.path in PLACES:
+            name, nav = PLACES[ref.path]
+            return Back(name, href, nav)
+        if opened := _page_of(request, ref.path, href):
+            return opened
+    if isinstance(home, Back):
+        return home
+    home_name, home_nav = PLACES[urllib.parse.urlsplit(home).path]
+    return Back(home_name, home, home_nav)
+
+
+def _page_of(request: Request, path: str, href: str) -> Back | None:
+    """The back link to a playlist's page (its title), an artist's or a song's; None for another page."""
+    user = getattr(request.state, "user", None)
+    if path == "/song":
+        return Back("Song", href, "library")
+    if user is None or not path.startswith(("/lists/", "/artists/")):
+        return None
+    from echolot.library import artists
+    from echolot.web import stats
+
+    aid = path.removeprefix("/artists/")
+    if path.startswith("/artists/") and not aid.isdigit():
+        return None
+    key = artists.key_of(aid) if aid.isdigit() else urllib.parse.unquote(path.removeprefix("/lists/"))
+    con = db.connect(request.app.state.settings.db_path)
+    try:
+        lst = stats.get_list(con, key, None if aid.isdigit() else stats.scope(user))
+    finally:
+        con.close()
+    if aid.isdigit():
+        return Back(lst["title"] if lst else "Artist", href, "artists")
+    return Back(lst["title"], href, "artists" if artists.artist_of(key) else "library") if lst else None
 
 
 def safe_next(target: str) -> str:
