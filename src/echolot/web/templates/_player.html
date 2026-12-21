@@ -1,7 +1,6 @@
 {# the player (static/player.js): the line at the window's bottom, and the stage it opens, where the visualizer
-   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). The Visualizer key folds a panel
-   with it small and live above the line. One set of marks (data-player: an action, data-show: a value)
-   for both -#}
+   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). One set of marks (data-player: an
+   action, data-show: a value) for both -#}
 {% from "_icons.html" import icon -%}
 {% macro toggle(size) -%}
 <button type="button" class="player-toggle" data-player="toggle" aria-label="Play" title="Play or pause (Space)" aria-keyshortcuts="Space"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
@@ -40,20 +39,12 @@
 {% macro volume() -%}
 <span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute" title="Mute (M)" aria-keyshortcuts="M"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" data-player="volume"></span>
 {%- endmacro %}
-{# the line's Visualizer key: folds the panel open and shut (player.js visualize). Named on a wide line #}
+{# the line's Visualizer key: opens the stage. Named on a wide line #}
 {% macro visual_key(narrow) -%}
-{% if narrow %}<button type="button" class="icon-button playbar-visual-narrow" data-player="visualizer" aria-label="Visualizer" aria-expanded="false" title="Show the visualizer">{{ icon('visualizer', 20) }}</button>
-{%- else %}<button type="button" class="playbar-visual" data-player="visualizer" aria-expanded="false" title="Show the visualizer">{{ icon('visualizer', 18) }}<span class="playbar-visual-name">Visualizer</span><span class="playbar-fold">{{ icon('chevron-up', 16) }}</span></button>{% endif %}
+{% if narrow %}<button type="button" class="icon-button playbar-visual-narrow" data-player="stage" aria-label="Visualizer" title="Open the visualizer (V)">{{ icon('visualizer', 20) }}</button>
+{%- else %}<button type="button" class="playbar-visual" data-player="stage" title="Open the visualizer (V)">{{ icon('visualizer', 18) }}<span class="playbar-visual-name">Visualizer</span></button>{% endif %}
 {%- endmacro %}
 <div class="playbar" id="playbar" role="region" aria-label="Player" data-home="{{ 1 if at_home(request) else 0 }}">
-  {# the panel (player.js visualize): the line grows upward into a small stage, live while the song plays #}
-  <div class="playbar-panel" data-show="panel" hidden>
-    <canvas aria-hidden="true"></canvas>
-    <div class="playbar-panel-keys">
-      <button type="button" class="panel-key" data-player="stage" title="Open the visualizer (V)">{{ icon('fullscreen', 16) }}<span>Full screen</span></button>
-      <button type="button" class="panel-key panel-fold" data-player="fold" aria-label="Hide the visualizer" title="Hide the visualizer">{{ icon('chevron-down', 18) }}</button>
-    </div>
-  </div>
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
   <div class="playbar-now">
     <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>

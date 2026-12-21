@@ -8,7 +8,7 @@
 (() => {
   "use strict";
   const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
-  const SETUP = "echolot:stage", PANEL = "echolot:panel";  // the stage's settings, the line's panel open or shut
+  const SETUP = "echolot:stage";  // the stage's settings
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -510,11 +510,6 @@
           if (!empty) deck.pause();  // (one with a song: let play, and still where it was)
         }
       },
-      listen() {  // within a click: some browsers let sound through the ears only when a click made them
-        const ears = tap();
-        ears?.ctx.resume().catch(() => {});
-      },
-      ears: () => (media === audio ? graph : null),
       play(queue, start, title, key) {
         songs = queue; from = title || ""; list = key || ""; failed = 0;
         order = shuffle ? mix(start) : songs.map((_, i) => i);
@@ -1039,7 +1034,7 @@
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
         all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
-        all('[data-player="stage"], [data-player="visualizer"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
+        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         const key = drawn;
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
@@ -1073,7 +1068,6 @@
       heart.draw(song);
       if (!s.paused && wasPaused) others.forEach((a) => a.pause());
       wasPaused = s.paused;
-      visualize();
     }
     const done = s.length ? Math.min(s.time / s.length, 1) : 0;
     show("time", (el) => { el.textContent = mmss(s.time); });
@@ -1096,91 +1090,6 @@
     if (stage?.open) say(detail, 6000);
     window.toast?.(detail, "error");
   };
-
-  // the panel over the line (the Visualizer key): open until it is shut, per device
-  const INK = [106, 169, 242], GROUND = [4, 7, 13];
-  const bar = document.getElementById("playbar"), panelBox = bar?.querySelector(".playbar-panel");
-  const rgb = (c, a = 1) => `rgb(${c.join(" ")} / ${a})`;
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
-
-  // rows of the spectrum like the stage's land, the back ones narrower, higher and fainter; a calm one until a click
-  // lets the ears in. Drawn only while it shows and the song plays
-  const drawPanel = (() => {
-    const canvas = panelBox?.querySelector("canvas"), g = canvas?.getContext("2d");
-    if (!g) return () => {};
-    let lines = [], level = new Float32Array(0), bins = null, last = 0, pushed = 0, frame = 0;
-    const draw = (time, live) => {
-      const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
-      if (!w || !h) return;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-      const rows = h < 140 ? 6 : 9, points = Math.min(Math.max(Math.round(w / 20), 16), 64), ears = live ? P.ears?.() : null;  // (an engine from before a deploy has none)
-      if (level.length !== points) { level = new Float32Array(points); lines = []; }
-      if (ears) { bins ??= new Uint8Array(ears.all.frequencyBinCount); ears.all.getByteFrequencyData(bins); }
-      for (let i = 0; i < points; i++) {
-        const side = Math.abs((2 * i) / (points - 1) - 1), k = (25 * i) / points;  // (side: 0 in the middle, 1 at the edges: the low notes in the middle)
-        const heard = ears ? bins[Math.min(bins.length - 1, Math.round(2 + 160 * side ** 1.7))] / 255 : 0.22 + 0.12 * Math.sin(time / 900 + k * 0.9) * Math.sin(time / 1400 + k * 0.4);
-        level[i] += (heard * (0.3 + 0.7 * side) - level[i]) * 0.4;  // (calm in the middle, as on the stage)
-      }
-      const soft = level.map((v, i) => 0.25 * (level[i - 1] ?? v) + 0.5 * v + 0.25 * (level[i + 1] ?? v));  // (a calmer line than the bins')
-      if (!lines.length || time - pushed > 110) { lines.unshift(soft); lines.length = Math.min(lines.length, rows); pushed = time; }
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      g.globalAlpha = 1;
-      g.fillStyle = rgb(GROUND);
-      g.fillRect(0, 0, w, h);
-      const glow = g.createRadialGradient(w / 2, h * 0.85, 0, w / 2, h * 0.85, w * 0.5);
-      glow.addColorStop(0, rgb(INK, 0.16));
-      glow.addColorStop(1, rgb(INK, 0));
-      g.fillStyle = glow;
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = rgb(INK);
-      g.lineJoin = "round";
-      g.globalCompositeOperation = "lighter";
-      for (let r = lines.length - 1; r >= 0; r--) {
-        const far = r / rows, span = w * (1.04 - 0.55 * far), left = (w - span) / 2, base = h * (0.88 - 0.62 * far), lift = h * 0.42 * (1 - 0.55 * far);
-        const at = (i) => [left + (span * i) / (points - 1), base - lines[r][i] * lift * Math.sin(Math.PI * (0.04 + (0.92 * i) / (points - 1)))];  // (the ends lie flat)
-        g.beginPath();
-        g.moveTo(...at(0));
-        for (let i = 1; i < points - 1; i++) { const [x, y] = at(i), [nx, ny] = at(i + 1); g.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2); }  // (through the middles: no corners)
-        g.lineTo(...at(points - 1));
-        g.globalAlpha = 0.12 * (1 - far);
-        g.lineWidth = 3;
-        g.stroke();
-        g.globalAlpha = 0.95 * (1 - 0.82 * far);
-        g.lineWidth = 1.1;
-        g.stroke();
-      }
-    };
-    const going = () => {
-      const s = P.state();
-      return !!s.song && !s.paused && !s.staged && !document.hidden && !panelBox.hidden && canvas.isConnected && !still.matches;
-    };
-    const tick = (time) => {
-      frame = 0;
-      if (!going()) return;
-      if (time - last > 32) { last = time; draw(time, true); }  // (some 30 pictures a second)
-      frame = requestAnimationFrame(tick);
-    };
-    const kick = () => {
-      if (frame || panelBox.hidden || !canvas.isConnected) return;
-      if (going()) frame = requestAnimationFrame(tick);
-      else if (P.state().song) draw(performance.now(), false);  // (paused, out of sight or still: one picture)
-    };
-    document.addEventListener("visibilitychange", kick);
-    if ("ResizeObserver" in window) new ResizeObserver(() => { if (!frame) kick(); }).observe(canvas);
-    return kick;
-  })();
-
-  function visualize() {
-    if (!bar?.isConnected) return;  // (a page in the frame draws it now)
-    const s = P.state().song, open = read(localStorage, PANEL) === true && !!s && s.kind !== "soundcloud";
-    html.classList.toggle("panelled", open);
-    panelBox.hidden = !open;
-    all('[data-player="visualizer"]').forEach((b) => { b.setAttribute("aria-expanded", String(open)); b.title = open ? "Hide the visualizer" : "Show the visualizer"; });
-    drawPanel();
-  }
-  const fold = (open) => { write(localStorage, PANEL, open); visualize(); };
-  addEventListener("storage", (e) => { if (e.key === PANEL) visualize(); });  // (shut in another page: the frame's)
 
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
@@ -1218,10 +1127,9 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   };
-  const listen = () => { if (wide.matches) P.listen?.(); };  // (within the click: the line's panel hears the song from then on)
   document.addEventListener("click", (e) => {
     const go = e.target.closest?.("[data-player-list], [data-player-song], [data-player-src]");
-    if (go) { e.preventDefault(); listen(); return start(go); }
+    if (go) { e.preventDefault(); return start(go); }
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
     if (stage?.open && opened() && !e.target.closest?.(".stage-panel, button, input, select, a, label")) return open("");  // (a click beside a panel closes it, not one on a control)
@@ -1229,8 +1137,7 @@
     if (!act && stage?.open && e.target.matches?.(".stage-ui, .stage-canvas")) return P.poke("tap");  // (a tap on the picture)
     if (!act || button.matches("input")) return;
     const song = P.state().song;
-    if (["toggle", "prev", "next"].includes(act)) { P.prime(); listen(); }  // (within the click: both decks may play from then on)
-    if (act === "visualizer") listen();
+    if (["toggle", "prev", "next"].includes(act)) P.prime();  // (within the click: both decks may play from then on)
     if (act === "toggle") P.toggle();
     else if (act === "prev") P.back();
     else if (act === "next") P.forth();
@@ -1243,8 +1150,6 @@
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
-    else if (act === "visualizer") fold(read(localStorage, PANEL) !== true);
-    else if (act === "fold") fold(false);
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }

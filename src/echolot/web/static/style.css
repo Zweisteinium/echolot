@@ -1885,10 +1885,10 @@ label.check input { flex: none; }
    in the middle, the rest on the right. --playbar: the room the line takes at the page's foot. A page in the
    player's frame draws the line itself, so menus, sheets and dialogs lie over it as on any page */
 .playbar, #page-frame { display: none; }
-html.has-player { --playbar: 5rem; }
+html.has-player { --playbar: 5.75rem; }
 html.has-player main { padding-bottom: calc(3rem + var(--playbar)); }
 html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) + 2rem); right: 2rem; bottom: 0.75rem; max-width: calc(var(--page) - 4rem);
-  height: 4.25rem; margin: 0 auto; padding: 0 0.75rem 0 0.6rem; display: grid; align-items: center; gap: 1.25rem;
+  height: 5rem; margin: 0 auto; padding: 0 0.75rem 0 0.6rem; display: grid; align-items: center; gap: 1.25rem;
   grid-template-columns: minmax(0, 1fr) minmax(min-content, 1.5fr) minmax(max-content, 1fr);  /* (the middle wider than the sides, the right never cut) */
   background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); container: playbar / inline-size; }
 .player-toggle { width: var(--h); height: var(--h); padding: 0; border-radius: 50%; display: grid; place-items: center;
@@ -1897,7 +1897,7 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .playbar-now { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .playbar-cover, .stage-cover { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; color: var(--muted);
   background: var(--track); border-radius: var(--radius-sm); }
-.playbar-cover { flex: none; width: 3rem; height: 3rem; }
+.playbar-cover { flex: none; width: 3.5rem; height: 3.5rem; }
 .playbar-cover:hover { background: var(--track); border-color: transparent; }
 .playbar-cover:disabled { opacity: 1; cursor: default; }
 .playbar-cover img, .stage-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -1917,7 +1917,7 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .song-source > span[class^="src-"] { display: none; line-height: 0; }
 .song-source[data-source="deezer"] .src-deezer, .song-source[data-source="apple"] .src-apple, .song-source[data-source="soundcloud"] .src-soundcloud { display: inline-flex; }
 .playbar-keys, .playbar-more, .playbar-seek, .playbar-volume, .stage-keys, .stage-side, .stage-seek { display: flex; align-items: center; }
-.playbar-middle { display: grid; justify-items: center; align-content: center; gap: 0.15rem; min-width: 0; }
+.playbar-middle { display: grid; justify-items: center; align-content: center; gap: 0.2rem; min-width: 0; }
 .playbar-keys { gap: 0.5rem; }
 .playbar .icon-button, .stage .icon-button { width: var(--h); height: var(--h); border-radius: 50%; }
 .playbar-keys .icon-button { width: 2rem; height: 2rem; }
@@ -2354,8 +2354,7 @@ tr.now .row-title { color: var(--accent); }
 .lp-facts { margin: 0; color: var(--muted); }
 .lp-facts > span { white-space: nowrap; }
 .lp-facts .link { font-size: inherit; }
-.lp-quality { width: 100%; }
-.lp-quality .qbar { max-width: 32rem; }
+.lp-quality { width: fit-content; min-width: min(16rem, 100%); max-width: 100%; }  /* (the bar as wide as its legend) */
 .lp-quality .legend { gap: 0.2rem 1rem; margin-top: 0.5rem; }
 .lp-quality .legend li { font-size: var(--fs-xs); }
 .lp-actions { margin-top: 0.35rem; }
@@ -2528,34 +2527,15 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
    (the playlist page's .row-cover above greys the icon of a song without one) */
 button.row-cover { color: #fff; }
-/* ==== the visualizer in the line: its key folds a panel open and shut (player.js visualize) ==== */
-.playbar-visual { flex: none; gap: 0.45rem; padding: 0 0.7rem 0 0.6rem; font-size: var(--fs-sm); }
+/* ==== the line's Visualizer key: it opens the stage ==== */
+.playbar-visual { flex: none; gap: 0.45rem; padding: 0 0.75rem 0 0.6rem; font-size: var(--fs-sm); }
 .playbar-visual > .icon { color: var(--accent); }
-.playbar-fold { display: inline-flex; margin-left: -0.15rem; color: var(--muted); line-height: 0; transition: transform 0.15s; }
-.playbar-visual[aria-expanded="true"] .playbar-fold { transform: rotate(180deg); }
 .playbar-visual-narrow { display: none; }
-/* the panel: the line grows upward into a small stage, one card with it, dark like the stage in either theme */
-html.has-player.panelled { --playbar: 17.5rem; }
-html.has-player.panelled .playbar { height: auto; grid-template-rows: 12.5rem 4.25rem; row-gap: 0; }
-.playbar-panel { position: relative; grid-column: 1 / -1; align-self: stretch; margin: 0 -0.75rem 0 -0.6rem; overflow: hidden;
-  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; background: #04070d; color-scheme: dark; }
-.playbar-panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.playbar-panel-keys { position: absolute; top: 0.75rem; right: 0.75rem; display: flex; gap: 0.4rem; }
-.panel-key { height: 2rem; padding: 0 0.75rem; gap: 0.4rem; border: 0; color: #e6e9ee; background: rgb(255 255 255 / 0.08); font-size: var(--fs-sm); }
-.panel-key:is(:hover, :focus-visible) { color: #fff; border-color: transparent; background: rgb(255 255 255 / 0.16); }
-.panel-key.panel-fold { width: 2rem; padding: 0; border-radius: 50%; }
 /* a narrower line gives up the volume's slider first (its key and M stay), then the key's name (measured: the right end
    then leaves the names 8rem) */
 @container playbar (width <= 60rem) { .playbar-volume .seek-range { display: none; } }
 @container playbar (width <= 50rem) {
   .playbar-visual { width: var(--h); padding: 0; }
-  .playbar-visual-name, .playbar-fold { display: none; }
+  .playbar-visual-name { display: none; }
 }
-@media (max-width: 720px) {  /* a phone: the key beside play, a lower panel */
-  .playbar-visual-narrow { display: inline-flex; }
-  html.has-player.panelled { --playbar: 11.5rem; }
-  html.has-player.panelled .playbar { grid-template-rows: 7.5rem 3.5rem; }
-  .playbar-panel { margin: 0 -0.4rem; }
-  .playbar-panel-keys { top: 0.5rem; right: 0.5rem; }
-  html.panelled .playbar-done { top: 7.5rem; }
-}
+@media (max-width: 720px) { .playbar-visual-narrow { display: inline-flex; } }  /* (a phone: the key beside play) */

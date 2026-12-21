@@ -1,5 +1,5 @@
-"""The visualizer in the player's line (_player.html, static/player.js): one key folds a panel open and shut, and every
-pressed key takes the accent."""
+"""The visualizer in the player's line (_player.html, static/player.js): one key opens the stage, and every pressed key
+takes the accent."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -18,12 +18,11 @@ def page(settings: Settings, login: Callable[..., TestClient]) -> str:
     return login(create_app(settings)).get("/lists/spotify:likes:1").text
 
 
-def test_the_line_folds_the_panel_with_one_key(page: str) -> None:
+def test_the_visualizer_key_opens_the_stage(page: str) -> None:
     bar = page[page.index('id="playbar"') : page.index('<dialog class="stage"')]
-    assert bar.count('data-player="visualizer"') == bar.count('aria-expanded="false"') == 2  # (wide, and a phone)
-    assert 'class="playbar-panel" data-show="panel" hidden' in bar and 'data-player="fold"' in bar
-    assert "<span>Full screen</span>" in bar
-    assert "seek-wave" not in bar and "dialog" not in bar  # (no waveform in the line, no setup card)
+    assert bar.count('data-player="stage"') == 3  # (the key wide, on a phone, and the cover)
+    assert 'data-player="visualizer"' not in bar and "aria-expanded" not in bar
+    assert "panel" not in bar and "chevron-down" not in bar and "seek-wave" not in bar and "dialog" not in bar
 
 
 def test_the_heart_is_a_soft_line_filled_once_given(page: str) -> None:
