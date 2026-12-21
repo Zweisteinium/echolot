@@ -209,7 +209,7 @@ export function create(heard, style) {
   for (const m of MOODS) traits[m] = 0.3;
   const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false };
   const now = {
-    traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false,
+    traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false, accent: 0,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
     temper: { speed: 1, swing: 1, lag: 1, hits: 1, glow: 1, detail: 1 },
     // (c: a third colour, the picture's where it has one. shares: how much of the picture each of a, b and c is.
@@ -236,6 +236,12 @@ export function create(heard, style) {
   // the bar's first beat by ear (tally): the last two beats' sound, and per place in the bar its beats' votes
   const meter = { sum: null, last: null, frames: 0, sub: 0, lastSub: 0, kick: 0, snare: 0, since: 9, heard: 0, landed: 0, votes: new Float32Array(4), cues: [0, 1, 2, 3].map(() => ({ mean: 0, spread: 0 })) };
 
+  // a ring's highlight (now.accent: how clear, on the frame it falls, else 0): a peak of the lows' rise (a kick) or of
+  // the whole spectrum's (a strum, a snare) that stands out from its last 1.5 s as far as its strongest peaks of the
+  // last seconds do, and is not small against those of the last half minute. Where the beat's clock is sure, only on
+  // its beats. Never closer than half a beat (one and a half from FAST beats a minute, as the pings went before)
+  const RISES = [{ floor: 0.25, near: 0.6, weight: 1 }, { floor: 0.06, near: 0.9, weight: 0.6 }].map((r) => ({ ...r, was: 0, before: 0, level: 0, top: 0, far: 0 })), FAST = 160;
+  let accented = -9;
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, known: false, fixed: false });
     slots.fill(0); flux.fill(0); base = ref = spot = fitted = astray = fluxAt = filled = timed = agreed = wanted = 0; found = false; sinceKick = 9; kickless = 0; build = 0; fired = -9; moved = 0; lastCount = null; decided = 0; age = 0;
@@ -247,8 +253,11 @@ export function create(heard, style) {
     for (const cue of meter.cues) Object.assign(cue, { mean: 0, spread: 0 });
     Object.assign(now, { hush: 0, tension: 0, drop: 0, lasers: 0, part: 0, intensity: 0.4 });
     Object.assign(loudness, { low: 0.3, high: 0.6 });
+    for (const r of RISES) Object.assign(r, { was: 0, before: 0, level: 0, top: 0, far: 0 });
+    accented = -9;
   };
   const seeked = () => {  // another place in the song: what was building there is gone, and its drop may come again
+    accented = -9;
     build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
     Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
     watch.sums.fill(0);
@@ -563,6 +572,27 @@ export function create(heard, style) {
     p.warm = colour(0.78, 0.15, now.weather === "storm" ? 75 : 50);
   };
 
+  const accent = (t, dt, playing) => {
+    const sure = beat.lock > 0.5;
+    let clear = 0;
+    RISES.forEach((r, k) => {
+      const x = (k ? heard.burst : heard.punch) || 0, peak = r.was > r.before && r.was >= x ? r.was : 0;  // (the frame before was the top)
+      r.before = r.was; r.was = x;
+      if (peak > r.floor) {
+        const most = Math.max(r.top, (sure ? r.near : Math.max(r.near, 0.8)) * r.far);
+        clear = Math.max(clear, r.weight * clamp((peak - r.level) / Math.max(most - r.level, 1e-3)));
+        r.top = Math.max(r.top, peak); r.far = Math.max(r.far, peak);
+      }
+      r.level = follow(r.level, x, dt, 1.5);
+      r.top *= Math.exp(-dt / 3); r.far *= Math.exp(-dt / 30);
+    });
+    const period = beat.bpm ? beat.period : 0.5, racing = beat.bpm >= FAST, least = sure ? 0.45 : 0.6;
+    const off = wrap(beat.pos) * period, onBeat = !sure || (off > -0.05 && off < 0.07), apart = t - accented > period * (racing ? 1.5 : sure ? 0.5 : 0.7);
+    if (!playing || clear < least || !onBeat || !apart) return 0;
+    accented = t;
+    return 0.35 + 0.65 * clamp((clear - least) / (0.9 - least));
+  };
+
   const step = (dt, clock) => {
     const t = clock.time || 0, playing = !clock.paused, off = Math.abs(t - was - (playing ? dt : 0)), steady = playing && off < 0.4;
     was = t;
@@ -577,6 +607,7 @@ export function create(heard, style) {
     live.kicks += (rate(heard.beat) - live.kicks) * pace;
     live.sparks += (rate(heard.sparked) - live.sparks) * pace;
     tick(t, dt, playing);
+    now.accent = accent(t, dt, playing);
     // the floor: the bass in the song's full parts (it rises with them at once and sinks over some three minutes, over
     // ten while it is gone). It is gone where the bass is some 16 dB under it (back within 10 dB), or where the kick is
     // gone: a build grows there, and the drop is where it comes back
