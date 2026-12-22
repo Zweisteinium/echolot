@@ -37,7 +37,7 @@ def test_a_list_plays_its_songs_that_have_a_file(client: TestClient) -> None:
     one = client.get("/player/queue", params={"song": "soundcloud:1001"}).json()
     assert [s["title"] for s in one["songs"]] == ["Trance Tune"] and one["title"] == ""
     nothing = client.get("/player/queue", params={"list": "spotify:playlist:BBB222"})
-    assert nothing.status_code == 404 and nothing.json()["detail"] == "No song of this list is in the library yet."
+    assert nothing.status_code == 404 and nothing.json()["detail"] == "No song of this playlist is in the library yet."
     assert client.get("/player/queue", params={"list": "spotify:playlist:none"}).status_code == 404
     assert client.get("/player/queue", params={"song": "spotify:s3"}).status_code == 404
 

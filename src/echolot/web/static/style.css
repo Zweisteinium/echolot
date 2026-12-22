@@ -111,7 +111,6 @@ h1 .count, h2 .count { color: var(--muted); font-weight: 400; margin-left: 0.25r
 
 .muted { color: var(--muted); }
 .small { font-size: var(--fs-sm); }
-.nowrap { white-space: nowrap; }
 .show-narrow { display: none; }  /* stands in for .hide-narrow cells in a narrow table (tables: containers) */
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bad-text { color: var(--bad); }
@@ -260,6 +259,7 @@ p, dd, dt, .hint, .lead, .sub, .muted, .pill, .how-body { text-wrap: balance; }
 @media (min-width: 721px) { .s { display: inline-block; } }
 @media (max-width: 720px) { .how-body, .job-about dd { text-wrap: pretty; } }  /* (long on a phone: more lines than balance takes) */
 h1, h2, h3 { text-wrap: balance; }
+.nowrap, .num { white-space: nowrap; }  /* (after text-wrap above, which would let a .muted one wrap again) */
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; flex-wrap: wrap;
   margin-bottom: 0.6rem; min-height: var(--h); }
 .card-head h1, .card-head h2 { margin: 0; }

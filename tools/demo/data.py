@@ -1590,10 +1590,10 @@ n_files = len(files)
 n_wanted = len({k for keys in list_songs.values() for k in keys})
 n_have = len({k for keys in list_songs.values() for k in keys if songs[k]["file"]})
 JOBS = [  # their last runs, in the words the jobs use (the Jobs page reads counts from them)
-    ("sync", 2, 2, "10 lists, 1 changed"),
+    ("sync", 2, 2, "10 playlists, 1 changed"),
     ("search_new", 2, 1, "3 of 3 songs: 2 new, 1 not found"),
-    ("soundcloud", 3, 3, "2 lists, 0 changed"),
-    ("youtube", 21, 21, "2 lists, 0 changed"),
+    ("soundcloud", 3, 3, "2 playlists, 0 changed"),
+    ("youtube", 21, 21, "2 playlists, 0 changed"),
     ("sweep", 60 * 19.3, 60 * 18.4, "12 of 12 songs: 1 new, 11 not found"),
     ("fallback", 60 * 18.4, 60 * 17.9, "9 of 9 songs: 1 new, 8 not found"),
     ("upgrade", 25, 9, "40 of 40 songs: 6 upgrade, 1 interrupted, 33 not found"),

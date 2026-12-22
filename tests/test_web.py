@@ -221,6 +221,15 @@ def test_a_page_opened_from_another_leads_back_there(client: TestClient) -> None
     assert crumb(client.get(lst, headers={"Referer": f"{here}/sync"}).text).endswith(">Sync")
     assert crumb(client.get(lst, headers={"Referer": "https://example.com/playlists"}).text).endswith(">Library")
     assert crumb(client.get(lst).text).endswith(">Library")
+    other = {"Referer": f"{here}/lists/spotify:likes:1?q=a"}  # (another playlist: its title, the filter kept)
+    assert crumb(client.get(lst, headers=other).text) == 'href="/lists/spotify:likes:1?q=a" data-back>Liked Songs'
+    assert crumb(client.get(lst, headers={"Referer": f"{here}{lst}?q=a"}).text).endswith(">Library")  # (itself)
+    assert crumb(client.get(lst, headers={"Referer": f"{here}/lists/nope"}).text).endswith(">Library")
+    html = client.get(lst, headers={"Referer": f"{here}/artists/27"}).text
+    assert crumb(html) == 'href="/artists/27" data-back>Artist' and 'href="/artists" aria-current="page"' in html
+    assert crumb(client.get(lst, headers={"Referer": f"{here}/song?key=x"}).text).endswith(">Song")
+    named = {"Referer": f"{here}/artists/named?name=Daft%20Punk"}  # (an artist nobody follows: the name)
+    assert crumb(client.get(lst, headers=named).text).endswith(">Daft Punk")
     song = client.get("/song", params={"key": "spotify:s1"}, headers={"Referer": f"{here}/review"}).text
     assert crumb(song).endswith(">Review") and 'href="/review" aria-current="page"' in song
     gone = client.get("/lists/nope", headers={"Referer": f"{here}/library", "Accept": "text/html"})

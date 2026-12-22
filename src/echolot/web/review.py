@@ -171,7 +171,7 @@ def close_search(request: Request, con: DB, key: str) -> Response:
     """Search a close-matched song again for the perfect match (the close match stays)."""
     user, missing = request.state.user, came_from(request, "/missing").href  # (Missing as it was: list, filter)
     if not user.admin and key not in review.songs_of(con, user.id):
-        raise HTTPException(403, "That song is on another user's lists.")
+        raise HTTPException(403, "That song is on another user's playlists.")
     song = con.execute("SELECT artist, title FROM songs WHERE key = ? AND close_match", (key,)).fetchone()
     if song is None:
         return back(missing, error="That song is not linked to a close match.")
@@ -185,7 +185,7 @@ def close_remove(request: Request, con: DB, key: str) -> Response:
     """Remove a song's close match (kept 30 days in inbox/replaced) and search the song again."""
     user, missing = request.state.user, came_from(request, "/missing").href
     if not user.admin and key not in review.songs_of(con, user.id):
-        raise HTTPException(403, "That song is on another user's lists.")
+        raise HTTPException(403, "That song is on another user's playlists.")
     try:
         gone = review.remove_close(con, filing.Paths(music_dir(request)), key)
     except ConfigError as e:
