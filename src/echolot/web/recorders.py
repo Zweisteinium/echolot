@@ -194,7 +194,7 @@ def record_start(
 def song_spotify_again(request: Request, con: DB, key: str) -> HTMLResponse:
     """Offer a song Spotify had nothing better of for recording again."""
     if not request.state.user.admin and key not in review.songs_of(con, request.state.user.id):
-        raise HTTPException(403, "That song is on another user's lists.")
+        raise HTTPException(403, "That song is on another user's playlists.")
     recording.unblock(con, key)
     if request.query_params.get("panel"):  # (asked in the song panel: it shows the song anew)
         return pages.song_panel(request, con, key, "spotify")
