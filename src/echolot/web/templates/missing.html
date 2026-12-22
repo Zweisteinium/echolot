@@ -17,7 +17,7 @@
     </nav>{% endif %}
     <form method="get" action="/missing">
       {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
-      <select name="list" onchange="this.form.submit()" aria-label="Playlist">
+      <select name="list" onchange="this.form.requestSubmit()" aria-label="Playlist">
         <option value="">All playlists</option>
         {% for l in lists %}
         <option value="{{ l.key }}" {% if l.key == selected %}selected{% endif %}>{{ l.title }} ({{ l.missing|num }})</option>

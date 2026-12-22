@@ -1,8 +1,8 @@
 // The player (templates/_player.html, web/player.py). Library songs play their files, songs from elsewhere their
 // 30 s preview or SoundCloud's player.
 //
-// Pages are whole pages, so a song would stop with each click. The first page that plays becomes the engine: it
-// keeps the audio and the queue and opens every next page in a frame over itself. A framed page draws the line from
+// Pages are whole pages, so a song would stop with each click. The first page becomes the engine: it keeps the audio
+// and the queue and opens every next page in a frame over itself, also before a song plays (Back stays in it then). A framed page draws the line from
 // the engine in the window above. A page the frame cannot show goes the old way, and the song resumes from
 // sessionStorage.
 (() => {
@@ -16,7 +16,9 @@
   const SETTLE_MS = 350;     // …and the song they end on loads once no other came for this long
   const AHEAD_S = 10;        // seconds loaded ahead before the next song loads on the spare deck
   const STALL_MS = 8000;     // a song that waits this long for data loads again where it was
+  const END_S = 5;           // a file that cannot be read on this close to its end has ended (Chrome says so some 3 s early)
   const RETRIES = 2;         // a failed file loads again this often (after 1 s, then 2 s) before the next song
+  const REST_MS = 60000;     // paused this long, the audio output is given back (else the computer never sleeps)
   const KNOCK_MS = 5000;     // with the connection gone, how often to ask the server
   const LONG = 1000;         // a longer queue is kept as keys (sessionStorage holds some 5 MB, a song some 170 bytes)
   const NEAR = [10, 60];     // songs before and after the song kept whole then (more than NEXT_SHOWN)
@@ -26,6 +28,8 @@
   const html = document.documentElement;
   const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // (iOS, iPadOS)
   const webkit = apple || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent));  // (Safari, and every browser on iOS)
+  const handheld = apple || /Android/.test(navigator.userAgent);
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };  // (false: full)
@@ -122,6 +126,7 @@
     let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false, media = audio;  // media: what plays the song
     let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0, making = null;
     let asked = { play: false, time: 0 };  // how the song was last asked for
+    let broke = 0;  // where the song last failed
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
     let held = false;  // a jump in a copy being made, held until the copy is whole (far)
     const feels = new Map();  // each song's saved feel (web/player.py)
@@ -180,9 +185,15 @@
           tell("queue");
         });
     };
+    const joined = new Set();  // the decks the visualizer hears
+    let crossing = false;
+    const full = (deck) => (joined.has(deck) ? 1 : level);
     const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the full level)
       if (graph) graph.gain.gain.value = muted ? 0 : level;
-      else for (const deck of decks) { deck.volume = level; deck.muted = muted; }
+      for (const deck of decks) {
+        if (!crossing || deck !== spare) deck.volume = full(deck);  // (one that takes over is silent until it does)
+        deck.muted = muted && !joined.has(deck);
+      }
       sc.volume(muted ? 0 : level);
       write(localStorage, VOLUME, { level, muted });
     };
@@ -259,7 +270,8 @@
       };
       for (const name of ["click", "keydown"]) document.addEventListener(name, go, true);
     };
-    const begin = () => media.play().catch((e) => { if (e?.name === "NotAllowedError") unlock(); tell(); });  // (one interrupted by the next load or a pause is no error)
+    const begin = () => { graph?.ctx.resume().catch(() => {}); return start(); };
+    const start = () => media.play().catch((e) => { if (e?.name === "NotAllowedError") unlock(); tell(); });  // (one interrupted by the next load or a pause is no error)
     const put = (s, play, time) => {
       held = false;
       audio.preload = play ? "auto" : "metadata";
@@ -273,6 +285,47 @@
       if (s.kind === "soundcloud") sc.load(s.src, asked.play, time);
       else put(s, asked.play, time);
     };
+    // the song goes on from the other deck, as `url` (another quality, or the same on a deck the visualizer hears),
+    // without a gap: that deck plays along unheard until both are at the same place, then one fades into the other.
+    // False when it cannot, or the song, a jump or a pause came between
+    const cross = async (url) => {
+      const s = song(), was = audio, to = spare, had = holds.get(was);
+      const same = () => song() === s && media === was && audio === was && holds.get(was) === had && !was.paused && !was.seeking && !was.ended;
+      if (crossing || apple || pending || !s || !same() || (url === had && !Number.isFinite(was.duration))) return false;
+      crossing = true;
+      try {
+        to.volume = 0;
+        to.preload = "auto";
+        if (holds.get(to) !== url) { to.src = url; holds.set(to, url); }
+        const until = performance.now() + STALL_MS;
+        for (let lead = 0.1, n = 0; ; n++) {
+          to.currentTime = was.currentTime + lead;
+          if (!n) await to.play();
+          while (to.seeking || to.readyState < 3) { if (!same() || to.error || performance.now() > until) return false; await sleep(20); }
+          await sleep(150);
+          if (!same() || performance.now() > until) return false;
+          const off = was.currentTime - to.currentTime;
+          if (Math.abs(off) < 0.025) break;
+          if (n) lead += off;  // (the first wait was for data)
+        }
+        [audio, spare] = [to, was];
+        media = audio;
+        const steps = document.hidden ? 1 : 6;  // (out of sight a timer takes a second)
+        for (let i = 1; i <= steps; i++) {
+          to.volume = (full(to) * i) / steps;
+          was.volume = full(was) * (1 - i / steps);
+          await sleep(8);
+        }
+        was.pause();
+        return true;
+      } catch (e) { return false; } finally {
+        if (to !== audio) to.pause();
+        crossing = false;
+        loud();
+        position();
+        tell();
+      }
+    };
     const take = (s, play, time) => {  // from the spare deck where it is loaded already
       if (holds.get(spare) !== source(s) || spare.error || single()) return put(s, play, time);
       [audio, spare] = [spare, audio];
@@ -285,7 +338,7 @@
     // never takes the song's bandwidth. The seconds are summed: a file's header (web/stream) leaves a gap at the start
     const prepare = () => {
       const next = upcoming();
-      if (!next || next.kind === "soundcloud" || media !== audio || audio.paused || pending || single() || audio.readyState < 4) return;
+      if (!next || crossing || next.kind === "soundcloud" || media !== audio || audio.paused || pending || single() || audio.readyState < 4) return;
       const { buffered } = audio, t = audio.currentTime;
       let loaded = 0, end = 0;
       for (let i = 0; i < buffered.length; i++) { loaded += Math.max(buffered.end(i) - Math.max(buffered.start(i), t), 0); end = buffered.end(i); }
@@ -311,6 +364,7 @@
         sc.load(s.src, play, time);
       } else {
         audio.pause();
+        attend();
         // several skips in a row: only the last one loads, once they settle
         if (play && performance.now() - chose < BURST_MS) {
           pending = true;
@@ -373,6 +427,7 @@
       if (!s || lost) return;
       const name = id(s);
       if (!navigator.onLine) return away(s);
+      broke = good.name === name ? good.time : asked.time;
       if (tries < RETRIES) { tries += 1; retry = setTimeout(() => { if (song() && id(song()) === name) again(s); }, 1000 * tries); return; }
       tries = 0;
       trouble(s).then((what) => {
@@ -416,7 +471,6 @@
       if (graph || !Context) return graph;
       const ctx = new Context({ latencyHint: "playback" });
       const into = ctx.createGain(), gain = ctx.createGain(), sides = ctx.createChannelSplitter(2);
-      for (const deck of decks) ctx.createMediaElementSource(deck).connect(into);  // (the spare deck is silent until it plays)
       const both = Object.assign(ctx.createGain(), { channelCount: 2, channelCountMode: "explicit" });  // (a mono song on both sides)
       const ear = (size) => Object.assign(ctx.createAnalyser(), { fftSize: size, smoothingTimeConstant: 0 });
       const all = ear(2048), left = ear(1024), right = ear(1024);
@@ -435,12 +489,36 @@
         const length = Number.isFinite(audio.duration) ? audio.duration : song()?.length || 0;  // (a copy still being made has none)
         return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted, length };
       };
-      graph = { ctx, gain, all, left, right, clock };
-      for (const deck of decks) { deck.volume = 1; deck.muted = false; }
+      graph = { ctx, into, gain, all, left, right, clock };
       loud();
       ctx.addEventListener("statechange", () => { if (ctx.state !== "running" && !audio.paused) ctx.resume().catch(() => {}); });
       return graph;
     };
+    const join = (deck) => {
+      if (joined.has(deck)) return;
+      graph.ctx.createMediaElementSource(deck).connect(graph.into);
+      joined.add(deck);
+      loud();
+    };
+    // A deck joined while it plays falls silent for a moment. So both join before a song starts, once a click allows
+    // it. Not on a phone, where the bare audio element plays on best with the screen off
+    const attend = () => {
+      if (joined.size || handheld || !navigator.userActivation?.hasBeenActive || !decks.every((deck) => deck.paused) || !tap()) return;
+      decks.forEach(join);
+      graph.ctx.resume().catch(() => {});
+    };
+    // for the visualizer: a song that plays already (after a reload, on a phone) goes on from the deck that joined
+    let hearing = null;
+    const listen = () => (hearing ??= (async () => {
+      if (!tap()) return null;
+      await Promise.race([graph.ctx.resume().catch(() => {}), sleep(500)]);
+      if (!joined.has(audio) && !audio.paused && !apple) {
+        join(spare);
+        await cross(holds.get(audio));
+      }
+      decks.forEach(join);
+      return graph;
+    })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
     let themeWanted = "";
     const themed = (name) => {  // static/themes.js, loaded the first time a theme is chosen
@@ -452,8 +530,7 @@
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
       try {
-        const ears = tap();
-        if (ears) ears.ctx.resume().catch(() => {});
+        const ears = await listen();
         if (!view && ears) {
           making ??= Promise.all(["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name]))).then(([visualizer, feeling, figures]) => {
             view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures });
@@ -541,7 +618,9 @@
       on: (fn) => heard.add(fn),
       off: (fn) => heard.delete(fn),
       owns: (el) => decks.includes(el),
+      go: (href) => (framed || window.top !== window ? false : (openFrame(href), true)),  // (a page's own reload or redirect)
       prime() {  // within a click: a browser that lets only a click start sound lets each deck play later
+        attend();
         for (const deck of decks) {
           if (primed.has(deck) || !deck.paused) continue;
           primed.add(deck);
@@ -568,12 +647,16 @@
         if (pending || held) return tell();
         if (lost) { const go = lost; lost = null; return go(); }
         if (media === audio && (audio.error || !audio.getAttribute("src"))) { tries = 0; return put(song(), true, time()); }  // (it failed before: again)
+        attend();
         begin();
       },
       pause() { asked.play = false; media.pause(); tell(); },
       requality() {  // the song at the quality now chosen, once its copy is whole
         const s = song(), url = s?.key ? copy(s) : "";
-        if (url && media === audio && !pending && !held && holds.get(audio) !== url) whole(s).then(() => { if (song() === s && source(s) === url && holds.get(audio) !== url) put(s, !paused(), time()); }, () => {});
+        if (url && media === audio && !pending && !held && holds.get(audio) !== url) {
+          const due = () => song() === s && source(s) === url && holds.get(audio) !== url;
+          whole(s).then(async () => { if (due() && !(await cross(url)) && due()) put(s, !paused(), time()); }, () => {});
+        }
         tell();
       },
       forth() {
@@ -669,10 +752,18 @@
     const on = (name, fn) => { for (const m of [...decks, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
     on("ended", () => { if (!quiet()) player.forth(); });
-    on("playing", () => { failed = 0; tries = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
+    on("playing", () => { failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
+      // stray bytes after a file's last sound are an error to the browser: the song is over, not broken
+      const length = (Number.isFinite(media.duration) && media.duration) || s.length;
+      if (media === audio && audio.error?.code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
+        if (at + 1 < order.length || repeat) return player.forth();
+        asked = { play: false, time: 0 };
+        put(s, false, 0);
+        return tell();
+      }
       recover();
     });
     // a song that waits for data and none comes (a dropped connection) loads again where it was
@@ -696,11 +787,14 @@
       spare.load();
       holds.delete(spare);
     });
+    let rest = 0;
+    on("pause", () => { clearTimeout(rest); rest = setTimeout(() => { if (decks.every((deck) => deck.paused)) graph?.ctx.suspend().catch(() => {}); }, REST_MS); });
     for (const e of ["pause", "emptied"]) on(e, () => { starving = false; clearTimeout(stall); });
     for (const e of ["play", "pause", "durationchange", "waiting", "seeked", "ratechange"]) on(e, () => { keep(false); position(); tell(); });
     let saved = 0;
     on("timeupdate", () => {
       if (song() && !media.seeking && (media !== audio || audio.readyState >= 2)) good = { name: id(song()), time: media.currentTime };
+      if (tries && media.currentTime > broke + 5) tries = 0;  // (past the place that failed. Not as soon as it plays: a damaged one would repeat for ever)
       if (Date.now() - saved > 5000) { saved = Date.now(); keep(false); }
       prepare();
       tell("time");
@@ -763,7 +857,7 @@
     addEventListener("pagehide", () => keep(false));
     addEventListener("pageshow", (e) => { if (e.persisted && !framed) resume(); });
 
-    // the page frame: while a song is loaded, links and forms of this page open in it
+    // the page frame: links and forms of this page open in it
     const openFrame = (href, form = null) => {
       if (!frame) {
         frame = Object.assign(document.createElement("iframe"), { id: FRAME, name: FRAME, title: "Echolot", className: "loading" });
@@ -776,7 +870,7 @@
       waiting = setTimeout(function wait() {
         let arrived = false;  // (an Echolot page that has come may take longer)
         try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
-        if (arrived && Date.now() - since < 4 * WAIT_MS) { waiting = setTimeout(wait, 1000); return; }
+        if ((arrived || (song() && !paused())) && Date.now() - since < 4 * WAIT_MS) { waiting = setTimeout(wait, 1000); return; }
         frame.remove();
         frame = null;
         html.classList.remove("framing");
@@ -787,7 +881,7 @@
     // (on the window: the page's own handlers on the document come first)
     addEventListener("click", (e) => {
       const a = e.target.closest?.("a[href]");
-      if (!a || !song() || framed || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!a || framed || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const to = new URL(a.href, location.href);
       const here = to.pathname === location.pathname && to.search === location.search && to.hash;
       if (a.target || a.hasAttribute("download") || to.origin !== location.origin || here) return;
@@ -796,11 +890,15 @@
     });
     addEventListener("submit", (e) => {
       const form = e.target;
-      if (!song() || framed || e.defaultPrevented || (form.target && form.target !== FRAME) || form.getAttribute("method")?.toLowerCase() === "dialog") return;
+      if (framed || e.defaultPrevented || (form.target && form.target !== FRAME) || form.getAttribute("method")?.toLowerCase() === "dialog") return;
       const to = new URL(form.action, location.href);
       if (to.origin !== location.origin || to.pathname === "/logout") return;
       openFrame("", form);
       form.target = FRAME;  // (its answer lands in the frame)
+    });
+    document.addEventListener("htmx:beforeOnLoad", (e) => {  // (htmx would open an HX-Redirect in this window)
+      const to = e.detail.xhr?.getResponseHeader("HX-Redirect");
+      if (to && !framed && new URL(to, location.href).origin === location.origin) { e.preventDefault(); openFrame(to); }
     });
     // Back or Forward to an entry of this window: the frame shows it
     addEventListener("popstate", () => {

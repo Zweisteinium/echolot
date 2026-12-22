@@ -274,7 +274,7 @@
       <div class="control">
         <a class="button" href="/settings/config/export" download>{{ icon('download', 16) }} Export</a>
         <form method="post" action="/settings/config/import" enctype="multipart/form-data" class="file-form">{{ csrf_input }}
-          <label class="button" title="Shows its changes before anything is saved">{{ icon('upload', 16) }} Import<input type="file" name="file" accept=".yml,.yaml,text/yaml" aria-label="echolot.yml to import" required onchange="this.form.submit()"></label>
+          <label class="button" title="Shows its changes before anything is saved">{{ icon('upload', 16) }} Import<input type="file" name="file" accept=".yml,.yaml,text/yaml" aria-label="echolot.yml to import" required onchange="this.form.requestSubmit()"></label>
           <noscript><button>Preview import</button></noscript>
         </form>
       </div>

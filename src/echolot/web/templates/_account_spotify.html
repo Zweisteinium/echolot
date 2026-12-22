@@ -8,7 +8,7 @@
   {% if s.spotify.connected and not s.spotify.error %}
   <p class="muted">Echolot reads your liked songs and playlists, including ones you saved. Spotify's own playlists are read from their public page. To sync a personal mix, copy its songs into a playlist of yours.</p>
   <div class="row-form">
-    <form method="post" action="/accounts/spotify/login">{{ csrf_input }}<button>Connect again</button></form>
+    <form method="post" action="/accounts/spotify/login" target="_top">{{ csrf_input }}<button>Connect again</button></form>
     <form method="post" action="/accounts/spotify/disconnect" data-confirm="Disconnect Spotify?" data-confirm-text="Your playlists and songs stay.">{{ csrf_input }}<button class="danger">Disconnect</button></form>
   </div>
   <p class="muted small">A new login comes back to <code>{{ redirect_uri }}</code>. Your app must list it under <b>Redirect URIs</b>.</p>
@@ -24,7 +24,7 @@
   <ol class="steps">
     <li>Ask an admin to add your Spotify account's name and email under <b>User Management</b> in the app. An app takes up to 5 accounts.</li>
     <li>Log in to Spotify and allow access. Echolot keeps the login, encrypted.
-      <form method="post" action="/accounts/spotify/login">{{ csrf_input }}<button class="primary">Connect Spotify</button></form>
+      <form method="post" action="/accounts/spotify/login" target="_top">{{ csrf_input }}<button class="primary">Connect Spotify</button></form>
       {% if not automatic %}
       <p class="muted small">Then copy the address your browser shows. It starts with <code>{{ redirect_uri }}?code=</code>.</p>
       <form method="post" action="/accounts/spotify/paste" class="row-form">{{ csrf_input }}
@@ -53,7 +53,7 @@
         <p><button class="primary">Save app</button></p>
       </form></li>
     <li>Connect your account.
-      <form method="post" action="/accounts/spotify/login">{{ csrf_input }}<button class="primary" {% if not s.spotify.app %}disabled{% endif %}>Connect Spotify</button></form>
+      <form method="post" action="/accounts/spotify/login" target="_top">{{ csrf_input }}<button class="primary" {% if not s.spotify.app %}disabled{% endif %}>Connect Spotify</button></form>
       {% if not automatic %}
       <p class="muted small">Log in and allow access. Then copy the address your browser shows. It starts with <code>{{ redirect_uri }}?code=</code>.</p>
       <form method="post" action="/accounts/spotify/paste" class="row-form">{{ csrf_input }}

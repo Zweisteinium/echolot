@@ -201,6 +201,7 @@
     document.addEventListener("click", (e) => {
       const link = e.target.closest("a[data-back]");
       if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (window.top === window && window.EcholotPlayer?.state().song) return;  // (this window holds the song: the link opens in the frame)
       if (document.referrer === link.href && history.length > 1) { e.preventDefault(); history.back(); }
     });
     // a choice just made (data-fresh: Synced) shows its other side (Stop syncing) only once the pointer left it

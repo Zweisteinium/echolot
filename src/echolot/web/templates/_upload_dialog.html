@@ -211,7 +211,7 @@
       const open = box();
       if (open) fetch(`/missing/upload/${open.dataset.batch}/cancel`, { method: "POST", headers: { "X-CSRF-Token": csrf() } });
       body.replaceChildren();
-      if (reload) location.reload();
+      if (reload && !(window.top === window && window.EcholotPlayer?.go?.(location.href))) location.reload();
     });
   })();
 </script>

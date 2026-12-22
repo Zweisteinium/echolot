@@ -18,17 +18,17 @@
     {% call how('discogs', 'Releases of your songs that Discogs does not list as a download.') %}Discogs takes only releases sold or given away as downloads, not streaming-only ones. So the suggestion comes from the release on Beatport. Click a release for what to enter in Discogs' form. Genres are your songs' genres in Navidrome.{% if last and last.finished %} Last check {{ last.finished|ago }}: <span class="{{ 'bad-text' if not last.ok or (last.message or '').startswith('stopped') }}">{{ last.message or 'done' }}</span>.{% endif %}{% endcall %}</div>
   <div class="actions">
     <form method="get" action="/discogs" class="discogs-filters">
-      <select name="list" onchange="this.form.submit()" aria-label="Playlist">
+      <select name="list" onchange="this.form.requestSubmit()" aria-label="Playlist">
         <option value="">All playlists</option>
         {% for key, (title, releases, looked) in lists %}
         <option value="{{ key }}" {% if key == selected.list %}selected{% endif %}>{{ title }} ({{ looked|num }} of {{ releases|num }} checked)</option>
         {% endfor %}
       </select>
-      <select name="genre" onchange="this.form.submit()" aria-label="Genre">
+      <select name="genre" onchange="this.form.requestSubmit()" aria-label="Genre">
         <option value="">All genres</option>
         {% for g in genres %}<option value="{{ g }}" {% if g == selected.genre %}selected{% endif %}>{{ g }}</option>{% endfor %}
       </select>
-      <select name="show" onchange="this.form.submit()" aria-label="Show">
+      <select name="show" onchange="this.form.requestSubmit()" aria-label="Show">
         {% for key, (label, _, _) in shows.items() %}<option value="{{ key }}" {% if key == selected.show %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
       <noscript><button>Show</button></noscript>
