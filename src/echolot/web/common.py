@@ -143,27 +143,26 @@ def came_from(request: Request, home: str | Back = "/library") -> Back:
 
 
 def _page_of(request: Request, path: str, href: str) -> Back | None:
-    """The back link to a playlist's page (its title), an artist's or a song's; None for another page."""
+    """The back link to a playlist's page (its title), an artist's (their name, once followed) or a song's; None
+    for another page."""
     user = getattr(request.state, "user", None)
     if path == "/song":
         return Back("Song", href, "library")
-    if user is None or not path.startswith(("/lists/", "/artists/")):
+    aid = path.removeprefix("/artists/") if path.removeprefix("/artists/").isdigit() else None
+    if user is None or not (aid or path.startswith("/lists/")):
         return None
     from echolot.library import artists
     from echolot.web import stats
 
-    aid = path.removeprefix("/artists/")
-    if path.startswith("/artists/") and not aid.isdigit():
-        return None
-    key = artists.key_of(aid) if aid.isdigit() else urllib.parse.unquote(path.removeprefix("/lists/"))
+    key = artists.key_of(aid) if aid else urllib.parse.unquote(path.removeprefix("/lists/"))
     con = db.connect(request.app.state.settings.db_path)
     try:
-        lst = stats.get_list(con, key, None if aid.isdigit() else stats.scope(user))
+        lst = stats.get_list(con, key, None if aid else stats.scope(user))
     finally:
         con.close()
-    if aid.isdigit():
-        return Back(lst["title"] if lst else "Artist", href, "artists")
-    return Back(lst["title"], href, "artists" if artists.artist_of(key) else "library") if lst else None
+    if aid:
+        return Back(lst["title"] if lst and lst["title"] else "Artist", href, "artists")
+    return Back(lst["title"] or "Playlist", href, "artists" if artists.artist_of(key) else "library") if lst else None
 
 
 def safe_next(target: str) -> str:
