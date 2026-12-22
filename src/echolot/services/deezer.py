@@ -232,18 +232,27 @@ def _hit(t: dict[str, Any]) -> dict[str, Any]:
 
 def track(tid: str) -> dict[str, Any]:
     """A song with whom Deezer credits on it: id, title (with its version), artist and artist_id (its main
-    artist's), credits (the ids of all its artists, featured ones too), length, isrc, position, disc, and its
-    release: release (id), album, released (YYYY-MM-DD)."""
+    artist's), credits and names (the ids and names of all its artists, featured ones too: credited), length,
+    isrc, position, disc, and its release: release (id), album, released (YYYY-MM-DD)."""
     t = _get(f"{API}/track/{tid}")
     title, version = t.get("title") or "", " ".join((t.get("title_version") or "").split())
     if version and version.casefold() not in title.casefold():
         title = f"{title} {version}"
     album, by = t.get("album") or {}, t.get("artist") or {}
     song = {"id": str(t["id"]), "title": title, "artist": by.get("name") or "", "artist_id": str(by.get("id", ""))}
-    song["credits"] = [str(c.get("id")) for c in t.get("contributors") or []]
+    song["credits"], song["names"] = [str(c.get("id")) for c in t.get("contributors") or []], credited(t)
     song |= {"length": t.get("duration") or 0, "isrc": t.get("isrc") or None, "position": t.get("track_position")}
     song |= {"disc": t.get("disk_number"), "release": str(album.get("id", "")), "album": album.get("title") or ""}
     return song | {"released": t.get("release_date") or album.get("release_date") or None}
+
+
+def credited(t: dict[str, Any]) -> list[str]:
+    """The names of the artists a song's page on Deezer (its track) credits, the main one first, each as Deezer
+    lists them: a duo it lists as one artist ("Above & Beyond") stays one."""
+    names = [(c.get("name") or "").strip() for c in t.get("contributors") or []]
+    main = ((t.get("artist") or {}).get("name") or "").strip()
+    names = list(dict.fromkeys(n for n in names if n)) or [main] * bool(main)
+    return sorted(names, key=lambda n: n != main)
 
 
 def by_isrc(isrc: str) -> dict[str, Any] | None:

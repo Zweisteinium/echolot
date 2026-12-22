@@ -79,7 +79,9 @@ class Result:
 
     @property
     def artist(self) -> str:
-        return self.best.artist
+        """Deezer's main artist where Deezer has the song (Apple Music joins all its artists in one name), else the
+        best hit's."""
+        return next((h.artist for h in self.sources if h.source == "deezer" and h.artist), self.best.artist)
 
     @property
     def title(self) -> str:

@@ -275,8 +275,9 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
     theirs, filed = [], []
     cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
     for r in results[:SHOWN]:
-        wished = states.get(wishes.sid_of(wishes.record(r)))  # (its state until its file plays: just filed)
-        if (wished is None or wished["song"]) and (entries := cat.song(r.artist, r.title, r.seconds)):
+        wished = states.get(wishes.sid_of(r))  # (its state until its file plays: just filed)
+        names = [h.artist for h in r.sources]
+        if (wished is None or wished["song"]) and (entries := cat.song(r.artist, r.title, r.seconds, names)):
             e = entries[0]
             if e.path not in mine:
                 filed.append(e.path)
@@ -288,6 +289,8 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
         sid = wishes.keep(con, r, now)[0]
         s = states.get(sid) or _new(sid)
         row = _row(r, q) | {"id": sid, "state": s, "play": play(r.sources)}
+        if credits := s.get("credits"):  # (a wished song's artists as its songs row has them: wishes.store)
+            row |= {"artist": credits[0], "credits": credits}
         if s["phase"] == "here":  # (got here: its file plays, or nothing until it does, as on Wished)
             row |= {"song": s["song"], "play": s["play"]}
         theirs.append(row)
@@ -307,7 +310,7 @@ def _row(r: discover.Result, q: str) -> dict[str, Any]:
     strong = max(discover.match(q, h.artist, h.title) for h in r.hits) >= STRONG
     row = {"title": r.title, "artist": r.artist, "album": r.album if r.album != r.title else "", "year": r.year}
     row |= {"seconds": r.seconds, "cover": r.cover, "sources": r.sources, "strong": strong}
-    return row | {"play": None, "song": None, "have": None, "id": None, "state": None}
+    return row | {"play": None, "song": None, "have": None, "id": None, "state": None, "credits": None}
 
 
 def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
@@ -315,7 +318,7 @@ def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
     row = {"title": s["title"], "artist": s["names"], "album": "", "year": "", "seconds": s["length"]}
     row |= {"cover": _cover(s), "sources": [], "strong": discover.match(q, s["names"], s["title"]) >= STRONG}
     have = {"path": s["file"], "quality": s["quality"], "kbps": s["kbps"]}
-    return row | {"play": None, "song": s["key"], "have": have, "id": None, "state": None}
+    return row | {"play": None, "song": s["key"], "have": have, "id": None, "state": None, "credits": None}
 
 
 def _artists(con: DB, q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str, Any]], bool]:
@@ -612,6 +615,7 @@ def _states(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, An
     for r in rows:
         d, key = json.loads(r["data"]), wishes.song_key(r["id"])
         s = {**d, "id": r["id"], "key": key, "play": play(d["hits"]), "file": r["file"], "song": files.get(r["file"])}
+        s["artist"] = (d.get("credits") or [d["artist"]])[0]  # (as its songs row: wishes.store)
         s["percent"], f = None, fetching.get(key)
         if r["file"] or (r["filed"] and not f):  # (filed while its run still tags and matches it: its stage)
             s |= {"phase": "here", "badge": "Added", "text": "", "pace": "" if s["song"] else "slow"}
