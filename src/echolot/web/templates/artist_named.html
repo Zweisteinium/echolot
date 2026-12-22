@@ -12,7 +12,7 @@
     <p class="lead">{% if songs %}{{ songs|num }} song{{ 's' if songs != 1 }} in your library{% if playlists %} · on {{ playlists|length|num }} playlist{{ 's' if playlists|length != 1 }}{% endif %}{% else %}No songs of theirs in your library yet.{% endif %}</p></div>
 </div>
 <section class="card artist-hero">
-  {% with picture=none, may=false, oob=false %}{% include "_artist_photo.html" %}{% endwith %}
+  {% with may=false, oob=false %}{% include "_artist_photo.html" %}{% endwith %}
   <div class="artist-about">
     <div hx-get="/artists/named/follow?{{ {'name': name}|urlencode }}" hx-trigger="load" hx-swap="outerHTML">
       <p class="muted" aria-busy="true">Looking for them on Deezer…</p>

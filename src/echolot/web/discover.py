@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from echolot.jobs import acquire
 from echolot.library import artists as followed
 from echolot.library import catalog, discover, existing, filing, review, rules, tagging
+from echolot.library import named as named_artists
 from echolot.library.discover import Hit
 from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
@@ -319,16 +320,19 @@ def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
 
 def _artists(con: DB, q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str, Any]], bool]:
     """The artists found, best first: the library's and those followed (own: in_library's), and Deezer's of the
-    same name merged with them (their page, picture and fans); whether Deezer is still answering."""
+    same name merged with them (their page, picture and fans: the one their songs prove, library/named, where
+    known); whether Deezer is still answering."""
     since, named = _named(q)
     try:
         found = named.result(timeout=max(0.0, min(STEPS[step], since + WAIT - time.monotonic())))
     except (TimeoutError, deezer.DeezerError):
         found = []
-    tiles = {a["key"]: dict(a) for a in own}
+    tiles, faces = {a["key"]: dict(a) for a in own}, named_artists.faces(con)
     pictures = followed.pictures(con, [a["id"] for a in found])
     for a in found:
         key = rules.artist_key(a["name"])
+        if key in faces and not tiles.get(key, {}).get("id") and a["id"] != faces[key]["id"]:
+            continue  # (a namesake of the artist their songs prove: library/named)
         tile = tiles.setdefault(key, {"key": key, "name": a["name"], "songs": 0, "id": "", "picture": ""})
         tile |= {"id": tile["id"] or a["id"], "picture": tile["picture"] or pictures.get(a["id"]) or a["picture"]}
         tile |= {"fans": a["fans"] or 0, "following": tile.get("following", False)}

@@ -30,6 +30,7 @@ from echolot.jobs import (
     covers,
     discogs,
     existing,
+    faces,
     filetags,
     genres,
     lists,
@@ -37,7 +38,7 @@ from echolot.jobs import (
     lyrics,
     schedule,
 )
-from echolot.library import catalog, exports, filing, history, originals, playlists, recordings, review, stars
+from echolot.library import catalog, exports, filing, history, named, originals, playlists, recordings, review, stars
 from echolot.services import navidrome, slskd, soulseek
 from echolot.settings import auth, options, sources
 from echolot.settings.vault import Vault
@@ -192,6 +193,7 @@ def upkeep(run: Run) -> str:
             if gone := filing.purge(run.paths):
                 parts.append(f"purged {', '.join(gone)}")
                 originals.forget(con, gone)
+            named.forget(con)  # (artists no song credits any more)
             con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
             with con:
                 db.set_meta(con, "purged", today)
@@ -256,6 +258,7 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "existing": existing.run,
     "genres": genres.run,
     "lyrics": lyrics.run,
+    "faces": faces.run,
     "bandcamp": bandcamp.run,
     "hypeddit": bandcamp.gates,
     "discogs": discogs.run,

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 71
+VERSION = 72
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -234,6 +234,12 @@ CREATE TABLE artist_pictures (      -- the platform whose picture an artist show
     full TEXT NOT NULL,             -- the largest there
     chosen TEXT NOT NULL            -- when
 );
+CREATE TABLE named_artists (        -- the artist on Deezer of a name nobody follows, where their top songs there share
+    key TEXT PRIMARY KEY,           -- songs with the library's of that name (library/named): rules.artist_key
+    deezer_id TEXT,                 -- NULL: no proof (none of that name, or none or several sharing songs)
+    picture TEXT,                   -- Deezer's picture of them
+    checked TEXT NOT NULL           -- when (local time): asked again after 30 days
+) WITHOUT ROWID;
 CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist's Spotify artist on a recording
     artist TEXT NOT NULL,           -- Deezer's artist id
     isrc TEXT NOT NULL,             -- as recordings.isrc_key
@@ -950,6 +956,10 @@ MIGRATIONS = {
         "ALTER TABLE stars ADD COLUMN taken_back INTEGER NOT NULL DEFAULT 0",
         "CREATE TABLE IF NOT EXISTS list_plays (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
         "list_key TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY (user_id, list_key)) WITHOUT ROWID",
+    ],
+    72: [  # the artist on Deezer of a name nobody follows, for their picture (library/named)
+        "CREATE TABLE IF NOT EXISTS named_artists (key TEXT PRIMARY KEY, deezer_id TEXT, picture TEXT, checked TEXT "
+        "NOT NULL) WITHOUT ROWID"
     ],
 }
 
