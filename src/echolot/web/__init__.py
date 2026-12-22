@@ -50,7 +50,7 @@ from echolot.web import (
     users,
 )
 from echolot.web.common import Assets, asset_urls, came_from, page
-from echolot.web.format import FILTERS, pct, share
+from echolot.web.format import FILTERS, credit, pct, share
 from echolot.web.timing import Timing
 
 HERE = Path(__file__).parent
@@ -140,6 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
     templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
     templates.env.globals.update(version=__version__, commit=COMMIT)
+    templates.env.globals["credit"] = credit  # (a song's artists, each a link: _macros.credit_links)
     templates.env.globals["asset"] = asset_urls(HERE / "static")
     templates.env.globals["at_home"] = player.at_home  # (Streaming quality's Automatic: the files as they are)
     app.state.templates = templates

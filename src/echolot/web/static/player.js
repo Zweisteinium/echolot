@@ -32,6 +32,7 @@
   const csrf = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
   const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
   const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
+  const by = (song) => (song.credit ? song.credit.map(([text]) => text).join("") : song.artist);  // its artists (web/format.credit)
   // Streaming quality, per device (q, web/player.py streamed). Automatic: the file at home, High elsewhere, Data saver
   // when the browser asks to save data, a step smaller for the tab after two stalls in a song. A copy streams as Ogg
   // while it is made and as WebM once whole: a browser without both (Safari before 18.4) plays the files
@@ -227,7 +228,7 @@
       if (!s || !("mediaSession" in navigator)) return;
       const art = picture(s), album = from;
       Promise.resolve(art && small(art)).then((made) => {
-        if (song() === s) navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album, artwork: made ? [{ src: made.src }] : [] });
+        if (song() === s) navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: by(s), album, artwork: made ? [{ src: made.src }] : [] });
       });
     };
     const position = () => {
@@ -979,7 +980,7 @@
       if (here) cover.append(Object.assign(make("span", "bars"), { innerHTML: "<i></i><i></i><i></i>" }));
       else { item.type = "button"; item.dataset.jump = song.index; item.title = "Play"; }
       const names = make("span", "stage-song-names");
-      names.append(make("span", "stage-song-title", song.title), make("span", "stage-song-artist", song.artist));
+      names.append(make("span", "stage-song-title", song.title), make("span", "stage-song-artist", by(song)));
       item.append(cover, names, make("span", "num stage-song-length", song.length ? mmss(song.length) : ""));
       li.append(item);
       return li;
@@ -1064,7 +1065,11 @@
         drawn = id(song);
         const art = picture(song), elsewhere = !song.key;
         show("title", (el) => { el.textContent = song.title; });
-        show("artist", (el) => { el.textContent = song.artist; });
+        show("artist", (el) => {  // each name a link to their page (a song from elsewhere: as it comes)
+          const part = ([text, name]) => (name ? Object.assign(document.createElement("a"), { href: `/artists/named?${new URLSearchParams({ name: text })}`, textContent: text }) : text);
+          el.classList.add("credit");
+          el.replaceChildren(...(song.key && song.credit ? song.credit.map(part) : [by(song)]));
+        });
         const key = drawn;
         show("cover", (el) => { el.hidden = true; el.removeAttribute("src"); });
         if (art) Promise.resolve(P.small ? P.small(art) : art).then((src) => { if (drawn === key) show("cover", (el) => { el.src = src; }); });  // (an engine from before a deploy has none)

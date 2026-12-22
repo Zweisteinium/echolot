@@ -85,7 +85,7 @@ def test_quick_search_finds_the_library(settings, login) -> None:
     playlist = ("/lists/soundcloud:someone/sets/trance", "Trance")
     assert ("soundcloud:1001", "Trance Tune") in trance and playlist in trance
     artists = rows(client.get("/search/quick", params={"q": "artist"}).text)
-    assert artists[:2] == [("/search?q=Artist+A", "Artist A"), ("/search?q=Artist+B", "Artist B")]
+    assert artists[:2] == [("/artists/named?name=Artist+A", "Artist A"), ("/artists/named?name=Artist+B", "Artist B")]
     assert ("spotify:s2", "Second Song (Original Mix)") in artists and "Artist C" not in str(artists)  # (no file)
     assert "Nothing in your library for “gone”" in client.get("/search/quick", params={"q": "gone"}).text
     con = db.connect(settings.db_path)

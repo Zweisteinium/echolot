@@ -1539,6 +1539,8 @@ button.picture-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, 
 .artist-about p { margin: 0; }
 .artist-follow .pl-actions { max-width: 22rem; margin: 0; padding-top: 0.3rem; }
 .artist-follow .pl-actions .follow { flex: 0 1 auto; min-width: 9.5rem; }  /* (as on Search's card, not across the panel) */
+.named-follow p { margin: 0; }
+.named-follow + .named-follow { margin-top: 0.5rem; }
 .artist-settings .setting { display: grid; gap: 0.1rem; padding: 0.65rem 0; border-top: 1px solid var(--rule); }
 .artist-settings .setting .hint { margin: 0 0 0 2.8rem; }  /* (under the label, past the switch) */
 .artist-settings .setting-name { display: inline-flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); font-weight: 500; }
@@ -2281,6 +2283,10 @@ main > .quick { justify-self: start; }
 .tile-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-tile.now .tile-name { color: var(--accent); }
 .tile-meta { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.15rem; min-width: 0; scroll-snap-align: start; }
+/* a song's artists, each a link to their page (_macros.credit_links): as the text around them until pointed at */
+.credit a { color: inherit; }
+.credit a:hover { color: var(--accent); text-decoration: none; }
 
 /* the Library: its tabs under the head, each tab's tools above what it shows */
 .library-tabs { justify-self: start; }

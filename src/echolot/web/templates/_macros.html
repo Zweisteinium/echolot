@@ -1,4 +1,9 @@
 {% from "_icons.html" import icon, use %}
+{# a song's artists (format.credit), each a link to their page #}
+{% macro credit_links(artist, names=none) -%}
+<span class="credit">{% for text, name in credit(artist, names) %}{% if name %}<a href="{{ text|artist_url }}">{{ text|breakable }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</span>
+{%- endmacro %}
+
 {# a song's title linked to its source; Spotify tries the desktop app first (base.html). url: db.play_url
    (a relinked Spotify song plays as that release's track). A long word in it may break (format.breakable) #}
 {% macro song_link(key, url, text) -%}

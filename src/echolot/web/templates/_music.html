@@ -1,6 +1,6 @@
 {# Home's and the Library's covers and tiles (web/home.py). A picture that does not load leaves the note under it
    (style.css .cover-note). The page has the icons' sprite (icons) #}
-{% from "_icons.html" import icon, play_marks, sprite, use %}{% from "_macros.html" import qbar %}
+{% from "_icons.html" import icon, play_marks, sprite, use %}{% from "_macros.html" import credit_links, qbar %}
 {% set ICONS = ['spotify', 'soundcloud', 'youtube', 'deezer', 'artist', 'playlist', 'songs'] %}
 {% macro icons() %}{{ sprite(ICONS) }}{% endmacro %}
 
@@ -39,10 +39,12 @@
 {%- endmacro %}
 
 {# a song as a tile: its cover, title and a line under it. It plays with `queue` from this song on, or, with
-   `href` instead, leads there #}
-{% macro song_tile(key, title, cover, meta, queue='', href='', hint='') -%}
+   `href` instead, leads there. artists: the line is its artists (meta, and the JSON of their names: format.credit),
+   each a link beside the button #}
+{% macro song_tile(key, title, cover, meta, queue='', href='', hint='', artists=false, names=none) -%}
 {%- set inner %}<span class="tile-cover"><img src="{{ cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"><span class="cover-note" aria-hidden="true">{{ use('songs', 28) }}</span>{% if not href %}<span class="tile-play" aria-hidden="true">{{ play_marks(18) }}</span>{% endif %}</span>
-  <span class="tile-name" title="{{ title }}">{{ title }}</span><span class="tile-meta" title="{{ hint or meta }}">{{ meta }}</span>{% endset -%}
-{%- if href %}<a class="song-tile" href="{{ href }}">{{ inner }}</a>
+  <span class="tile-name" title="{{ title }}">{{ title }}</span>{% if not artists %}<span class="tile-meta" title="{{ hint or meta }}">{{ meta }}</span>{% endif %}{% endset -%}
+{%- if artists %}{% set by = credit(meta, names)|map('first')|join %}<div class="tile"><button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" aria-label="Play {{ title }}, {{ by }}">{{ inner }}</button><span class="tile-meta" title="{{ by }}">{{ credit_links(meta, names) }}</span></div>
+{%- elif href %}<a class="song-tile" href="{{ href }}">{{ inner }}</a>
 {%- else %}<button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" aria-label="Play {{ title }}, {{ meta }}">{{ inner }}</button>{% endif -%}
 {%- endmacro %}
