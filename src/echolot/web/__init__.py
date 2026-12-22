@@ -139,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.filters.update(FILTERS)
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
     templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
+    templates.env.globals["unavailable_why"] = stats.UNAVAILABLE  # (a badge's hover text: why a source has no song)
     templates.env.globals.update(version=__version__, commit=COMMIT)
     templates.env.globals["credit"] = credit  # (a song's artists, each a link: _macros.credit_links)
     templates.env.globals["asset"] = asset_urls(HERE / "static")

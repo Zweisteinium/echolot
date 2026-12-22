@@ -628,7 +628,8 @@ td.file-cell > * { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orie
    - 36rem: a list's songs become blocks too, their own way */
 .card:has(table.rows) { container: rows / inline-size; }
 @container rows (min-width: 64rem) { td.short { white-space: nowrap; } }
-@container rows (max-width: 60rem) { table.list-songs .file-cell { display: none; } }
+/* (why a missing song is not there, the badge Missing has: it goes with the file column) */
+@container rows (max-width: 60rem) { table.list-songs :is(.file-cell, .gone-pill) { display: none; } }
 @container rows (max-width: 52rem) {
   table.rows :is(th, td).hide-narrow { display: none; }
   table.rows .show-narrow { display: block; }
