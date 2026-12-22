@@ -5,7 +5,8 @@
 <div id="artist-cards" class="artist-cards" hx-get="/artists/cards" hx-trigger="artists-changed from:body" hx-swap="outerHTML">
 <section class="pl-section" id="following" aria-label="Following">
   {% if cards %}<div class="pl-grid">{% for c in cards %}{% include "_card.html" %}{% endfor %}</div><p class="pl-empty" hidden></p>
-  {% else %}<p class="muted">Artists you follow show up here. Find one above, or paste a link to them from Spotify, Deezer or Apple Music.</p>{% endif %}
+  {% else %}<div class="card home-empty"><h2>No artists yet</h2>
+    <p class="muted">Artists you follow show up here. Find one above, or paste a link to them from Spotify, Deezer or Apple Music.</p></div>{% endif %}
 </section>
 {% if offered or spotify_note or unmatched or turned_down %}
 <section class="pl-section" id="spotify-follows">
