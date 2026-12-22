@@ -61,7 +61,7 @@
       <td class="row-action"><form method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke this token?" data-confirm-text="Apps and scripts that use it lose access.">{{ csrf_input }}<button class="danger">Revoke</button></form></td>
     </tr>
     {% else %}
-    <tr><td colspan="4" class="muted">No tokens.</td></tr>
+    <tr><td colspan="4" class="muted">No tokens yet. Create one below.</td></tr>
     {% endfor %}
   </table>
   <form method="post" action="/account/tokens" class="row-form">{{ csrf_input }}
