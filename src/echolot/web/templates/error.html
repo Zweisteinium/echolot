@@ -2,9 +2,9 @@
 {% set heading = {404: 'Not found', 403: 'Not allowed'}.get(status, 'Not possible') %}
 {% block title %}{{ heading }} · Echolot{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>{{ heading }}</h1>
-  <p>{{ message }}</p>
-  <p><a href="{{ crumb.href }}" data-back>Back to {{ crumb.name }}</a></p>
-</section>
+<a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
+<div class="page-head">
+  <div class="page-title"><h1>{{ heading }}</h1>
+    <p class="lead">{{ message }}</p></div>
+</div>
 {% endblock %}
