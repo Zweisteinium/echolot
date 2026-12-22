@@ -69,10 +69,10 @@ def test_the_queue_entry_of_a_song(client: TestClient) -> None:
 
 
 def test_what_the_menu_knows_of_a_song(client: TestClient, settings: Settings) -> None:
-    """Its artists lead to their page where Echolot knows them, else to Search; the user's playlists say whether
-    they have it."""
+    """Its artists lead to their page where Echolot knows them, else to their page by name; the user's playlists
+    say whether they have it."""
     facts = client.get("/songs/menu", params={"song": FIRST}).json()
-    assert facts == {"artists": [{"name": "Artist A", "href": "/search?q=Artist+A"}], "playlists": []}
+    assert facts == {"artists": [{"name": "Artist A", "href": "/artists/named?name=Artist+A"}], "playlists": []}
     con = db.connect(settings.db_path)
     with con:
         con.execute("INSERT INTO artist_settings (artist, name) VALUES ('123', 'Artist A')")
@@ -161,13 +161,13 @@ def follow(settings: Settings, uid: int, aid: str, name: str) -> None:
 
 def test_artists_in_your_library(client: TestClient, app, login: Callable[..., TestClient], settings: Settings) -> None:
     """Every artist of the user's songs that have a file, the most songs first, followed ones marked, each to
-    their page where Echolot knows them (else Search); narrowed by name; a user's own songs only."""
+    their page where Echolot knows them (else their page by name); narrowed by name; a user's own songs only."""
     follow(settings, 1, "123", "Artist A")
     page = client.get("/artists", params={"view": "library"}).text
     names = [part.split(">")[1].split("<")[0] for part in page.split('<td class="artist-name"><a href="')[1:]]
     assert names == ["Artist A", "Artist B", "Uploader"]  # (one song each: by name)
     assert '<a href="/artists/123">Artist A</a>' in page and "Following</span>" in page
-    assert '<a href="/search?q=Uploader" title="Search for Uploader">Uploader</a>' in page
+    assert '<a href="/artists/named?name=Uploader">Uploader</a>' in page
     assert 'aria-current="page">In your library</a>' in page and '<span class="count">3</span>' in page
     rows = client.get("/artists", params={"view": "library", "q": "upl"}, headers={"hx-target": "artist-rows"}).text
     assert "Uploader" in rows and "Artist A" not in rows and "<html" not in rows

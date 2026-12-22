@@ -1,6 +1,6 @@
 {# everything about a song (stats.song): in the song dialog (base.html), or on its own page (song.html). `at`: the
    part it opens at (spotify, tried), as the row's ⓘ and search line ask -#}
-{% from "_macros.html" import quality, song_link -%}
+{% from "_macros.html" import credit_links, quality, song_link -%}
 {% from "_icons.html" import icon -%}
 {% from "_missing_tried.html" import tried -%}
 {% set service = s.key.partition(':')[0] -%}
@@ -11,7 +11,7 @@
   <div class="song-panel-head">
     <div class="song-panel-title">
       <h{{ 1 if standalone else 2 }} id="song-panel-title">{{ s.title }}</h{{ 1 if standalone else 2 }}>
-      <p class="muted">{{ names or s.artist }}{% if s.album and s.album != s.title %} · {{ s.album }}{% endif %}{% if s.released %} · {{ s.released[:4] }}{% endif %} · {{ s.length|mmss }}</p>
+      <p class="muted">{{ credit_links(s.artist, s.artists) }}{% if s.album and s.album != s.title %} · {{ s.album }}{% endif %}{% if s.released %} · {{ s.released[:4] }}{% endif %} · {{ s.length|mmss }}</p>
     </div>
     {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close">{{ icon('close', 18) }}</button>{% endif %}
   </div>

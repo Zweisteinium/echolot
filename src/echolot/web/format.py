@@ -3,8 +3,10 @@
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlencode
 
 from markupsafe import Markup, escape
 
@@ -159,6 +161,31 @@ def width(text: str | None) -> int:
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text or "")
 
 
+_FEATURING = re.compile(r"(\s+(?:feat\.?|ft\.|featuring)\s+)", re.I)  # where a credit names who sings with them
+
+
+def credit(artist: str | None, artists: str | Sequence[str] | None = None) -> list[tuple[str, bool]]:
+    """A song's artists as shown, in parts: a name (True, its page: artist_url) or what joins two. The names the
+    platform credits (`artists`: a list or its JSON) where it credits more than one, joined by commas; else
+    `artist` as it is, cut only at a word like "feat.", never at "&", "," or "x": band names have those."""
+    names = json.loads(artists) if isinstance(artists, str) else artists or []
+    names = list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
+    if len(names) > 1:
+        return [part for i, n in enumerate(names) for part in ((", ", False), (n, True))[not i :]]
+    text = (artist or "").strip() or (names[0] if names else "")
+    return [(part, i % 2 == 0) for i, part in enumerate(_FEATURING.split(text)) if part]
+
+
+def credit_names(artist: str | None, artists: str | Sequence[str] | None = None) -> list[str]:
+    """The names of a song's credit that lead to an artist's page (credit)."""
+    return [text for text, name in credit(artist, artists) if name]
+
+
+def artist_url(name: str) -> str:
+    """The page of an artist by their name (web/artists.named): the followed artist's own where Echolot knows them."""
+    return "/artists/named?" + urlencode({"name": name})
+
+
 FILTERS = {"num": num, "size": size, "ago": ago, "until": until, "mmss": mmss, "minutes": minutes, "source": source}
 FILTERS["sentence"] = sentence
 FILTERS["scores"] = scores
@@ -169,6 +196,7 @@ FILTERS["span"] = span
 FILTERS["price"] = price
 FILTERS["playtime"] = playtime
 FILTERS["thumb"] = thumb
+FILTERS["artist_url"] = artist_url
 
 
 OUTCOMES = {  # a song outcome in a job's line -> (icon, tone); the word is the hover text

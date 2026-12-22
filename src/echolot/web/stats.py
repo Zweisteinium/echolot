@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from sqlite3 import Connection, Row
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 
 from echolot import db
 from echolot.jobs import acquire, bandcamp
@@ -18,7 +18,7 @@ from echolot.library import artists as followed
 from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library.filing import Paths
 from echolot.web import cache
-from echolot.web.format import mmss, sentence
+from echolot.web.format import artist_url, credit_names, mmss, sentence
 
 TIERS = [*catalog.TIERS, ("missing", "Missing")]  # best first; a fake FLAC counts in its source's tier
 _TIER = facts.TIER
@@ -166,9 +166,9 @@ def artist_ids(con: Connection) -> dict[str, str]:
 
 
 def artist_page(con: Connection, name: str) -> str:
-    """Where an artist's name leads: their page where Echolot knows them (artist_ids), else Search for it."""
+    """Where an artist's name leads: their page where Echolot knows them (artist_ids), else their page by name."""
     aid = cache.get(con, artist_ids).get(rules.artist_key(name))
-    return f"/artists/{aid}" if aid else f"/search?{urlencode({'q': name})}"
+    return f"/artists/{aid}" if aid else artist_url(name)
 
 
 def library_artists(con: Connection, uid: int | None, user_id: int) -> list[dict[str, Any]]:
@@ -183,7 +183,7 @@ def library_artists(con: Connection, uid: int | None, user_id: int) -> list[dict
     out = []
     for a in found:
         aid = ids.get(a["key"], "")
-        href = f"/artists/{aid}" if aid else f"/search?{urlencode({'q': a['name']})}"
+        href = f"/artists/{aid}" if aid else artist_url(a["name"])
         named = {k: a[k] for k in ("name", "songs", "words")}
         out.append(named | {"href": href, "picture": pictures.get(aid, ""), "following": bool(aid) and aid in mine})
     out.sort(key=lambda a: (-a["songs"], _order(a["name"])))
@@ -225,8 +225,8 @@ def _a_file(con: Connection, path: str) -> dict[str, Any] | None:
     """A library file as the player needs it, named as a song that has it names it, else by its place: the
     library files a song as "Artist/Artist - Title"."""
     sql = (
-        "SELECT f.path AS file, f.size, f.mtime, f.quality, f.kbps, f.duration, s.artist, s.title FROM files f "
-        "LEFT JOIN songs s ON s.key = (SELECT min(key) FROM songs WHERE file = f.path) WHERE f.path = ?"
+        "SELECT f.path AS file, f.size, f.mtime, f.quality, f.kbps, f.duration, s.artist, s.artists, s.title "
+        "FROM files f LEFT JOIN songs s ON s.key = (SELECT min(key) FROM songs WHERE file = f.path) WHERE f.path = ?"
     )
     row = con.execute(sql, (path,)).fetchone()
     if row is None:
@@ -245,7 +245,7 @@ def playable(con: Connection, key: str, uid: int | None = None) -> Row | dict[st
         return _a_file(con, key.removeprefix(FILE))
     mine, args = _mine(con, uid)
     sql = (
-        "SELECT s.key, s.artist, s.title, s.length, s.file, f.size, f.mtime, f.quality, f.kbps FROM songs s "
+        "SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, f.size, f.mtime, f.quality, f.kbps FROM songs s "
         "JOIN files f ON f.path = s.file "
         f"WHERE s.key = ? AND {mine}"
     )
@@ -702,7 +702,7 @@ def get_list(con: Connection, key: str, uid: int | None = None) -> Row | None:
 
 def list_songs(con: Connection, key: str) -> list[Row]:
     return con.execute(
-        "SELECT ls.position, s.key, s.service, s.artist, s.title, s.length, s.unavailable, "
+        "SELECT ls.position, s.key, s.service, s.artist, s.artists, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
         "s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, r.image FROM list_songs ls "
         "JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
@@ -1187,8 +1187,8 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
     mine, args = _mine(con, uid, "f.key")
     album = "coalesce(nullif(r.album, ''), s.album) AS album"
     sql = (
-        f"SELECT s.key, s.artist, s.title, s.length, s.file, {album}, r.image, x.size, x.mtime, x.quality, x.tier, "
-        f"x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
+        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {album}, r.image, x.size, x.mtime, x.quality, "
+        f"x.tier, x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
         f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE f.wanted AND {mine} "
         "ORDER BY s.close_match, r.image IS NULL, s.key"
     )
@@ -1243,6 +1243,43 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
     """The songs of a LIBRARY key, in its order."""
     sort, _, query = key.removeprefix(LIBRARY).partition(":")
     return library_find(con, uid, sort, query)
+
+
+BY = "by:"  # the player's key of an artist's songs (by_artist): by:<their name>
+
+
+def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+    """Artist key -> the library_songs whose file a song of theirs has (format.credit's names, or the credit as a
+    whole: a file two songs share is one row, named as one of them), by title."""
+    mine, args = _mine(con, uid)
+    credited: dict[str, set[str]] = defaultdict(set)
+    for r in con.execute(f"SELECT s.file, s.artist, s.artists FROM wanted s WHERE s.file IS NOT NULL AND {mine}", args):
+        names = [*credit_names(r["artist"], r["artists"]), r["artist"]]
+        credited[r["file"]] |= {k for n in names if (k := rules.artist_key(n))}
+    out = defaultdict(list)
+    for s in cache.get(con, library_songs, uid):
+        for key in credited.get(s["file"], ()):
+            out[key].append(s)
+    for songs in out.values():
+        songs.sort(key=lambda s: (_order(s["title"]), _order(s["artist"])))
+    return dict(out)
+
+
+def by_artist(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
+    """The (user's) library songs of an artist by their name (_by_artist), by title."""
+    return cache.get(con, _by_artist, uid).get(rules.artist_key(name), [])
+
+
+def artist_lists(con: Connection, uid: int | None, files: list[str]) -> list[dict[str, Any]]:
+    """The (user's) playlists (library_lists) that have any of the files, those with the most of them first."""
+    theirs, args = _their_lists(uid)
+    sql = (
+        "SELECT ls.list_key, count(DISTINCT s.file) FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        f"WHERE s.file IN (SELECT value FROM json_each(?)){theirs} GROUP BY ls.list_key"
+    )
+    counts = dict(con.execute(sql, (json.dumps(files), *args)).fetchall())
+    found = [p for p in cache.get(con, library_lists, uid) if p["key"] in counts]
+    return sorted(found, key=lambda p: -counts[p["key"]])
 
 
 def _library_files(con: Connection, uid: int | None) -> dict[str, dict[str, Any]]:

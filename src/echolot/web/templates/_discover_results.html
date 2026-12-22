@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon, sprite %}{% from "_macros.html" import quality %}{% from "_discover_macros.html" import play_button, play_slot, get_action %}
+{% from "_icons.html" import icon, sprite %}{% from "_macros.html" import credit_links, quality %}{% from "_discover_macros.html" import play_button, play_slot, get_action %}
 {% set follow = link.follow if link else none %}
 {% set asking = coming|join(' and ') %}
 {# a source still answering: the page asks again, and its songs join (discover.FIRST) #}
@@ -29,7 +29,7 @@
     </div>
     <div class="discover-body">
       <div class="discover-title">{{ r.title }}</div>
-      <div class="muted small">{{ r.artist }}{% if r.album and r.album != r.title %} · {{ r.album }}{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</div>
+      <div class="muted small">{{ credit_links(r.artist) }}{% if r.album and r.album != r.title %} · {{ r.album }}{% endif %}{% if r.year %} · {{ r.year }}{% endif %}</div>
     </div>
     <div class="discover-facts">
       {% if mine %}<span class="pill ok-pill" title="{{ mine.path }}">{{ icon('check', 13) }} In your library</span>{{ quality(mine.quality, mine.kbps) }}{% endif %}

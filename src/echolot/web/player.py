@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from echolot.library import audio, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
+from echolot.web.format import credit
 
 router = APIRouter(include_in_schema=False)
 MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg"}
@@ -36,9 +37,12 @@ BRIEF = {"Cache-Control": "private, max-age=600"}
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
     """A song as the player takes it. `v` changes with the file, so another copy is another address, and so is
-    the same file once changed (its cover replaced, as the library's scan sees it)."""
+    the same file once changed (its cover replaced, as the library's scan sees it). credit: its artists as the
+    player bar shows them (format.credit: text, and 1 for a name that leads to their page)."""
     lossy = f"{s['kbps']} kbps" if s["kbps"] else "Lossy"
     names = {"key": s["key"], "artist": s["artist"], "title": s["title"], "length": s["length"] or 0}
+    credited = credit(s["artist"], dict(s).get("artists"))  # (Search's songs come without)
+    names["credit"] = [[text, int(name)] for text, name in credited]
     file = f"{s['file']}:{s['size']}:{s['mtime']}"
     return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(file.encode()):x}"}
 
@@ -71,6 +75,12 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
         title = listening.TABS[heard[0]] if heard else "Library"
         return JSONResponse({"title": title, "start": start, "songs": _entries(request, con, rows)})
+    if key.startswith(stats.BY):  # an artist's songs, as their page shows them (web/artists.named)
+        name = key.removeprefix(stats.BY)
+        if not (rows := stats.by_artist(con, uid, name)):
+            raise HTTPException(404, "No song of theirs is in the library yet.")
+        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
+        return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
     lst = stats.get_list(con, key, uid)
     if lst is None:
         raise HTTPException(404, "No such list.")

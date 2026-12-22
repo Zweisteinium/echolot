@@ -1,7 +1,7 @@
 {# rows of a playlist page (playlist.list_page), from its first or as the page scrolls: a last row loads the next.
    The page has the sprite of their icons. A row: its number plays it (a double click on it too), the cover and the
    title, artist, length, file, the buttons, and its quality at the right end -#}
-{% from "_macros.html" import bandcamp, free_link, quality, song_link, song_mark, song_more -%}
+{% from "_macros.html" import bandcamp, credit_links, free_link, quality, song_link, song_mark, song_more -%}
 {% from "_icons.html" import use -%}
 {% set local = lst.service == 'local' -%}
 {% set manage = local and mine -%}{# a playlist of the user's own: they order it and take songs out #}
@@ -10,13 +10,14 @@
 {% for s in songs %}
 {% set twin = same.get(s.position) %}
 {% set name = s.artist ~ ' – ' ~ s.title %}
+{% set by = credit(s.artist, s.artists)|map('first')|join %}
 {% set picture = s.image|thumb(64) or ('/player/cover?song=' ~ s.key|urlencode if s.file else '') %}
 <tr{% if twin is not none %} class="same"{% elif not s.file %} class="missing"{% endif %}{% if manage %} data-song="{{ s.key }}"{% endif %}>
   <td class="num muted">{% if s.file and twin is none %}<button type="button" class="row-play" data-player-list="{{ lst.key }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ name }}"><span>{{ s.position + 1 }}</span><span class="mark-play">{{ use('play', 14) }}</span><span class="mark-pause">{{ use('pause', 14) }}</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span></button>{% else %}{{ s.position + 1 }}{% endif %}</td>
   <td class="song-cell{{ ' short' if s.title|width <= 40 }}"><div class="song-line"><span class="row-cover" aria-hidden="true">{{ use('songs', 16) }}{% if picture %}<img src="{{ picture }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}</span>
     <div class="song-name"><span class="row-title">{{ song_link(s.key, s.url, s.title) }}{{ song_more(s.key, s.title, s.artist, sprite=true) }}</span>
-      <span class="show-narrow muted small">{{ s.artist|breakable }} <span class="nowrap">· {{ s.length|mmss }}</span></span></div></div></td>
-  <td class="hide-narrow{{ ' short' if s.artist|width <= 30 }}">{{ s.artist|breakable }}</td>
+      <span class="show-narrow muted small">{{ credit_links(s.artist, s.artists) }} <span class="nowrap">· {{ s.length|mmss }}</span></span></div></div></td>
+  <td class="hide-narrow{{ ' short' if by|width <= 30 }}">{{ credit_links(s.artist, s.artists) }}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
   <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1] }}</div>{% elif s.unavailable %}<span class="small bad-text" title="{{ s.unavailable }}">{{ s.unavailable }}</span>{% endif %}</td>
   {% if offered %}<td class="offers-cell">{% if s.quality != 'lossless' %}{{ bandcamp(offers.get(s.key)) }}{{ free_link(links.get(s.key)) }}{% endif %}</td>{% endif %}

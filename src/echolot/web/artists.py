@@ -13,20 +13,22 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
-from echolot.library import artists, takes
+from echolot.library import artists, rules, takes
 from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, discover, held, stats
+from echolot.web import cache, discover, held, home, stats
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, back, came_from, page
+from echolot.web.format import credit_names
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger(__name__)
@@ -37,6 +39,8 @@ KIND_NAMES["compile"] = ("compilation", "compilations")
 SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
 NO_ARTIST = "That link leads to no artist. Playlists sync on the Sync page."
 IN_LIBRARY = 100  # artists of the view In your library on the page at first and per scroll
+NAMED_ROWS = 200  # songs on an artist's page by name at first and per scroll (as the Library's)
+FAILED = (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError)
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, artist) -> (when, facts)
 _lock = threading.Lock()
 
@@ -123,7 +127,7 @@ def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
             named = [linked]
         else:
             named = discover.find_artists(con, uid, q)
-    except (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError) as e:
+    except FAILED as e:
         return {"q": q, "found": [], "found_error": str(e)}
     state = sources_page._state(con, uid)
     pictures = artists.pictures(con, [a["id"] for a in named])
@@ -147,6 +151,48 @@ def offer(
     if request.headers.get("hx-request"):
         return page(request, "_artists.html", **_cards(request, con))
     return back("/artists", ok="Saved.")
+
+
+@router.get("/artists/named", response_model=None)
+def named(
+    request: Request, con: DB, name: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
+) -> HTMLResponse | RedirectResponse:
+    """An artist by their name, as a song credits them (format.credit): the page of the artist followed by that
+    name, else their songs in the (user's) library (?from= the next rows), the playlists that have them, and
+    Follow (named_follow)."""
+    name, key = " ".join(name.split()), rules.artist_key(name)
+    if not key:
+        raise HTTPException(404, "No such artist.")
+    if aid := cache.get(con, stats.artist_ids).get(key):
+        return RedirectResponse(f"/artists/{aid}", status_code=303)
+    uid = stats.scope(request.state.user)
+    songs = stats.by_artist(con, uid, name)
+    spelled = (n for s in songs for n in credit_names(s["artist"], s["artists"]) if rules.artist_key(n) == key)
+    name = next(spelled, name)  # (as their songs spell it)
+    stop = start + NAMED_ROWS
+    rows = [s | {"cover": home.cover(s, small=True)} for s in songs[start:stop]]
+    found = {"rows": rows, "more": stop if stop < len(songs) else None, "queue": stats.BY + name}
+    found["rows_url"] = "/artists/named?" + urlencode({"name": name})
+    if start:
+        return page(request, "_library_rows.html", **found)
+    crumb = came_from(request, "/artists?view=library")
+    playlists = stats.artist_lists(con, uid, [s["file"] for s in songs])
+    out = {"name": name, "songs": len(songs), "playlists": playlists, "crumb": crumb, "nav": crumb.nav}
+    return page(request, "artist_named.html", **out, **found)
+
+
+@router.get("/artists/named/follow", response_class=HTMLResponse)
+def named_follow(request: Request, con: DB, name: str = "") -> HTMLResponse:
+    """The artists of that name on Deezer, as Search finds them, to follow (the page's answer is the followed
+    artist's page): one, several Echolot can't tell apart, none, or why Deezer did not answer."""
+    error = ""
+    try:
+        found = artists.namesakes(name, discover.find_artists(con, request.state.user.id, name))
+    except FAILED as e:
+        found, error = [], str(e)
+    state, pictures = _state(request, con), artists.pictures(con, [a["id"] for a in found])
+    cards = [sources_page._card(discover._artist_card(a, pictures), state) for a in found]
+    return page(request, "_artist_named_follow.html", cards=cards, error=error)
 
 
 @router.get("/artists/{aid}", response_class=HTMLResponse)

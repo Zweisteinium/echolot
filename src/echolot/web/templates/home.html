@@ -40,7 +40,7 @@
 <section class="shelf" aria-labelledby="shelf-played">
   <div class="shelf-head"><h2 id="shelf-played">Recently played</h2><a href="/library?tab=played">Show all</a></div>
   <div class="tiles">
-    {% for s in played %}{{ song_tile(s.key, s.title, s.cover, s.artist, queue=played_key) }}{% endfor %}
+    {% for s in played %}{{ song_tile(s.key, s.title, s.cover, s.artist, queue=played_key, artists=true, names=s.artists) }}{% endfor %}
   </div>
 </section>
 {% endif %}
@@ -49,7 +49,7 @@
 <section class="shelf" aria-labelledby="shelf-added">
   <div class="shelf-head"><h2 id="shelf-added">Recently added{% if added_week %} <span class="count">{{ added_week|num }} this week</span>{% endif %}</h2><a href="/library?tab=songs&amp;sort=newest">Show all</a></div>
   <div class="tiles">
-    {% for s in added %}{{ song_tile(s.key, s.title, s.cover, s.artist, queue=newest) }}{% endfor %}
+    {% for s in added %}{{ song_tile(s.key, s.title, s.cover, s.artist, queue=newest, artists=true, names=s.artists) }}{% endfor %}
   </div>
 </section>
 {% endif %}

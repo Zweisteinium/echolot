@@ -4,7 +4,6 @@ artists' pages, and the user's own playlists (library/unreleased) with New playl
 New playlist makes one too. A user puts any song with a library file on their playlists (the library is
 everyone's), and the songs of their lists that have none yet."""
 
-import json
 import sqlite3
 from typing import Annotated, Any
 
@@ -14,6 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from echolot.library import facts, unreleased
 from echolot.web import stats
 from echolot.web.common import DB, back
+from echolot.web.format import credit_names
 
 router = APIRouter(include_in_schema=False)
 NOT_YOURS = "That is not one of your playlists."
@@ -43,24 +43,24 @@ def _title(con: sqlite3.Connection, user_id: int, key: str) -> str:
 
 @router.get("/songs/menu")
 def menu(request: Request, con: DB, song: str) -> JSONResponse:
-    """What the menu shows of a song: its artists, each with their page (stats.artist_page), and the user's own
-    playlists, whether each has it (null: a file no song has, which goes on none)."""
+    """What the menu shows of a song: its artists (format.credit), each with their page (stats.artist_page), and
+    the user's own playlists, whether each has it (null: a file no song has, which goes on none)."""
     uid = request.state.user.id
     try:
         key = _song(request, con, song)
     except HTTPException:
         if (found := stats.playable(con, song)) is None or not song.startswith(stats.FILE):
             raise
-        return JSONResponse({"artists": _artists(con, [found["artist"]]), "playlists": None})
+        return JSONResponse({"artists": _artists(con, found), "playlists": None})
     row = con.execute("SELECT artist, artists FROM songs WHERE key = ?", (key,)).fetchone()
     has = set(unreleased.in_lists(con, uid, key))
     playlists = [{"key": r["key"], "title": r["title"], "has": r["key"] in has} for r in unreleased.lists(con, uid)]
-    names = json.loads(row["artists"] or "[]") or [row["artist"]]
-    return JSONResponse({"artists": _artists(con, names), "playlists": playlists})
+    return JSONResponse({"artists": _artists(con, row), "playlists": playlists})
 
 
-def _artists(con: sqlite3.Connection, names: list[str]) -> list[dict[str, Any]]:
-    return [{"name": name, "href": stats.artist_page(con, name)} for name in dict.fromkeys(names) if name]
+def _artists(con: sqlite3.Connection, song: Any) -> list[dict[str, Any]]:
+    names = credit_names(song["artist"], song["artists"])
+    return [{"name": name, "href": stats.artist_page(con, name)} for name in names]
 
 
 @router.post("/playlists/new", response_model=None)

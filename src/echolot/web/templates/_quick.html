@@ -1,14 +1,14 @@
 {% from "_icons.html" import icon, play_marks %}{% from "_macros.html" import quality %}
 {# the search field's list (base.html, static/quick.js; web/discover.quick): the library's artists, songs and
-   playlists the words name, each an option of the list, then Search with them. An artist without a page here
-   (no Deezer artist known) opens Search with their name, where their artist is offered #}
+   playlists the words name, each an option of the list, then Search with them. An artist nobody follows opens
+   their page by name (web/artists.named) #}
 {% if q|length >= 2 %}
 {% set count = (found.artists or [])|length + (found.songs or [])|length + (found.playlists or [])|length %}
 {% if count %}
 <div role="group" aria-label="In your library" data-count="{{ count }}">
 <p class="quick-label" aria-hidden="true">In your library</p>
 {% for a in found.artists %}
-<a class="quick-row" role="option" id="quick-artist-{{ loop.index }}" aria-selected="false" href="{{ '/artists/' ~ a.id if a.id else '/search?' ~ {'q': a.name}|urlencode }}">
+<a class="quick-row" role="option" id="quick-artist-{{ loop.index }}" aria-selected="false" href="{{ '/artists/' ~ a.id if a.id else a.name|artist_url }}">
   <span class="quick-pic round discover-cover">{{ icon('artist', 20) }}{% if a.picture %}<img src="{{ a.picture }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
   <span class="quick-text"><span class="quick-title">{{ a.name }}</span><span class="quick-sub">Artist{% if a.songs %} · {{ a.songs|num }} song{{ 's' if a.songs != 1 }}{% endif %}{% if a.following %} · following{% endif %}</span></span>
 </a>
