@@ -1015,8 +1015,8 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
 }
 
 /* missing: what was tried. As a table: fixed columns (the head's), each row two lines high (two badges, the search
-   line), its lists on one line where it is wide enough (else the song panel has them); as blocks (narrow) what was
-   tried and a row's buttons wrap */
+   line; two long badges wrap), its lists on one line where it is wide enough (else the song panel has them); as
+   blocks (narrow) what was tried and a row's buttons wrap */
 @container rows (width > 52rem) {
   table.missing { table-layout: fixed; }
   table.missing th:nth-child(1) { width: 16%; }
@@ -1028,17 +1028,15 @@ dialog.account-dialog { width: min(38rem, calc(100vw - 2rem)); }
   table.missing td.short { white-space: normal; }
   table.missing td.lists-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tried-box { display: flex; flex-direction: column; justify-content: center; min-height: 3.1rem; }
-  .tried .chips { overflow: hidden; }
 }
 @container rows (max-width: 67rem) { table.missing .lists-cell { display: none; } }
 @container rows (max-width: 52rem) {
   table.missing .tried-line { white-space: normal; }
-  table.missing .chips { flex-wrap: wrap; }
   table.missing .chips .pill { white-space: normal; }
   td.row-actions { white-space: normal; }
   td.row-actions > * { margin-block: 0.15rem; }
 }
-.tried .chips { display: flex; flex-wrap: nowrap; gap: 0.25rem; margin-bottom: 0.2rem; }  /* one line: two at most */
+.tried .chips { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.2rem; }  /* two at most, wrapped when long */
 .tried .chips .pill { white-space: nowrap; }
 .tried-line { justify-content: flex-start; color: var(--muted); font-size: inherit; text-align: left; white-space: nowrap; }
 .tried-line:hover { color: var(--text); }
