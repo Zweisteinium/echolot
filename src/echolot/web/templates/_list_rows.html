@@ -19,7 +19,7 @@
       <span class="show-narrow muted small">{{ credit_links(s.artist, s.artists) }} <span class="nowrap">· {{ s.length|mmss }}</span></span></div></div></td>
   <td class="hide-narrow{{ ' short' if by|width <= 30 }}">{{ credit_links(s.artist, s.artists) }}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
-  <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1] }}</div>{% elif s.unavailable %}<span class="small bad-text" title="{{ s.unavailable }}">{{ s.unavailable }}</span>{% endif %}</td>
+  <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1] }}</div>{% endif %}</td>
   {% if offered %}<td class="offers-cell">{% if s.quality != 'lossless' %}{{ bandcamp(offers.get(s.key)) }}{{ free_link(links.get(s.key)) }}{% endif %}</td>{% endif %}
   {% if manage %}<td class="row-action song-actions"><span class="nowrap">
     {% if drag and not (q or show) %}<button type="button" class="icon-button drag-handle" data-drag title="Drag, or use the arrow keys, to move it" aria-label="Move {{ name }} in the playlist">{{ use('drag') }}</button>{% endif %}
@@ -28,7 +28,7 @@
   </span></td>
   {% elif upload or not local %}<td class="row-action"><span class="nowrap">{% if upload and twin is none and (not s.file or s.quality != 'lossless') %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="{{ 'Upload a file for this song' if not s.file else 'Upload a better copy of this song' }}" aria-label="Upload a file for {{ name }}">{{ use('upload') }}</button>{% endif %}
     {%- if not local %}<form class="inline-form" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML" hx-on::after-request="if (event.detail.successful) this.closest('tr').remove()">{{ csrf_input }}<input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ s.key }}"><button name="choice" value="out" class="icon-button" title="Leave it out of this playlist" aria-label="Leave {{ name }} out of this playlist">{{ use('block') }}</button></form>{% endif %}</span></td>{% endif %}
-  <td class="quality-cell"><span class="nowrap">{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}{{ song_mark(s.key, marks.get(s.key) or ({'kind': 'twin', 'why': 'The same song as #' ~ (twin + 1) ~ ', another release at its source: one file, recorded once'} if twin is not none)) }}</span></td>
+  <td class="quality-cell"><span class="nowrap">{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}{% if s.unavailable and not s.file %} <span class="pill bad-pill gone-pill" title="{{ unavailable_why.get(s.unavailable, '') }}">{{ s.unavailable|sentence }}</span>{% endif %}{{ song_mark(s.key, marks.get(s.key) or ({'kind': 'twin', 'why': 'The same song as #' ~ (twin + 1) ~ ', another release at its source: one file, recorded once'} if twin is not none)) }}</span></td>
 </tr>
 {% endfor %}
 {% if not songs and (q or show) %}

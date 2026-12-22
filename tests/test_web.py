@@ -233,7 +233,7 @@ def test_a_page_opened_from_another_leads_back_there(client: TestClient) -> None
     song = client.get("/song", params={"key": "spotify:s1"}, headers={"Referer": f"{here}/review"}).text
     assert crumb(song).endswith(">Review") and 'href="/review" aria-current="page"' in song
     gone = client.get("/lists/nope", headers={"Referer": f"{here}/library", "Accept": "text/html"})
-    assert gone.status_code == 404 and "data-back>Back to Library</a>" in gone.text
+    assert gone.status_code == 404 and "data-back>Library</a>" in gone.text
     missing = {"Referer": f"{here}/missing?list=x&show=wiped"}
     r = client.post("/songs/spotify:s1/search", headers=missing, follow_redirects=False)
     assert r.headers["location"].startswith("/missing?list=x&show=wiped&error=")

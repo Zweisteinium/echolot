@@ -174,7 +174,7 @@ def test_artists_in_your_library(client: TestClient, app, login: Callable[..., T
     none = client.get("/artists", params={"view": "library", "q": "zzz"}).text
     assert "No artist of your songs matches “zzz”." in none
     other = login(app, "newbie", admin=False).get("/artists", params={"view": "library"}).text
-    assert "No artists yet." in other and "artist-name" not in other  # (follows nothing: no songs)
+    assert "No artists yet" in other and "artist-name" not in other  # (follows nothing: no songs)
 
 
 def test_the_artists_page_has_one_field(client: TestClient) -> None:

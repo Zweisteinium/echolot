@@ -35,7 +35,10 @@
   </table>
 </section>
 {% else %}
-<section class="card"><p class="muted">No artists yet. The artists of your songs show here once their songs are in the library.</p></section>
+<section class="card home-empty">
+  <h2>No artists yet</h2>
+  <p class="muted">The artists of your songs show here once their songs are in the library.</p>
+</section>
 {% endif %}
 {% else %}
 {{ sprite(['playlist', 'check', 'add', 'close']) }}
