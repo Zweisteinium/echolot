@@ -16,7 +16,7 @@
       </div>
       <div class="discover-body">
         <div class="discover-title">{{ s.title }}</div>
-        {{ song_line(s.artist, s.title, s.album if s.album != s.title else '', s.year, s.hits) }}
+        {{ song_line(s.artist, s.title, s.album if s.album != s.title else '', s.year, s.hits, s.credits) }}
         {% if s.phase == 'missing' %}
         <p class="wish-line small muted"><button type="button" class="link-button" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" hx-swap="innerHTML" title="What was tried">{{ s.why }}</button> · {{ s.again }}</p>
         {% elif s.phase != 'here' %}

@@ -140,16 +140,17 @@ def _dates(items: list[dict[str, Any]]) -> dict[str, str | None]:
 
 
 def store_wished(con: sqlite3.Connection, user_id: int, songs: list[tuple[str, dict[str, Any]]]) -> None:
-    """A user's Wished list as their hearts in a player are now: (song key, its names, length, page, ISRC,
-    when liked), the newest first. Searched like a Spotify song (acquire.SEARCHED); the library's songs are
-    linked at once."""
+    """A user's Wished list as their hearts in a player are now: (song key, its names (artists: those credited, as
+    JSON), length, page, ISRC, when liked), the newest first. Searched like a Spotify song (acquire.SEARCHED); the
+    library's songs are linked at once."""
     s = sources.add_wished(con, user_id)
     con.commit()
     sync_table(con)
     with con:
         for key, d in songs:
             meta = {"album": d.get("album") or "", "length": d.get("seconds") or 0, "isrc": d.get("isrc") or None}
-            _song(con, key, sources.WISHED, artist=d["artist"], title=d["title"], url=d.get("url") or None, **meta)
+            names = {"artist": d["artist"], "artists": d.get("artists"), "title": d["title"]}
+            _song(con, key, sources.WISHED, **names, url=d.get("url") or None, **meta)
     _store(con, s, [key for key, _ in songs], sources.WISHED_TITLE, None, added={k: d.get("liked") for k, d in songs})
     catalog.match_songs(con)
 

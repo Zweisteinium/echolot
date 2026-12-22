@@ -10,8 +10,10 @@ library/unreleased). An unreleased file is its own song's alone: no song is matc
 import json
 import re
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from echolot.library.audio import AUDIO, LOSSLESS, LOSSPRINT_FAKE, probe
 from echolot.library.rules import artist_keys, mix_cut, same_feat, same_length, title_key, version_words
@@ -321,11 +323,11 @@ def match_songs(con: sqlite3.Connection) -> str:
     """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
     what changed is written (the upkeep matches every few minutes, mostly to the same)."""
     cat = Catalog.from_db(con, theirs=True)
-    songs = con.execute(f"SELECT {_MATCHED} FROM songs").fetchall()
+    songs = con.execute(f"SELECT {MATCHED} FROM songs").fetchall()
     found: list[tuple[str | None, str]] = []
     changed: list[tuple[str | None, str]] = []
     for song in songs:
-        found.append((path := _best(cat, song), song["key"]))
+        found.append((path := best(cat, song), song["key"]))
         if path != song["file"]:
             changed.append((path, song["key"]))
     tiers = {path: (quality, tier) for path, quality, tier in con.execute("SELECT path, quality, tier FROM files")}
@@ -337,11 +339,11 @@ def match_songs(con: sqlite3.Connection) -> str:
     return f"{have} of {len(songs)} songs in the library"
 
 
-# what _best needs of a song, and its file
-_MATCHED = "key, service, artist, title, length, stem, artists, link, file, isrc"
+# what best needs of a song, and its file
+MATCHED = "key, service, artist, title, length, stem, artists, link, file, isrc"
 
 
-def _best(cat: Catalog, song: sqlite3.Row) -> str | None:
+def best(cat: Catalog, song: Mapping[str, Any]) -> str | None:
     """A song's best library copy (an unreleased song: its own file)."""
     stem = song["stem"] or ""
     if song["service"] == LOCAL:
@@ -356,8 +358,8 @@ def _best(cat: Catalog, song: sqlite3.Row) -> str | None:
 def match_song(con: sqlite3.Connection, key: str) -> None:
     """match_songs for one song just found: it has its file at once (the pages show it, the player plays it),
     not only after the next Library upkeep."""
-    song = con.execute(f"SELECT {_MATCHED} FROM songs WHERE key = ?", (key,)).fetchone()
-    if song is not None and (path := _best(Catalog.from_db(con, theirs=True), song)) != song["file"]:
+    song = con.execute(f"SELECT {MATCHED} FROM songs WHERE key = ?", (key,)).fetchone()
+    if song is not None and (path := best(Catalog.from_db(con, theirs=True), song)) != song["file"]:
         with con:
             con.execute("UPDATE songs SET file = ? WHERE key = ?", (path, key))
 

@@ -1,7 +1,8 @@
 """Wished songs: a heart in a player (web/subsonic) or Get on the Search page (web/discover).
 
 A shown result is kept (discover_songs, id "ex-<hash>") so a player can come back to it; a wish is a row in
-discover_likes. A user's likes are their Wished list (jobs/lists.store_wished), playlist "Echolot · Wished"."""
+discover_likes. A user's likes are their Wished list (jobs/lists.store_wished), playlist "Echolot · Wished". A wished
+song's artists are those Deezer credits on it (credits, library/credits fills the rest), never a name split."""
 
 import hashlib
 import json
@@ -13,8 +14,8 @@ from typing import Any
 from fastapi import Request
 
 from echolot.jobs import lists
-from echolot.library import discover
-from echolot.services import catalogs
+from echolot.library import credits, discover
+from echolot.services import catalogs, deezer
 from echolot.settings import auth
 
 log = logging.getLogger(__name__)
@@ -39,9 +40,11 @@ def record(r: discover.Result) -> dict[str, Any]:
     }
 
 
-def sid_of(song: dict[str, Any]) -> str:
-    first = song["hits"][0] if song["hits"] else {}
-    seed = f"{first.get('source')}|{first.get('url')}|{song['artist']}|{song['title']}"
+def sid_of(r: discover.Result) -> str:
+    """The id a result is kept by: of its first source's page and its best hit's names (as before Search named a
+    song by Deezer's artist, so a kept song keeps its id)."""
+    first = r.sources[0] if r.sources else None
+    seed = f"{first and first.source}|{first and first.url}|{r.best.artist}|{r.title}"
     return PREFIX + hashlib.sha256(seed.encode()).hexdigest()[:20]
 
 
@@ -75,15 +78,17 @@ def likes(con: sqlite3.Connection, user: auth.User | None) -> dict[str, str]:
 def like(
     con: sqlite3.Connection, user: auth.User, sid: str, song: dict[str, Any], liked: bool, where: str = "in a player"
 ) -> None:
-    """Wish or unwish; a first wish asks Deezer for the ISRC (the audio check compares with its preview)."""
-    if liked and "isrc" not in song:
-        song["isrc"] = ""
-        deezer = next((h["url"] for h in song["hits"] if h["source"] == "deezer"), "")
-        if (track := deezer.rstrip("/").rsplit("/", 1)[-1]).isdigit():
-            try:
-                song["isrc"] = catalogs.track(track).get("isrc") or ""
-            except catalogs.CatalogError as e:
-                log.info("Deezer's ISRC of %s – %s: %s", song["artist"], song["title"], e)
+    """Wish or unwish; a first wish asks Deezer for the ISRC (the audio check compares with its preview) and the
+    artists it credits (one request)."""
+    track = credits.deezer_track(song)
+    if liked and ("isrc" not in song or song.get("deezer_asked") != track):
+        song["isrc"] = song.get("isrc") or ""
+        try:
+            found = catalogs.track(track) if track else {}
+            song["isrc"] = song["isrc"] or found.get("isrc") or ""
+            song |= {"deezer_asked": track} | ({"credits": names} if (names := deezer.credited(found)) else {})
+        except catalogs.CatalogError as e:  # (library/credits asks again)
+            log.info("Deezer's ISRC and artists of %s – %s: %s", song["artist"], song["title"], e)
         con.execute("UPDATE discover_songs SET data = ? WHERE id = ?", (json.dumps(song), sid))
     if liked:
         con.execute(
@@ -112,29 +117,33 @@ def wish(request: Request, con: sqlite3.Connection, user: auth.User) -> None:
 def store(con: sqlite3.Connection, user: auth.User) -> None:
     """Store the user's Wished list as their hearts are now (jobs/lists.store_wished); nothing searched."""
     rows = con.execute(
-        "SELECT s.id, s.data, l.liked FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id "
-        "WHERE l.user_id = ? ORDER BY l.liked DESC, s.id",
+        "SELECT s.id, s.data, l.liked, so.artist, so.file IS NOT NULL AND so.artists IS NULL AS held "
+        "FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id "
+        "LEFT JOIN songs so ON so.key = 'discover:' || substr(s.id, 4) WHERE l.user_id = ? ORDER BY l.liked DESC, s.id",
         (user.id,),
     )
     songs = []
-    for sid, data, liked in rows:
+    for sid, data, liked, artist, held in rows:
         d = json.loads(data)
         pages = [h["url"] for h in sorted(d["hits"], key=lambda h: h["source"] != "soundcloud") if h["url"]]
-        songs.append((song_key(sid), {**d, "url": pages[0] if pages else "", "liked": liked}))
+        # a song with a file keeps its name until credits.name made sure the file is found by its artists credited
+        names, credited = {"artist": artist} if held else {}, None if held else d.get("credits")
+        if credited:
+            names = {"artist": credited[0], "artists": json.dumps(credited)}
+        songs.append((song_key(sid), {**d, "url": pages[0] if pages else "", "liked": liked, **names}))
     lists.store_wished(con, user.id, songs)
 
 
 def keep(con: sqlite3.Connection, r: discover.Result, now: str, isrc: str | None = None) -> tuple[str, dict[str, Any]]:
     """Keep a result to come back to (no commit): (id, record), with its ISRC when known (a wish then asks
-    Deezer for none)."""
-    song = record(r) | ({"isrc": isrc} if isrc is not None else {})
-    sid = sid_of(song)
-    con.execute(
-        "INSERT INTO discover_songs (id, data, seen) VALUES (?, ?, ?) "
-        "ON CONFLICT (id) DO UPDATE SET data = excluded.data, seen = excluded.seen",
+    Deezer for none) and what was asked of it before."""
+    song, sid = record(r) | ({"isrc": isrc} if isrc is not None else {}), sid_of(r)
+    kept = con.execute(
+        "INSERT INTO discover_songs (id, data, seen) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+        "data = json_patch(discover_songs.data, excluded.data), seen = excluded.seen RETURNING data",
         (sid, json.dumps(song), now),
-    )
-    return sid, song
+    ).fetchone()
+    return sid, json.loads(kept[0])  # (with what was asked before: the ISRC, the artists credited)
 
 
 def forget_old(con: sqlite3.Connection) -> None:

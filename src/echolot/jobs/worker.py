@@ -38,7 +38,19 @@ from echolot.jobs import (
     lyrics,
     schedule,
 )
-from echolot.library import catalog, exports, filing, history, named, originals, playlists, recordings, review, stars
+from echolot.library import (
+    catalog,
+    credits,
+    exports,
+    filing,
+    history,
+    named,
+    originals,
+    playlists,
+    recordings,
+    review,
+    stars,
+)
 from echolot.services import navidrome, slskd, soulseek
 from echolot.settings import auth, options, sources
 from echolot.settings.vault import Vault
@@ -138,10 +150,11 @@ class Run:
 
 
 def upkeep(run: Run) -> str:
-    """The library upkeep job: users, review decisions, rescan, merges, playlists, slskd's share, hearts,
-    the hourly snapshot and the daily purge (and the database's statistics); the covers of a Covers switch when
-    they wait (covers.resync), the File tags job when files wait (filetags.due), the Genres and BPM job when it is
-    on and files wait (genres.due); downloads past their time, and the export job for those waiting."""
+    """The library upkeep job: users, review decisions, rescan, merges, the artists of Search songs (credits),
+    playlists, slskd's share, hearts, the hourly snapshot and the daily purge (and the database's statistics); the
+    covers of a Covers switch when they wait (covers.resync), the File tags job when files wait (filetags.due), the
+    Genres and BPM job when it is on and files wait (genres.due); downloads past their time, and the export job for
+    those waiting."""
     con = run.connect()
     try:
         parts = []
@@ -171,6 +184,8 @@ def upkeep(run: Run) -> str:
         if merged := recordings.merge_same(con, run.paths):
             catalog.match_songs(con)
             parts.append(f"same audio: {'; '.join(merged)}")
+        if credited := credits.fill(con, run.paths.tracks, run.data / "tag-backups"):
+            parts.append(credited)
         parts.append(playlists.write(con, run.paths.playlists))
         if reshared := _reshare(run, con):
             parts.append(reshared)

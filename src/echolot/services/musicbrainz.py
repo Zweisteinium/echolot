@@ -69,5 +69,17 @@ def pages_of(artist_id: str) -> list[str]:
     return [r["url"]["resource"] for r in found.get("relations") or [] if r.get("url") and not r.get("ended")]
 
 
+def credits_of(isrc: str) -> list[str]:
+    """The artists MusicBrainz credits on the recordings of an ISRC, each as it lists them (a duo stays one), in
+    one request; [] when it knows none, or its recordings of the ISRC credit different artists."""
+    found = _get(f"isrc/{urllib.parse.quote(isrc)}", [("inc", "artist-credits")]) or {}
+    lists = {_credit(r) for r in found.get("recordings") or []}
+    return list(lists.pop()) if len(lists) == 1 else []
+
+
+def _credit(recording: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(a["name"] for c in recording.get("artist-credit") or [] if (a := c.get("artist") or {}).get("name"))
+
+
 def artist_url(artist_id: str) -> str:
     return f"https://musicbrainz.org/artist/{artist_id}"
