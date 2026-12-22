@@ -61,7 +61,7 @@
     <tbody>
     {% for s in songs %}
       <tr>
-        <td class="muted">{{ s.artist }}</td>
+        <td>{{ s.artist|breakable }}</td>
         <td class="lead-cell">{{ s.title|breakable }}</td>
         <td>{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}</td>
         <td class="offers">
