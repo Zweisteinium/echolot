@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V70 = "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
+V71 = "DROP TABLE named_artists; "  # schema 71
+V70 = V71 + "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
 V69 = V70 + "DROP TABLE artist_pictures; "  # schema 69
 V68 = V69  # schema 68 (69 changed data only)
 V67 = V68 + "DROP TABLE existing; "  # schema 67
@@ -304,7 +305,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V70} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V71} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -409,7 +410,7 @@ def test_hearts_taken_back_and_playlists_played(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V70} PRAGMA user_version = 70;")
     with con:
         con.execute("INSERT INTO users (id, name, created) VALUES (1, 'luca', '2026-12-20')")
         con.execute("INSERT INTO stars VALUES (1, 'spotify:likes:1', 'spotify:s1', 'A/A - B.flac', 1)")
@@ -420,6 +421,21 @@ def test_hearts_taken_back_and_playlists_played(tmp_path: Path) -> None:
     con.execute("INSERT INTO list_plays VALUES (1, 'spotify:likes:1', '2026-12-20T10:00:00')")
     con.execute("DELETE FROM users")
     assert con.execute("SELECT count(*) FROM list_plays").fetchone()[0] == 0  # (with the user)
+    con.close()
+
+
+def test_named_artists_are_remembered(tmp_path: Path) -> None:
+    """Schema 72: the artist on Deezer of a name nobody follows, or no proof (named_artists)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    con.execute("INSERT INTO named_artists VALUES ('artist a', '7', 'p', '2026-12-22T10:00:00')")
+    con.execute("INSERT INTO named_artists (key, checked) VALUES ('artist b', '2026-12-22T10:00:00')")
+    assert [r[0] for r in con.execute("SELECT deezer_id FROM named_artists ORDER BY key")] == ["7", None]
     con.close()
 
 

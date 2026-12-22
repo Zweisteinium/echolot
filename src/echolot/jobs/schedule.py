@@ -145,6 +145,11 @@ JOBS = [
             "are embedded in the file, so Navidrome and other players show them. A new song gets them as it "
             "arrives. This job does the rest. A file's own lyrics stay. Songs without lyrics are asked again after "
             "a month."),
+    JobInfo("faces", "Artist pictures", "web", 60,
+            "Finds pictures of the artists in your library nobody follows.",
+            "Looks up 10 artists a run on Deezer, those with the most songs first. An artist of their name counts "
+            "only when their most played songs there share songs with yours. Without that proof none is shown. "
+            "Each artist is asked again after 30 days. Opening an artist's page looks them up at once."),
     # not on the Jobs page, so never scheduled (rules)
     JobInfo("bandcamp", "Bandcamp offers", "web", None,
             "Finds Bandcamp offers of your lossy SoundCloud songs.",
@@ -238,6 +243,7 @@ STEPS = {  # each job's short name inside its task
     "existing": "",
     "genres": "",
     "lyrics": "",
+    "faces": "",
 }
 
 
@@ -314,6 +320,15 @@ TASKS = [
         (("Run now", ("availability",), "Check every song now"),),
         group="upkeep",
         about="Once a day every song is checked at its source. What changed shows under Availability.",
+    ),
+    Task(
+        "faces",
+        "Artist pictures",
+        "Finds pictures of the artists nobody follows.",
+        ("faces",),
+        (("Run now", ("faces",), "Look up the next artists now"),),
+        group="upkeep",
+        about="The artists with the most songs in your library are looked up on Deezer, a few each hour. A picture shows only when their songs there prove it is them.",
     ),
     Task(
         "lyrics",

@@ -109,6 +109,7 @@ def test_follow_an_artist_from_their_page_by_name(client: TestClient, monkeypatc
     found = [{"id": "7", "name": "Artist A", "picture": None, "fans": 12, "releases": 3, "url": url + "7"}]
     found += [{"id": "8", "name": "Artist A Tribute", "picture": None, "fans": 1, "releases": 1, "url": url + "8"}]
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: found)
+    monkeypatch.setattr(deezer, "top", lambda aid: [])  # (no proof: library/named)
     discover_page._artist_cache.clear()
     part = client.get("/artists/named/follow", params={"name": "Artist A"}).text
     assert 'On Deezer: <a href="/artists/7">Artist A</a> · 12 fans · 3 releases' in part and "Tribute" not in part

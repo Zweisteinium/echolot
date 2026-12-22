@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from echolot import db
 from echolot.jobs import lists
 from echolot.library import artists, rules, takes
+from echolot.library import named as named_artists
 from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
@@ -178,21 +179,36 @@ def named(
     crumb = came_from(request, "/artists?view=library")
     playlists = stats.artist_lists(con, uid, [s["file"] for s in songs])
     out = {"name": name, "songs": len(songs), "playlists": playlists, "crumb": crumb, "nav": crumb.nav}
+    out["picture"] = named_artists.faces(con).get(key, {}).get("picture")
     return page(request, "artist_named.html", **out, **found)
 
 
 @router.get("/artists/named/follow", response_class=HTMLResponse)
 def named_follow(request: Request, con: DB, name: str = "") -> HTMLResponse:
     """The artists of that name on Deezer, as Search finds them, to follow (the page's answer is the followed
-    artist's page): one, several Echolot can't tell apart, none, or why Deezer did not answer."""
-    error = ""
+    artist's page): the one their songs there prove (library/named, asked now unless known; their picture goes to
+    the page too), else one, several Echolot can't tell apart, none, or why Deezer did not answer."""
+    error, proven = "", None
     try:
         found = artists.namesakes(name, discover.find_artists(con, request.state.user.id, name))
+        proven = _proven(con, name, found)
+        if proven:
+            found = [a for a in found if a["id"] == proven["id"]] or [deezer.artist(proven["id"])]
     except FAILED as e:
         found, error = [], str(e)
     state, pictures = _state(request, con), artists.pictures(con, [a["id"] for a in found])
     cards = [sources_page._card(discover._artist_card(a, pictures), state) for a in found]
-    return page(request, "_artist_named_follow.html", cards=cards, error=error)
+    picture = proven and proven.get("picture")
+    return page(request, "_artist_named_follow.html", cards=cards, error=error, picture=picture)
+
+
+def _proven(con: sqlite3.Connection, name: str, found: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The artist on Deezer their library songs prove (library/named.look_up): as found within the last 30 days,
+    else asked now. None: no proof."""
+    if known := named_artists.fresh(con, rules.artist_key(name)):
+        return {"id": known["deezer_id"], "picture": known["picture"]} if known["deezer_id"] else None
+    titles = [s["title"] for s in stats.by_artist(con, None, name)]
+    return named_artists.look_up(con, name, found, titles)
 
 
 @router.get("/artists/{aid}", response_class=HTMLResponse)

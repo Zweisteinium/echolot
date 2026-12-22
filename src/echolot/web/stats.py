@@ -16,6 +16,7 @@ from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
 from echolot.library import artists as followed
 from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
+from echolot.library import named as named_artists
 from echolot.library.filing import Paths
 from echolot.web import cache
 from echolot.web.format import artist_url, credit_names, mmss, sentence
@@ -102,7 +103,8 @@ def find(con: Connection, query: str, uid: int | None = None, limit: int = 8) ->
 def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
     """What the search field finds (web/discover.quick), kept ready (web/cache), each with the folded words of its
     names (rules.words): the (user's) songs that have a file, one per file; their artists and the artists followed,
-    with Deezer's id where Echolot knows it (their page) and Spotify's picture; the lists but the artists'."""
+    with Deezer's id where Echolot knows it (their page) and Spotify's picture, an artist nobody follows with
+    their picture on Deezer where their songs prove it (library/named); the lists but the artists'."""
     mine, args = _mine(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.artists, s.artist_alias, s.title, s.length, s.file, f.size, f.mtime, f.quality, "
@@ -124,11 +126,12 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
     by_key = _by_key(con, mine_ids)
     for name in mine_ids.values():
         spellings[rules.artist_key(name)][name] += 0
-    pictures = followed.pictures(con, set(by_key.values()))
+    pictures, faces = followed.pictures(con, set(by_key.values())), named_artists.faces(con)
     found = []
     for key, names in spellings.items():
         name, aid = names.most_common(1)[0][0], by_key.get(key, "")
-        a = {"key": key, "name": name, "songs": counts[key], "id": aid, "picture": pictures.get(aid, "")}
+        picture = pictures.get(aid, "") if aid else faces.get(key, {}).get("picture", "")
+        a = {"key": key, "name": name, "songs": counts[key], "id": aid, "picture": picture}
         found.append(a | {"following": aid in mine_ids, "words": rules.words(name)})
     where, user = (f" AND l.key IN ({_FOLLOWS})", (uid,)) if uid is not None else ("", ())
     lists = con.execute(
@@ -173,19 +176,23 @@ def artist_page(con: Connection, name: str) -> str:
 
 def library_artists(con: Connection, uid: int | None, user_id: int) -> list[dict[str, Any]]:
     """The artists of the (user's) songs that have a file (quick_index's: a song of two artists counts for both),
-    the most songs first, with where each leads (artist_page), Spotify's picture where Echolot knows them, and
-    whether the user follows them."""
+    the most songs first, with where each leads (artist_page), Spotify's picture where Echolot knows them (one
+    nobody follows: Deezer's where their songs prove it, library/named), and whether the user follows them."""
     ids = cache.get(con, artist_ids)
     sql = "SELECT key FROM sources WHERE user_id = ? AND service = ? AND enabled"
     mine = {followed.artist_of(key) for (key,) in con.execute(sql, (user_id, followed.SERVICE))}
     found = [a for a in cache.get(con, quick_index, uid)["artists"] if a["songs"]]
-    pictures = followed.pictures(con, {ids[a["key"]] for a in found if a["key"] in ids})
+    pictures, faces = (
+        followed.pictures(con, {ids[a["key"]] for a in found if a["key"] in ids}),
+        named_artists.faces(con),
+    )
     out = []
     for a in found:
         aid = ids.get(a["key"], "")
         href = f"/artists/{aid}" if aid else artist_url(a["name"])
-        named = {k: a[k] for k in ("name", "songs", "words")}
-        out.append(named | {"href": href, "picture": pictures.get(aid, ""), "following": bool(aid) and aid in mine})
+        picture = pictures.get(aid, "") if aid else faces.get(a["key"], {}).get("picture", "")
+        row = {k: a[k] for k in ("name", "songs", "words")}
+        out.append(row | {"href": href, "picture": picture, "following": bool(aid) and aid in mine})
     out.sort(key=lambda a: (-a["songs"], _order(a["name"])))
     return out
 
