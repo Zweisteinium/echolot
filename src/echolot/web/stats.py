@@ -18,6 +18,7 @@ from echolot.library import artists as followed
 from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
 from echolot.library import named as named_artists
 from echolot.library.filing import Paths
+from echolot.library.tagging import as_listed
 from echolot.web import cache
 from echolot.web.format import artist_url, credit_names, mmss, sentence
 
@@ -707,11 +708,20 @@ def get_list(con: Connection, key: str, uid: int | None = None) -> Row | None:
     return con.execute(f"SELECT * FROM lists WHERE key = ? AND key IN ({_FOLLOWS})", (key, uid)).fetchone()
 
 
+LISTED_COVER = "coalesce(CASE WHEN r.listed = 'own' THEN r.listed_image END, r.image)"
+
+
+def cover_sql(con: Connection) -> str:
+    """SQL for the cover a song's file carries (song_releases as r, tagging.release_of): the list's release's where
+    covers as listed take it, else its own release's."""
+    return LISTED_COVER if as_listed(con) else "r.image"
+
+
 def list_songs(con: Connection, key: str) -> list[Row]:
     return con.execute(
         "SELECT ls.position, s.key, s.service, s.artist, s.artists, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
-        "s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, r.image FROM list_songs ls "
+        f"s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, {cover_sql(con)} AS image FROM list_songs ls "
         "JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
         "LEFT JOIN availability a ON a.song_key = s.key LEFT JOIN song_releases r ON r.song_key = s.key "
         "WHERE ls.list_key = ? ORDER BY ls.position",
@@ -1194,8 +1204,8 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
     mine, args = _mine(con, uid, "f.key")
     album = "coalesce(nullif(r.album, ''), s.album) AS album"
     sql = (
-        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {album}, r.image, x.size, x.mtime, x.quality, "
-        f"x.tier, x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
+        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {album}, {cover_sql(con)} AS image, x.size, x.mtime, "
+        f"x.quality, x.tier, x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
         f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE f.wanted AND {mine} "
         "ORDER BY s.close_match, r.image IS NULL, s.key"
     )
@@ -1350,7 +1360,7 @@ def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any
     marks = ", ".join("?" * len(bare))
     covers: dict[str, list[str]] = defaultdict(list)
     pictures = (
-        "SELECT ls.list_key, s.key, s.file, r.image FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        f"SELECT ls.list_key, s.key, s.file, {cover_sql(con)} FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
         f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE ls.list_key IN ({marks}) ORDER BY ls.list_key, ls.position"
     )
     for key, song, file, image in con.execute(pictures, list(bare)) if bare else ():
@@ -1379,7 +1389,7 @@ def played_lists(con: Connection, user_id: int) -> dict[str, str]:
 
 NEW_DAYS = 90  # a followed artist's release this recent is new (Home)
 _RELEASE_SONG = (  # a release's first song a followed artist's list takes, one with a file first
-    "SELECT s.key, x.path IS NOT NULL AS playable, r.image FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+    "SELECT s.key, x.path IS NOT NULL AS playable, {cover} AS image FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
     "LEFT JOIN files x ON x.path = s.file LEFT JOIN song_releases r ON r.song_key = s.key "
     "WHERE ls.list_key = ? AND s.key IN ({marks}) ORDER BY x.path IS NULL, ls.position LIMIT 1"
 )
@@ -1398,7 +1408,7 @@ def artist_news(con: Connection, uid: int | None = None, limit: int = 8) -> list
     out = []
     for r in con.execute(sql, (str(today - timedelta(days=NEW_DAYS)), str(today), *args)).fetchall():
         keys = [followed.song_key(s) for s in json.loads(r["songs"] or "[]")]
-        query = _RELEASE_SONG.format(marks=", ".join("?" * len(keys)))
+        query = _RELEASE_SONG.format(marks=", ".join("?" * len(keys)), cover=cover_sql(con))
         if not keys or (song := con.execute(query, (r["list_key"], *keys)).fetchone()) is None:
             continue
         cover = thumb(song["image"]) or f"https://api.deezer.com/album/{r['release']}/image?size=big"

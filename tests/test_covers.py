@@ -840,6 +840,28 @@ def test_the_list_releases_not_known_yet_are_looked_up(settings: Settings) -> No
     album = _release("album", "2013-08-23", "The Album")["album"]
     sp = SimpleNamespace(get=lambda url: asked.append(url) or {"tracks": [None, {"id": "t1", "album": album}]})
     assert covers.fill_listed(con, SimpleNamespace(sp=sp)) == 1 and asked == ["/tracks?ids=t1"]
-    assert con.execute("SELECT listed FROM song_releases").fetchone()[0] == "own"
+    assert tuple(con.execute("SELECT listed, listed_image FROM song_releases").fetchone()) == ("own", "u/The Album")
     assert covers.fill_listed(con, SimpleNamespace(sp=sp)) == 0  # known now
+    con.close()
+
+
+def test_the_pages_show_the_cover_the_file_has(settings: Settings) -> None:
+    """Covers as listed: the list's release's cover, where it is the artist's own (as the file gets it); else, and
+    before that cover is known, the own release's."""
+    from echolot.settings import options
+    from echolot.web import player, stats
+
+    con, _ = _shared(settings)
+
+    def shown() -> tuple:
+        rows = {s["key"]: s["image"] for s in stats.list_songs(con, "spotify:likes:1")}
+        return rows["spotify:t1"], player.shown(con, "spotify:t1")
+
+    assert shown() == ("u/Song", "u/Song")  # (not known yet)
+    with con:
+        con.execute("UPDATE song_releases SET listed_image = 'u/The Album'")
+    assert shown() == ("u/The Album", "u/The Album")
+    with con:
+        options.put(con, options.Files(covers_as_listed=False))
+    assert shown() == ("u/Song", "u/Song")
     con.close()

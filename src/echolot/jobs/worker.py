@@ -194,6 +194,8 @@ def upkeep(run: Run) -> str:
                 parts.append(f"purged {', '.join(gone)}")
                 originals.forget(con, gone)
             named.forget(con)  # (artists no song credits any more)
+            if shown := covers.fill_shown(con, run):
+                parts.append(f"{shown} covers of list releases noted")
             con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
             with con:
                 db.set_meta(con, "purged", today)

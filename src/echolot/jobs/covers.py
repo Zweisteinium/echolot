@@ -222,21 +222,22 @@ class Covers:
         if track is None and not listed and (q := by_names(song)):
             time.sleep(0.25)
             track, how = own_release(self._seen(self.sp.search(q, RELEASES)), song, names=True), "names"
-        kind = "same" if listed and track is not None else self.listed(song, track)  # (pick: the list's is its own)
-        return store(self.con, song["key"], track, how, kind), hits
+        kind, shown = ("same", None) if listed and track is not None else self.listed(song, track)  # (pick: its own)
+        return store(self.con, song["key"], track, how, kind, shown), hits
 
-    def listed(self, song: sqlite3.Row, own: dict | None) -> str | None:
-        """What a Spotify song's list release is beside its own release `own` (a track): listed_kind; None
-        without one, or for another service's song."""
+    def listed(self, song: sqlite3.Row, own: dict | None) -> tuple[str | None, str | None]:
+        """What a Spotify song's list release is beside its own release `own` (a track): listed_kind, and its
+        cover where that is own; None without one, or for another service's song."""
         service, _, sid = song["key"].partition(":")
         if own is None or service != "spotify":
-            return None
+            return None, None
         if own.get("id") == sid:
-            return "same"
+            return "same", None
         album = own["album"]
-        image = ((album.get("images") or [{}])[0] or {}).get("url") or ""
-        mine = {"id": album["id"], "name": album.get("name") or "", "image": image}
-        return listed_kind(self.track(sid).get("album") or {}, song, mine)
+        mine = {"id": album["id"], "name": album.get("name") or "", "image": _image(album)}
+        theirs = self.track(sid).get("album") or {}
+        kind = listed_kind(theirs, song, mine)
+        return kind, (_image(theirs) or None) if kind == "own" else None
 
     def track(self, sid: str) -> dict:
         """A Spotify track: as the song's search found it (the same track: its album, its artists), else asked."""
@@ -360,9 +361,11 @@ def _core(title: str | None) -> str:
     return rules.title_key(_ADDED.sub("", title or "").strip())
 
 
-def store(con: sqlite3.Connection, key: str, track: dict | None, how: str, listed: str | None = None) -> dict | None:
-    """Note a song's own release (song_releases; None: none, the list's) and what the list's release is beside
-    it (`listed`: listed_kind), as stored."""
+def store(
+    con: sqlite3.Connection, key: str, track: dict | None, how: str, listed: str | None = None, shown: str | None = None
+) -> dict | None:
+    """Note a song's own release (song_releases; None: none, the list's), what the list's release is beside
+    it (`listed`: listed_kind) and that one's cover (`shown`: own only), as stored."""
     with con:
         if track is None:
             con.execute("DELETE FROM song_releases WHERE song_key = ?", (key,))
@@ -370,7 +373,7 @@ def store(con: sqlite3.Connection, key: str, track: dict | None, how: str, liste
         album, facts = track["album"], spotify.release_facts(track)
         row = {"song_key": key, "album_id": album["id"], "album": album.get("name") or "", **facts}
         row |= {"image": album["images"][0]["url"], "how": how, "checked": datetime.date.today().isoformat()}
-        row["listed"] = listed
+        row |= {"listed": listed, "listed_image": shown}
         con.execute(
             f"INSERT OR REPLACE INTO song_releases ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
             tuple(row.values()),
@@ -411,6 +414,11 @@ def listed_kind(album: dict, song: sqlite3.Row | dict, own: dict) -> str:
     image = ((album.get("images") or [{}])[0] or {}).get("url") or ""
     named = rules.title_key(album.get("name")) == rules.title_key(own["name"])
     return "same" if named and image and own["image"] and same_picture(image, own["image"]) else "own"
+
+
+def _image(album: dict) -> str:
+    """A Spotify album's largest cover's address ("" without one)."""
+    return ((album.get("images") or [{}])[0] or {}).get("url") or ""
 
 
 def same_picture(a: str, b: str) -> bool:
@@ -521,13 +529,14 @@ def switched(con: sqlite3.Connection) -> list[str]:
 
 
 def fill_listed(con: sqlite3.Connection, covers: Covers) -> int:
-    """What each Spotify song's list release is beside its own (song_releases.listed), where not known yet: its
-    track as the list has it, 50 to a request. How many were asked about."""
+    """What each Spotify song's list release is beside its own (song_releases.listed), and that one's cover where
+    it is own, where not known yet: its track as the list has it, 50 to a request. How many were asked about."""
     if covers.sp is None:
         return 0
     sql = (
-        "SELECT r.song_key, r.album_id, r.album, r.image, s.artist, s.artists FROM song_releases r "
-        "JOIN songs s ON s.key = r.song_key WHERE r.listed IS NULL AND r.song_key LIKE 'spotify:%'"
+        "SELECT r.song_key, r.album_id, r.album, r.image, s.artist, s.artists FROM song_releases r JOIN songs s "
+        "ON s.key = r.song_key WHERE (r.listed IS NULL OR (r.listed = 'own' AND r.listed_image IS NULL)) "
+        "AND r.song_key LIKE 'spotify:%'"
     )
     rows = con.execute(sql).fetchall()
     for n in range(0, len(rows), BATCH):
@@ -535,11 +544,25 @@ def fill_listed(con: sqlite3.Connection, covers: Covers) -> int:
         kinds = []
         for t in covers.sp.get(f"/tracks?ids={','.join(part)}").get("tracks") or []:
             if t and (r := part.get(t.get("id"))) is not None:
-                own = {"id": r["album_id"], "name": r["album"], "image": r["image"]}
-                kinds.append((listed_kind(t.get("album") or {}, r, own), r["song_key"]))
+                own, theirs = {"id": r["album_id"], "name": r["album"], "image": r["image"]}, t.get("album") or {}
+                kind = listed_kind(theirs, r, own)
+                kinds.append((kind, (_image(theirs) or None) if kind == "own" else None, r["song_key"]))
         with con:
-            con.executemany("UPDATE song_releases SET listed = ? WHERE song_key = ?", kinds)
+            con.executemany("UPDATE song_releases SET listed = ?, listed_image = ? WHERE song_key = ?", kinds)
     return len(rows)
+
+
+def fill_shown(con: sqlite3.Connection, run: "Run") -> int:
+    """Once a day (upkeep): the covers of the list releases the pages show, where not known yet (fill_listed:
+    from before they were noted), while Spotify answers. How many songs were asked about."""
+    waiting = "SELECT 1 FROM song_releases WHERE listed = 'own' AND listed_image IS NULL LIMIT 1"
+    if spotify.resting_until(con) > time.time() or not con.execute(waiting).fetchone():
+        return 0
+    try:
+        return fill_listed(con, Covers(con, run))
+    except spotify.SpotifyError as e:
+        log.info("the covers of the list releases: %s", e)
+        return 0
 
 
 def switch_journal(data: Path) -> Path:

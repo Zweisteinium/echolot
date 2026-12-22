@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V71 = "DROP TABLE named_artists; "  # schema 71
+V72 = "ALTER TABLE song_releases DROP COLUMN listed_image; "  # schema 72
+V71 = V72 + "DROP TABLE named_artists; "  # schema 71
 V70 = V71 + "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
 V69 = V70 + "DROP TABLE artist_pictures; "  # schema 69
 V68 = V69  # schema 68 (69 changed data only)
@@ -305,7 +306,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V71} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V72} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -429,13 +430,29 @@ def test_named_artists_are_remembered(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V71} PRAGMA user_version = 71;")
     con.close()
     db.init(path)
     con = db.connect(path)
     con.execute("INSERT INTO named_artists VALUES ('artist a', '7', 'p', '2026-12-22T10:00:00')")
     con.execute("INSERT INTO named_artists (key, checked) VALUES ('artist b', '2026-12-22T10:00:00')")
     assert [r[0] for r in con.execute("SELECT deezer_id FROM named_artists ORDER BY key")] == ["7", None]
+    con.close()
+
+
+def test_releases_keep_the_cover_of_the_lists_release(tmp_path: Path) -> None:
+    """Schema 73: the list's release's cover beside the own release's (song_releases.listed_image)."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    row = ("spotify:a", "x", "Single", "p", "isrc", "2026-12-22", "own", "q")
+    cols = "song_key, album_id, album, image, how, checked, listed, listed_image"
+    con.execute(f"INSERT INTO song_releases ({cols}) VALUES ({', '.join('?' * len(row))})", row)
+    assert con.execute("SELECT listed_image FROM song_releases").fetchone()[0] == "q"
     con.close()
 
 

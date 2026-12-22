@@ -8,7 +8,7 @@ from pathlib import Path
 
 from echolot import locks
 
-VERSION = 72
+VERSION = 73
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -136,8 +136,11 @@ CREATE TABLE song_releases (       -- a song's own release on Spotify, else Deez
     how TEXT NOT NULL,              -- isrc, names (no own release under its ISRC: one by its names and length), or
                                     -- deezer (none on Spotify: Deezer's by its ISRC, album_id deezer:<id>)
     checked TEXT NOT NULL,          -- date
-    listed TEXT                     -- the list's release beside it: same, own (its artist's single or album: covers
-                                    -- as listed take that one, options.Files), other (a compilation); NULL: not known
+                                    -- listed: the list's release beside it: same, own (its artist's single or album:
+                                    -- covers as listed take that one, options.Files), other (a compilation); NULL: not
+                                    -- known. listed_image: its cover, as the pages show it where the file has it
+    listed TEXT,
+    listed_image TEXT
 );
 CREATE TABLE lyrics (               -- the library files' lyrics (jobs/lyrics)
     path TEXT PRIMARY KEY,          -- files.path
@@ -961,6 +964,7 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS named_artists (key TEXT PRIMARY KEY, deezer_id TEXT, picture TEXT, checked TEXT "
         "NOT NULL) WITHOUT ROWID"
     ],
+    73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],  # the list's release's cover (jobs/covers)
 }
 
 
