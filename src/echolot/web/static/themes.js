@@ -133,7 +133,7 @@ function pulse(kit) {
       drops.forEach((d, i) => {
         if (d.more) d.wide = follow(d.wide, Math.min(d.wide + 0.3, 1), real * on, 0.45 * span);  // (gently in, then ever slower)
         const t = Math.max(d.age, 0), last = clamp((most - 1 - i - newest) / 8), c = tones[d.tone];
-        const fresh = Math.exp(-t / ((1.6 + 4.4 * d.wide) * span)) * clamp((d.age + RISE) / RISE), lit = (0.08 + 0.3 * Math.exp(-t / (9 * span)) + 0.36 * fresh) * last * light * glow * (0.93 + 0.2 * swell) * (0.6 + 0.4 * clamp(d.strong * 1.4));
+        const fresh = Math.exp(-t / ((1.6 + 4.4 * d.wide) * span)) * clamp((d.age + RISE) / RISE), lit = (0.08 + 0.3 * Math.exp(-t / (9 * span)) + 0.36 * fresh) * last * light * glow * (1.7 - 0.6 * now.lively) * (0.93 + 0.2 * swell) * (0.6 + 0.4 * clamp(d.strong * 1.4));
         at.set([d.x, d.y, Math.max(d.area * d.strong * opened(d.age, d.tau) + d.more * d.wide * d.wide, 1e-7), d.seed], 4 * i);
         ink.set([c[0] * lit, c[1] * lit, c[2] * lit, d.fine], 4 * i);
         const k = (2 + 4.5 * around(d.seed * 7.31, 1)) * d.spin, far = 1 - Math.exp(-t / 5);
