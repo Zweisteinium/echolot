@@ -524,7 +524,13 @@ def artist_of_link(request: Request, con: sqlite3.Connection, url: str) -> dict[
 
 
 def _track(request: Request, con: sqlite3.Connection, url: str) -> tuple[str, str] | None:
-    """A track link's artist and title: Spotify's API (the app's access), else oEmbed (SoundCloud, YouTube)."""
+    """A track link's artist and title: Spotify's API (the app's access), Deezer's, else oEmbed (SoundCloud,
+    YouTube)."""
+    if tid := deezer.track_id(url):
+        try:
+            return deezer.named(tid)
+        except deezer.DeezerError:
+            return None
     if m := SPOTIFY_TRACK.search(url):
         try:
             t = spotify.Spotify(con, request.app.state.vault).track(m.group(1))

@@ -13,7 +13,7 @@
 {% set c = follow %}{% include "_discover_link.html" %}
 <p class="muted small">Sync fetches its songs and keeps them up to date. Manage it on the <a href="/sync">Sync</a> page.</p>
 {% elif link and link.error %}
-<p class="warn-text">{{ link.error }} Song links from Spotify, SoundCloud and YouTube work too.</p>
+<p class="warn-text">{{ link.error }} Song links from Spotify, Deezer, SoundCloud and YouTube work too.</p>
 {% elif q and q|length < 2 %}
 <p class="muted small">Type a few more letters.</p>
 {% elif not q %}

@@ -20,7 +20,7 @@ HEADERS = {"User-Agent": "Echolot (self-hosted music library)"}
 QUOTA, NO_DATA = 4, 800  # Deezer's error codes: too many requests; no such item (also a private one)
 WAIT = 5  # s before asking again after too many requests
 SHORT_HOSTS = ("link.deezer.com", "deezer.page.link")  # the app's share links, which lead to the full one
-LINK = re.compile(r"(?:www\.)?deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|profile|artist)/(\d+)")
+LINK = re.compile(r"(?:www\.)?deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|profile|artist|track)/(\d+)")
 GAP = 0.11  # s between two requests: a followed artist's first read asks hundreds (one per release)
 _PACE = locks.Pace("deezer")
 
@@ -46,6 +46,11 @@ def playlist_id(url: str) -> str | None:
 def artist_id(url: str) -> str | None:
     """The id of a deezer.com/[en/]artist/<id> link."""
     return _link(url, "artist")
+
+
+def track_id(url: str) -> str | None:
+    """The id of a deezer.com/[en/]track/<id> link."""
+    return _link(url, "track")
 
 
 def profile_id(url: str) -> str | None:
@@ -91,6 +96,12 @@ def _pages(path: str) -> Iterator[dict[str, Any]]:
         page = _get(url)
         yield from page.get("data") or []
         url = page.get("next")
+
+
+def named(tid: str) -> tuple[str, str]:
+    """A track's artist and title."""
+    d = _get(f"{API}/track/{tid}")
+    return (d.get("artist") or {}).get("name") or "", d.get("title") or ""
 
 
 def user(uid: str) -> dict[str, Any]:

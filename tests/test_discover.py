@@ -12,7 +12,7 @@ import pytest
 from echolot import db
 from echolot.library import discover, rules
 from echolot.library.discover import Hit
-from echolot.services import catalogs
+from echolot.services import catalogs, deezer
 from echolot.services import soundcloud as sc_api
 
 
@@ -641,7 +641,7 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     monkeypatch.setattr(catalogs, "apple", lambda q, country="US": [])
     monkeypatch.setattr(page, "_soundcloud", lambda request, con, user_id: lambda q: [])
     monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")  # (SoundCloud's API: in the first answer)
-    asked: list[str] = []
+    asked, track = [], page._track
     monkeypatch.setattr(page, "_track", lambda request, con, url: asked.append(url) or ("Artist Z", "Track Z"))
     page._cache.clear()
     page._asked.clear()
@@ -663,6 +663,10 @@ def test_search_takes_links_and_the_menu(settings, login, monkeypatch: pytest.Mo
     assert asked == ["https://soundcloud.com/artist-z/track-z"]
     monkeypatch.setattr(page, "_track", lambda request, con, url: None)
     assert "Not a playlist link" in client.get("/discover/results", params={"q": "https://example.com/x"}).text
+    monkeypatch.setattr(deezer, "_get", lambda url: {"title": "Track Z", "artist": {"name": "Artist Z"}, "asked": url})
+    monkeypatch.setattr(page, "_track", track)
+    html = client.get("/discover/results", params={"q": "https://www.deezer.com/en/track/42"}).text
+    assert "From your link: <b>Artist Z – Track Z</b>" in html
     old_new = (
         ("/discover?q=x", "/search?q=x"),
         ("/sources", "/sync"),
