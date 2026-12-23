@@ -12,7 +12,7 @@ x-user: &user "${PUID:-1000}:${PGID:-1000}"
 
 services:
   echolot:
-    image: lordlayer/echolot:0.17.1        # or build it from this repository with build: ..
+    image: lordlayer/echolot:1.0.0rc1      # or build it from this repository with build: ..
     user: *user
     init: true                            # reaps what a restarted worker leaves behind
     ports:

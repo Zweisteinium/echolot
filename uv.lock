@@ -423,7 +423,7 @@ wheels = [
 
 [[package]]
 name = "echolot"
-version = "0.17.1"
+version = "1.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

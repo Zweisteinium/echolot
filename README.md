@@ -170,8 +170,8 @@ from Usenet. Echolot keeps your playlists, song by song, and checks every file.
 | Keeps | songs, albums on request | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
 | License | AGPL-3.0 | MIT | MIT | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
 
-As of 11 December 2026 (Echolot 0.17.1, Aurral 3.3.0, SoulSync 3.7.2, Lidarr 3.1.6 with Soularr 1.2.3, Codetta
-0.19.5, Audarr 0.9.21), from each project's documentation and code. "Off by default" means you turn it on.
+Echolot 1.0, the others as of 11 December 2026 (Aurral 3.3.0, SoulSync 3.7.2, Lidarr 3.1.6 with Soularr 1.2.3,
+Codetta 0.19.5, Audarr 0.9.21), from each project's documentation and code. "Off by default" means you turn it on.
 Lidarr's plugins, such as Tubifarry, add YouTube and more sources. Something out of date?
 [Open an issue](https://github.com/Zweisteinium/echolot/issues).
 

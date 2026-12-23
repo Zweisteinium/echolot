@@ -303,7 +303,7 @@ When an update changes the database, Echolot first copies it to `data/echolot/ba
 ```yaml
 services:
   echolot:
-    image: lordlayer/echolot:0.17.0
+    image: lordlayer/echolot:0.17.1
 ```
 
 If `docker compose logs echolot` then says `has database schema …; this Echolot needs …`, the old version needs the

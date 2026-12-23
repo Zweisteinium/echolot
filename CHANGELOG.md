@@ -2,6 +2,50 @@
 
 What changed in each release, newest first. CI publishes a version's section as its release notes.
 
+## 1.0.0rc1 (2026-12-23)
+
+Echolot plays your library now. The release candidate for 1.0: everything is in, and a last round of testing decides.
+
+### New
+
+- **A player on every page.** Your playlists, artists, albums and songs play in the browser, and the music goes on
+  while you browse. With synced lyrics, a queue you can reorder, hearts, keyboard shortcuts and media keys. Away from
+  home it streams smaller copies in Opus.
+- **A visualizer.** Four looks that hear the beat, the build-up and the drop: Fountain, Pulse, Festival and Lab.
+- **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search field on
+  every page finds everything you have, and any song on Deezer, Apple Music or SoundCloud.
+- **Artists.** Follow one and their songs come in by themselves. Every artist has a page with all their releases.
+- **Albums.** Your songs as albums. One click gets the songs an album lacks.
+- **Your music folder.** Echolot plays the library you already have and counts its songs as yours. It never changes
+  those files.
+- **Your own playlists.** Put any song on one from its menu, or combine several playlists into one.
+- **Setup guide.** It shows after the first login what works and what is still missing.
+- **Notifications.** Through ntfy or a webhook, when a job keeps failing, a login ends or the disk fills up.
+- **Even volume.** Loud and quiet songs play equally loud.
+- **On your phone.** Echolot installs to the home screen like an app.
+- **Genres and BPM.** Optional. An extra container hears each file's genre and tempo from the sound itself.
+
+### Improved
+
+- The pages stay quick with 100,000 songs. The jobs run in a process of their own, so they no longer slow the pages.
+- Review understands names written another way. A setting decides whether other versions are shown or turned down.
+- A song from Search simply comes into your library. It needs no playlist and no like any more.
+- Echolot backs up its database once a day.
+- The quick start uses Sockseek 3.1 for Soulseek.
+
+### Fixed
+
+- A song no longer links to the file of another version.
+- Artists who share a name are told apart by their recordings.
+- A new FLAC with stray bytes after its audio gets them cut off, without touching the sound.
+- YouTube logins that would end within hours are refused with the reason.
+
+### Updating
+
+- Download the new `compose.yaml` with `git pull`. It brings the newer Soulseek client.
+- The first start changes the database, after a backup of it. To go back to 0.17.1 you need that backup, as the
+  setup guide shows.
+
 ## 0.17.1 (2026-12-10)
 
 Lists as a zip, likes that keep to songs, a File tags setting, and a job page that shows what runs.

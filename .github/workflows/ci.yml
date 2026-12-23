@@ -130,7 +130,7 @@ jobs:
 
   release:
     # Tags the images as <version>, <major.minor> and latest, then the commit, and publishes the version's
-    # section of CHANGELOG.md as the release notes.
+    # section of CHANGELOG.md as the release notes. A release candidate (1.0.0rc1) gets its own tag only.
     needs: [test, meta, image]
     if: needs.meta.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -151,7 +151,9 @@ jobs:
         env:
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" \
+          tags=(-t "$IMAGE:$VERSION")
+          case "$VERSION" in *rc*) ;; *) tags+=(-t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest") ;; esac
+          docker buildx imagetools create "${tags[@]}" \
             $(printf "$IMAGE@sha256:%s " $(ls digests))
           docker buildx imagetools inspect "$IMAGE:$VERSION"
       - uses: actions/checkout@v7
@@ -164,4 +166,5 @@ jobs:
         run: |
           previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
           python3 tools/release_notes.py "$VERSION" "$previous" > notes.md
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Echolot $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Echolot $VERSION" --notes-file notes.md \
+            $(case "$VERSION" in *rc*) echo --prerelease ;; esac)
