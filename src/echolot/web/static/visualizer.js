@@ -692,6 +692,7 @@ export function create(canvas, ears, parts) {
 
   const draw = (at) => {
     frame = requestAnimationFrame(draw);
+    if (gl.isContextLost()) return;  // (its event comes a frame later at times)
     const ms = last ? at - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
     last = at;
     time += dt;
@@ -706,7 +707,7 @@ export function create(canvas, ears, parts) {
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
     feel.step(dt, clock);
     if (theme && !made[theme]) {  // (a theme's drawing is made the first time it is shown)
-      try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) { console.error(e); theme = next = ""; }
+      try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) { console.error(e); broken.add(theme); theme = next = ""; }
     }
     if (theme) {  // a theme draws instead of the fountain, into the same sheet, with the same glow
       strokes = 0;
@@ -894,7 +895,7 @@ export function create(canvas, ears, parts) {
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
   let theme = "", next = "", made = {}, drawn = false;  // (next: the theme wanted, shown as soon as it is ready)
-  const homes = {};  // theme -> its module
+  const homes = {}, broken = new Set();  // theme -> its module; those this graphics card can't draw
   // whether a theme can be shown without a halt: one of many programs (its module's SHADERS) has them built beside the
   // picture before it, where the browser can do that. One more each frame: some drivers stop for each
   const ready = (name) => {
@@ -916,7 +917,7 @@ export function create(canvas, ears, parts) {
   };
   const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; begun.clear(); Object.values(made).forEach((m) => m.hide?.()); made = {}; });
-  canvas.addEventListener("webglcontextrestored", () => { if (wanted) start(); });
+  canvas.addEventListener("webglcontextrestored", () => { broken.clear(); if (wanted) start(); });
   return {
     start, stop,
     song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
@@ -930,7 +931,7 @@ export function create(canvas, ears, parts) {
     },
     theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain (""). Named first without its module while that loads
       if (module) homes[name] = module;
-      next = name && (!homes[name] || name in homes[name].THEMES) ? name : "";
+      next = name && !broken.has(name) && (!homes[name] || name in homes[name].THEMES) ? name : "";
       return next;
     },
     poke: (what) => figures.poke(what),                     // a click on the picture, a word typed

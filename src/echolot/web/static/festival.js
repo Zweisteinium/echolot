@@ -1669,7 +1669,7 @@ function festival(kit) {
   });
   const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), known = (name) => dances.indexOf(name), MIX = known("mix"), WALK = known("walk"), DASH = known("dash");
   const { who, moving, props } = D.crowd, any = (list) => list[Math.floor(chance() * list.length)], turnBy = (from_, to) => { const d = (to - from_) / TAU; return (d - Math.round(d)) * TAU; };
-  let danced = 0, idle = 0, called = "", squat = false, bands = [], nextBand = 0, playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
+  let danced = 0, idle = 0, called = "", squat = false, bands = [], nextBand = 0, halved = false, playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
   const px = (i) => who[4 * i] + dancers[i].x, pz = (i) => who[4 * i + 1] + dancers[i].z;
   const seen_ = (i, room = 0) => { const x = px(i), z = pz(i), away = view[3] * x + view[7] * 1.2 + view[11] * z + view[15]; return away > 1 && Math.abs(view[0] * x + view[4] * 1.2 + view[8] * z + view[12]) < away + 2.5 - room; };
   const free = (i) => i > 0 && !dancers[i].band && !(dancers[i].toy && playing > 0) && moving[EACH * i + 5] > -1;
@@ -1744,9 +1744,11 @@ function festival(kit) {
     }
   };
   const dance = (dt, f, s) => {
-    const { I, T, still, mood } = s, half_ = pace > 2.75, quick = half_ ? 0.5 : 1, paused = f.clock.paused;  // (above 165 beats a minute they take every other)
+    const { I, T, still, mood } = s, half_ = pace > (halved ? 2.65 : 2.78), quick = half_ ? 0.5 : 1, paused = f.clock.paused;  // (above some 165 beats a minute they take every other, and stay with it near there)
+    halved = half_;
     idle = paused ? idle + dt * 0.5 : follow(idle, Math.round(idle / COUNT) * COUNT, dt, 0.8);  // (they sway on while the song pauses, and find the beat again)
     danced = (pos + 0.035 * pace) * quick + idle;  // (a pose is there as its beat sounds, not as the ear has made it out: feel.js, LAG)
+    nextBand = Math.min(nextBand, danced + 1); pitAgain = Math.min(pitAgain, danced + 160);  // (a jump back, or every other beat from here, is no longer wait)
     const call = paused || still ? "low" : now.dropped || (sinceDrop < 7 && show.jump > 0.1) ? "drop" : T > 0.35 ? "build" : I < 0.3 || now.hush > 0.5 || show.water > 0.5 ? "low" : mood === "mid" ? "mid" : "high";
     const rush = call !== called && (call === "drop" || called === "low" || call === "low"), turnOff = show.water > 0.45, own = numbered[lead] && show.jump > 0.1 ? numbered[lead] : null, beats = dt * pace * quick;
     called = call;
