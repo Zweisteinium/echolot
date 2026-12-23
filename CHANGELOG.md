@@ -44,8 +44,12 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 ### Fixed
 
 - A song no longer links to the file of another version.
+- An answer in Review about one song no longer touches the file of another.
+- A song with an unusual sign or a very long name in its title is found again after its download.
 - Artists who share a name are told apart by their recordings.
 - A new FLAC with stray bytes after its audio gets them cut off, without touching the sound.
+- A job goes on after a restart instead of starting over, and says so when a service failed.
+- Error pages look like the rest of Echolot, and a closed player stays closed.
 - YouTube logins that would end within hours are refused with the reason.
 
 ### Updating
