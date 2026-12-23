@@ -295,6 +295,37 @@ def test_a_decision_taken_back_while_others_apply_is_left_alone(env, monkeypatch
     assert con.execute("SELECT count(*) FROM review_decisions WHERE event_id = ?", (second,)).fetchone()[0] == 0
 
 
+def test_a_failed_copy_leaves_no_half_file(env, monkeypatch) -> None:
+    con, paths, _ = env
+
+    def no_links(src: Path, dest: Path) -> None:
+        raise PermissionError("no hard links here")
+
+    def full(src: Path, dest: Path) -> None:
+        dest.write_bytes(src.read_bytes()[:100])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(filing.os, "link", no_links)
+    old, _ = filing.file_into(con, paths, download(paths, "a.wav"), CAPO, "upload", replace=True)[::-1]
+    before = old.read_bytes()
+    assert before and not list(old.parent.glob(".*"))
+    src = download(paths, "b.wav", 201)
+    copy = filing.shutil.copy2
+    calls = []
+
+    def once(src: Path, dest: Path) -> None:  # the retired copy still fits, the new file does not
+        calls.append(dest)
+        full(src, dest) if len(calls) == 2 else copy(src, dest)
+
+    monkeypatch.setattr(filing.shutil, "copy2", once)
+    with pytest.raises(OSError, match="No space"):
+        filing.file_into(con, paths, src, CAPO, "upload", replace=True)
+    assert old.read_bytes() == before and src.exists()
+    assert [p for p in paths.tracks.rglob("*") if p.is_file()] == [old]
+    rel = old.relative_to(paths.tracks).as_posix()
+    assert [r["path"] for r in con.execute("SELECT path FROM files")] == [rel]
+
+
 def test_accept_links_the_same_recording_under_another_artist(env, monkeypatch) -> None:
     """An accepted download whose tags name a library file's artist links the song to that file."""
     con, paths, run = env

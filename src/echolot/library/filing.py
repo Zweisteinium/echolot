@@ -130,10 +130,15 @@ def _place(src: Path, dest: Path) -> None:
         os.link(src, dest)  # FileExistsError instead of overwriting
     except FileExistsError:
         raise
-    except OSError:  # another filesystem
-        with open(src, "rb") as fi, open(dest, "xb") as fo:
-            shutil.copyfileobj(fi, fo)
-        shutil.copystat(src, dest)
+    except OSError:  # another filesystem, or one without hard links
+        spare = dest.with_name(f".{dest.name}.part")  # (no audio name: scans pass a copy cut off by it)
+        try:
+            shutil.copy2(src, spare)
+            with open(dest, "xb"):  # the name is ours, or FileExistsError
+                pass
+            spare.replace(dest)
+        finally:
+            spare.unlink(missing_ok=True)
     os.unlink(src)
 
 
@@ -526,10 +531,16 @@ def file_into(
             if dest.exists() and dest not in [paths.tracks / e.path for e in losers]:
                 dest = _free_name(best_path.parent, best_path.stem, ext, length)
             why = "replaced by genuine lossless" if genuine and not replace else "replaced by hand"
+            out = None
             for e in losers:
                 if paths.tracks / e.path == dest and dest.exists():  # (gone by hand: nothing to retire)
-                    retire(con, paths, e, why)
-            _place(src, dest)
+                    out = retire(con, paths, e, why)
+            try:
+                _place(src, dest)
+            except OSError:  # (a full disk) the song keeps the copy it had
+                if out:
+                    place_back(con, paths, out, dest)
+                raise
             for e in losers:
                 if paths.tracks / e.path != dest and (paths.tracks / e.path).exists():
                     retire(con, paths, e, why)
