@@ -436,6 +436,13 @@ def test_one_files_trouble_ends_no_covers_run(settings: Settings, monkeypatch: p
     monkeypatch.setattr(covers.Covers, "of", of)
     message = job.run(run)
     assert "1 replaced" in message and "1 failed" in message
+    # a file that is no music at all is done with: nothing is written into it, and it does not come up again
+    broken = lib / "Artist A" / "Artist A - First Song.flac"
+    broken.write_bytes(bytes(50_000))
+    os.utime(broken, (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setattr(covers.Covers, "of", lambda self, song: SONG)
+    assert "1 unreadable" in job.run(run) and broken.read_bytes() == bytes(50_000)
+    assert job.run(run) == job.NOTHING
 
 
 def _release(

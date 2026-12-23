@@ -817,6 +817,8 @@ def embed_cover(path: Path, jpg: bytes, replace: bool = False) -> bool:
         return False
     try:
         a = File(path)
+        if a is None:  # no audio mutagen knows: nothing is written in front of it
+            return False
         pic = Picture()
         pic.type, pic.mime, pic.data = 3, "image/jpeg", jpg
         if isinstance(a, FLAC):

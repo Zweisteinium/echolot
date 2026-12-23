@@ -208,7 +208,7 @@ def _dress(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backup
     retagged. One file's trouble (a cut-off download, a tag mutagen can't read) ends no run; SpotifyResting does."""
     try:
         outcome = _one(run, con, covers, rel, backups)
-        return outcome, outcome not in ("failed", "just changed") and _retag(run, con, rel, backups)
+        return outcome, outcome not in ("failed", "just changed", "unreadable") and _retag(run, con, rel, backups)
     except spotify.SpotifyResting:
         raise
     except Exception:
@@ -257,4 +257,6 @@ def _one(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backups:
         if not backup.exists():
             backup.write_bytes(old)
     with filing.LOCK:
-        return "replaced" if audio.embed_cover(path, jpg, replace=True) else "failed"
+        if audio.embed_cover(path, jpg, replace=True):
+            return "replaced"
+    return "failed" if audio.probe(path)[0] else "unreadable"  # (a broken file: trying again changes nothing)
