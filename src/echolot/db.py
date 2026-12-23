@@ -12,7 +12,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 73
+VERSION = 74
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -189,7 +189,7 @@ CREATE TABLE list_held (            -- a list's songs it does not take (library/
 CREATE INDEX list_held_song ON list_held(song_key);
 CREATE TABLE list_rules (           -- which songs a list takes (library/takes); none: takes.default
     list_key TEXT PRIMARY KEY,
-    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all; an artist: own, all
+    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all; an artist: main, own, all
     longest INTEGER                 -- minutes: a longer upload is no song unless released; NULL: no limit
 );
 CREATE TABLE artist_releases (      -- the releases of the followed artists on Deezer, as last read (library/artists)
@@ -607,6 +607,34 @@ CREATE TABLE list_plays (           -- when each user last played a song from a 
     played TEXT NOT NULL,           -- local time
     PRIMARY KEY (user_id, list_key)
 ) WITHOUT ROWID;
+CREATE TABLE combined (             -- a user's combined playlists: several playlists as one (library/combined.py)
+    key TEXT PRIMARY KEY,           -- combined:<12 hex>
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    arrange TEXT NOT NULL DEFAULT 'oldest',  -- the order (combined.ARRANGE): oldest, newest, blocks
+    copied TEXT,                    -- since when it is a copy (local time); NULL: in sync with its playlists
+    playlist INTEGER NOT NULL DEFAULT 1,  -- also a playlist in the music server
+    added TEXT NOT NULL             -- when it was made (UTC, as list_songs.added)
+);
+CREATE TABLE combined_lists (       -- the playlists in each
+    combined TEXT NOT NULL REFERENCES combined(key) ON DELETE CASCADE,
+    list_key TEXT NOT NULL,         -- lists.key, there or not any more
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,            -- its name and service, for one that is gone from lists
+    service TEXT NOT NULL,
+    kept TEXT,                      -- since when its songs stay as they were (combined_songs); NULL: as list_songs has them
+    PRIMARY KEY (combined, list_key)
+);
+CREATE TABLE combined_songs (       -- the songs of a playlist kept as it was: of a copy, or no longer synced
+    combined TEXT NOT NULL,
+    list_key TEXT NOT NULL,
+    position INTEGER NOT NULL,      -- as list_songs had it
+    song_key TEXT NOT NULL REFERENCES songs(key) ON DELETE CASCADE,
+    added TEXT,
+    PRIMARY KEY (combined, list_key, position),
+    FOREIGN KEY (combined, list_key) REFERENCES combined_lists(combined, list_key) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX combined_songs_song ON combined_songs(song_key);
 CREATE INDEX recording_items_session ON recording_items(recording_id, state);
 CREATE TABLE song_genres (          -- a song's genre and tempo as Echolot judged them (library/sense, jobs/genres)
     key TEXT PRIMARY KEY,
@@ -969,6 +997,19 @@ MIGRATIONS = {
         "NOT NULL) WITHOUT ROWID"
     ],
     73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],  # the list's release's cover (jobs/covers)
+    74: [  # combined playlists (library/combined)
+        "CREATE TABLE IF NOT EXISTS combined (key TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON "
+        "DELETE CASCADE, title TEXT NOT NULL, arrange TEXT NOT NULL DEFAULT 'oldest', copied TEXT, playlist INTEGER "
+        "NOT NULL DEFAULT 1, added TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS combined_lists (combined TEXT NOT NULL REFERENCES combined(key) ON DELETE CASCADE, "
+        "list_key TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, service TEXT NOT NULL, kept TEXT, "
+        "PRIMARY KEY (combined, list_key))",
+        "CREATE TABLE IF NOT EXISTS combined_songs (combined TEXT NOT NULL, list_key TEXT NOT NULL, position INTEGER "
+        "NOT NULL, song_key TEXT NOT NULL REFERENCES songs(key) ON DELETE CASCADE, added TEXT, PRIMARY KEY (combined, "
+        "list_key, position), FOREIGN KEY (combined, list_key) REFERENCES combined_lists(combined, list_key) ON DELETE "
+        "CASCADE) WITHOUT ROWID",
+        "CREATE INDEX IF NOT EXISTS combined_songs_song ON combined_songs(song_key)",
+    ],
 }
 
 

@@ -7,7 +7,8 @@ A song: a release (Deezer or Spotify has it) at any length; up to the rule's lon
 video, an upload whose title names a version (a remix, a bootleg, live, ...) or an "Artist - Title" upload by an
 artist the library has, on SoundCloud any upload. The lists' jobs judge each upload once (song_uploads, `judge`).
 
-A followed artist's list takes their own songs or all their recordings (library/artists.whys).
+A followed artist's list takes the songs they are the main artist of, all their own or all their recordings
+(library/artists.whys).
 """
 
 import datetime
@@ -97,14 +98,16 @@ def place(rule: Rule, service: str, upload: str | None, length: float, choice: s
     return ("long" if long else "unreleased") if rule.takes == "songs" else "skip"
 
 
-def split(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str | None]:
-    """Each of a list's songs (keys, in its order) as `place` puts it."""
-    rule = rule_of(con, key)
+def split(con: sqlite3.Connection, key: str, songs: list[str], rule: Rule | None = None) -> list[str | None]:
+    """Each of a list's songs (keys, in its order) as `place` puts it, by the list's rule or another one."""
+    rule = rule or rule_of(con, key)
     choices = dict(con.execute("SELECT song_key, choice FROM list_choices WHERE list_key = ?", (key,)).fetchall())
     facts = {r["key"]: r for r in con.execute(FACTS, (json.dumps(songs),))}
     if (aid := followed.artist_of(key)) is not None:  # (their name: what is theirs)
         name, doubts = followed.name_of(con, aid), followed.checks(con, aid)
-        return followed.whys(rule.takes, [facts[k] for k in songs], [choices.get(k) for k in songs], name, doubts)
+        credited = followed.guests(followed.rows_of(con, aid), name) if rule.takes == "main" else ()
+        chosen = [choices.get(k) for k in songs]
+        return followed.whys(rule.takes, [facts[k] for k in songs], chosen, name, doubts, credited)
     return [place(rule, facts[k]["service"], facts[k]["upload"], facts[k]["length"], choices.get(k)) for k in songs]
 
 
@@ -124,14 +127,22 @@ def write(con: sqlite3.Connection, key: str, songs: list[tuple[int, str, str | N
     con.executemany("INSERT INTO list_held (list_key, position, song_key, added, why) VALUES (?, ?, ?, ?, ?)", held)
 
 
+EACH_SONG = (  # SQL: a list's songs, taken or held, in its order
+    "SELECT position, song_key, added FROM list_songs WHERE list_key = ? UNION ALL "
+    "SELECT position, song_key, added FROM list_held WHERE list_key = ? ORDER BY position"
+)
+
+
+def steps(con: sqlite3.Connection, key: str) -> dict[str, int]:
+    """How many of its songs a followed artist's list takes by each rule (artists.TAKES)."""
+    songs = [r[1] for r in con.execute(EACH_SONG, (key, key))]
+    return {takes: split(con, key, songs, Rule(takes, None)).count(None) for takes in followed.TAKES}
+
+
 def apply(con: sqlite3.Connection, key: str) -> tuple[set[str], set[str]]:
     """Sort a list's songs again after a choice or a new rule: (the songs now taken that were not, those now
     held that were taken)."""
-    sql = (
-        "SELECT position, song_key, added FROM list_songs WHERE list_key = ? UNION ALL "
-        "SELECT position, song_key, added FROM list_held WHERE list_key = ? ORDER BY position"
-    )
-    rows = [tuple(r) for r in con.execute(sql, (key, key))]
+    rows = [tuple(r) for r in con.execute(EACH_SONG, (key, key))]
     before = {r[0] for r in con.execute("SELECT song_key FROM list_songs WHERE list_key = ?", (key,))}
     whys = split(con, key, [k for _, k, _ in rows])
     with con:

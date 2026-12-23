@@ -1,11 +1,11 @@
 # Echolot with the Sockseek daemon for Soulseek and Navidrome to play the library.
 #
-#   cp .env.example .env                  # set MUSIC to your music folder
+#   cp .env.example .env                  # set MUSIC to your music folder, and PUID and PGID to its owner
 #   mkdir -p data/echolot data/sockseek data/navidrome
 #   docker compose up -d
 #
 # Then create Navidrome's admin at http://<this host>:4533 and log in to Echolot at :8490 with it.
-# For Soulseek through a VPN, see vpn.yaml.
+# For Soulseek through a VPN, see vpn.yaml. The setup guide is docs/setup.md.
 name: echolot
 
 x-user: &user "${PUID:-1000}:${PGID:-1000}"

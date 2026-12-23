@@ -15,7 +15,19 @@ from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
 from echolot.library import artists as followed
-from echolot.library import audio, catalog, facts, identity, origin, recording, recordings, review, rules, unreleased
+from echolot.library import (
+    audio,
+    catalog,
+    combined,
+    facts,
+    identity,
+    origin,
+    recording,
+    recordings,
+    review,
+    rules,
+    unreleased,
+)
 from echolot.library import named as named_artists
 from echolot.library.filing import Paths
 from echolot.library.tagging import as_listed
@@ -55,6 +67,14 @@ def reach(user: Any) -> int | None:
 def _mine(con: Connection, uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
     """(SQL condition, args) for rows of the user's songs (on the lists they follow); always true for None."""
     return facts.mine(con, uid, column)
+
+
+def _reachable(con: Connection, uid: int | None) -> tuple[str, tuple]:
+    """_mine with the songs their combined playlists keep (library/combined.kept_for): what they may play and open."""
+    if uid is None:
+        return "1", ()
+    (mine, args), (kept, more) = _mine(con, uid), combined.kept_for(uid)
+    return f"({mine} OR {kept})", (*args, *more)
 
 
 def _their_lists(uid: int | None) -> tuple[str, tuple]:
@@ -141,6 +161,9 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         (followed.SERVICE, *user),
     )
     playlists = [dict(r) | {"words": rules.words(r["title"])} for r in lists]
+    for r in combined.of(con, uid):
+        about = {"key": r["key"], "title": r["title"], "grp": "echolot", "cover_url": None}
+        playlists.append(about | {"songs": len(cache.get(con, list_songs, r["key"])), "words": rules.words(r["title"])})
     return {"songs": songs, "artists": found, "playlists": playlists}
 
 
@@ -251,7 +274,7 @@ def playable(con: Connection, key: str, uid: int | None = None) -> Row | dict[st
     FILE key, for everyone (Search shows every file the library has, and the music server plays them all)."""
     if key.startswith(FILE):
         return _a_file(con, key.removeprefix(FILE))
-    mine, args = _mine(con, uid)
+    mine, args = _reachable(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, f.size, f.mtime, f.quality, f.kbps FROM songs s "
         "JOIN files f ON f.path = s.file "
@@ -280,7 +303,7 @@ def song(
     songs it is the same recording as, lyrics (their text read from the file), what Spotify plays of it and
     whether Mitschnitt records it (for `user_id`), what the searches of a missing song tried, and its history;
     None if it is no song of the user's."""
-    mine, args = _mine(con, uid)
+    mine, args = _reachable(con, uid)
     row = con.execute(
         f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.duration AS file_length "
         f"FROM songs s LEFT JOIN files f ON f.path = s.file WHERE s.key = ? AND {mine}",
@@ -702,7 +725,9 @@ def gates_to_get(con: Connection) -> int:
 
 
 def get_list(con: Connection, key: str, uid: int | None = None) -> Row | None:
-    """A list, if the user follows it (or anyone's, for None)."""
+    """A list, if the user follows it (or anyone's, for None); a combined playlist of theirs (library/combined)."""
+    if combined.is_one(key):
+        return combined.get(con, key, uid)
     if uid is None:
         return con.execute("SELECT * FROM lists WHERE key = ?", (key,)).fetchone()
     return con.execute(f"SELECT * FROM lists WHERE key = ? AND key IN ({_FOLLOWS})", (key, uid)).fetchone()
@@ -718,15 +743,21 @@ def cover_sql(con: Connection) -> str:
 
 
 def list_songs(con: Connection, key: str) -> list[Row]:
+    table, arg = combined.rows(con, key)
     return con.execute(
         "SELECT ls.position, s.key, s.service, s.artist, s.artists, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
-        f"s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, {cover_sql(con)} AS image FROM list_songs ls "
+        f"s.file, s.close_match, f.size, f.mtime, f.quality, f.tier, f.kbps, a.state, {cover_sql(con)} AS image FROM {table} ls "
         "JOIN songs s ON s.key = ls.song_key LEFT JOIN files f ON f.path = s.file "
         "LEFT JOIN availability a ON a.song_key = s.key LEFT JOIN song_releases r ON r.song_key = s.key "
-        "WHERE ls.list_key = ? ORDER BY ls.position",
-        (key,),
+        "ORDER BY ls.position",
+        (arg,),
     ).fetchall()
+
+
+def twins_in(con: Connection, key: str) -> dict[int, int]:
+    """same_as of a list's songs; a combined playlist has each recording once already."""
+    return {} if combined.is_one(key) else same_as(cache.get(con, list_songs, key))
 
 
 def same_as(songs: list[Row]) -> dict[int, int]:
@@ -1262,7 +1293,8 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
     return library_find(con, uid, sort, query)
 
 
-BY = "by:"  # the player's key of an artist's songs (by_artist): by:<their name>
+BY = "by:"  # the player's key of an artist's songs (artist_songs): by:<their name>
+RELEASE = "release:"  # of a release's (web/discography): release:<the artist's id on Deezer>:<the release's>
 
 
 def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
@@ -1285,6 +1317,19 @@ def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any
 def by_artist(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
     """The (user's) library songs of an artist by their name (_by_artist), by title."""
     return cache.get(con, _by_artist, uid).get(rules.artist_key(name), [])
+
+
+def artist_songs(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
+    """The songs of an artist as their page shows them and plays them: a followed one's in their list's order (the
+    newest first), then those the list lacks (by_artist)."""
+    songs = by_artist(con, uid, name)
+    if not songs or not (aid := cache.get(con, artist_ids).get(rules.artist_key(name))):
+        return songs
+    sql = (
+        "SELECT s.file, min(ls.position) FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE ls.list_key = ? "
+    )
+    places = dict(con.execute(f"{sql} AND s.file IS NOT NULL GROUP BY s.file", (followed.key_of(aid),)).fetchall())
+    return sorted(songs, key=lambda s: places.get(s["file"], len(places) + 10**6))
 
 
 def artist_lists(con: Connection, uid: int | None, files: list[str]) -> list[dict[str, Any]]:
@@ -1372,7 +1417,24 @@ def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any
         extra = {"cover": thumb(picture), "mosaic": [thumb(m) for m in mosaic]}
         extra |= {"fetched_at": fetched_at, "changed": changed or "", "tiers": tier_counts(r)}
         out.append(dict(r) | extra)
-    return recent_first(out)
+    return recent_first(out + [_combined_card(con, r, uid) for r in combined.of(con, uid)])
+
+
+def _combined_card(con: Connection, r: Row, uid: int | None) -> dict[str, Any]:
+    """A combined playlist as library_lists has the others."""
+    songs, parts = cache.get(con, list_songs, r["key"]), combined.parts(con, r["key"])
+    picture, mosaic = combined_picture(parts, songs)
+    out = dict(r) | {"grp": "echolot", "songs": len(songs), "have": sum(1 for s in songs if s["file"])}
+    out |= {"cover": thumb(picture), "mosaic": [thumb(m) for m in mosaic], "tiers": tiers_of(songs)}
+    if uid is None:
+        out["owners"] = con.execute("SELECT name FROM users WHERE id = ?", (r["user_id"],)).fetchone()["name"]
+    return out | {"changed": combined.changed(con, r["key"]), "parts": len(parts)}
+
+
+def combined_picture(parts: list[Row], songs: list[Row]) -> tuple[str, list[str]]:
+    """A combined playlist's picture (list_picture): its playlists' own, filled up with its songs' covers."""
+    theirs = (song_picture(s["service"], s["key"], s["file"], s["image"]) for s in songs)
+    return list_picture(None, [*(p["cover_url"] for p in parts), *theirs])
 
 
 def recent_first(playlists: list[dict[str, Any]], played: dict[str, str] | None = None) -> list[dict[str, Any]]:

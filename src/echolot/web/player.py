@@ -80,15 +80,23 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         return JSONResponse({"title": title, "start": start, "songs": _entries(request, con, rows)})
     if key.startswith(stats.BY):  # an artist's songs, as their page shows them (web/artists.named)
         name = key.removeprefix(stats.BY)
-        if not (rows := stats.by_artist(con, uid, name)):
+        if not (rows := stats.artist_songs(con, uid, name)):
             raise HTTPException(404, "No song of theirs is in the library yet.")
+        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
+        return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
+    if key.startswith(stats.RELEASE):  # a release's songs, as its page shows them
+        from echolot.web import discography  # (it needs Search's page, which needs the player)
+
+        name, rows = discography.queue(con, uid, key)
+        if not rows:
+            raise HTTPException(404, "No song of this release is in the library yet.")
         start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
         return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
     lst = stats.get_list(con, key, uid)
     if lst is None:
         raise HTTPException(404, "No such playlist.")
     songs = cache.get(con, stats.list_songs, key)
-    same = stats.same_as(songs)
+    same = stats.twins_in(con, key)
     rows = [s for s in songs if s["file"] and s["position"] not in same]
     if not rows:
         raise HTTPException(404, "No song of this playlist is in the library yet.")

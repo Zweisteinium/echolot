@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
-from echolot.library import artists, takes
+from echolot.library import artists, combined, takes
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
 
@@ -24,7 +24,7 @@ LONGEST = 600  # minutes: the longest a rule's "longest song" may be
 
 def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
     lst = stats.get_list(con, key, stats.reach(request.state.user))
-    if lst is None:
+    if lst is None or lst["service"] == combined.SERVICE:  # (its songs are its playlists' to choose)
         raise HTTPException(404, "No such playlist, or not yours.")
     return lst
 

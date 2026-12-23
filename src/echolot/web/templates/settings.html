@@ -205,7 +205,7 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="bpm" value="1" {% if genres.bpm %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Count the tempo</label></div>
     </div>
     <div class="field">
-      <label for="genres-url">Container<span class="hint">The analysis container's address. The README shows how to add it.</span></label>
+      <label for="genres-url">Container<span class="hint">The analysis container's address. The <a href="https://github.com/Zweisteinium/echolot/blob/main/docs/setup.md#genres-and-bpm" target="_blank" rel="noopener">setup guide</a> shows how to add it.</span></label>
       <div class="control">
         <input id="genres-url" type="text" name="url" value="{{ genres.url }}" autocomplete="off">
         {% if genres_state.pill %}<span class="pill {{ 'ok-pill' if genres_state.ok else 'warn-pill' }}">{{ genres_state.pill }}</span>{% endif %}

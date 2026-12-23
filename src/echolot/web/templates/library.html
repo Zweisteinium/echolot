@@ -9,13 +9,31 @@
 </div>
 {# a playlist of your own (web/songmenu): its page next, where the ⋯ beside any song adds it #}
 <dialog id="new-playlist" class="modal box" data-light aria-labelledby="new-playlist-title">
-  <form method="post" action="/playlists/new">{{ csrf_input }}
-    <h2 id="new-playlist-title">New playlist</h2>
+  <h2 id="new-playlist-title">New playlist</h2>
+  <span class="segmented new-kind" role="radiogroup" aria-label="Kind"><label><input type="radio" name="kind" value="" checked> Empty</label><label><input type="radio" name="kind" value="combined"> Combined</label></span>
+  <form method="post" action="/playlists/new" data-new="">{{ csrf_input }}
     <p class="muted small">Add any song to it with the ⋯ beside the song. It becomes a Navidrome playlist too.</p>
     <input type="text" name="name" maxlength="80" required aria-label="Name" placeholder="Name" class="wide-input" autocomplete="off" autofocus>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Create</button></div>
   </form>
+  {# several playlists as one (web/combined), loaded when it is chosen #}
+  <div data-new="combined" hidden hx-get="/playlists/combine" hx-trigger="combine once"><p class="muted small">Loading your playlists…</p></div>
 </dialog>
+<script>
+  // New playlist: an empty one or a combined one, the name typed goes along
+  (() => {
+    const dialog = document.getElementById("new-playlist");
+    dialog.addEventListener("change", (e) => {
+      if (e.target.name !== "kind") return;
+      const name = dialog.querySelector("[data-new]:not([hidden]) input[name=name]")?.value;
+      dialog.dataset.name = name || "";
+      for (const part of dialog.querySelectorAll("[data-new]")) part.hidden = part.dataset.new !== e.target.value;
+      const now = dialog.querySelector("[data-new]:not([hidden])"), field = now.querySelector("input[name=name]");
+      if (field && name) field.value = name;
+      if (e.target.value) htmx.trigger(now, "combine");
+    });
+  })();
+</script>
 {# a tab a page part of its own (_library_<tab>.html): Liked and Recently played come in beside them #}
 <nav class="tabs library-tabs" aria-label="Library">
   {% for key, label in tabs.items() %}<a href="/library{{ '?tab=' ~ key if not loop.first }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}

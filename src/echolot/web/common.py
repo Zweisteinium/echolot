@@ -143,14 +143,16 @@ def came_from(request: Request, home: str | Back = "/library") -> Back:
 
 
 def _page_of(request: Request, path: str, href: str) -> Back | None:
-    """The back link to a playlist's page (its title), an artist's (their name, once followed) or a song's; None
-    for another page."""
+    """The back link to a playlist's page (its title), an artist's (their name, once followed), one of their releases
+    or a song's; None for another page."""
     user = getattr(request.state, "user", None)
     if path == "/song":
         return Back("Song", href, "library")
     if path == "/artists/named":
         name = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("name", [""])[0].strip()
         return Back(name or "Artist", href, "artists")
+    if path.startswith("/artists/") and "/releases/" in path:
+        return Back("Release", href, "artists")
     aid = path.removeprefix("/artists/") if path.removeprefix("/artists/").isdigit() else None
     if user is None or not (aid or path.startswith("/lists/")):
         return None

@@ -4,7 +4,7 @@
   {% if not (held_groups or left_total or checking) %}<p class="muted">Nothing is held back. Every song of it comes in.</p>{% endif %}
   {% if held_groups %}
   <h2>Waiting for you <span class="count">{{ asked|num }}</span></h2>
-  <p class="lead">{{ 'These may be by another artist of the same name.' if lst.service == 'artist' else 'These may be no songs.' }} What you keep comes into the library and the playlist.</p>
+  <p class="lead">{{ 'Spotify could not confirm that these songs are theirs.' if lst.service == 'artist' else 'These may be no songs.' }} What you keep comes into the library and the playlist.</p>
   {% for why, label, rows in held_groups %}
   <div class="held-group">
     <div class="held-head"><h3>{{ label }} <span class="count">{{ rows|length|num }}</span></h3>

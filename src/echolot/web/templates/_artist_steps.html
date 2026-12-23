@@ -1,0 +1,9 @@
+{# a followed artist's page: which of their songs come in, with how many each step brings and what it means; a change
+   answers with this again and asks for the discography anew (web/artists.settings) #}
+{% from "_macros.html" import STEPS, takes_steps %}
+{% set action = '/artists/' ~ aid ~ '/settings' %}
+<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-swap="outerHTML" class="artist-steps" id="artist-steps">{{ csrf_input }}
+  <input type="hidden" name="set" value="takes">
+  {{ takes_steps(takes, steps, may) }}{% if may %}<noscript><button>Save</button></noscript>{% endif %}
+  <p class="hint">{% for key, label, hint in STEPS if key == takes %}{{ hint }}{% endfor %} {% if followers > 1 or not may %}{{ 'You share this choice with everyone who follows them.' if may else 'Those who follow them choose.' }}{% endif %}</p>
+</form>

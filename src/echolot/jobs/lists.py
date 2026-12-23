@@ -26,7 +26,7 @@ from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
 from echolot.library import artists as followed
-from echolot.library import audio, catalog, existing, filing, recordings, rules, spotify_links, tagging, takes
+from echolot.library import audio, catalog, combined, existing, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
 from echolot.services import musicbrainz, spotify, ytdlp
@@ -56,6 +56,7 @@ def sync_table(con: sqlite3.Connection) -> None:
     srcs = sources.followed(con)  # once each, as its oldest follower has it
     keys = [s.key for s in srcs]
     with con:
+        combined.settle(con)  # (a playlist nobody syncs any more: its songs are still there to keep)
         for n, s in enumerate(srcs):
             con.execute(
                 "INSERT INTO lists (key, service, title, url, position, playlist, fetched) "
@@ -116,6 +117,7 @@ def _store(
             "fetched = 1, fetched_at = ?, creator = coalesce(?, creator) WHERE key = ?",
             (s.title or title, cover, snapshot, datetime.datetime.now().isoformat(timespec="seconds"), creator, s.key),
         )
+        combined.settle(con)  # (one synced again follows again in the combined playlists it is in)
 
 
 HELD = "SELECT song_key, added, 0 FROM list_held WHERE list_key = ?"  # (a list's songs it does not take)
@@ -530,10 +532,7 @@ def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:
 def _artist_songs(con: sqlite3.Connection, aid: str) -> list[dict[str, Any]]:
     """An artist's songs (artists.songs_of) from their releases as read and their songs beyond them (their
     uploads only if those count), preferring songs Echolot knows."""
-    rows = [dict(r) for r in con.execute("SELECT * FROM artist_releases WHERE artist = ?", (aid,))]
-    sources_now = followed.SOURCES if followed.settings(con, aid)["soundcloud"] else ("deezer",)
-    sql = f"SELECT source, song FROM artist_songs WHERE artist = ? AND theirs AND source IN ({EACH})"
-    rows += followed.releases_of(con.execute(sql, (aid, json.dumps(sources_now))))
+    rows = followed.rows_of(con, aid, followed.sources_of(con, aid))
     songs = [x for r in rows for x in (json.loads(r["songs"]) if isinstance(r["songs"], str) else r["songs"])]
     keys = json.dumps([followed.song_key(x) for x in songs])
     isrcs = json.dumps([recordings.isrc_key(x["isrc"]) for x in songs if x["isrc"]])
@@ -718,17 +717,18 @@ def _look_up(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify, aid: str,
     """Look up on Spotify whether it credits their `artist` on the recordings no release vouches for, ISRCS_PER_RUN
     at most (artist_isrcs; one found not theirs again after FULL_READ). True if any was."""
     today = datetime.date.today()
-    todo = followed.to_look_up(con, aid, (today - FULL_READ).isoformat())[:ISRCS_PER_RUN]
-    for n, isrc in enumerate(todo):
-        if run.stop.is_set():
-            break
-        if len(todo) > 1:
-            run.say(f"{name}: songs checked on Spotify, {n + 1} of {len(todo)}")
-        theirs = artist in sp.credited(isrc)
+    left = lambda: followed.to_look_up(con, aid, (today - FULL_READ).isoformat())  # noqa: E731
+    todo, asked = left(), 0
+    while todo and asked < ISRCS_PER_RUN and not run.stop.is_set():
+        asked += 1
+        if asked > 1 or len(todo) > 1:
+            run.say(f"{name}: songs checked on Spotify, {asked} of {asked + len(todo) - 1}")
+        theirs = artist in sp.credited(todo[0])
         with con:
-            row = (aid, isrc, int(theirs), today.isoformat())
+            row = (aid, todo[0], int(theirs), today.isoformat())
             con.execute("INSERT OR REPLACE INTO artist_isrcs (artist, isrc, theirs, checked) VALUES (?, ?, ?, ?)", row)
-    return bool(todo)
+        todo = left() if theirs else todo[1:]  # (the rest of its release may count with it now: artists.doubts)
+    return asked > 0
 
 
 def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:

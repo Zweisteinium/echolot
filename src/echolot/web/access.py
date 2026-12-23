@@ -69,9 +69,16 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/artists/find"),
     ("GET", "/artists/cards"),
     ("POST", "/artists/offer"),
+    ("GET", "/artists/named"),
+    ("GET", "/artists/named/follow"),
     ("GET", "/artists/{aid}"),  # (an artist's page; their settings: their followers, an admin: web/artists)
     ("GET", "/artists/{aid}/platforms"),
+    ("GET", "/artists/{aid}/discography"),
+    ("GET", "/artists/{aid}/releases/{rid}"),
+    ("POST", "/artists/{aid}/releases/{rid}/choose"),
     ("POST", "/artists/{aid}/settings"),
+    ("GET", "/artists/{aid}/pictures"),
+    ("POST", "/artists/{aid}/picture"),
     ("GET", "/missing"),
     ("GET", "/song"),
     ("GET", "/buy"),
@@ -82,6 +89,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/discover/results"),
     ("GET", "/discover/wished"),
     ("GET", "/discover/preview"),
+    ("GET", "/discover/listen"),
     ("POST", "/discover/{sid}/get"),
     ("POST", "/discover/{sid}/forget"),
     ("GET", "/lists/{key:path}"),
@@ -103,6 +111,10 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/songs/menu"),  # (a song's menu, the user's own playlists: web/songmenu, web/unreleased)
     ("POST", "/playlists/new"),
     ("POST", "/playlists/add"),
+    ("GET", "/playlists/combine"),  # (their combined playlists, of playlists they sync: web/combined)
+    ("POST", "/playlists/combine"),
+    ("POST", "/playlists/combined/{key}/playlist"),
+    ("POST", "/playlists/combined/{key}/delete"),
     ("POST", "/unreleased/{key}/rename"),
     ("POST", "/unreleased/{key}/delete"),
     ("POST", "/unreleased/{key}/remove"),
@@ -279,7 +291,8 @@ def login_page(request: Request, con: DB, next: str = "/") -> Response:
 def _login_page(request: Request, con: sqlite3.Connection, status_code: int, **extra: object) -> Response:
     ready = bool(navidrome.address(con))
     notice = "" if ready else NO_NAVIDROME  # (a state, shown on the card; what a login said is a toast)
-    return page(request, "login.html", status_code, ready=ready, notice=notice, **extra)
+    first = ready and not con.execute("SELECT 1 FROM users").fetchone()  # nobody logged in yet: a new install
+    return page(request, "login.html", status_code, ready=ready, first=first, notice=notice, **extra)
 
 
 @router.post("/login", response_class=HTMLResponse, response_model=None)
