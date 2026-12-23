@@ -154,7 +154,7 @@
     // the queue for a reload (resume). A long one goes as keys with the songs near the song whole, or only those if
     // even the keys do not fit. One that fits in no way is not kept: an older one must not come back
     let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
-    const keep = (all) => {
+    const keep = (all, left = false) => {  // (left: the page goes)
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
       if (all) {
         const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
@@ -162,7 +162,7 @@
         const ways = songs.length <= LONG ? [{ ...base, songs }] : [{ ...base, whole, keys: songs.map((s) => s.key) }, { ...base, whole, keys: songs.map((s, i) => (i in whole ? s.key : 0)) }];
         if (!ways.some((kept) => write(sessionStorage, SONGS, kept))) write(sessionStorage, SONGS, null);
       }
-      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count });
+      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left });
     };
     const prune = (gone) => {
       const moved = new Map(), left = [];
@@ -853,7 +853,7 @@
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
       prune((s) => s.stub && (!s.key || !list));  // (not kept, or no list to ask)
-      load(!!was.playing && Date.now() - was.ts < AGAIN_MS, was.time || 0);
+      load(!!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
       if (song() && was.count?.name === id(song())) count = { ...count, ...was.count };
       if (songs.some((s) => s.stub)) refill(list);
     };
