@@ -1,6 +1,7 @@
 """The File tags setting (library/cleaning, library/originals, jobs/filetags) on real files of every format: each
 file's own tags are saved once, cleaning takes what players show wrongly, Keep puts it all back."""
 
+import errno
 import shutil
 import sqlite3
 import threading
@@ -8,7 +9,8 @@ import wave
 from pathlib import Path
 
 import pytest
-from mutagen import File
+from mutagen import File, MutagenError
+from mutagen.flac import FLAC
 
 from echolot import db
 from echolot.config import Settings
@@ -314,4 +316,36 @@ def test_the_job_saves_the_files_from_before_then_follows_the_setting(bare_setti
     assert originals.state(con, f"{REL}.flac")["mode"] == "clean" and filetags.due(con)  # (noted once it is so)
     assert tags.mode == "keep" and tagging.conflict(tagging.read(p)["title"], tags.title)
     assert run() == "1 put back" and not filetags.due(con) and theirs(p) == before
+    con.close()
+
+
+def test_a_full_or_read_only_disk_ends_the_run_and_marks_nothing(
+    bare_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No file's fault: none is noted as cleaned, so the next run cleans them once the disk takes them."""
+    settings = bare_settings
+    for title in ("Goldfisch", "Zebra"):
+        p = settings.library_dir / f"Kölsch/Kölsch - {title}.flac"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(AUDIO / "silence.flac", p)
+        messy(p, "flac")
+    con = db.connect(settings.db_path)
+    add_song(con, "spotify:goldfisch", "Goldfisch", f"{REL}.flac")
+    add_song(con, "spotify:zebra", "Zebra", "Kölsch/Kölsch - Zebra.flac")
+    with con:
+        options.update(con, options.Files, tags="clean")
+    catalog.scan(con, settings.library_dir)
+
+    def run() -> str:
+        r = Run(BY_NAME["filetags"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+        r.stop = threading.Event()
+        return filetags.run(r)
+
+    def full(self, *a, **k) -> None:
+        raise MutagenError(OSError(errno.ENOSPC, "No space left on device"))
+
+    with monkeypatch.context() as m:
+        m.setattr(FLAC, "save", full)
+        assert run().endswith("The library can't be written (No space left on device)")
+    assert filetags.due(con) and run() == "2 cleaned" and not filetags.due(con)
     con.close()

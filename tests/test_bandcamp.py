@@ -9,6 +9,7 @@ import threading
 import urllib.error
 import zipfile
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -133,6 +134,27 @@ def test_after_soundcloud_only_new_songs_and_by_hand_all(run, settings, monkeypa
     job.run(run("manual"))  # Refresh: every song again
     assert len(asked) == 2
     assert "bandcamp" not in TASK_OF and BY_NAME["bandcamp"].default is None  # not on the Jobs page, no schedule
+
+
+def test_a_page_that_did_not_come_is_asked_again_the_next_day(run, settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A timeout at a song's first look is not "no offer" for good, nor asked at every run."""
+
+    def down(url: str, title: str = "", seconds: float = 0) -> bandcamp.Offer:
+        raise bandcamp.BandcampError("Bandcamp not reachable: timed out")
+
+    monkeypatch.setattr(bandcamp, "offer", down)
+    job.run(run("after"))
+    assert job.run(run("after")) == "nothing new"
+    con = db.connect(settings.db_path)
+    yesterday = (datetime.now() - timedelta(hours=25)).isoformat(timespec="seconds")
+    with con:
+        con.execute("UPDATE bandcamp SET checked = ?", (yesterday,))
+    assert job.waits(con)
+    con.close()
+    o = bandcamp.Offer("https://artist.bandcamp.com/track/trance-tune", "Uploader", "Trance Tune", 400, 1.5, "", False)
+    monkeypatch.setattr(bandcamp, "offer", lambda url, title="", seconds=0: o)
+    assert job.run(run("after")).startswith("1 songs looked at: 1 on Bandcamp")
+    assert job.run(run("after")) == "nothing new"
 
 
 def test_a_free_download_is_filed_from_bandcamp(run, settings, monkeypatch: pytest.MonkeyPatch) -> None:

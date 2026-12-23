@@ -149,3 +149,12 @@ def test_a_followed_artist_is_not_asked_about(settings: Settings) -> None:
         con.execute("INSERT INTO artist_settings (artist, name) VALUES ('123', 'Artist A')")
     assert "artista" not in [a["key"] for a in named.due(con)]
     con.close()
+
+
+def test_the_job_says_that_deezer_did_not_answer(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(name: str) -> list:
+        raise deezer.DeezerError("Deezer did not answer (timed out).")
+
+    monkeypatch.setattr(deezer, "search_artists", down)
+    run = Run(BY_NAME["faces"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    assert faces.run(run) == "Deezer did not answer (timed out)."

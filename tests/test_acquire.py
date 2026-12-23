@@ -12,7 +12,7 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire
+from echolot.jobs import acquire, lyrics
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import audio, catalog, filing, identity, review, rules, tagging
@@ -440,7 +440,8 @@ def test_a_lost_login_is_waited_for(run: Run, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(FakeDaemon, "status", status)
     FakeDaemon.ready, FakeDaemon.searches[:] = True, []
     monkeypatch.setattr(FakeDaemon, "search", lambda self, *a: setattr(FakeDaemon, "ready", False) or search(self, *a))
-    acquire._search(run, rows, "search")
+    with pytest.raises(soulseek.DaemonError, match=r"not logged in for 20 min.*1 of 2 songs: 1 interrupted"):
+        acquire._search(run, rows, "search")  # (its message says so, not that somebody cancelled it)
     assert run.stop.is_set() and len(FakeDaemon.searches) == 1  # stays out: the rest waits for the next run
 
 
@@ -555,6 +556,16 @@ def test_a_filed_song_is_tagged_from_the_song(run: Run) -> None:
     tags = tagging.read(run.paths.tracks / "Artist C" / "Artist C - Gone Song.wav")
     assert (tags["artists"], tags["title"]) == (["Artist C"], "Gone Song")
     assert (tags["sources"], tags["download"]) == (["https://open.spotify.com/track/s3"], "Soulseek")
+
+
+def test_a_filed_song_has_its_file_before_its_lyrics_are_looked_up(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The look-up beside (jobs.lyrics.due) finds the song by its file: without it, it had nothing to do."""
+    due: list[int] = []
+    monkeypatch.setattr(lyrics, "KINDS", (*lyrics.KINDS, "wav"))
+    monkeypatch.setattr(lyrics, "arrived", lambda con, paths, rel: due.append(len(lyrics.due(con, rel))))
+    FakeDaemon.files["Gone Song"] = [("u2", "Music\\Artist C\\Artist C - Gone Song.wav", 180, "ok")]
+    acquire._search(run, [r for r in missing(run) if r["key"] == "spotify:s3"], "search")
+    assert due == [1]
 
 
 def test_a_run_that_gives_way_leaves_the_rest(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -194,6 +194,33 @@ def test_a_failed_spotify_check_explains_no_removal(run: Run, monkeypatch: pytes
     con.close()
 
 
+def test_a_check_that_failed_says_so(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The message names the service whose songs were not checked, and never says they all play. With no song checked
+    the run fails (jobs.fails: the admin is told), but not while Spotify only asks to wait."""
+
+    def failing(error: Exception):
+        def fail(*a, **k):
+            raise error
+
+        return fail
+
+    monkeypatch.setattr(availability, "_spotify", failing(spotify.SpotifyError("Spotify: HTTP 500")))
+    message = availability.check(run)
+    assert message == "2 songs checked: 1 gone; 0 changes. Spotify songs not checked: Spotify: HTTP 500"
+    with monkeypatch.context() as m:
+        m.setattr(availability, "_spotify", lambda *a: {"spotify:s1": ("available", None)})
+        m.setattr(availability.spotify_links, "refresh", failing(spotify.SpotifyError("Spotify: HTTP 502")))
+        assert availability.check(run).endswith("Songs from elsewhere not looked up on Spotify: Spotify: HTTP 502")
+    monkeypatch.setattr(sc_api, "tracks", failing(sc_api.SoundCloudError("SoundCloud: HTTP 503")))
+    with pytest.raises(availability.NothingChecked, match=r"HTTP 500\. SoundCloud songs not checked: Sound"):
+        availability.check(run)
+    monkeypatch.setattr(sc_api, "any_token", lambda con, vault: None)
+    monkeypatch.setattr(availability, "_spotify", failing(spotify.SpotifyResting(2e9)))
+    message = availability.check(run)
+    assert message.startswith("Spotify songs not checked: Spotify asked Echolot to wait until")
+    assert message.endswith("SoundCloud songs not checked: nobody is connected to SoundCloud")
+
+
 def test_what_a_relinked_song_plays_as(run: Run) -> None:
     """A relinked song stores the release it plays as, by its own names (asked without a market, which would
     give the list's), once per release; cleared once it plays as itself."""

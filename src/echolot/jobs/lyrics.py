@@ -60,7 +60,7 @@ def run(run: "Run") -> str:
             con.execute("DELETE FROM lyrics WHERE path NOT IN (SELECT path FROM files)")
         todo = run.todo(_todo(con, run), lambda r: r["path"])[:PER_RUN]
         counts: Counter[str] = Counter()
-        failed = 0
+        failed, stopped = 0, ""
         for n, row in enumerate(todo, 1):
             if run.ending(n, len(todo)):
                 break
@@ -68,7 +68,8 @@ def run(run: "Run") -> str:
             try:
                 outcome = _one(run.paths.tracks, con, row)
             except OSError as e:  # (audio.write_lyrics: a full or read-only disk)
-                run.note(f"The library can't be written ({e.strerror}): the rest waits for the next run")
+                stopped = f"The library can't be written ({e.strerror})"
+                run.note(f"{stopped}: the rest waits for the next run")
                 break
             counts[outcome] += 1
             if outcome == "failed":
@@ -84,7 +85,8 @@ def run(run: "Run") -> str:
                 run.handled.add(row["path"])
     finally:
         con.close()
-    return _message(counts, run.left)
+    message = _message(counts, run.left)
+    return f"{message}. {stopped}" if stopped and counts else stopped or message
 
 
 def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:

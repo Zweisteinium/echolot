@@ -5,10 +5,13 @@ came or went: originals.agrees). Upkeep starts it while files wait (due). Files 
 songs', files no song has) are not cleaned, nor are those whose tags name another song (tagging.conflict): they
 get back what cleaning took before."""
 
+import errno
 import logging
 import sqlite3
 from collections import Counter
 from typing import TYPE_CHECKING
+
+from mutagen import MutagenError
 
 from echolot.library import filing, originals, tagging
 from echolot.settings import options
@@ -17,6 +20,7 @@ if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
 log = logging.getLogger(__name__)
+DISK = (errno.ENOSPC, errno.EROFS, errno.EDQUOT)  # a full or read-only disk: no file's fault
 
 
 def _waiting(con: sqlite3.Connection, limit: int = 0) -> list[str]:
@@ -56,6 +60,9 @@ def run(run: "Run") -> str:
             try:
                 outcome = _one(run, con, rel)
             except Exception as e:  # one file's trouble ends no run (it is noted as done: no retry loop)
+                if why := _disk(e):
+                    done = f"{_summary(counts, run)}. " if counts else ""
+                    return f"{done}The library can't be written ({why})"
                 log.exception("tags of %s", rel)
                 run.note(f"{rel}: {e}")
                 outcome = "failed"
@@ -64,6 +71,12 @@ def run(run: "Run") -> str:
     finally:
         con.close()
     return _summary(counts, run)
+
+
+def _disk(e: Exception) -> str:
+    """Why no file can be written now (DISK; mutagen wraps the OSError); empty for one file's trouble."""
+    cause = e.args[0] if isinstance(e, MutagenError) and e.args else e
+    return cause.strerror or str(cause) if isinstance(cause, OSError) and cause.errno in DISK else ""
 
 
 def _summary(counts: Counter[str], run: "Run") -> str:

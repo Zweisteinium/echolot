@@ -296,3 +296,12 @@ def test_settings_turn_it_on_with_a_token(settings: Settings, login, monkeypatch
     assert '"good"' not in client.get("/settings").text and ">someone<" in client.get("/settings").text
     client.post("/settings/discogs", data={})  # off: the token stays
     assert "Off." in client.get("/discogs").text
+
+
+def test_releases_discogs_failed_on_are_counted(library: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(*a) -> list:
+        raise discogs.DiscogsError("Discogs: HTTP 500")
+
+    monkeypatch.setattr(discogs, "search", down)
+    ask(library, "spotify:likes:1")
+    assert job.run(make_run(library)).endswith("0 missing, 2 failed (Discogs: HTTP 500)")

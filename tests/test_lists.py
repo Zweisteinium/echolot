@@ -81,6 +81,7 @@ class FakeSpotify:
 def run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Run:
     FakeSpotify.calls = []
     monkeypatch.setattr(spotify, "Spotify", FakeSpotify)
+    monkeypatch.setattr(lists, "NO_FILE", {})
     r = Run(BY_NAME["sync"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
     return r
@@ -409,7 +410,8 @@ def test_playlists(run: Run) -> None:
 
 def test_the_files_of_every_services_lists_are_ours() -> None:
     """An unfollowed list's playlist file and cover go, whichever service the list is on (playlists.OURS)."""
-    for name in ("youtube-PLa_b-C1.m3u", "deezer-908622995.jpg", "YouTube Likes.m3u", "SoundCloud Likes.m3u"):
+    followed = ("youtube-PLa_b-C1.m3u", "deezer-908622995.jpg", "artist-7243602.m3u", "artist-7243602.jpg")
+    for name in (*followed, "YouTube Likes.m3u", "SoundCloud Likes.m3u"):
         assert playlists.OURS.match(name), name
     assert not playlists.OURS.match("My own.m3u")
 
@@ -435,7 +437,7 @@ class FakeYtDlp:
     def __init__(self, private: Path, token: str | None = None) -> None:
         pass
 
-    def listing(self, url: str, stop) -> tuple:
+    def listing(self, url: str, stop, empty: bool = False) -> tuple:
         if url.endswith("/likes"):  # 1001 by API address, as a set lists all but its first tracks
             tracks = [("1001", "https://api-v2.soundcloud.com/tracks/1001"), ("2002", "https://sc/2002")]
             return [*tracks, ("3003", "https://sc/3003")], {}
@@ -498,6 +500,30 @@ def test_soundcloud(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert lists.soundcloud(run) == "2 playlists, 2 changed; 1 new songs"
 
 
+def test_an_empty_soundcloud_set_is_read_at_once(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SoundCloud answers a burst with an empty page too, so an empty one is asked again after a wait. A set the
+    account's library counts 0 songs in is empty: no wait, stored, and not read again until it changes."""
+    asked: list[str] = []
+
+    class Page:
+        returncode, stderr = 0, ""
+        stdout = '{"title": "Trance", "entries": []}'
+
+    class Stop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            pytest.fail("waited for a set that is empty")
+
+    monkeypatch.setattr(ytdlp.YtDlp, "run", lambda self, args, *a, **k: asked.append(args[-1]) or Page())
+    monkeypatch.setattr(lists, "_sc_token", lambda con, vault, key: "token")
+    trance = "https://soundcloud.com/someone/sets/trance"
+    likes = "https://soundcloud.com/someone/likes"
+    monkeypatch.setattr(sc_api, "states", lambda token: {trance: "0:2026-12-23", likes: "0:None:"})
+    monkeypatch.setattr(sc_api, "liked", lambda token, page: {})
+    run.stop = Stop()
+    assert lists.soundcloud(run) == "2 playlists, 2 changed; 0 new songs" and len(asked) == 2
+    assert lists.soundcloud(run) == "2 playlists, 0 changed" and len(asked) == 2
+
+
 def test_soundcloud_starts_the_next_jobs_only_for_work(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """A run that read lists starts upkeep, a song SoundCloud hands out to nobody the search, a song without a look
     at Bandcamp that job. A run that found nothing new, only followed artists' uploads as before, starts nothing."""
@@ -535,6 +561,37 @@ def test_one_bad_soundcloud_download_stops_nothing(run: Run, monkeypatch: pytest
     con = run.connect()
     assert con.execute("SELECT count(*) FROM list_songs WHERE list_key = 'soundcloud:someone/likes'").fetchone()[0] == 3
     con.close()
+
+
+def test_an_artist_unfollowed_during_the_run_downloads_nothing(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Their uploads are read before the lists are, whose reading takes minutes: no list has them any more."""
+    monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
+    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    monkeypatch.setattr(FakeYtDlp, "fetched", [])
+    assert lists.soundcloud(run) == "2 playlists, 0 changed; 0 new songs" and FakeYtDlp.fetched == []
+
+
+def test_an_upload_that_gives_no_file_is_tried_hourly(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A followed artist's upload whose download is no usable audio: not downloaded again at every run (each makes a
+    running fallback give way), but hourly, as a playlist's song is."""
+    monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
+    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    monkeypatch.setattr(lists, "ARTIST_LISTS", "SELECT 'soundcloud:2002', 'artist:1'")
+    monkeypatch.setattr(FakeYtDlp, "fetched", [])
+    monkeypatch.setattr(FakeYtDlp, "meta", lambda self, url, stop: {"formats": [{}], "duration": 250})
+
+    def rejected(p: Path, keep_hires: bool = False) -> None:
+        raise audio.Rejected("codec 'none' in a .m4a file")
+
+    monkeypatch.setattr(audio, "prepare", rejected)
+    for _ in range(3):
+        assert lists.soundcloud(run).startswith("2 playlists, 0 changed")
+    assert FakeYtDlp.fetched == ["2002"]
+    lists.NO_FILE["2002"] -= 3600
+    lists.soundcloud(run)
+    assert FakeYtDlp.fetched == ["2002", "2002"]
 
 
 def test_soundcloud_likes_keep_when_they_were_liked(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -588,7 +645,7 @@ def test_a_soundcloud_song_the_library_has_by_its_page_is_not_downloaded(
     tags.save()
     listing = FakeYtDlp.listing
 
-    def with_set_track(self, url: str, stop) -> tuple:
+    def with_set_track(self, url: str, stop, empty: bool = False) -> tuple:
         tracks, info = listing(self, url, stop)
         return [*tracks, ("4004", "https://api-v2.soundcloud.com/tracks/4004")], info
 
@@ -904,3 +961,25 @@ def test_a_lists_name_on_the_jobs_line(settings) -> None:
         )
     finally:
         con.close()
+
+
+def test_a_login_that_fails_is_named_in_the_message(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not read because the login was refused is not "nobody is connected"."""
+
+    def refused(self) -> dict:
+        raise spotify.SpotifyError("Spotify refused: Refresh token revoked")
+
+    monkeypatch.setattr(FakeSpotify, "me", refused)
+    message = lists.fetch_spotify(run)
+    assert message.endswith("1 not read (Spotify refused: Refresh token revoked)")  # (the likes: only by their owner)
+
+
+def test_soundcloud_says_that_a_token_was_refused(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(token: str) -> dict:
+        raise sc_api.SoundCloudError("SoundCloud refused the token (expired or copied wrong).")
+
+    monkeypatch.setattr(lists, "_sc_token", lambda con, vault, key: "token")
+    monkeypatch.setattr(sc_api, "states", refused)
+    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
+    said = "2 playlists, 0 changed. Not every change is known: SoundCloud refused the token (expired or copied wrong)."
+    assert lists.soundcloud(run) == said

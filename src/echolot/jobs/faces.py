@@ -20,7 +20,7 @@ BREATH = 1.0  # s between two artists, beside Deezer's own pace (deezer.GAP)
 def run(run: "Run") -> str:
     con = run.connect()
     try:
-        todo, counts = named.due(con)[:PER_RUN], Counter()
+        todo, counts, failed = named.due(con)[:PER_RUN], Counter(), ""
         for n, a in enumerate(todo, 1):
             if run.ending(n, len(todo)):
                 break
@@ -29,7 +29,8 @@ def run(run: "Run") -> str:
                 candidates = artists.namesakes(a["name"], deezer.search_artists(a["name"]))
                 found = named.look_up(con, a["name"], candidates, a["titles"], a["isrcs"])
             except deezer.DeezerError as e:
-                run.note(f"Deezer did not answer ({e}): the rest waits for the next run")
+                run.note(f"{e} The rest waits for the next run.")
+                failed = str(e)
                 break
             counts["found" if found else "no proof"] += 1
             if found:
@@ -39,4 +40,6 @@ def run(run: "Run") -> str:
     finally:
         con.close()
     done = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    if failed:
+        return f"{done}. {failed}" if done else failed
     return (done or "nothing to do") + run.gave_way()

@@ -321,17 +321,16 @@ def track(run: "Run", key: str, stage: str | None, done: int = 0, total: int = 0
 
 
 def filed(run: "Run", con: sqlite3.Connection, dest: Path, want: Want) -> None:
-    """A search's download just filed: its cover, tags and lyrics (finish), then the song has its file at once
-    (catalog.match_song), so the pages show it in the library and the player plays it."""
+    """A search's download just filed (finish), its stage shown."""
     track(run, want.key, "filing")
     finish(run, con, dest, want)
-    catalog.match_song(con, want.key)
 
 
 def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: Path | None = None) -> None:
     """A song just filed gets its cover and the artist picture, then its tags (tagging.for_file, of the release
-    its cover is of; an empty album: the title, as a single), then its lyrics beside (jobs.lyrics.arrived).
-    Failures only cost the tags, the pictures or the lyrics (the lyrics job asks again)."""
+    its cover is of; an empty album: the title, as a single), then the song has its file at once (the pages show it
+    in the library, the player plays it) and its lyrics are looked up beside (jobs.lyrics.arrived). Failures only
+    cost the tags, the pictures or the lyrics (the lyrics job asks again)."""
     from echolot.jobs import lyrics
 
     rel = dest.relative_to(run.paths.tracks).as_posix()
@@ -344,6 +343,7 @@ def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: P
             log.warning("tags of %s not written: %s", dest.name, e)
         audio.write_tags(dest, album_if_empty=want.title)
     try:
+        catalog.match_song(con, want.key)  # (first: the lyrics' look-up finds the song by its file)
         lyrics.arrived(con, run.paths, rel)
     except sqlite3.Error as e:
         log.warning("lyrics of %s not looked up: %s", dest.name, e)
@@ -476,7 +476,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     deadline = time.monotonic() + 20 * 60 + 15 * len(songs)  # a run shares Soulseek with the others
     counts: dict[str, int] = {}
     done, total = 0, len(songs)
-    lock, waiting = threading.Lock(), threading.Lock()
+    lock, waiting, logged_out = threading.Lock(), threading.Lock(), threading.Event()
 
     def one(row: sqlite3.Row) -> None:
         busy = row["file"] or row["key"]
@@ -514,8 +514,10 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
             # not the song's fault: no try counted; the rest waits until Soulseek is back, or the next run
             track(run, want.key, None)
             outcome = Outcome("interrupted", "Soulseek not logged in")
-            if not _soulseek_back(run, fetcher.daemon, waiting) and not run.give_way.is_set():
+            back = _soulseek_back(run, fetcher.daemon, waiting)
+            if not (back or run.give_way.is_set() or run.stop.is_set()):
                 run.note("Soulseek not logged in for 20 min: the rest waits for the next run")
+                logged_out.set()
                 run.stop.set()
         con = run.connect()
         try:
@@ -561,6 +563,8 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     if run.give_way.is_set() and not run.stop.is_set() and done < total:
         run.left = total - done
         summary += f"; gave way, {run.left} left"
+    if logged_out.is_set():
+        raise soulseek.DaemonError(f"Soulseek not logged in for 20 min: the rest waits. {summary}")
     return summary
 
 

@@ -1,6 +1,7 @@
 """Your own library beside Echolot's (library/existing.py, jobs/existing.py): read by its tags, matched like
 Echolot's own files, never written; its songs play from it, or are copied in."""
 
+import errno
 import os
 import threading
 from pathlib import Path
@@ -223,6 +224,27 @@ def test_copy_takes_your_files_in_and_leaves_them(settings: Settings, yours: Pat
     con.close()
     assert {p: p.read_bytes() for p in yours.rglob("*.mp3")} == before  # (yours as they were)
     assert job.run(worker_run(settings)).endswith("nothing to copy")
+
+
+def test_a_copy_the_disk_did_not_take_is_tried_again(settings: Settings, yours: Path, monkeypatch) -> None:
+    """A full disk ends the run and is no fault of your file: it is copied once there is room."""
+    monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))  # (no ffmpeg)
+    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)
+    con = db.connect(settings.db_path)
+    with con:
+        options.update(con, options.Existing, mode="copy")
+    con.close()
+    tried: list[Path] = []
+
+    def full(src: Path, dest: Path) -> None:
+        tried.append(src)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(job.shutil, "copy2", full)
+        assert job.run(worker_run(settings)).endswith("the copies wait (No space left on device)")
+    assert len(tried) == 1
+    assert job.run(worker_run(settings)).endswith("; copied in: 3 new")
 
 
 def test_a_copy_found_fake_stands_in_for_your_file(settings: Settings, yours: Path, monkeypatch) -> None:

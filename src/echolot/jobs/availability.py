@@ -105,10 +105,18 @@ def list_readable(con: sqlite3.Connection, list_key: str, readable: bool, why: s
 # ---------------------------------------------------------------- the daily check
 
 
+class NothingChecked(RuntimeError):
+    """No song's state could be asked: why (the run failed)."""
+
+
 def check(run: "Run") -> str:
     """Check every song of every list (and the ones just removed, for why): record each one's state, a
-    change where it differs from the last check, why the removed ones went, and the searches' flag."""
+    change where it differs from the last check, why the removed ones went, and the searches' flag. The message
+    says what a failing service left out; a run that could check nothing for it fails (but not while Spotify only
+    asks to wait)."""
     con = run.connect()
+    failed: dict[str, str] = {}  # service -> what was not checked, and why
+    broken = False  # a service failed (not: it asked to wait, or nobody is connected to it)
     try:
         pending = "SELECT song_key FROM changes WHERE change = 'removed' AND detail IS NULL"
         keys = [r[0] for r in con.execute(f"SELECT key FROM wanted UNION {pending}")]
@@ -117,27 +125,41 @@ def check(run: "Run") -> str:
             states |= _spotify(con, run, [k for k in keys if k.startswith("spotify:")])
         except spotify.SpotifyError as e:
             log.warning("availability on Spotify: %s", e)
+            failed["Spotify"], broken = f"Spotify songs not checked: {e}", not isinstance(e, spotify.SpotifyResting)
+        uploads = [k for k in keys if k.startswith("soundcloud:")]
         try:
-            states |= _soundcloud(con, run, [k for k in keys if k.startswith("soundcloud:")])
+            states |= _soundcloud(con, run, uploads)
+            if uploads and not sc_api.any_token(con, run.vault):
+                failed["SoundCloud"] = "SoundCloud songs not checked: nobody is connected to SoundCloud"
         except sc_api.SoundCloudError as e:
             log.warning("availability on SoundCloud: %s", e)
+            failed["SoundCloud"], broken = f"SoundCloud songs not checked: {e}", True
         changed = apply(con, states)
         try:
             _plays_as(con, run, states)
         except spotify.SpotifyError as e:
             log.warning("availability, relinked songs on Spotify: %s", e)
+            failed.setdefault("Spotify", f"Replaced songs only partly checked: {e}")
         try:  # the tracks that play songs from elsewhere, for recording them
             market = options.get(con, options.Spotify).market
             spotify_links.refresh(con, spotify.Spotify(con, run.vault), market, run.stop, every=True)
         except spotify.SpotifyError as e:
             log.warning("availability, songs from elsewhere on Spotify: %s", e)
+            if any(k.startswith("spotify:") for k in states):  # (else nobody set Spotify up)
+                failed.setdefault("Spotify", f"Songs from elsewhere not looked up on Spotify: {e}")
         explained = _why_removed(con, states)
     finally:
         con.close()
+    why = ". ".join(text.rstrip(".") for text in failed.values())
+    if not states and broken:
+        raise NothingChecked(why)
+    if not states:
+        return why or "no songs checked"
     counts = {s: sum(1 for st, _ in states.values() if st == s) for s in (*UNPLAYABLE, "preview", "replaced")}
     summary = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in counts.items() if n) or "all play"
     explained_text = f", {explained} removals explained" if explained else ""
-    return f"{len(states)} songs checked: {summary}; {changed} changes{explained_text}"
+    message = f"{len(states)} songs checked: {summary}; {changed} changes{explained_text}"
+    return f"{message}. {why}" if why else message
 
 
 def check_new(con: sqlite3.Connection, run: "Run") -> int:

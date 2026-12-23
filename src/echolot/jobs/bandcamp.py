@@ -26,10 +26,13 @@ from echolot.settings import options
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
+UNREAD = "page did not come"  # bandcamp.result of a song whose first look failed: looked at again after a day
+_AGAIN = f"b.result = '{UNREAD}' AND b.checked < strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime', '-1 day')"
 SONGS = (
-    "SELECT s.*, b.song_key AS looked, b.url AS offer_url, b.result AS offer_result, fl.song_key AS looked_free, "
-    "fl.url AS free_url, fl.result AS free_result FROM wanted s LEFT JOIN files f ON f.path = s.file "
-    "LEFT JOIN bandcamp b ON b.song_key = s.key LEFT JOIN free_links fl ON fl.song_key = s.key "
+    f"SELECT s.*, iif({_AGAIN}, NULL, b.song_key) AS looked, b.url AS offer_url, b.result AS offer_result, "
+    "fl.song_key AS looked_free, fl.url AS free_url, fl.result AS free_result "
+    "FROM wanted s LEFT JOIN files f ON f.path = s.file LEFT JOIN bandcamp b ON b.song_key = s.key "
+    "LEFT JOIN free_links fl ON fl.song_key = s.key "
     "WHERE s.service = 'soundcloud' AND NOT s.close_match AND (s.file IS NULL OR f.quality != 'lossless') "
     "ORDER BY s.key"
 )
@@ -114,7 +117,7 @@ def run(run: "Run") -> str:
                     result = _download(run, con, o, want)
                     filed += result in ("new", "upgrade")
                     run.note(f"{want.artist} – {want.title}: free on Bandcamp, {result}")
-                _store(con, row["key"], o, result)
+                _store(con, row["key"], o, UNREAD if unread and not o else result)
             finally:
                 con.close()
             run.handled.add(row["key"])
@@ -229,7 +232,7 @@ def _no_track(e: free_links.NoTrack) -> str:
 
 
 def _store(con: sqlite3.Connection, key: str, o: bandcamp.Offer | None, result: str) -> None:
-    """The song's offer, or that it has none (url ''): it is looked at again only by hand."""
+    """The song's offer, or that it has none (url ''): it is looked at again only by hand (UNREAD: after a day)."""
     now = datetime.datetime.now().isoformat(timespec="seconds")
     row = (key, o.url, o.artist, o.title, o.seconds, o.price, o.currency, int(o.free)) if o else (key, "", "", "", 0)
     with con:
@@ -241,8 +244,9 @@ def _store(con: sqlite3.Connection, key: str, o: bandcamp.Offer | None, result: 
             )
         else:
             con.execute(
-                "INSERT OR REPLACE INTO bandcamp (song_key, url, artist, title, seconds, checked) VALUES (?, ?, ?, ?, ?, ?)",
-                (*row, now),
+                "INSERT OR REPLACE INTO bandcamp (song_key, url, artist, title, seconds, result, checked) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (*row, result, now),
             )
 
 

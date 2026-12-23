@@ -175,6 +175,7 @@ def run(run: "Run") -> str:
     if not todo:
         return "nothing new"
     counts: Counter[str] = Counter()
+    failed: list[str] = []
     store_ok = True
     for n, a in enumerate(todo, 1):
         if run.ending(n, len(todo)):
@@ -187,6 +188,7 @@ def run(run: "Run") -> str:
             return f"stopped: {e} ({sum(counts.values())} releases before)"
         except discogs.DiscogsError as e:
             run.note(f"{a.artist} – {a.title}: {e}")
+            failed.append(str(e))
             continue
         store = None  # (not looked)
         if state != "listed" and store_ok:
@@ -207,6 +209,7 @@ def run(run: "Run") -> str:
         counts[state] += 1
     done = f"{sum(counts.values())} releases: {counts['listed']} on Discogs, "
     done += f"{counts['digital']} only in other formats, {counts['missing']} missing"
+    done += f", {len(failed)} failed ({failed[-1]})" if failed else ""
     return done + run.gave_way()
 
 

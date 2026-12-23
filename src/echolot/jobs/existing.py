@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot import db
+from echolot.jobs.filetags import DISK
 from echolot.library import audio, catalog, existing, filing
 from echolot.library.filing import Want
 from echolot.settings import options
@@ -56,13 +57,18 @@ def take_in(run: "Run", con: sqlite3.Connection) -> str:
         left.unlink()
     keep_hires = options.get(con, options.Files).keep_hires
     counts: Counter[str] = Counter()
+    full = ""  # why the disk took no copy: the rest waits
     try:
         for n, song in enumerate(todo, 1):
             if run.ending(n, len(todo)):
                 break
             file = song["file"]
             run.say(f"Copying {run.of(n, len(todo))}: {file.removeprefix(existing.PREFIX)}", n - 1, len(todo))
-            action = _copy_in(run, con, song, staging / f"{n:04d}{Path(file).suffix.lower()}", keep_hires)
+            try:
+                action = _copy_in(run, con, song, staging / f"{n:04d}{Path(file).suffix.lower()}", keep_hires)
+            except OSError as e:
+                full = f"the copies wait ({e.strerror or e})"
+                break
             if action == "failed":
                 failed[file] = sizes.get(file)
             elif action in ("new", "upgrade"):
@@ -75,11 +81,13 @@ def take_in(run: "Run", con: sqlite3.Connection) -> str:
             db.set_meta(con, existing.COPIED, json.dumps(copied))
     catalog.match_songs(con)
     done = ", ".join(f"{n} {a}" for a, n in sorted(counts.items()))
-    return f"copied in: {done}" + (f", {run.left} left" if run.left else "") if done else "nothing to copy"
+    parts = [f"copied in: {done}" + (f", {run.left} left" if run.left else "")] if done else []
+    return "; ".join([*parts, full] if full else parts) or "nothing to copy"
 
 
 def _copy_in(run: "Run", con: sqlite3.Connection, song: sqlite3.Row, tmp: Path, keep_hires: bool) -> str:
-    """A song's file of yours copied to `tmp`, checked and filed: file_into's action, or 'failed'."""
+    """A song's file of yours copied to `tmp`, checked and filed: file_into's action, or 'failed' ('not copied': it
+    could not be read, tried again). A full or read-only disk raises OSError."""
     from echolot.jobs.acquire import finish
 
     try:
@@ -88,7 +96,9 @@ def _copy_in(run: "Run", con: sqlite3.Connection, song: sqlite3.Row, tmp: Path, 
     except (OSError, audio.Rejected) as e:
         tmp.unlink(missing_ok=True)
         run.note(f"{song['artist']} – {song['title']}: not copied, {e}")
-        return "failed"
+        if isinstance(e, OSError) and e.errno in DISK:
+            raise
+        return "not copied" if isinstance(e, OSError) else "failed"
     want, source = Want.of(song), (prepared.spectrum or {}).get("source", "")
     named = song["file"].removeprefix(existing.PREFIX)
     info = {"match": "exact", "fake": prepared.fake, "fake_source": source, "replace": True, "file_name": named}

@@ -218,6 +218,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
     """fetch_spotify's work, with Spotify not resting. A list Spotify no longer shows keeps its last listing
     and is asked again hourly (GONE_AGAIN), not every run."""
     done, read, failed, seen, tried, gone = 0, 0, [], set(), set(), set()
+    logins: list[str] = []  # why a connected user's login read nothing
 
     def read_list(sp: spotify.Spotify, s: sources.Source, known: dict[str, dict], likes: str | None) -> None:
         nonlocal done, read
@@ -266,6 +267,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
             raise
         except spotify.SpotifyError as e:
             log.info("spotify lists of user %s: %s", uid, e)
+            logins.append(str(e))
             continue  # another follower may have a login
         for s in mine:
             read_list(sp, s, known, likes)
@@ -289,7 +291,8 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
     message = f"{playlists(done)}, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     message += f", {len(gone)} gone from Spotify, asked again hourly" if gone else ""
     unread = sum(1 for s in sources.followed(con) if s.service == "spotify" and s.key not in tried)
-    return message + (f", {unread} not read (nobody who syncs them is connected to Spotify)" if unread else "")
+    why = "; ".join(dict.fromkeys(logins)) or "nobody who syncs them is connected to Spotify"
+    return message + (f", {unread} not read ({why})" if unread else "")
 
 
 ALIASES_PER_RUN = 50  # requests per run for English names (one per artist; per song for blanked names)
@@ -1346,6 +1349,9 @@ SC_HAVE = (
     "AND (archived AND file IS NOT NULL OR unavailable IS NOT NULL)"
 )
 
+NO_FILE: dict[str, float] = {}  # track id -> when its download last gave no file (time.monotonic)
+NO_FILE_WAIT = 3600  # s until a followed artist's upload in it is tried again (a playlist's song: _sc_changed)
+
 
 def soundcloud(run: "Run") -> str:
     """Read the followed SoundCloud lists that changed (sc_api.states, three requests; each list at least
@@ -1356,16 +1362,18 @@ def soundcloud(run: "Run") -> str:
         sync_table(con)
         srcs = [s for s in sources.followed(con) if s.service == "soundcloud"]
         uploads = {tid: url for tid, url in con.execute(ARTIST_UPLOADS)}  # followed artists' (library/artists)
-        if not srcs and not uploads:
+        waiting = {tid for tid, at in NO_FILE.items() if time.monotonic() - at < NO_FILE_WAIT}
+        uploads = {tid: url for tid, url in uploads.items() if tid not in waiting}
+        if not srcs and not uploads and not waiting:
             return "no SoundCloud playlists"
         tokens = {s.key: _sc_token(con, run.vault, s.key) for s in srcs}  # a follower's own (a private set)
         states: dict[str, str] = {}
-        refused: set[str] = set()
+        refused: dict[str, str] = {}  # token -> why its account's changes are not known
         for token in dict.fromkeys(t for t in tokens.values() if t):
             try:
                 states |= sc_api.states(token)
             except sc_api.SoundCloudError as e:
-                refused.add(token)
+                refused[token] = str(e)
                 log.info("soundcloud states: %s (reading that account's lists hourly)", e)
         total = len(srcs)
         srcs = [s for s in srcs if _sc_changed(con, s, states, tokens[s.key] in refused)]
@@ -1373,8 +1381,9 @@ def soundcloud(run: "Run") -> str:
         any_token = sc_api.any_token(con, run.vault)
     finally:
         con.close()
+    unknown = f". Not every change is known: {'; '.join(dict.fromkeys(refused.values()))}" if refused else ""
     if not srcs and not uploads:
-        return f"{playlists(total)}, 0 changed"
+        return f"{playlists(total)}, 0 changed{unknown}"
     work = run.paths.inbox("soundcloud")
     shutil.rmtree(work, ignore_errors=True)  # what an interrupted run left
     ydls: dict[str | None, ytdlp.YtDlp] = {}
@@ -1389,7 +1398,8 @@ def soundcloud(run: "Run") -> str:
     liked: dict[str, dict[str, str]] = {}  # per likes list: when each track was liked
     for s in srcs:
         run.say(f"synchronizing: {names[s.key]}")
-        tracks, info = ydl_of(tokens[s.key] or any_token).listing(s.url, run.stop)
+        empty = states.get(s.url, "").startswith("0:")
+        tracks, info = ydl_of(tokens[s.key] or any_token).listing(s.url, run.stop, empty)
         if tracks is None:
             if not run.stop.is_set():
                 _readable(run, s.key, False, "SoundCloud did not list it")
@@ -1426,6 +1436,7 @@ def soundcloud(run: "Run") -> str:
                 lists_of.setdefault(f"soundcloud:{tid}", set()).add(key)
         for k, key in con.execute(ARTIST_LISTS):
             lists_of.setdefault(k, set()).add(key)
+        urls = {tid: url for tid, url in urls.items() if f"soundcloud:{tid}" in lists_of}  # (unfollowed meanwhile)
         limits = takes.download_limits(con, {f"soundcloud:{tid}": lists_of[f"soundcloud:{tid}"] for tid in urls})
     finally:
         con.close()
@@ -1456,7 +1467,9 @@ def soundcloud(run: "Run") -> str:
         try:
             for tid, url in new:  # not downloaded: SoundCloud's protected releases, too long, or a hiccup (next run)
                 if con.execute("SELECT 1 FROM songs WHERE key = ? AND archived = 1", (f"soundcloud:{tid}",)).fetchone():
+                    NO_FILE.pop(tid, None)
                     continue
+                NO_FILE[tid] = time.monotonic()
                 meta = ydl.meta(url, run.stop)
                 locked = meta is not None and not meta.get("formats")
                 limit = limits[f"soundcloud:{tid}"]
@@ -1492,7 +1505,7 @@ def soundcloud(run: "Run") -> str:
         con.close()
     unread = f", {len(srcs) - len(listed)} not read" if len(listed) < len(srcs) else ""
     known_part = f", {known} linked to the library's file of their page" if known else ""
-    return f"{playlists(total)}, {len(srcs)} changed{unread}; {added} new songs{known_part}"
+    return f"{playlists(total)}, {len(srcs)} changed{unread}; {added} new songs{known_part}{unknown}"
 
 
 def _readable(run: "Run", key: str, readable: bool, why: str = "") -> None:

@@ -492,7 +492,8 @@ def test_a_full_disk_ends_the_run_and_marks_nothing(library: Settings, monkeypat
 
     monkeypatch.setattr(audio, "write_lyrics", full)
     message, run = run_job(library)
-    assert message == "nothing to do" and "No space left on device" in run.log[-1][1]
+    assert message == "The library can't be written (No space left on device)"
+    assert "No space left on device" in run.log[-1][1]
     con = db.connect(library.db_path)
     try:
         assert con.execute("SELECT count(*) FROM lyrics").fetchone()[0] == 0  # asked again once there is room
