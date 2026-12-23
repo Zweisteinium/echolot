@@ -70,3 +70,25 @@ def test_a_change_drops_the_figures_and_they_are_computed_again(
         assert cache.get(con, figures, 1) == (1, 2) and len(calls) == 2
     finally:
         con.close()
+
+
+def test_a_jobs_change_shows_at_once(settings: Settings, clock: list[float]) -> None:
+    """The jobs write from another process: a quick figure is computed anew, a slow one by a thread."""
+    _, figures = counting()
+
+    def slow(con: sqlite3.Connection) -> int:
+        clock[0] += 0.5
+        return con.execute("SELECT count(*) FROM meta WHERE key LIKE 'job%'").fetchone()[0]
+
+    con, job = db.connect(settings.db_path), db.connect(settings.db_path)
+    try:
+        assert cache.get(con, figures, 1) == (1, 1) and cache.get(con, slow) == 0
+        with job:
+            job.execute("INSERT INTO meta (key, value) VALUES ('job', '1')")
+        assert cache.get(con, figures, 1) == (1, 2) == cache.get(con, figures, 1)
+        assert cache.get(con, slow) == 0  # just computed: not again yet
+        clock[0] += 11
+        assert cache.get(con, slow) == 0 and eventually(lambda: cache.get(con, slow) == 1)
+    finally:
+        con.close()
+        job.close()
