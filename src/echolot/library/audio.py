@@ -221,10 +221,10 @@ def cut_tail(path: Path) -> bool:
 
 
 def _pcm_md5(path: Path, bits: int) -> str:
-    """MD5 of a FLAC's decoded samples, as STREAMINFO has it; "" if it does not decode without errors."""
+    """MD5 of a FLAC's decoded samples, as STREAMINFO has it; "" if it does not decode."""
     r = _run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", f"pcm_s{bits}le", "-f", "md5", "-"])
     said = r.stdout.decode(errors="replace").strip()
-    return said.removeprefix("MD5=") if r.returncode == 0 and not r.stderr else ""
+    return said.removeprefix("MD5=") if r.returncode == 0 else ""
 
 
 def _to_flac(src: Path, dest: Path, *extra: str) -> bool:

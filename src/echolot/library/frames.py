@@ -47,16 +47,17 @@ def _last_sample(data: bytes, at: int, block: int) -> int | None:
 def last_ends(data: bytes, total: int, block: int) -> list[int]:
     """Where in `data`, a stream's last bytes, the frame that ends its `total` samples may end: each place its CRC
     fits (the end itself, and one more by chance in every sixth frame or so), after any zeros there: the CRC fits
-    through them, and they may be its own. None: no such frame."""
-    at = len(data)
-    while (at := data.rfind(b"\xff", 0, at)) >= 0:
+    through them, and they may be its own. None: no such frame. Several: the stray bytes repeat it, so the first
+    counts and the end of `data` does not."""
+    starts, at = [], -1
+    while (at := data.find(b"\xff", at + 1)) >= 0:
         if _last_sample(data, at, block) == total:
-            break
-    else:
+            starts.append(at)
+    if not starts:
         return []
     crc, ends = 0, []
-    for i in range(at, len(data)):
+    for i in range(starts[0], len(data)):
         crc = (crc << 8 & 0xFFFF) ^ CRC16[crc >> 8 ^ data[i]]
-        if not crc and i + 1 - at >= SHORTEST:
+        if not crc and i + 1 - starts[0] >= SHORTEST:
             ends.append(i + 1)
-    return [end for end in ends if end + 1 not in ends]
+    return [end for end in ends if end + 1 not in ends and not (starts[1:] and end > starts[1])]

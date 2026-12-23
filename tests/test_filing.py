@@ -858,7 +858,9 @@ def test_stray_bytes_after_the_last_frame_are_cut(tmp_path: Path, sample: str) -
     noise = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=3:a=0.4:seed=7", "-ac", "2"]
     subprocess.run([*noise, "-c:a", "flac", "-sample_fmt", sample, str(good)], check=True)
     data, stray, tag = good.read_bytes(), random.Random(1).randbytes(3000), b"TAG" + b"x" * 125
-    for after, kept in ((b"", b""), (stray, b""), (stray + tag, tag), (b"\0" * 64, b"\0" * 64), (tag, tag)):
+    again = data[-30000:]  # (the audio's end once more, its last frame too)
+    cases = ((b"", b""), (stray, b""), (stray + tag, tag), (b"\0" * 64, b"\0" * 64), (tag, tag), (again, b""))
+    for after, kept in cases:
         file.write_bytes(data + after)
         assert audio.cut_tail(file) == (after != kept) and file.read_bytes() == data + kept
     other = data[:26] + bytes(16 * [1]) + data[42:]  # (another MD5 in the header)
