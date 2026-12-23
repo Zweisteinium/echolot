@@ -1,6 +1,6 @@
 {# a list: cover, name, whose and how long, then Sync; a synced one shows its share in the library and the
    playlist switch. fresh: the answer to a click (_macros.sync_form) #}
-{% from "_macros.html" import sync_form %}
+{% from "_macros.html" import card_steps, sync_form %}
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] if c.service == 'artist' else '' %}
 <article class="pl{{ ' on' if on }}" id="card-{{ c.key|replace(':', '-')|replace('/', '-') }}" data-name="{{ c.name|lower }}"{% if c.kind %} data-kind="{{ c.kind }}"{% endif %}>
@@ -8,13 +8,12 @@
     {%- if on and c.in_library %}<span class="bar" style="--have: {{ (100 * c.have / c.in_library)|round(1) }}%"></span>{% endif %}{% if artist_page %}</a>{% else %}</div>{% endif %}
   <div class="pl-body">
     <div class="pl-name" title="{{ c.name }}">{% if artist_page %}<a href="{{ artist_page }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</div>
-    {% set about %}{% if c.offer or (on and artist_page) %}{% elif artist_page %}{{ 'All their songs' if c.takes == 'all' else 'Their own songs' }}{% elif c.owner %}{{ 'Yours' if c.owner == 'you' else 'By ' ~ c.owner }}{% else %}{{ c.service|source }}{% endif %}{% if c.kind == 'collab' %} · collaborative{% endif %}{% if c.songs is not none %} · {{ c.songs|num }} songs{% endif %}{% endset %}
+    {% set about %}{% if c.offer or (on and artist_page) %}{% elif artist_page %}Artist{% elif c.owner %}{{ 'Yours' if c.owner == 'you' else 'By ' ~ c.owner }}{% else %}{{ c.service|source }}{% endif %}{% if c.kind == 'collab' %} · collaborative{% endif %}{% if c.songs is not none %} · {{ c.songs|num }} songs{% endif %}{% endset %}
     {% if about|trim %}<div class="pl-meta" title="{{ about }}">{{ about }}</div>{% endif %}
     <div class="pl-meta">{% if not on %}{{ 'Not followed' if c.service == 'artist' else 'Not synced' }}{% elif c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif c.fetched %}{{ 'No songs of theirs yet' if c.service == 'artist' else 'It has no songs' }}{% else %}{{ 'Fetching their songs' if c.service == 'artist' else 'Its songs come with the next run' }}{% endif %}</div>
     {% if on and c.asks %}<div class="pl-meta"><a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a></div>{% endif %}
     {% if c.note %}<p class="pl-note">{{ c.note }}</p>{% endif %}
-    {% if on and artist_page %}{% set action = artist_page ~ '/settings' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="closest article" hx-swap="outerHTML" class="takes-toggle">{{ csrf_input }}<input type="hidden" name="set" value="remixes"><input type="hidden" name="at" value="card">
-      <label class="switch" title="Others' remixes and live versions too. Shared by everyone who follows them."><input type="checkbox" role="switch" name="on" value="1"{% if c.takes == 'all' %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Remixes too</label><noscript><button>Save</button></noscript></form>{% endif %}
+    {% if on and artist_page %}{{ card_steps(c, csrf_input, 'card') }}{% endif %}
     {% set yt_likes = c.key.startswith('youtube:likes') %}
     {% if on and c.drop %}<p class="pl-note">Went from {{ c.drop[0]|num }} to {{ c.drop[1]|num }} songs {{ c.drop[2]|ago }}.{% if yt_likes %} Did you turn off your YouTube likes in YouTube Music?{% endif %}</p>{% endif %}
     {% if yt_likes %}<p class="pl-note info">It holds your YouTube likes too. Echolot asks about what seems no song.</p>{% endif %}

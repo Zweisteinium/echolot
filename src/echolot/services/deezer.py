@@ -276,6 +276,11 @@ def albums(aid: str) -> list[dict[str, Any]]:
 ALBUM = "https://www.deezer.com/album/"
 
 
+def album_image(rid: str) -> str:
+    """The address of a release's cover (500 px) by its id alone: Deezer leads on to the picture."""
+    return f"{API}/album/{rid}/image?size=big"
+
+
 def release_songs(rid: str) -> list[dict[str, Any]]:
     """A release's songs in order: id, title (with its version: "Levels (Radio Edit)"), artist (its main
     artist's name) and artist_id, length (s), isrc, position, disc, readable (it plays on Deezer)."""

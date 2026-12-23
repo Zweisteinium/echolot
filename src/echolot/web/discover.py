@@ -30,7 +30,7 @@ from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, player, stats, wishes
+from echolot.web import cache, kept, player, stats, wishes
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, page
 from echolot.web.format import pct, sentence, size, until
@@ -517,17 +517,54 @@ def play(hits: Sequence[Hit | dict[str, Any]]) -> dict[str, str] | None:
     return None
 
 
-@router.get("/discover/preview")
-def fresh_preview(track: Annotated[str, Query(pattern=r"^\d+$")]) -> RedirectResponse:
-    """A Deezer preview by its track, at a fresh address: the one a search or a wish keeps expires (discover.html
-    asks here once it fails)."""
+Track = Annotated[str, Query(pattern=r"^\d+$")]  # a song's id on Deezer
+
+
+def _listen(con: sqlite3.Connection, track: str) -> dict[str, str]:
+    """What plays of a song on Deezer: {src, source}, its preview there, else Apple Music's of the same song; without
+    either {say}: why, and {find}: where to hear it. Deezer gives no preview of a song its label does not offer in
+    the server's country."""
     try:
-        url = catalogs.track(track).get("preview")
+        song = catalogs.track(track)
     except (OSError, ValueError, catalogs.CatalogError):
-        url = None
-    if not url:
+        return {"src": "", "say": "Deezer did not answer. Try it again later.", "find": ""}
+    if song.get("preview"):
+        return {"src": song["preview"], "source": "Deezer"}
+    artist, title = (song.get("artist") or {}).get("name") or "", song.get("title") or ""
+    wanted, country = (
+        Hit("deezer", 0, artist, title, song.get("duration") or 0),
+        options.get(con, options.Spotify).market,
+    )
+    query = f"{artist} {title}"
+    try:
+        found = kept.get("apple song", f"{country} {query}", lambda: catalogs.apple(query, country))
+    except (OSError, ValueError, catalogs.CatalogError):
+        found = []
+    if apple := next((h for h in found if h.preview and discover.same(wanted, h)), None):
+        return {"src": apple.preview, "source": "Apple Music"}
+    readable = song.get("readable", True) is not False
+    say = "Deezer has no preview of this song." if readable else "Deezer does not offer this song in your country."
+    return {
+        "src": "",
+        "say": say,
+        "find": "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query}),
+    }
+
+
+@router.get("/discover/preview")
+def fresh_preview(con: DB, track: Track) -> RedirectResponse:
+    """A song's preview by its id on Deezer, at a fresh address (_listen): the one a search or a wish keeps expires
+    (static/player.js asks here once it fails)."""
+    if not (url := _listen(con, track)["src"]):
         raise HTTPException(404, "No preview.")
     return RedirectResponse(url, 307)
+
+
+@router.get("/discover/listen")
+def listen(con: DB, track: Track) -> dict[str, str]:
+    """What plays of a song on Deezer, or what to say in its place (_listen): the held songs' ▶, and the player
+    after a preview that did not play."""
+    return _listen(con, track)
 
 
 @router.post("/discover/{sid}/get", response_class=HTMLResponse)
@@ -676,6 +713,28 @@ def _why(result: str | None, tries: int) -> str:
         return f"{found} result{'s' if found != 1 else ''} on Soulseek, none fit"
     tried = len(r.get("tried") or []) or fits
     return f"{tried} file{'s' if tried != 1 else ''} tried, none was right"
+
+
+TONES = {"fetching": "accent", "queued": "accent", "review": "warn", "missing": "bad"}  # a phase -> its badge's
+
+
+def places(request: Request, con: sqlite3.Connection, keys: Sequence[str]) -> dict[str, dict[str, str]]:
+    """Where songs of the lists that have no file are now, each as a badge: tone, text, hint (fetched, waiting for
+    their search, in Review, or missing)."""
+    if not keys:
+        return {}
+    runs, requested = request.app.state.worker.state()
+    jobs, fetching = set(runs) | requested, {k: f for run in runs.values() for k, f in dict(run.fetching).items()}
+    sql = "SELECT s.key, a.tries, a.last_try, a.last_fallback, a.result FROM songs s LEFT JOIN attempts a ON a.song_key"
+    rows = con.execute(f"{sql} = s.key WHERE s.key IN (SELECT value FROM json_each(?))", (json.dumps(list(keys)),))
+    found = {r["key"]: _stage(f) if (f := fetching.get(r["key"])) else _after(r, jobs, None) for r in rows}
+    waits = _review(request, con) if any(s["phase"] == "missing" for s in found.values()) else set()
+    out = {}
+    for key, s in found.items():
+        s = REVIEW if s["phase"] == "missing" and key in waits else s
+        text = "Missing" if s["phase"] == "missing" else s["badge"]
+        out[key] = {"tone": TONES.get(s["phase"], ""), "text": text, "hint": s["text"]}
+    return out
 
 
 def _review(request: Request, con: sqlite3.Connection) -> set[str]:

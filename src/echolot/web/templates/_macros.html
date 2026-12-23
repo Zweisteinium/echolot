@@ -107,24 +107,41 @@
 </div>
 {%- endmacro %}
 
+{# which of an artist's songs come in (artists.TAKES), one control everywhere: three steps, each with the songs of
+   the one before, so the ones up to the chosen are filled (style.css .steps). counts: how many songs each brings
+   (takes.steps); form: the form it belongs to, when it stands outside; may: whether the user may change it #}
+{% set STEPS = [('main', 'Main', 'Only songs where they are the main artist.'),
+  ('own', 'Guest', 'Their songs, those where they are a guest, and their own remixes.'),
+  ('all', 'Remixes', 'All of that, with remixes by others, live versions and other edits.')] %}
+{% macro takes_steps(value, counts=none, may=true, form='') -%}
+<span class="segmented steps" role="radiogroup" aria-label="Which of their songs come in">
+  {%- for key, label, hint in STEPS %}<label title="{{ hint }}{{ '' if may else ' Those who follow them choose.' }}"><input type="radio" name="takes" value="{{ key }}"{% if form %} form="{{ form }}"{% endif %}{% if key == (value or 'own') %} checked{% endif %}{% if not may %} disabled{% endif %}>{% if not loop.first %}<span class="plus" aria-hidden="true">+</span>{% endif %}{{ label }}{% if counts %} <span class="n">{{ counts[key]|num }}</span>{% endif %}</label>{% endfor -%}
+</span>
+{%- endmacro %}
+{# the same on a followed artist's card (at: card, or artist on Search's), saved at once #}
+{% macro card_steps(c, csrf_input, at) -%}
+{%- set action = '/artists/' ~ c.key.rsplit(':', 1)[-1] ~ '/settings' -%}
+<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="closest article" hx-swap="outerHTML" class="card-steps">{{ csrf_input }}<input type="hidden" name="set" value="takes"><input type="hidden" name="at" value="{{ at }}">{{ takes_steps(c.takes) }}<noscript><button>Save</button></noscript></form>
+{%- endmacro %}
+
 {# a list's Sync button (Sync's cards, Search's link card), once synced with its playlist switch; the answer
    (/sources/follow) is the card again. fresh: just synced, so Stop syncing shows once the pointer left (base.html).
    The icons are a sprite's (use): the page has sprite(['playlist', 'check', 'add']) #}
-{% macro sync_form(c, csrf_input, fresh=false, at='', choose=false) -%}
-{#- an artist (library/artists) is followed, without a playlist unless asked; choose: their own songs or all
-    (Remixes too), only before anyone follows them: the choice is shared. c.offer: one the user follows on
+{% macro sync_form(c, csrf_input, fresh=false, at='', choose=false, id='') -%}
+{#- an artist (library/artists) is followed, without a Navidrome playlist; choose: with which of their songs come in
+    (takes_steps), set already where someone follows them: the choice is shared. c.offer: one the user follows on
     Spotify, with No thanks; it, or c.spotify (a Spotify link's), is whom their releases are checked against #}
 {%- set artist = c.service == 'artist' -%}
-<form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="closest article" hx-swap="outerHTML" class="pl-actions">{{ csrf_input }}
+<form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="closest article" hx-swap="outerHTML" class="pl-actions"{% if id %} id="{{ id }}"{% endif %}>{{ csrf_input }}
   {% for k in ('key', 'service', 'url') %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
   {% if at %}<input type="hidden" name="at" value="{{ at }}">{% endif %}
   {% if c.offer or c.spotify %}<input type="hidden" name="spotify_id" value="{{ c.offer or c.spotify }}">{% endif %}
-  {% if c.mode == 'off' and artist and choose and not c.takes %}<label class="takes-choice" title="Remixes, edits and live versions of their songs too. Without it: one of each song, the original."><input type="checkbox" name="takes" value="all"> Remixes too</label>{% endif %}
-  {% if c.mode == 'off' and artist %}<button name="mode" value="songs" class="follow" aria-pressed="false" aria-label="Follow {{ c.name }}" title="All their songs come into the library, new ones as they come out">{{ use('add', 14) }} Follow</button>
+  {% if c.mode == 'off' and artist and choose %}{{ takes_steps(c.takes, may=not c.takes) }}{% endif %}
+  {% if c.mode == 'off' and artist %}<button name="mode" value="songs" class="follow" aria-pressed="false" aria-label="Follow {{ c.name }}" title="Their songs come into the library, new ones as they come out">{{ use('add', 14) }} Follow</button>
   {%- if c.offer %}<button name="choice" value="skip" class="dismiss" formaction="/artists/offer" hx-post="/artists/offer" hx-target="#artist-cards" hx-swap="outerHTML" aria-label="No thanks: {{ c.name }}" title="No thanks. It is not offered again.">{{ use('close', 15) }}</button>{% endif %}
   {% elif c.mode == 'off' %}<button name="mode" value="playlist" class="follow" aria-pressed="false" aria-label="Sync {{ c.name }}" title="Its songs come into the library and stay up to date, with a Navidrome playlist">{{ use('add', 14) }} Sync</button>
   {% else %}<button name="mode" value="off" class="follow" aria-pressed="true" aria-label="{{ 'Follow' if artist else 'Sync' }} {{ c.name }}" title="{{ 'Stop following' if artist else 'Stop syncing' }}. Nothing is deleted."{% if fresh %} data-fresh{% endif %}><span class="on-label">{{ use('check', 14) }} {{ 'Following' if artist else 'Synced' }}</span><span class="off-label">{{ 'Stop following' if artist else 'Stop syncing' }}</span></button>
-  <button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a Navidrome playlist" title="Also a Navidrome playlist">{{ use('playlist', 15) }}</button>{% endif %}
+  {% if not artist %}<button name="mode" value="{{ 'songs' if c.mode == 'playlist' else 'playlist' }}" class="as-playlist" aria-pressed="{{ 'true' if c.mode == 'playlist' else 'false' }}" aria-label="{{ c.name }}: also a Navidrome playlist" title="Also a Navidrome playlist">{{ use('playlist', 15) }}</button>{% endif %}{% endif %}
 </form>
 {%- endmacro %}
 

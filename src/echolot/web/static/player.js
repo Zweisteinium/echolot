@@ -387,7 +387,12 @@
       return true;
     };
     const trouble = (s) => {
-      if (!s.key) return Promise.resolve(s.kind === "soundcloud" ? "soundcloud" : "preview");
+      if (s.kind === "soundcloud") return Promise.resolve("soundcloud");
+      if (!s.key) {  // (a preview: Deezer may not offer the song here)
+        const track = s.source === "deezer" && /\/track\/(\d+)/.exec(s.page || "");
+        if (!track) return Promise.resolve("preview");
+        return fetch(`/discover/listen?track=${track[1]}`).then((r) => r.json()).then((p) => (p.src ? "preview" : "silent"), () => "preview");
+      }
       return fetch(source(s), { headers: { Range: "bytes=0-1" }, cache: "no-store" }).then((r) => {
         r.body?.cancel().catch(() => {});
         if (r.status === 404) return "gone";
@@ -401,6 +406,7 @@
       format: [(t) => `This browser cannot play the file of “${t}”.`, "Try it in another browser."],
       login: [() => "Your login has ended.", "Log in again to play on."],
       preview: [() => "This preview did not play.", "Try it again later."],
+      silent: [(t) => `Nobody offers a preview of “${t}” here.`, ""],
       soundcloud: [() => "SoundCloud’s player did not load.", "Try it again later."],
     };
     const OFFLINE = "The connection is gone. The song plays on once it is back.";
@@ -1277,6 +1283,18 @@
       P.play(found.songs, found.start, found.title, list);
     } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }  // (not the browser's words for a failed request)
   };
+  const shuffled = async (list) => {  // a list's songs in a random order, from a random one
+    const mine = ++asking;
+    P.prime();
+    try {
+      const r = await fetch(`/player/queue?${new URLSearchParams({ list })}`, { headers: { Accept: "application/json" } });
+      const found = await r.json().catch(() => ({}));
+      if (mine !== asking) return;
+      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
+      P.play(found.songs, Math.floor(Math.random() * found.songs.length), found.title, list);
+      if (!P.state().shuffle) P.shuffle();  // (the song stays, the rest comes in a random order)
+    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }
+  };
   const full = () => {  // the page fills the screen: a dialog cannot
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else if (stage?.open) html.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
@@ -1284,6 +1302,11 @@
   document.addEventListener("click", (e) => {
     const go = e.target.closest?.("[data-player-list], [data-player-song], [data-player-src]");
     if (go) { e.preventDefault(); return start(go); }
+    const mixed = e.target.closest?.("[data-shuffle]");
+    if (mixed) {
+      if (wide.matches) P.listen?.();
+      return shuffled(mixed.dataset.shuffle);
+    }
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
     if (stage?.open && opened() && !e.target.closest?.(".stage-panel, button, input, select, a, label")) return open("");  // (a click beside a panel closes it, not one on a control)

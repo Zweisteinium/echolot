@@ -22,7 +22,7 @@ from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.settings.vault import Vault
 from echolot.web import artists as artist_page
-from echolot.web import create_app, held
+from echolot.web import create_app, held, kept
 from echolot.web import discover as discover_page
 
 AID = "293585"
@@ -635,7 +635,7 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     cover = con.execute("SELECT cover_url FROM lists WHERE key = ?", (KEY,)).fetchone()[0]
     assert cover == artists.settings(con, AID)["sp_picture"] == f"https://i.scdn.co/image/{SPOTIFY_ID}"
     page = client.get(f"/lists/{KEY}").text
-    assert "These may be by another artist of the same name." in page and "True · 2013" in page
+    assert "Spotify could not confirm that these songs are theirs." in page and "True · 2013" in page
     assert "Early · 2008" in page
     assert run_artists(settings)[0] == "1 playlist, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
     credits["SE4"] = {SPOTIFY_ID}  # (Spotify credits them now)
@@ -674,12 +674,12 @@ def test_follow_an_artist_from_search(
     data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs", "at": "artist", "takes": "all"}
     answer = client.post("/sources/follow", data=data, headers={"HX-Request": "true"})
     card = answer.text
-    assert "Following" in card and 'value="1" checked' in card and 'name="takes"' not in card  # (Remixes too: on)
+    assert "Following" in card and 'value="all" checked' in card and "as-playlist" not in card
     assert answer.headers["HX-Trigger"] == "artists-changed"
     assert takes.rule_of(db.connect(settings.db_path), KEY).takes == "all"
     assert "artists" in client.app.state.worker.requested
     again = client.post("/sources/follow", data=data | {"mode": "songs"}, headers={"HX-Request": "true"}).text
-    assert "Following" in again  # (followed already: the playlist switch, no error)
+    assert "Following" in again  # (followed already: nothing changes, no error)
     page = client.get("/discover/results", params={"q": f"https://www.deezer.com/en/artist/{AID}"}).text
     assert "Deezer" not in page and "Following" in page and 'Manage them under <a href="/artists">' in page
     levels = [{"title": "Levels", "released": "2011-10-28", "kind": "single", "own": True, "upc": ""}]
@@ -725,7 +725,7 @@ def test_the_artists_page(
     assert r.headers["location"].startswith("/artists?ok=Following+Avicii")
     assert takes.rule_of(con, KEY).takes == "own"
     page = client.get("/artists").text
-    assert f'href="/artists/{AID}"' in page and 'value="1" checked' not in page and 'id="artist-count">1<' in page
+    assert f'href="/artists/{AID}"' in page and 'value="own" checked' in page and 'id="artist-count">1<' in page
     assert 'id="artist-count" hx-swap-oob="true">1<' in client.get("/artists/cards").text
     found = [{"id": AID, "name": "Avicii", "picture": None, "fans": 9, "releases": 3, "url": URL}]
     found += [{"id": "2", "name": "Avicii Tribute Band", "picture": None, "fans": 1, "releases": 1, "url": "u"}]
@@ -737,6 +737,60 @@ def test_the_artists_page(
     assert "Avicii Tribute Band" in client.get("/artists", params={"q": "tribute"}).text  # (without script)
     answer = client.get("/artists/find", params={"q": "https://www.deezer.com/playlist/1"}).text
     assert artist_page.NO_ARTIST in answer and client.get("/artists/find", params={"q": "a"}).text.count("<p") == 0
+    con.close()
+
+
+def test_an_artist_gets_no_navidrome_playlist(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Following an artist makes no Navidrome playlist, whatever is sent. One made before stays until its user
+    switches it off in the artist's settings, where nothing switches it on again; another follower's stays."""
+    client = login(app := create_app(settings))
+    htmx, data = {"HX-Request": "true"}, {"key": KEY, "service": "artist", "url": URL, "mode": "playlist"}
+    client.post("/sources/follow", data=data, headers=htmx)
+    con = db.connect(settings.db_path)
+    mine = "SELECT user_id, playlist FROM sources WHERE key = ? ORDER BY user_id"
+    assert [tuple(r) for r in con.execute(mine, (KEY,))] == [(1, 0)]
+    assert "Navidrome playlist" not in client.get(f"/artists/{AID}").text
+    client.post("/sources/follow", data=data, headers=htmx)  # (followed already)
+    assert [tuple(r) for r in con.execute(mine, (KEY,))] == [(1, 0)]
+    other = login(app, "timon", admin=False)
+    other.post("/sources/follow", data=data, headers=htmx)
+    with con:
+        con.execute("UPDATE sources SET playlist = 1 WHERE key = ?", (KEY,))  # (as before)
+    lists.sync_table(con)
+    run_artists(settings)
+    client.post(f"/artists/{AID}/settings", data={"set": "takes", "takes": "all"})
+    client.post("/sources/follow", data=data | {"mode": "songs"}, headers=htmx)
+    assert [tuple(r)[1] for r in con.execute(mine, (KEY,))] == [1, 1]  # (nothing else takes it away)
+    assert 'name="set" value="playlist"' in client.get(f"/artists/{AID}").text
+    answer = client.post(f"/artists/{AID}/settings", data={"set": "playlist"}, headers=htmx).text
+    assert [tuple(r)[1] for r in con.execute(mine, (KEY,))] == [0, 1] and "Navidrome playlist" not in answer
+    assert client.post(f"/artists/{AID}/settings", data={"set": "playlist", "on": "1"}).status_code == 400
+    con.close()
+
+
+def test_whoever_follows_first_chooses(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first to follow an artist chooses which songs come in, one who joins them shares it, and once nobody
+    follows them the choice is open again."""
+    monkeypatch.setattr(deezer, "albums", lambda aid: [])
+    kept.clear()
+    client = login(app := create_app(settings))
+    other = login(app, "timon", admin=False)
+    con = db.connect(settings.db_path)
+    data = {"key": KEY, "service": "artist", "url": URL, "mode": "songs"}
+    client.post("/sources/follow", data=data | {"takes": "main"})
+    assert 'value="main" form="follow" checked disabled' not in client.get(f"/artists/{AID}").text
+    assert 'value="main" checked disabled' in other.get(f"/artists/{AID}").text
+    other.post("/sources/follow", data=data | {"takes": "all"})
+    assert takes.rule_of(con, KEY).takes == "main"
+    for who in (client, other):
+        who.post("/sources/follow", data=data | {"mode": "off"})
+    assert 'value="own" form="follow" checked>' in client.get(f"/artists/{AID}").text
+    client.post("/sources/follow", data=data | {"takes": "all"})
+    assert takes.rule_of(con, KEY).takes == "all"
     con.close()
 
 
@@ -753,7 +807,7 @@ def test_an_artists_rule_on_their_list(
     page = client.get(f"/lists/{KEY}").text
     assert "Artist page" in page and "Open on Deezer" not in page and 'id="rule-dialog"' not in page
     assert f'class="crumb" href="/artists/{AID}" data-back>Avicii<' in page  # (their page: whence it came)
-    assert "another version of their song" in page and '<details class="held-left">' in page
+    assert "left out by the choice of songs" in page and '<details class="held-left">' in page
     assert 'data-remember="lists-artist"' in client.get("/quality").text  # (Quality's group of them)
     monkeypatch.setattr(held, "LEFT_SHOWN", 0)
     assert "Show all 1</a>" in client.get(f"/lists/{KEY}").text
@@ -837,7 +891,7 @@ def test_musicbrainz_checks_their_artist_on_spotify(
     monkeypatch.setattr(musicbrainz, "artists_of", artists_of)
     monkeypatch.setattr(musicbrainz, "pages_of", lambda mbid: [other, URL] if mbid == "mb1" else [])
     monkeypatch.setattr(deezer, "albums", lambda aid: [])
-    artist_page._kept.clear()
+    kept.clear()
     client = login(create_app(settings))
     client.post("/sources/follow", data={"key": KEY, "service": "artist", "url": URL, "mode": "songs"})
     run_artists(settings)
@@ -908,7 +962,7 @@ def test_an_artists_picture_is_chosen(
     with con:
         sql = "INSERT INTO artist_suggestions (user_id, spotify_id, name, picture, deezer_id, seen) VALUES (?, ?, ?, ?, ?, ?)"
         con.execute(sql, (1, SPOTIFY_ID, "Avicii", f"https://i.scdn.co/image/{SPOTIFY_ID}", AID, "2026-12-19"))
-    artist_page._kept.clear()
+    kept.clear()
     client = login(app := create_app(settings))
     assert 'data-dialog="picture-dialog"' in client.get(f"/artists/{AID}").text
     dialog = client.get(f"/artists/{AID}/pictures").text
@@ -936,9 +990,9 @@ def test_an_artists_picture_is_chosen(
 def test_an_artists_page(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An artist's page: Follow, their newest releases, then Spotify and SoundCloud (which needs a login).
-    Followed: where the songs their list takes come from, and the settings everyone who follows them shares,
-    changed by a follower or an admin only. Remixes too takes the remixes at once, from the page or a card;
+    """An artist's page: Follow with which songs come in, their releases, then Spotify and SoundCloud (which needs a
+    login). Followed: the same choice with what each step brings, and the settings everyone who follows them shares,
+    changed by a follower or an admin only. Another step sorts their songs at once, from the page or a card;
     SoundCloud-only songs asks the job; a pasted profile is theirs from then on."""
     newest = [{"id": "10", "title": "Levels", "kind": "single", "released": "2011-10-28", "cover": None, "url": "d"}]
     monkeypatch.setattr(deezer, "albums", lambda aid: newest)
@@ -950,10 +1004,11 @@ def test_an_artists_page(
     theirs += [{"title": "Duet", "released": "2015-01-01", "kind": "single", "own": False}] * 2
     monkeypatch.setattr(catalogs, "apple_namesakes", lambda name, country: apple)
     monkeypatch.setattr(catalogs, "apple_releases", lambda aid, country: ("Avicii", theirs if aid == "1" else []))
-    artist_page._kept.clear()
+    kept.clear()
     client = login(app := create_app(settings))
     page = client.get(f"/artists/{AID}").text
-    assert "<h1>Avicii</h1>" in page and "Nobody follows them yet." in page and "Single · 2011" in page
+    assert "<h1>Avicii</h1>" in page and "No songs in your library yet" in page and ">Levels</span>" in page
+    assert 'value="own" form="follow" checked' in page and f'href="/artists/{AID}/releases/10"' in page
     assert 'class="crumb" href="/artists"' in page and "Open on Deezer" not in page  # (the panel has every link)
     assert 'name="mode" value="songs"' in page and 'id="artist-settings"' not in page
     assert client.get("/artists/x1").status_code == 404
@@ -970,22 +1025,27 @@ def test_an_artists_page(
     run_artists(settings)
     page = client.get(f"/artists/{AID}").text
     assert f'<img src="https://i.scdn.co/image/{SPOTIFY_ID}"' in page
-    assert "You follow them." in page and "3 songs from their releases" in page and "Remixes too" in page
+    assert "Only you follow them" in page and "Guest" in page and 'id="settings-dialog"' in page
     assert "1 waits for you" in page  # (First: on Early, which Spotify does not list for them)
     assert (
         f'Spotify lists for <a href="https://open.spotify.com/artist/{SPOTIFY_ID}"' in page
         and "AVICII</a> come in." in page
     )
     other = login(app, "timon", admin=False)
-    assert other.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}).status_code == 403
-    assert 'disabled><span class="switch-track"' in other.get(f"/artists/{AID}").text  # (theirs to see)
-    answer = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "on": "1"}, headers=htmx).text
+    assert other.post(f"/artists/{AID}/settings", data={"set": "takes", "takes": "all"}).status_code == 403
+    assert 'value="own" checked disabled' in other.get(f"/artists/{AID}").text  # (theirs to see)
+    r = client.post(f"/artists/{AID}/settings", data={"set": "takes", "takes": "all"}, headers=htmx)
+    assert r.headers["HX-Trigger"] == "songs-changed"  # (the discography comes again)
+    answer = r.text
     con = db.connect(settings.db_path)
-    assert 'id="artist-settings"' in answer and "4 songs from their releases" in answer
+    assert 'id="artist-steps"' in answer and 'value="all" checked' in answer and '<span class="n">4</span>' in answer
     assert takes.rule_of(con, KEY).takes == "all"
-    card = client.post(f"/artists/{AID}/settings", data={"set": "remixes", "at": "card"}, headers=htmx).text
+    card = client.post(
+        f"/artists/{AID}/settings", data={"set": "takes", "takes": "main", "at": "card"}, headers=htmx
+    ).text
     assert '<article class="pl on"' in card
-    assert takes.rule_of(con, KEY).takes == "own" and 'value="1" checked' not in card
+    assert takes.rule_of(con, KEY).takes == "main" and 'value="main" checked' in card
+    assert client.post(f"/artists/{AID}/settings", data={"set": "takes", "takes": "songs"}).status_code == 400
     r = client.post(f"/artists/{AID}/settings", data={"set": "soundcloud", "on": "1"}, follow_redirects=False)
     assert r.headers["location"] == f"/artists/{AID}?ok=Saved." and artists.settings(con, AID)["soundcloud"] == 1
     assert "artists" in app.state.worker.requested
@@ -1012,9 +1072,7 @@ def test_an_artists_page(
         and not con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (KEY,)).fetchone()
     )
     run_artists(settings)  # (s2 lists none of Deezer's releases: all wait for the user)
-    assert (
-        "0 songs from their releases · <a" in (page := client.get(f"/artists/{AID}").text) and "5 wait for you" in page
-    )
+    assert "5 wait for you" in client.get(f"/artists/{AID}").text
     client.post(f"/artists/{AID}/settings", data={"set": "spotify"})
     run_artists(settings)  # (looked for again: Avicii's)
     assert artists.settings(con, AID)["sp_id"] == SPOTIFY_ID and "1 waits for you" in client.get(f"/artists/{AID}").text

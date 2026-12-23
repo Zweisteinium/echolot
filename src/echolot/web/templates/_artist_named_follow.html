@@ -1,20 +1,22 @@
-{# Follow on an artist's page by name (web/artists.named_follow): the artist of that name on Deezer, or each of
-   those Echolot can't tell apart, with their facts and page. Once followed, their own page opens (at=page). The
-   picture of the one their songs prove, or none, replaces the page's (oob) #}
+{# Follow on an artist's page by name (web/artists.named_follow): the artist of that name on Deezer, with which of
+   their songs come in, or each of those Echolot can't tell apart, with their facts and page. Once followed, their own
+   page opens (at=page). The picture and the releases of the one their songs prove go to their places (oob) #}
 {% from "_macros.html" import sync_form %}
 {% if not error %}{% with may=false, oob=true %}{% include "_artist_photo.html" %}{% endwith %}{% endif %}
-{% if error %}<p>Deezer did not answer, so Echolot can't follow them yet. Reload the page to try again.</p>
-{% elif not cards %}<p>Deezer has no artist of this name, so Echolot can't follow them.</p>
+{% if proven %}<div id="discography" hx-swap-oob="true" hx-get="/artists/{{ proven }}/discography" hx-trigger="load" hx-swap="outerHTML"><p class="muted" aria-busy="true">Loading their releases…</p></div>{% endif %}
+<div class="artist-named">
+{% if error %}<p class="hint">Deezer did not answer, so Echolot can't follow them yet. Reload the page to try again.</p>
+{% elif not cards %}<p class="hint">Deezer has no artist of this name, so Echolot can't follow them.</p>
 {% else %}
-<p>Follow them to get their songs, new ones as they come out.</p>
-{% if cards|length > 1 %}<p class="muted small">Deezer has {{ cards|length }} artists of this name. Follow the one whose releases are theirs.</p>{% endif %}
 {% for c in cards %}
 {% set facts = [] %}
 {% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
 {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}
-<article class="artist-follow named-follow">
-  <p class="muted small">On Deezer: <a href="/artists/{{ c.key.rsplit(':', 1)[-1] }}">{{ c.name }}</a>{% if facts %} · {{ facts|join(' · ') }}{% endif %}</p>
+<article class="named-follow">
   {{ sync_form(c, csrf_input, false, 'page', choose=true) }}
+  <p class="hint">On Deezer: <a href="/artists/{{ c.key.rsplit(':', 1)[-1] }}">{{ c.name }}</a>{% if facts %} · {{ facts|join(' · ') }}{% endif %}</p>
 </article>
 {% endfor %}
+{% if cards|length > 1 %}<p class="hint">Deezer has {{ cards|length }} artists of this name. Follow the one whose releases are theirs.</p>{% endif %}
 {% endif %}
+</div>

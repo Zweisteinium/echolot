@@ -1,43 +1,113 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon, sprite %}
-{% from "_macros.html" import sync_form %}
-{% block title %}{{ about.name }} · Echolot{% endblock %}
+{% from "_icons.html" import icon, sprite, use %}
+{% from "_macros.html" import STEPS, sync_form, takes_steps %}
+{% from "_music.html" import list_cover, list_play %}
+{# an artist (web/artists): followed, or not yet, by their id on Deezer (aid), or by their name alone until their songs
+   prove who they are there. Their head, their songs in the library, every release, the playlists that have them, and
+   folded: the other platforms. What is set once is in the Settings dialog #}
+{% set on = followers > 0 and c.mode != 'off' %}
+{% block title %}{{ name }} · Echolot{% endblock %}
 {% block content %}
-{{ sprite(['playlist', 'check', 'add']) }}
+{{ sprite(['playlist', 'check', 'add', 'spotify', 'soundcloud', 'youtube', 'deezer', 'artist', 'songs']) }}
 <a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
-<div class="page-head">
-  <div class="page-title"><h1>{{ about.name }}</h1>
-    <p class="lead">{% if not followers %}Nobody follows them yet.{% elif mine %}{{ 'You follow them.' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow' if followers == 2 else ' others follow') ~ ' them.' }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them.{% endif %}</p></div>
-</div>
-<section class="card artist-hero">
-  {% with picture=about.picture, may=may_picture, oob=false %}{% include "_artist_photo.html" %}{% endwith %}
-  <div class="artist-about">
-    {% set on = c.mode != 'off' %}
-    {% if on and c.in_library %}<p><a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} songs in the library</a>{% if c.asks %} · <a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endif %}</p>
-    {% elif on and not c.fetched %}<p>Their songs are being fetched.</p>
-    {% elif on %}<p>No songs of theirs yet.</p>
-    {% else %}<p>Follow them to get their songs, new ones as they come out.</p>{% endif %}
-    <article class="artist-follow">{{ sync_form(c, csrf_input, false, 'page', choose=true) }}</article>
+<header class="lp-hero artist-head">
+  <div class="lp-hero-in">
+    {% with may=may_picture, oob=false %}{% include "_artist_photo.html" %}{% endwith %}
+    <div class="lp-body">
+      <p class="lp-kind"><span>{{ icon('artist', 15) }}Artist</span>{% if followers %}<span>{% if mine %}{{ 'Only you follow them' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow them' if followers == 2 else ' others follow them') }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them{% endif %}</span>{% endif %}</p>
+      <h1>{{ name|breakable }}</h1>
+      {% set facts = [(songs|num ~ ' song' ~ ('s' if songs != 1 else '') ~ ' in your library') if songs else 'No songs in your library yet'] %}
+      {% if disco and disco.releases %}{% set _ = facts.append(disco.releases|num ~ ' release' ~ ('s' if disco.releases != 1 else '')) %}{% endif %}
+      {% if on and not c.fetched %}{% set _ = facts.append('their songs are being fetched') %}{% endif %}
+      {% if on and c.asks %}{% set waits %}<a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endset %}{% set _ = facts.append(waits) %}{% endif %}
+      <p class="lp-facts">{% for f in facts %}<span>{{ f }}{{ ' ·' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</p>
+      <div class="actions lp-actions">
+        {% if songs %}<button type="button" class="primary" data-player-list="{{ queue }}" title="Play their songs in your library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
+        <button type="button" data-shuffle="{{ queue }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>{% endif %}
+        {% if aid %}{{ sync_form(c, csrf_input, false, 'page', id='follow') }}{% endif %}
+        {% if followers %}<button type="button" class="lp-more" popovertarget="artist-more" aria-haspopup="true" aria-label="More actions" title="More">{{ icon('more', 18) }}</button>
+        <div class="pop-menu lp-menu" id="artist-more" popover aria-label="More actions">
+          <button type="button" data-dialog="settings-dialog" popovertarget="artist-more" popovertargetaction="hide">{{ icon('tune', 18) }}<span><b>Settings</b><span>SoundCloud, and who they are on Spotify</span></span></button>
+          {% if on %}<a href="/lists/{{ c.key }}">{{ icon('playlist', 18) }}<span><b>Songs that come in</b><span>As a list, with files and quality</span></span></a>
+          <a href="/lists/{{ c.key }}#held">{{ icon('block', 18) }}<span><b>Held back</b><span>{% if c.asks %}{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you{% else %}What does not come in, and why{% endif %}</span></span></a>{% endif %}
+        </div>{% endif %}
+      </div>
+      {% if followers %}{% include "_artist_steps.html" %}
+      {% elif aid %}<div class="artist-steps">{{ takes_steps('own', form='follow') }}
+        <p class="hint">{% for key, label, hint in STEPS %}<span class="for-{{ key }}">{{ hint }}</span>{% endfor %}</p></div>
+      {% else %}<div class="artist-named" hx-get="/artists/named/follow?{{ {'name': name}|urlencode }}" hx-trigger="load" hx-swap="outerHTML"><p class="muted" aria-busy="true">Looking for them on Deezer…</p></div>{% endif %}
+    </div>
+  </div>
+</header>
+{% if songs %}
+<section class="shelf" aria-labelledby="songs-title">
+  <div class="shelf-head"><h2 id="songs-title">Songs <span class="count">{{ songs|num }}</span></h2>
+    {% if more %}<button type="button" class="link" hx-get="{{ rows_url }}&amp;from={{ more }}" hx-target="#artist-songs" hx-swap="beforeend" hx-on::after-request="if (event.detail.successful) this.remove()">Show all</button>{% endif %}</div>
+  <div class="card">
+  <table class="rows songs library-songs">
+    <thead class="sr-only"><tr><th class="cover-cell">Cover</th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
+    <tbody id="artist-songs">
+    {% with more=none %}{% include "_library_rows.html" %}{% endwith %}
+    </tbody>
+  </table>
   </div>
 </section>
-{% if followers %}{% include "_artist_settings.html" %}{% endif %}
-<section class="card" aria-labelledby="platforms-title">
-  <h2 id="platforms-title">On each platform</h2>
-  <div hx-get="/artists/{{ aid }}/platforms" hx-trigger="load" hx-swap="outerHTML">
-    <div class="platforms skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(3) %}<div class="platform"><span class="line"></span><span class="line short"></span><span class="line"></span></div>{% endfor %}</div>
+{% endif %}
+{% if disco %}{% with aid=aid %}{% include "_discography.html" %}{% endwith %}{% else %}<div id="discography"></div>{% endif %}
+{% if playlists %}
+<section class="shelf" aria-labelledby="lists-title">
+  <div class="shelf-head"><h2 id="lists-title">On your playlists</h2></div>
+  <div class="mixes">
+    {% for p in playlists %}
+    <div class="mix">
+      <a class="mix-link" href="/lists/{{ p.key }}"><span class="mix-cover">{{ list_cover(p) }}</span><span class="mix-name">{{ p.title }}</span></a>
+      {{ list_play(p) }}
+    </div>
+    {% endfor %}
   </div>
 </section>
-{% if newest %}<section class="card" aria-labelledby="newest-title">
-  <h2 id="newest-title">Newest releases</h2>
-  <div class="release-grid">
-    {% for r in newest %}<a class="release" href="{{ r.url }}" target="_blank" rel="noopener">
-      <span class="release-cover">{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% else %}<span aria-hidden="true">♫</span>{% endif %}</span>
-      <span class="release-title" title="{{ r.title }}">{{ r.title }}</span>
-      <span class="muted small">{{ {'ep': 'EP', 'compile': 'Compilation'}.get(r.kind, r.kind|capitalize) }}{% if r.released %} · {{ r.released[:4] }}{% endif %}</span>
-    </a>{% endfor %}
-  </div>
-</section>{% endif %}
+{% endif %}
+{% if aid %}
+<details class="artist-platforms" hx-get="/artists/{{ aid }}/platforms" hx-trigger="toggle once" hx-target="#platforms" hx-swap="outerHTML">
+  <summary>On each platform</summary>
+  <div class="platforms skeleton" id="platforms" aria-busy="true" aria-label="Loading">{% for _ in range(4) %}<div class="platform"><span class="line"></span><span class="line short"></span><span class="line"></span></div>{% endfor %}</div>
+</details>
+{% endif %}
+{% if followers %}
+<dialog id="settings-dialog" class="modal artist-dialog" data-light aria-labelledby="settings-title">
+  <div class="dialog-head"><h2 id="settings-title">Settings</h2><button type="button" class="icon-button" data-close aria-label="Close">{{ icon('close', 18) }}</button></div>
+  {% include "_artist_settings.html" %}
+</dialog>
+{% endif %}
 {% if may_picture %}<dialog id="picture-dialog" class="modal picture-dialog" data-light aria-labelledby="picture-title"><div id="picture-body">
   <h2 id="picture-title">Picture</h2><div class="picture-grid skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(4) %}<div class="picture-pick"><span class="picture-frame line"></span><span class="line short"></span></div>{% endfor %}</div>
 </div></dialog>{% endif %}
+<script>
+  // the discography: a chip, or a group's Show all, shows that group whole (kept in the address, so Back returns to it)
+  (() => {
+    const show = (which, keep) => {
+      const box = document.getElementById("discography");
+      if (!box?.dataset.show && box?.dataset.show !== "") return;
+      const chip = box.querySelector(`.lib-chips input[value="${CSS.escape(which)}"]`);
+      if (which && !chip) return;
+      box.dataset.show = which;
+      if (chip) chip.checked = true;
+      for (const group of box.querySelectorAll(".disco-group")) group.hidden = !!which && group.dataset.group !== which;
+      if (!keep) return;
+      const url = new URL(location);
+      if (which) url.searchParams.set("show", which); else url.searchParams.delete("show");
+      history.replaceState(history.state, "", url);
+    };
+    const asked = () => show(new URLSearchParams(location.search).get("show") || "", false);
+    document.addEventListener("change", (e) => { if (e.target.name === "disco") show(e.target.value, true); });
+    document.addEventListener("click", (e) => {
+      const all = e.target.closest("[data-disco]");
+      if (!all) return;
+      show(all.dataset.disco, true);
+      document.getElementById("discography").scrollIntoView({ block: "start" });
+    });
+    document.addEventListener("htmx:afterSwap", (e) => { if (document.getElementById("discography")?.dataset.show === "") asked(); });
+    asked();
+  })();
+</script>
 {% endblock %}

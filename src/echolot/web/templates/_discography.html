@@ -1,0 +1,43 @@
+{# an artist's releases as covers, the newest first, by group (web/discography.context): two rows of each group until
+   one is asked for whole (style.css .disco, the script of artist.html). A release leads to its page, its Play plays
+   its songs in the library; one without any is dimmed. Then their songs only on SoundCloud #}
+{% from "_icons.html" import icon, play_marks, use %}
+{% if not disco %}<p class="muted" id="discography">Deezer did not list their releases. Reload the page to try again.</p>
+{% else %}
+{% set d = disco %}
+{% set chips = d.groups|length + (1 if d.uploads else 0) > 1 %}
+<section class="shelf disco" id="discography" data-show="" aria-labelledby="disco-title" hx-get="/artists/{{ aid }}/discography" hx-trigger="songs-changed from:body" hx-swap="outerHTML">
+  <div class="shelf-head"><h2 id="disco-title">Discography</h2></div>
+  {% if chips %}<div class="lib-chips" role="radiogroup" aria-label="Show">
+    <label><input type="radio" name="disco" value="" checked>All</label>
+    {% for key, label, tiles in d.groups %}<label><input type="radio" name="disco" value="{{ key }}">{{ label }} <span class="n">{{ tiles|length|num }}</span></label>{% endfor %}
+    {% if d.uploads %}<label><input type="radio" name="disco" value="soundcloud">SoundCloud <span class="n">{{ d.uploads|num }}</span></label>{% endif %}
+  </div>{% endif %}
+  {% for key, label, tiles in d.groups %}
+  <section class="disco-group" data-group="{{ key }}" aria-label="{{ label }}">
+    <div class="shelf-head"><h3>{{ label }}</h3>{% if chips %}<button type="button" class="link disco-all" data-disco="{{ key }}">Show all {{ tiles|length|num }}</button>{% endif %}</div>
+    <div class="disco-grid{{ ' whole' if not chips }}">
+      {% for r in tiles %}
+      {% set year = (r.released or '')[:4] %}
+      {% set count = (r.songs|num ~ ' song' ~ ('s' if r.songs != 1 else '') if r.have in (0, r.songs) else r.have|num ~ ' of ' ~ r.songs|num ~ ' songs') if r.songs else (r.have|num ~ ' in your library' if r.have else '') %}
+      <article class="lib-card disco-tile{{ ' absent' if not r.have }}">
+        <a class="lib-link" href="/artists/{{ aid }}/releases/{{ r.id }}">
+          <span class="lib-cover"><img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"><span class="cover-note" aria-hidden="true">{{ use('songs', 28) }}</span></span>
+          <span class="lib-name" title="{{ r.title }}">{{ r.title }}</span>
+          <span class="lib-meta">{{ [year, r.by if key == 'appears' else 'EP' if r.kind == 'ep' else '', count if key != 'appears' else '']|select|join(' · ') }}</span>
+        </a>
+        {% if r.have %}<button type="button" class="cover-play" data-player-list="{{ r.queue }}" title="Play" aria-label="Play {{ r.title }}">{{ play_marks(18) }}</button>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% if d.uploads %}
+  <section class="disco-group" data-group="soundcloud" aria-label="Only on SoundCloud">
+    <div class="shelf-head"><h3>Only on SoundCloud</h3>{% if d.uploads > d.rows|length %}<a class="disco-more" href="/artists/{{ aid }}/releases/{{ d.rid }}">Show all {{ d.uploads|num }}</a>{% endif %}</div>
+    <div class="card">{% with rows=d.rows, queue=d.queue, may=d.may, left=[], numbered=true, credits=false %}{% include "_release_songs.html" %}{% endwith %}</div>
+  </section>
+  {% endif %}
+  {% if not d.groups and not d.uploads %}<p class="muted">{{ 'Their releases show here once they are read.' if d.follows else 'Deezer lists no releases of theirs.' }}</p>{% endif %}
+</section>
+{% endif %}
