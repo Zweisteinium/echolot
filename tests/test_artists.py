@@ -1080,3 +1080,55 @@ def test_an_artists_page(
     list_page = client.get(f"/lists/{KEY}").text
     assert f'href="/artists/{AID}"' in list_page
     con.close()
+
+
+def test_finding_their_soundcloud_profile(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Their profile by its songs: a namesake's is none, one named otherwise is found by MusicBrainz's link, first
+    where MusicBrainz is known to mean them, and a dead link leaves the name to find it. "Song - Name Remix" is a
+    version of their song."""
+    con = db.connect(settings.db_path)
+    page = {"followers": 9, "uploads": 2, "page": "https://soundcloud.com/x"}
+    other, theirs = ({"id": i, "name": n, "page_name": n.lower()} | page for i, n in (("1", "Avicii"), ("2", "Tim287")))
+    songs = {"1": [upload("60", "Hum"), upload("61", "Ha")], "2": [upload("62", "Levels - Skrillex Remix")]}
+    links = ["https://soundcloud.com/tim287", "https://www.deezer.com/artist/7"]
+    asked: list[str] = []
+    monkeypatch.setattr(lists.sc_api, "find_users", lambda token, q: asked.append("name") or [other])
+    monkeypatch.setattr(lists.sc_api, "profile", lambda token, link: asked.append(link) or theirs)
+    monkeypatch.setattr(lists.sc_api, "uploads", lambda token, uid: songs[uid])
+    monkeypatch.setattr(musicbrainz, "artists_of", lambda pages: {pages[0]: {"mb1"}})
+    monkeypatch.setattr(musicbrainz, "pages_of", lambda mbid: links)
+    find = lambda titles: lists.find_profile(con, "token", AID, "Avicii", titles)  # noqa: E731
+    assert find([]) is None and asked == []  # (nothing to tell it by)
+    assert find(["Levels", "Hey Brother"])[0]["id"] == "2" and asked == ["name", links[0]]
+    assert find(["Hey Brother", "Silhouettes"]) is None  # (linked, but not one song of theirs)
+    names = lists.upload_names(con, songs["2"], "Avicii", ["Levels"])
+    assert names == [("Avicii", "Levels (Skrillex Remix)")]
+    assert lists.upload_names(con, songs["2"], "Avicii", ["True"]) == [("Levels", "Skrillex Remix")]
+    with con:
+        artists.save_settings(con, AID, mb_id="mb1", mb_how="same")
+    asked.clear()
+    assert find(["Levels"])[0]["id"] == "2" and asked == [links[0]]
+    songs["1"].append(upload("63", "Levels"))
+
+    def gone(token: str, link: str) -> dict:
+        raise lists.sc_api.SoundCloudError("SoundCloud: HTTP 404")
+
+    monkeypatch.setattr(lists.sc_api, "profile", gone)
+    assert find(["Levels"])[0]["id"] == "1"
+    with con:
+        artists.save_settings(con, AID, mb_how="other")
+    assert artists.soundcloud_of([*links, "https://soundcloud.com/another"]) is None
+    con.close()
+
+
+def test_a_miss_is_asked_again_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a service has is kept an hour, a "not there" for minutes: it may have been asked too early."""
+    kept.clear()
+    now, asked = [1000.0], []
+    monkeypatch.setattr(kept.time, "time", lambda: now[0])
+    for answer in (None, {"state": "none"}, {"state": "found"}):
+        kept.get("soundcloud", "7", lambda answer=answer: asked.append(answer) or answer)
+        now[0] += kept.MISSED + 1
+    kept.get("soundcloud", "7", lambda: asked.append("again"))
+    assert asked == [None, {"state": "none"}, {"state": "found"}]
+    kept.clear()

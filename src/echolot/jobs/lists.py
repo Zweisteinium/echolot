@@ -18,7 +18,7 @@ import re
 import shutil
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -747,7 +747,7 @@ def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
     try:
         listed = None
         if not cfg["sc_id"]:
-            found = _find_profile(con, token, aid, name)
+            found = find_profile(con, token, aid, name, followed.titles(con, aid))
             with con:
                 if found is None:
                     followed.save_settings(con, aid, sc_how="none")
@@ -770,27 +770,69 @@ def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
     return f"sc:{cfg['sc_id']}:{now['uploads']}", listed is not None
 
 
-def _find_profile(
-    con: sqlite3.Connection, token: str, aid: str, name: str
+def find_profile(
+    con: sqlite3.Connection, token: str, aid: str, name: str, titles: list[str]
 ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
-    """Their SoundCloud profile and its uploads: of those named as them, the most followed one whose uploads
-    share songs with their releases (artists.same_profile); None if none does."""
-    titles = followed.titles(con, aid)
-    for profile in followed.profiles(name, sc_api.find_users(token, name)):
-        listed = sc_api.uploads(token, profile["id"])
-        if followed.same_profile(titles, [title for _, title in upload_names(con, listed, name)]):
-            return profile, listed
+    """Their SoundCloud profile and its uploads: the one MusicBrainz is known to link them to, else of those named as
+    them the most followed one, else the one MusicBrainz links to their Deezer page. Its uploads share songs with
+    theirs (`titles`; artists.same_profile). None if there is none."""
+
+    def named() -> Iterator[dict[str, Any]]:
+        yield from followed.profiles(name, sc_api.find_users(token, name))
+
+    def linked() -> Iterator[dict[str, Any]]:
+        if profile := _linked_profile(con, token, aid):
+            yield profile
+
+    if not titles:
+        return None
+    seen: set[str] = set()
+    for source in (linked, named) if followed.settings(con, aid)["mb_id"] else (named, linked):
+        for profile in source():
+            if profile["id"] in seen and source is named:
+                continue
+            seen.add(profile["id"])
+            listed = sc_api.uploads(token, profile["id"])
+            theirs = [title for _, title in upload_names(con, listed, name, titles)]
+            if followed.same_profile(titles, theirs, source is linked):
+                return profile, listed
     return None
 
 
-def upload_names(con: sqlite3.Connection, tracks: list[dict[str, Any]], name: str) -> list[tuple[str, str]]:
+def _linked_profile(con: sqlite3.Connection, token: str, aid: str) -> dict[str, Any] | None:
+    """The SoundCloud profile MusicBrainz links an artist to: the artist it knows them as (artists.musicbrainz), or
+    not asked yet the one it links to their Deezer page. None when it disputes them or links none, when the profile
+    is gone or MusicBrainz fails."""
+    cfg, page = followed.settings(con, aid), deezer_api.artist_url(aid)
+    if cfg["mb_how"] not in (None, "same"):
+        return None
+    try:
+        ids = {cfg["mb_id"]} if cfg["mb_id"] else musicbrainz.artists_of([page]).get(page, set())
+        link = followed.soundcloud_of(musicbrainz.pages_of(min(ids))) if len(ids) == 1 else None
+        return sc_api.profile(token, link) if link else None
+    except (musicbrainz.MusicBrainzError, sc_api.SoundCloudError) as e:
+        log.info("artist %s, SoundCloud by MusicBrainz: %s", aid, e)
+        return None
+
+
+def upload_names(
+    con: sqlite3.Connection, tracks: list[dict[str, Any]], name: str, titles: Iterable[str]
+) -> list[tuple[str, str]]:
     """The uploads of an artist's profile named as other SoundCloud songs are (_names): artist and title, the
     artist as Deezer names them when it is them ("DURDENHAUER" -> "Durdenhauer"), the title without what names
-    no version (_plain: "Great Spirit [A State Of Trance 793] **TOTW**" is their song "Great Spirit")."""
+    no version (_plain: "Great Spirit [A State Of Trance 793] **TOTW**" is their song "Great Spirit"). "Song - Name
+    Remix" is a version of their song when it is one of `titles`, not a song by an artist "Song"."""
     known, out = _spotify_artists(con), []
+    songs = {followed.core_of(t) for t in titles} - {"", followed.core_of(name)}
     for t in tracks:
         artist, title = _names(con, t["uploader"], t["artist"], t["title"], known)
         title = _plain(STARRED.sub("", title)) or title
+        if (
+            followed.core_of(artist) in songs
+            and set(rules.words(title).split()) & followed.MARKERS
+            and "(" not in title
+        ):
+            artist, title = name, f"{artist} ({title})"
         out.append(((name if rules.artist_key(artist) == rules.artist_key(name) else artist), title))
     return out
 
@@ -802,7 +844,7 @@ def _keep_uploads(con: sqlite3.Connection, aid: str, name: str, listed: list[dic
     """A profile's uploads as read into artist_songs (theirs unless SoundCloud only previews it); those gone
     from it go."""
     rows = []
-    for t, named in zip(listed, upload_names(con, listed, name), strict=True):
+    for t, named in zip(listed, upload_names(con, listed, name, followed.titles(con, aid)), strict=True):
         song = followed.upload(t, *named)
         rows.append((aid, "soundcloud", t["id"], song is not None, json.dumps(song) if song else None))
     with con:

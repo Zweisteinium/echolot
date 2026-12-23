@@ -73,7 +73,7 @@ EPISODE = re.compile(r"\bepisode\s+\d+", re.I)  # a radio show's release ("A Sta
 SNIPPETS = {"preview", "snippet", "teaser", "trailer"}  # an upload of a part of a song (Avicii's "PREVIEW #2 ...")
 SOURCES = ("deezer", "soundcloud")  # artist_songs.source
 PROFILE_NAMES = ("", "official", "music")  # a SoundCloud profile named "<artist>", "<artist> Official", ...
-PROFILES = 3  # SoundCloud profiles named so that are looked at, the most followed first
+PROFILES = 5  # SoundCloud profiles named so that are looked at, the most followed first
 NAMESAKES = 5  # artists of their name on Spotify (or Deezer) whose releases are compared, the best found first
 SAME_DAYS = 365  # days: releases of one title out this far apart at most are the same (where one lacks a barcode)
 
@@ -375,13 +375,13 @@ def profiles(name: str, users: Iterable[Mapping[str, Any]]) -> list[dict[str, An
     return sorted(named, key=lambda u: -(u["followers"] or 0))[:PROFILES]
 
 
-def same_profile(titles: Iterable[str], uploads: Iterable[str]) -> bool:
+def same_profile(titles: Iterable[str], uploads: Iterable[str], linked: bool = False) -> bool:
     """Whether a profile's uploads (their titles as named) are the artist's: two of them are songs of theirs
     (`titles`: their songs' titles; any version: their profile has the extended mix, a store the radio edit), or
-    the one song they have."""
+    the one song they have. One is enough on the profile MusicBrainz links them to (`linked`)."""
     have = {core_of(t) for t in titles} - {""}
     shared = have & {core_of(t) for t in uploads}
-    return bool(have) and len(shared) >= min(2, len(have))
+    return bool(have) and len(shared) >= min(1 if linked else 2, len(have))
 
 
 def settings(con: sqlite3.Connection, artist_id: str) -> dict[str, Any]:
@@ -532,6 +532,15 @@ def spotify_of(pages: Iterable[str]) -> str | None:
     """The Spotify artist among an artist's pages (musicbrainz.pages_of), when there is one only."""
     ids = {m.group(1) for p in pages if (m := SPOTIFY_PAGE.match(p))}
     return ids.pop() if len(ids) == 1 else None
+
+
+SOUNDCLOUD_PAGE = re.compile(r"https?://(?:www\.|m\.)?soundcloud\.com/([\w-]+)/?$")
+
+
+def soundcloud_of(pages: Iterable[str]) -> str | None:
+    """The SoundCloud profile among an artist's pages (musicbrainz.pages_of), when there is one only."""
+    names = {m.group(1).lower() for p in pages if (m := SOUNDCLOUD_PAGE.match(p))}
+    return f"https://soundcloud.com/{names.pop()}" if len(names) == 1 else None
 
 
 def upc_key(upc: str | None) -> str:

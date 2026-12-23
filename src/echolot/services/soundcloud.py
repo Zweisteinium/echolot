@@ -194,7 +194,7 @@ def _user(d: dict[str, Any]) -> dict[str, Any]:
     return out | {"followers": d.get("followers_count") or 0, "uploads": d.get("track_count") or 0}
 
 
-def find_users(token: str, query: str, limit: int = 10) -> list[dict[str, Any]]:
+def find_users(token: str, query: str, limit: int = 50) -> list[dict[str, Any]]:
     """The profiles a search by name finds, the best first: id, name, page_name (its address's name), page,
     followers, uploads (how many tracks)."""
     found = _get(token, f"/search/users?limit={limit}&q={urllib.parse.quote(query)}").get("collection") or []

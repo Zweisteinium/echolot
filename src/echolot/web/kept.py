@@ -11,6 +11,7 @@ from echolot.library import artists
 from echolot.services import deezer
 
 FRESH = 3600  # s
+MISSED = 300  # s a "not there" is kept: it may only have been asked too early
 MOST = 2000  # answers kept, the oldest go first
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, of which) -> (when, answer)
 _lock = threading.Lock()
@@ -19,7 +20,7 @@ _lock = threading.Lock()
 def get(what: str, which: str, fetch: Callable[[], Any]) -> Any:
     with _lock:
         hit = _kept.get((what, which))
-    if hit and time.time() - hit[0] < FRESH:
+    if hit and time.time() - hit[0] < (MISSED if _missed(hit[1]) else FRESH):
         return hit[1]
     value = fetch()
     with _lock:
@@ -28,6 +29,10 @@ def get(what: str, which: str, fetch: Callable[[], Any]) -> Any:
         while len(_kept) > MOST:
             del _kept[next(iter(_kept))]
     return value
+
+
+def _missed(answer: Any) -> bool:
+    return answer is None or (isinstance(answer, dict) and answer.get("state") == "none")
 
 
 def forget(what: str, which: str) -> None:

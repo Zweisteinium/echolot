@@ -436,37 +436,40 @@ def _apple(name: str, country: str, mine: list[dict[str, Any]]) -> dict[str, Any
 
 
 def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, followed: bool) -> dict[str, Any]:
-    """The artist's SoundCloud profile: theirs as found (artists.profiles, same_profile) or pasted, with followers,
-    uploads and, for a followed artist, the songs only there (artists.only_uploads). state: found, none (no
+    """The artist's SoundCloud profile: theirs as found (lists.find_profile) or pasted, with followers, uploads and,
+    for a followed artist whose songs were read, the songs only there (artists.only_uploads). state: found, none (no
     profile of theirs), login (no SoundCloud login), failed."""
     token = sc_api.any_token(con, request.app.state.vault)
     if not token:
         return {"state": "login"}
-    cfg = artists.settings(con, aid) if followed else {"sc_id": None}
-    rule = takes.rule_of(con, artists.key_of(aid)).takes
+    known = artists.settings(con, aid)["sc_id"] if followed else None
+    mine = artists.titles(con, aid) if followed else []
 
-    def fetch() -> dict[str, Any]:
-        mine = artists.titles(con, aid) if followed else [h["title"] for h in deezer.top(aid)]
-        if cfg["sc_id"]:
-            profile = sc_api.user(token, cfg["sc_id"])
+    def fetch() -> dict[
+        str, Any
+    ]:  # (just followed, their songs are not read yet: what Deezer's page shows tells it too)
+        titles = mine or [x["title"] for x in deezer.top(aid) + kept.artist(con, aid)[1]]
+        if known:
+            profile = sc_api.user(token, known)
             listed = sc_api.uploads(token, profile["id"])
         else:
-            for profile in artists.profiles(name, sc_api.find_users(token, name)):
-                listed = sc_api.uploads(token, profile["id"])
-                if artists.same_profile(mine, [title for _, title in lists.upload_names(con, listed, name)]):
-                    break
-            else:
+            if (found := lists.find_profile(con, token, aid, name, titles)) is None:
                 return {"state": "none"}
-        named = zip(listed, lists.upload_names(con, listed, name), strict=True)
+            profile, listed = found
+        named = zip(listed, lists.upload_names(con, listed, name, titles), strict=True)
         songs = [s for t, (artist, title) in named if (s := artists.upload(t, artist, title))]
-        only = artists.counts(con, aid, rule, name, songs)["only_sc"] if followed else None  # (what they would add)
-        return profile | {"state": "found", "only": only}
+        return profile | {"state": "found", "songs": songs}
 
     try:
-        return kept.get("soundcloud", aid, fetch)
+        out = kept.get("soundcloud", aid, fetch)
     except (sc_api.SoundCloudError, deezer.DeezerError) as e:
         log.info("artist %s on SoundCloud: %s", aid, e)
         return {"state": "failed"}
+    if out["state"] == "none":
+        return out
+    rule = takes.rule_of(con, artists.key_of(aid)).takes
+    only = artists.counts(con, aid, rule, name, out["songs"])["only_sc"] if mine else None  # (what they would add)
+    return out | {"only": only}
 
 
 @router.post("/artists/{aid}/settings")
