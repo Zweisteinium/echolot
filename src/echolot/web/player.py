@@ -23,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from echolot.library import audio, sense, transcode
+from echolot.library import audio, lyrics, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 from echolot.web.format import credit
@@ -360,3 +360,11 @@ def feel(request: Request, con: DB, song: str) -> Response:
     except (sqlite3.Error, ValueError, KeyError):  # (a broken store must not stop the music)
         data = None
     return Response(json.dumps(data or {}, separators=(",", ":")), media_type="application/json", headers=BRIEF)
+
+
+@router.get("/player/lyrics")
+def song_lyrics(request: Request, con: DB, song: str) -> JSONResponse:
+    """The lyrics in the song's file, for the stage: whether they have times, and each line with its second (null
+    without), no lines where it has none (library/lyrics.lines). Kept briefly: the Lyrics job may write some."""
+    synced, lines = lyrics.lines(audio.read_lyrics(_file(request, con, song)) or "")
+    return JSONResponse({"synced": synced, "lines": lines}, headers=BRIEF)

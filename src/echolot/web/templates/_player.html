@@ -74,6 +74,7 @@
       <button type="button" class="icon-button" data-player="stage" aria-label="Close the visualizer" title="Close the visualizer (Esc)" aria-keyshortcuts="Escape">{{ icon('chevron-down', 22) }}</button>
       <span class="small stage-from" data-show="from"></span>
       <div class="stage-tools">
+        <button type="button" class="icon-button stage-narrow" data-player="lyrics" aria-pressed="false" aria-label="Lyrics" title="Lyrics">{{ icon('lyrics', 20) }}</button>
         <button type="button" class="icon-button stage-narrow" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button>
         <button type="button" class="icon-button" data-player="visual" aria-expanded="false" aria-controls="stage-visual" aria-label="Visualization" title="Visualization (T: next theme, L: next look)">{{ icon('palette', 20) }}</button>
         <button type="button" class="icon-button" data-player="settings" aria-expanded="false" aria-controls="stage-settings" aria-label="Player settings" title="Player settings">{{ icon('tune', 20) }}</button>
@@ -120,6 +121,8 @@
       <div class="stage-panel-head"><h3>Queue</h3><span class="muted small num" data-show="queue-count"></span></div>
       <div class="stage-queue-body" data-show="queue-list"></div>
     </section>
+    {# the song's lyrics (player.js lyrics), over the picture and under the panels #}
+    <section class="stage-lyrics" data-show="lyrics" aria-label="Lyrics" hidden><div class="stage-lyrics-body"></div></section>
     <div class="stage-foot">
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 28) }}</div>
@@ -127,7 +130,7 @@
         {{ heart(22) }}
       </div>
       <div class="stage-keys">{{ keys(20, 26) }}</div>
-      <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button></div>
+      <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="lyrics" aria-pressed="false" aria-label="Lyrics" title="Lyrics">{{ icon('lyrics', 20) }}</button><button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button></div>
       <div class="stage-seek">{{ seek(true) }}</div>
     </div>
   </div>

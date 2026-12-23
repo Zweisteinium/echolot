@@ -1235,6 +1235,96 @@
     noted = setTimeout(() => { note = ""; paint(); }, ms);
     paint();
   };
+  // ---- the song's lyrics over the stage's picture (web/player.song_lyrics): on or off, as last chosen on this device.
+  // With times the current line is bright and in the middle, a click on a line jumps there, and a scroll by hand stops
+  // the following for a while. They stay while the controls rest
+  const lyrics = (() => {
+    const HAND_MS = 5000, LEAD_S = 0.15, LYRICS = "echolot:lyrics";  // (a line lights up over 0.3 s: it begins a little early)
+    const view = above ? null : panel("lyrics"), body = view?.firstElementChild, still = matchMedia("(prefers-reduced-motion: reduce)");
+    let on = !!read(localStorage, LYRICS), name = "", lines = [], els = [], now = -1, centred = false, hand = 0, soon = 0;
+    const middle = (smooth = true) => {
+      const el = els[Math.max(now, 0)];
+      if (!el || hand) return;
+      centred = true;
+      const top = el.offsetTop - (body.clientHeight - el.offsetHeight) / 2;
+      body.scrollTo({ top, behavior: smooth && !still.matches ? "smooth" : "instant" });
+    };
+    const follow = (smooth = true) => {
+      clearTimeout(soon);
+      if (!els.length) return;
+      const { time, paused } = P.state(), at = lines.findLastIndex(([t]) => t <= time + LEAD_S), moved = at !== now;
+      if (moved) {
+        els[now]?.removeAttribute("aria-current");
+        els[at]?.setAttribute("aria-current", "true");
+        now = at;
+        centred = false;
+      }
+      if (!centred && (moved || !paused || !smooth)) middle(smooth);  // (who scrolls while it is paused stays there)
+      const wait = 1000 * (lines[at + 1]?.[0] - LEAD_S - time);  // (the song's time comes some 4 times a second: a line starts between)
+      if (!paused && wait < 1000) soon = setTimeout(follow, Math.max(wait, 15));
+    };
+    const letGo = () => { clearTimeout(hand); hand = 0; body.classList.remove("by-hand"); };
+    const byHand = () => {
+      if (!els.length) return;
+      clearTimeout(hand);
+      centred = false;
+      body.classList.add("by-hand");
+      hand = setTimeout(() => { letGo(); follow(); }, HAND_MS);
+    };
+    const note = (text) => { body.replaceChildren(make("p", "stage-lyrics-none", text)); view.classList.add("none"); };
+    const draw = (found) => {
+      lines = found.synced ? found.lines : [];
+      if (!found.lines.length) return note("No lyrics for this song yet.");
+      view.classList.remove("none");
+      if (!found.synced) {
+        body.replaceChildren(Object.assign(make("div", "stage-lyrics-plain", found.lines.map(([, text]) => text).join("\n")), { dir: "auto" }));
+        body.scrollTop = 0;
+        return;
+      }
+      els = lines.map(([, text]) => Object.assign(make("button", text ? "lyric" : "lyric pause", text || "♪"), { type: "button", dir: "auto" }));
+      const list = make("div", "stage-lyrics-lines");
+      list.append(...els);
+      body.replaceChildren(list);
+      follow(false);
+    };
+    const load = (song) => {
+      name = id(song);
+      letGo();
+      clearTimeout(soon);
+      lines = []; els = []; now = -1; centred = false;
+      body.replaceChildren();
+      view.classList.add("none");  // (no shade before there is something to read)
+      const mine = name;
+      fetch(address(song, "lyrics"), { headers: { Accept: "application/json" } })
+        .then((r) => { if (!r.ok) throw r; return r.json(); })
+        .then((found) => { if (name === mine) draw(found); })  // (else another song plays since)
+        .catch(() => { if (name === mine) note("The lyrics did not load. Try it again later."); });
+    };
+    const hear = (what) => {
+      if (!view || what === "heart") return;
+      const song = P.state().song, shown = on && stage.open && !!song?.key;  // (a preview has none)
+      if (what !== "time") all('[data-player="lyrics"]').forEach((b) => { b.hidden = !song?.key; b.setAttribute("aria-pressed", String(on)); });
+      if (!shown) { view.hidden = true; name = ""; clearTimeout(soon); return; }
+      view.hidden = false;
+      if (name !== id(song)) load(song);
+      else follow();
+    };
+    const toggle = () => { on = !on; write(localStorage, LYRICS, on || null); hear("state"); };
+    if (view) {
+      for (const e of ["wheel", "touchmove"]) body.addEventListener(e, byHand, { passive: true });
+      body.addEventListener("scroll", () => { if (hand) byHand(); }, { passive: true });  // (a swipe rolls on after the finger)
+      body.addEventListener("click", (e) => {
+        const at = els.indexOf(e.target.closest(".lyric"));
+        if (at < 0) return;
+        letGo();
+        P.seek(lines[at][0]);
+        middle();  // (also where the line is the current one already)
+      });
+      if ("ResizeObserver" in window) new ResizeObserver(() => middle(false)).observe(body);
+      P.on(hear);
+    }
+    return { toggle };
+  })();
   let onStage = false;
   const hear = (what, detail) => {
     if (stage && !above && stage.open !== onStage && (onStage = stage.open)) wake();  // (the stage opens: its controls rest from then on)
@@ -1305,6 +1395,7 @@
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
     else if (act === "rate") retune({ ...setup(), quality: button.dataset.rate });
+    else if (act === "lyrics") lyrics.toggle();
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
@@ -1397,7 +1488,7 @@
   // the stage's controls rest while nothing moves, unless it pauses, a panel is open or a control has the pointer
   const pointing = matchMedia("(hover: hover)");  // (a phone keeps :hover on the last button tapped)
   const rest = () => {
-    const on = (pointing.matches ? ".stage-ui :is(button, input, select):hover, " : "") + ".stage-ui :focus-visible";
+    const on = (pointing.matches ? ".stage-ui :is(button, input, select):not(.lyric):hover, " : "") + ".stage-ui :focus-visible";
     if (!stage.open || P.state().paused || opened() || stage.querySelector(on)) return wake();
     stage.classList.add("idle");
   };

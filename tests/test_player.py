@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.responses import RedirectResponse
@@ -111,6 +112,24 @@ def test_a_songs_waveform_follows_its_loudness(client: TestClient, settings: Set
     assert max(levels[:190]) < 25 and min(levels[210:]) > 95
 
 
+def test_a_songs_lyrics_come_from_its_file(client: TestClient, settings: Settings) -> None:
+    """With their times where they have some, as they are where not (the page puts them in as text)."""
+    assert settings.library_dir is not None
+    song = settings.library_dir / "Artist B/Artist B - Second Song.flac"
+    ask = {"song": "spotify:s2"}
+    nothing = client.get("/player/lyrics", params=ask)  # (not even an audio file)
+    assert nothing.json() == {"synced": False, "lines": []}
+    shutil.copy(Path(__file__).parent / "fixtures/audio/silence.flac", song)
+    assert audio.write_lyrics(song, "[00:01.00]One & <i>two</i>\r\n[00:02.50]Three")
+    synced = client.get("/player/lyrics", params=ask)
+    assert synced.json() == {"synced": True, "lines": [[1.0, "One & <i>two</i>"], [2.5, "Three"]]}
+    assert synced.headers["cache-control"] == "private, max-age=600"
+    assert synced.headers["content-type"] == "application/json"
+    assert audio.write_lyrics(song, "One\nTwo")
+    assert client.get("/player/lyrics", params=ask).json() == {"synced": False, "lines": [[None, "One"], [None, "Two"]]}
+    assert client.get("/player/lyrics", params={"song": "spotify:s3"}).status_code == 404  # missing
+
+
 def test_only_their_own_songs_play(settings: Settings, login: Callable[..., TestClient]) -> None:
     app = create_app(settings)
     login(app)
@@ -120,8 +139,10 @@ def test_only_their_own_songs_play(settings: Settings, login: Callable[..., Test
     assert guest.get("/player/audio", params={"song": "spotify:s1"}).status_code == 404
     assert guest.get("/player/cover", params={"song": "spotify:s1"}).status_code == 404
     assert guest.get("/player/feel", params={"song": "spotify:s1"}).status_code == 404
-    stranger = TestClient(app).get("/player/audio", params={"song": "spotify:s1"}, follow_redirects=False)
-    assert stranger.status_code != 200
+    assert guest.get("/player/lyrics", params={"song": "spotify:s1"}).status_code == 404
+    for what in ("audio", "lyrics"):
+        stranger = TestClient(app).get(f"/player/{what}", params={"song": "spotify:s1"}, follow_redirects=False)
+        assert stranger.status_code != 200
 
 
 def test_pages_carry_the_player(client: TestClient) -> None:
@@ -196,6 +217,7 @@ def test_a_library_file_always_plays(settings: Settings, login: Callable[..., Te
     assert entry["quality"] == "FLAC" and entry["length"] == 219.5
     assert guest.get("/player/audio", params={"song": stats.FILE + alone}).content == b"fLaC whole"
     assert guest.get("/player/feel", params={"song": stats.FILE + alone}).json() == {}  # (by ear: no song of it)
+    assert guest.get("/player/lyrics", params={"song": stats.FILE + alone}).json()["lines"] == []
     owner = login(create_app(settings))
     panel = owner.get("/song", params={"key": stats.FILE + gone}, headers={"HX-Request": "true"})
     assert panel.status_code == 200 and "First Song" in panel.text

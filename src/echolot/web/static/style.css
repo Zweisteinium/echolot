@@ -2455,7 +2455,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 /* a word on the stage's top line (an error, the volume) wraps instead of being cut off on a phone */
 .stage-from.noted { white-space: normal; text-wrap: balance; line-height: 1.3; }
 .stage-from.noted .s { display: inline-block; }
-@media (max-width: 720px) {  /* (the stage's phone layout: beside its five buttons a word has some 90 px, so it takes a row of its own) */
+@media (max-width: 720px) {  /* (the stage's phone layout: beside its six buttons a word has too little room, so it takes a row of its own) */
   .stage-top:has(.stage-from.noted) { flex-wrap: wrap; }
   .stage-from.noted { order: 1; flex-basis: 100%; }
 }
@@ -2497,6 +2497,38 @@ table.artist-rows td.artist-name { font-weight: 500; }
 table.artist-rows td.artist-name a { color: var(--text); }
 table.artist-rows td.artist-name a:hover { color: var(--accent); text-decoration: none; }
 table.artist-rows td.artist-songs { width: 1%; white-space: nowrap; }
+/* ==== the stage's lyrics ==== */
+/* the song's lyrics (player.js lyrics) between the top line and the foot, over the picture and under the panels: no box,
+   only a soft dark haze over the whole picture, strongest behind the words, and a shadow for each letter. The lines
+   fade out at the top and the bottom. They stay while the controls rest */
+.stage-ui { isolation: isolate; }
+.stage-panel { grid-column: 1; }  /* (over the lyrics, not beside them) */
+.stage-lyrics { grid-area: 2 / 1; z-index: -1; min-height: 0; display: grid; animation: lyrics-in 0.4s; }
+.stage-lyrics[hidden] { display: none; }
+.stage-lyrics::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; transition: opacity 0.5s;
+  background: radial-gradient(ellipse 75% 85% at 50% 45%, rgb(4 7 13 / 0.66), rgb(4 7 13 / 0.44) 55%, rgb(4 7 13 / 0.2)); }
+.stage-lyrics.none::before { opacity: 0; }
+.stage-lyrics-body { container-type: size; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; position: relative;
+  padding: 0 max(1.25rem, 50% - 23rem); text-align: center; text-shadow: 0 1px 2px rgb(4 7 13 / 0.9), 0 0 1.1rem rgb(4 7 13 / 0.75);
+  -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+.stage-lyrics-lines { display: grid; padding: 50cqh 0; }
+.lyric { height: auto; padding: 0.4rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; color: #fff; opacity: 0.58; transform: scale(0.94);
+  font-size: clamp(1.35rem, 1rem + 1.35vw, 2.1rem); font-weight: 600; line-height: 1.28; text-align: center; text-shadow: inherit; white-space: pre-line;
+  text-wrap: balance; overflow-wrap: anywhere; transition: opacity 0.3s, transform 0.3s; }
+.lyric:is(:hover, :focus-visible) { background: none; border-color: transparent; }
+.by-hand .lyric { opacity: 0.75; }
+.stage:not(.idle) .lyric:is(:hover, :focus-visible) { opacity: 0.88; }
+.stage .lyric[aria-current] { opacity: 1; transform: none; }
+.lyric.pause { font-weight: 400; }
+.stage-lyrics-plain { padding: 18cqh 0; font-size: clamp(1.1rem, 0.95rem + 0.5vw, 1.35rem); font-weight: 500; line-height: 1.65; white-space: pre-line;
+  text-wrap: balance; overflow-wrap: anywhere; }
+.stage-lyrics-none { display: grid; place-items: center; height: 100cqh; margin: 0; transition: opacity 0.5s; }
+.stage.idle .stage-lyrics-none { opacity: 0; }
+.stage.idle .stage-lyrics:not(.none) { pointer-events: auto; }  /* (they scroll while the controls rest) */
+@keyframes lyrics-in { from { opacity: 0; } }
+@media (max-height: 520px) { .lyric { padding: 0.25rem 0.5rem; font-size: 1.2rem; } }
+@media (prefers-reduced-motion: reduce) { .lyric { transform: none; } }
+
 table.artist-rows td.artist-mark { width: 1%; white-space: nowrap; text-align: right; }
 table.artist-rows td.artist-mark:empty { padding-left: 0; padding-right: 0; }
 table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
