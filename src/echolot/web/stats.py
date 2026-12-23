@@ -931,9 +931,15 @@ SAME_AUDIO = "the same audio as "
 
 def _words_like(columns: str, query: str) -> tuple[str, tuple]:
     """(SQL condition, args): `columns` (an SQL expression) holds every word of `query`, any case (% and _
-    are the characters themselves)."""
-    words = [re.sub(r"([\\%_])", r"\\\1", w) for w in query.lower().split()]
-    return "".join(f" AND lower({columns}) LIKE ? ESCAPE '\\'" for _ in words), tuple(f"%{w}%" for w in words)
+    are the characters themselves). SQLite knows the case of ASCII letters only, so an "ä" is looked for as "Ä" too:
+    all of a word's, or its first letter alone."""
+    where, args = "", ()
+    for w in query.lower().split()[:20]:  # (more make SQLite refuse)
+        big = re.sub(r"[^\x00-\x7f]+", lambda m: m[0].upper(), w)
+        spelled = [re.sub(r"([\\%_])", r"\\\1", s) for s in dict.fromkeys((w, big, big[0] + w[1:]))]
+        where += f" AND ({' OR '.join([f"{columns} LIKE ? ESCAPE '\\'"] * len(spelled))})"
+        args += tuple(f"%{s}%" for s in spelled)
+    return where, args
 
 
 def activity(
@@ -1253,32 +1259,30 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
     for r in con.execute(sql, args):
         if r["file"] not in seen:
             seen.add(r["file"])
-            out.append(_albumed(r) | {"added": arrived.get(r["file"], "")})
+            out.append(dict(r) | {"added": arrived.get(r["file"], "")})
     out += _yours(con, seen)
     out.sort(key=lambda s: s["added"], reverse=True)
     return out
 
 
-# what a song's album is: as the tags of a file of your music folder say, else its own release, else the list's
-_ALBUM_FACTS = (
-    ", ".join(
-        f"{t}.{c} AS {t}_{c}"
-        for t in ("e", "r", "s")
-        for c in ("album", "released", "track", "disc", *(("album_artist",) if t == "e" else ("tracks",)))
-    )
-    + ", r.album_id AS r_album_id"
-)
+# what a song's album is: as the tags of a file of your music folder (e) say, else its own release (r), else the list's
+_ALBUM_NAMES = {  # -> the sources that know it
+    "album": "ers",
+    "album_artist": "e",
+    "album_id": "r",
+    "released": "ers",
+    "track": "ers",
+    "tracks": "rs",
+    "disc": "ers",
+}
 
 
-def _albumed(r: Row) -> dict[str, Any]:
-    """A row with _ALBUM_FACTS as library_songs has it: album, album_artist, album_id, released, track, tracks, disc."""
-    row, said = dict(r), {"e": {}, "r": {}, "s": {}}
-    for k in list(row):
-        if k[:2] in ("e_", "r_", "s_"):
-            said[k[0]][k[2:]] = row.pop(k)
-    of = next((facts_ for facts_ in said.values() if facts_["album"]), {})
-    names = ("album_artist", "album_id", "released", "track", "tracks", "disc")
-    return row | {k: of.get(k) for k in names} | {"album": of.get("album") or ""}
+def _album_fact(name: str, known: str) -> str:
+    says = " ".join(f"WHEN {t}.album > '' THEN {f'{t}.{name}' if t in known else 'NULL'}" for t in "ers")
+    return f"CASE {says}{" ELSE ''" if name == 'album' else ''} END AS {name}"
+
+
+_ALBUM_FACTS = ", ".join(_album_fact(name, known) for name, known in _ALBUM_NAMES.items())
 
 
 def albums(con: Connection, uid: int | None) -> list[dict[str, Any]]:
@@ -1298,10 +1302,11 @@ def album_id(con: Connection, uid: int | None, file: str) -> str:
 
 
 def album_of(con: Connection, uid: int | None, key: str) -> dict[str, Any] | None:
-    """The album of that id, the user's songs of it, else everyone's (their files play for all)."""
+    """The album of that id, the user's songs of it, else everyone's (their files play for all, by their FILE keys)."""
     for scope_ in dict.fromkeys((uid, None)):
         if found := next((a for a in cache.get(con, albums, scope_) if a["id"] == key), None):
-            return found
+            theirs = [s if s["key"].startswith(FILE) else s | {"key": FILE + s["file"]} for s in found["songs"]]
+            return found if scope_ == uid else found | {"songs": theirs}
     return None
 
 

@@ -163,8 +163,9 @@
     // The same goes to localStorage, for a tab opened later, from the tab that last played or changed its queue
     // (owner). Not while a song from elsewhere plays: a preview leaves the queue kept before it
     let owner = false, due = false;  // due: the kept songs are older than these
+    let closed = false;  // this tab's queue was closed: a reload does not bring back the one another tab keeps
     const keep = (all, left = false) => {  // (left: the page goes)
-      if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
+      if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, closed ? { closed } : null); return; }
       const kept = owner && !!song().key;
       if (all || (kept && due)) {
         const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
@@ -203,10 +204,11 @@
     const refill = (key) => {
       const mine = songs;
       fetch(`/player/queue?${new URLSearchParams({ list: key })}`, { headers: { Accept: "application/json" } })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((r) => (r.status === 404 ? { songs: [] } : r.ok ? r.json() : null)).catch(() => null)  // (404: the list is gone)
         .then((found) => {
           if (songs !== mine) return;  // (another queue plays since)
-          const by = new Map((found?.songs || []).map((e) => [e.key, e]));
+          if (!found) return void setTimeout(() => songs === mine && refill(key), KNOCK_MS);  // (no answer: the rest of the queue is not lost)
+          const by = new Map(found.songs.map((e) => [e.key, e]));
           songs.forEach((s, i) => { if (s.stub && by.has(s.key)) songs[i] = by.get(s.key); });
           prune((s) => s.stub);
           keep(true);
@@ -267,7 +269,8 @@
     };
     const announce = () => {
       const s = song();
-      if (!s || !("mediaSession" in navigator)) return;
+      if (!("mediaSession" in navigator)) return;
+      if (!s) { navigator.mediaSession.metadata = null; return; }  // (closed)
       const art = picture(s), album = from;
       Promise.resolve(art && small(art)).then((made) => {
         if (song() === s) navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: by(s), album, artwork: made ? [{ src: made.src }] : [] });
@@ -797,10 +800,12 @@
         holds.clear();
         media = audio;
         songs = []; order = []; at = -1;
+        closed = true;
         keep(false);
         for (const name of [KEPT, KEPT_AT]) write(localStorage, name, null);
         owner = false;
         tabs?.postMessage(out === true ? "out" : "changed");  // (one that plays keeps its queue)
+        announce();
         position();
         tell("song");
       },
@@ -866,6 +871,7 @@
       const length = (Number.isFinite(media.duration) && media.duration) || s.length;
       if (media === audio && audio.error?.code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
         if (at + 1 < order.length || repeat) return over();
+        count = { name: id(s), told: 0, heard: 0, began: 0 };  // (as on "ended", below)
         asked = { play: false, time: 0 };
         put(s, false, 0);
         return tell();
@@ -926,7 +932,9 @@
         const body = new URLSearchParams({ song: s.key, state, list, since: String(Math.round((Date.now() - count.began) / 1000)) });
         fetch("/player/played", { method: "POST", body, headers: { "X-CSRF-Token": csrf() }, keepalive: true }).catch(() => {});
       };
-      heard.add((what) => { if (what === "song") { count = { name: song() ? id(song()) : "", told: 0, heard: 0, began: 0 }; last = -1; } });  // (another song, or the same again)
+      const anew = () => { count = { name: song() ? id(song()) : "", told: 0, heard: 0, began: 0 }; last = -1; };
+      heard.add((what) => { if (what === "song") anew(); });  // (another song, or the same again)
+      on("ended", anew);  // (the last one, played again from its line)
       on("playing", () => {
         const s = song();
         if (!s?.key || count.told || pending || media !== audio) return;
@@ -954,6 +962,7 @@
     // what played before this page, on if it just played. A new tab: the queue kept from an earlier one, paused
     const resume = () => {
       let kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
+      if (was?.closed) { closed = true; return; }
       const here = !!kept && !!was && (was.user ?? user) === user;  // (kept before an update: no user)
       if (!here) [kept, was] = [read(localStorage, KEPT), read(localStorage, KEPT_AT)];
       if (!here && (was?.user !== user || Date.now() - was.ts > KEPT_MS)) return;
@@ -1580,7 +1589,7 @@
     if (what === "word") return stage?.open ? say(detail, 15000) : undefined;
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);
-    window.toast?.(detail, "error");
+    if (above || !P.state().framed) window.toast?.(detail, "error");  // (over a framed page, that page says it)
   };
 
   all('[data-player="up-next"][aria-controls]').forEach((b) => b.setAttribute("aria-expanded", String(html.classList.contains("queue-open"))));

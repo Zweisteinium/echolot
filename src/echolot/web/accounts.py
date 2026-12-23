@@ -213,7 +213,7 @@ def spotify_app(
     market: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     client_id, client_secret, market = client_id.strip(), client_secret.strip(), market.strip().upper()
-    if market and len(market) != 2:
+    if market and not (len(market) == 2 and market.isascii() and market.isalpha()):
         return back(SPOTIFY_ACCOUNT, error="Enter the country as two letters, like DE or US.")
     if len(client_id) != 32:
         return back(SPOTIFY_ACCOUNT, error="The client ID is the 32 characters under the app's name.")
@@ -283,7 +283,7 @@ def spotify_callback(request: Request, con: DB) -> RedirectResponse:
 @router.post("/accounts/spotify/paste")
 def spotify_paste(request: Request, con: DB, url: Annotated[str, Form()]) -> RedirectResponse:
     """The URL the browser showed after the login (it could not open 127.0.0.1)."""
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(url.strip()).query)
+    query = urllib.parse.parse_qs(url.strip().partition("?")[2].partition("#")[0])
     if not query.get("code") and not query.get("error"):
         return back(SPOTIFY_ACCOUNT, error="Paste the whole address from the address bar. It contains ?code=.")
     return _finish_login(request, con, query)

@@ -154,6 +154,14 @@ def _now() -> str:
 # ---------------------------------------------------------------- URLs
 
 
+def split_link(url: str) -> urllib.parse.ParseResult:
+    """A pasted link's parts, https:// or not; empty ones for text that is none ("[Artist] Title")."""
+    try:
+        return urllib.parse.urlparse(url if "://" in url else "https://" + url)
+    except ValueError:
+        return urllib.parse.urlparse("")
+
+
 def parse_url(url: str) -> tuple[str, str]:
     """(service, canonical URL) of a list URL, or ConfigError."""
     url = url.strip()
@@ -161,7 +169,7 @@ def parse_url(url: str) -> tuple[str, str]:
         return "spotify", f"https://open.spotify.com/playlist/{m.group(1)}"
     if re.search(r"open\.spotify\.com/collection/tracks", url):
         raise ConfigError("That is your Liked Songs. Sync them on the Sync page, under Spotify.")
-    parsed = urllib.parse.urlparse(url if "://" in url else "https://" + url)
+    parsed = split_link(url)
     if parsed.hostname in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"):
         parts = [p for p in parsed.path.split("/") if p]
         if (len(parts) >= 3 and parts[1] == "sets") or (len(parts) == 2 and parts[1] == "likes"):
@@ -286,7 +294,7 @@ def parse(text: str) -> dict[str, Any]:
     """A sources.yml text, parsed and checked."""
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as err:
+    except (yaml.YAMLError, ValueError) as err:  # (ValueError: a date like 2026-13-01)
         raise ConfigError(f"Not valid YAML: {err}") from err
     check(data)
     return data or {}

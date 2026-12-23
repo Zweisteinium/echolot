@@ -179,6 +179,10 @@ def test_the_library_plays_as_shown(client: TestClient) -> None:
     found = client.get("/player/queue", params={"list": "library:newest:artist b"}).json()
     assert [s["key"] for s in found["songs"]] == [SECOND] and found["start"] == 0
     assert client.get("/player/queue", params={"list": "library:newest:nothing"}).status_code == 404
+    # not in the list any more: it plays alone, not the list's first
+    left = client.get("/player/queue", params={"list": "library:newest:artist b", "song": FIRST}).json()
+    assert [s["key"] for s in left["songs"]] == [FIRST]
+    assert client.get("/player/queue", params={"list": "library:title", "song": "gone"}).status_code == 404
     assert (
         client.get("/player/queue", params={"list": "spotify:likes:1"}).json()["title"] == "Liked Songs"
     )  # (lists still)

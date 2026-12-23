@@ -17,7 +17,8 @@
      it. The one kept for a later tab names its user #}
   <script>try {
     {% if user %}const kept = window.top === window && JSON.parse(localStorage.getItem("echolot:player:kept:at") || "null");
-    if (sessionStorage.getItem("echolot:player") || kept?.user === "{{ user.id }}") document.documentElement.classList.add("has-player");
+    const closed = JSON.parse(sessionStorage.getItem("echolot:player:at") || "null")?.closed;  // (this tab's queue)
+    if (sessionStorage.getItem("echolot:player") || (!closed && kept?.user === "{{ user.id }}")) document.documentElement.classList.add("has-player");
     if (sessionStorage.getItem("echolot:queue") && matchMedia("(min-width: 1280px)").matches) document.documentElement.classList.add("queue-open");
     {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
     else { sessionStorage.removeItem("echolot:player"); sessionStorage.removeItem("echolot:player:at"); }{% endif %}

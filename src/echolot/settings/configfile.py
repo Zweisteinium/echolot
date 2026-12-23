@@ -63,7 +63,7 @@ def parse(con: sqlite3.Connection, text: str, navidrome: bool = True) -> Parsed:
     """Check an echolot.yml completely; ConfigError describes the first problem found."""
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as err:
+    except (yaml.YAMLError, ValueError) as err:  # (ValueError: a date like 2026-13-01)
         raise ConfigError(f"Not valid YAML: {err}") from err
     if not isinstance(data, dict):
         raise ConfigError("An echolot.yml is a mapping (version, sources, schedule, settings).")

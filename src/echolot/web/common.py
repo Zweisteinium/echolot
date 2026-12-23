@@ -18,12 +18,13 @@ from echolot.web import cache
 
 
 def get_db(request: Request) -> Iterator[Connection]:
-    """The request's connection; a request that changed the database drops the shared figures (cache)."""
+    """The request's connection; a request that changed the database drops the shared figures (cache). Not a page that
+    only noted what it showed (a search keeps the songs it offers): Home would be slow after every search."""
     con = db.connect(request.app.state.settings.db_path)
     try:
         yield con
     finally:
-        changed = con.total_changes
+        changed = con.total_changes and request.method not in ("GET", "HEAD")
         con.close()
         if changed:
             cache.clear()

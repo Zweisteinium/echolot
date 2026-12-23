@@ -145,7 +145,7 @@ def test_their_page_opens_without_deezer(settings: Settings, login, con, monkeyp
     client = login(create_app(settings))
     page = client.get(f"/artists/{AID}")
     assert page.status_code == 200 and "<h1>Avicii</h1>" in page.text and ">True</span>" in page.text
-    assert client.get("/artists/77").status_code == 404
+    assert client.get("/artists/77").status_code == 502
     assert "Deezer did not list their releases." in client.get("/artists/77/discography").text
 
 

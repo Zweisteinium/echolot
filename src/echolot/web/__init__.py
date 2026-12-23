@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, Response
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -18,7 +19,7 @@ from echolot.config import Settings
 from echolot.jobs.bus import WorkerClient
 from echolot.jobs.supervisor import Supervisor
 from echolot.library import existing, facts, filing
-from echolot.services import soulseek
+from echolot.services import deezer, soulseek
 from echolot.settings import auth, vault
 from echolot.settings.sources import adopt
 from echolot.web import (
@@ -60,6 +61,9 @@ from echolot.web.timing import Timing
 
 HERE = Path(__file__).parent
 log = logging.getLogger(__name__)
+NO_PAGE = "There is no page at this address."
+ODD_INPUT = "Something in that request is missing or not valid. Reload the page and try again."
+BROKEN = "Echolot ran into an error. Try it again. If it stays, Echolot's log says why."
 ROUTERS = (
     access,
     account,
@@ -159,15 +163,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(module.router)
     app.include_router(recorders.api)
 
+    def error_page(request: Request, status: int, message: str) -> Response:
+        crumb = came_from(request, "/")
+        return page(request, "error.html", status, message=message, status=status, crumb=crumb, nav=crumb.nav)
+
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
         """Browsers get an error page, scripts JSON."""
-        if "text/html" in request.headers.get("accept", "") and exc.status_code in (400, 403, 404, 409):
-            args = (request, "error.html", exc.status_code)  # (the page counts the navigation's: not on the loop)
-            crumb = came_from(request, "/")
-            context = {"message": exc.detail, "status": exc.status_code, "crumb": crumb, "nav": crumb.nav}
-            return await run_in_threadpool(page, *args, **context)
+        if exc.status_code >= 400 and "text/html" in request.headers.get("accept", ""):
+            message = NO_PAGE if exc.detail in ("Not Found", "Method Not Allowed") else exc.detail
+            # (the page counts the navigation's: not on the loop)
+            return await run_in_threadpool(error_page, request, exc.status_code, message)
         return await http_exception_handler(request, exc)
+
+    @app.exception_handler(RequestValidationError)
+    async def odd_input(request: Request, exc: RequestValidationError) -> Response:
+        """A field missing or odd: as http_error; scripts learn which one, a page's own request a sentence."""
+        if "text/html" in request.headers.get("accept", "") or request.headers.get("hx-request"):
+            return await http_error(request, HTTPException(422, ODD_INPUT))
+        return await request_validation_exception_handler(request, exc)
+
+    @app.exception_handler(deezer.DeezerError)
+    async def deezer_away(request: Request, exc: deezer.DeezerError) -> Response:
+        """A page that is made of Deezer's facts, while Deezer is down or limits us."""
+        log.info("%s: %s", request.url.path, exc)
+        return await http_error(request, HTTPException(502, "Deezer did not answer. Try it again in a minute."))
+
+    @app.exception_handler(Exception)
+    async def broken(request: Request, exc: Exception) -> Response:
+        """A bug (the server logs it): as http_error, plain JSON when not even the error page can be shown."""
+        try:
+            response = await http_error(request, HTTPException(500, BROKEN))
+        except Exception:
+            response = JSONResponse({"detail": BROKEN}, status_code=500)
+        response.headers.update(access.SECURE_HEADERS)  # (this answer passes no middleware)
+        return response
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> FileResponse:

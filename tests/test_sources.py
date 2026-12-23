@@ -192,7 +192,14 @@ def test_advice() -> None:
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [("30", 30), ("off", None), ("", None), ("20:00", ["20:00"]), ("20:00; Sat,Sun 9:30", ["20:00", "sat,sun 09:30"])],
+    [
+        ("30", 30),
+        ("off", None),
+        ("", None),
+        (";", None),
+        ("20:00", ["20:00"]),
+        ("20:00; Sat,Sun 9:30", ["20:00", "sat,sun 09:30"]),
+    ],
 )
 def test_parse_when(text: str, expected: object) -> None:
     job = schedule.BY_NAME["upgrade"] if not text.isdigit() else schedule.BY_NAME["sync"]
@@ -226,6 +233,7 @@ def test_due() -> None:
     assert not schedule.due(times, None, datetime(2026, 9, 28, 3, 0))  # 20:00 is more than 6 h ago
     assert schedule.due(30, datetime(2026, 9, 27, 20, 29), sunday_night)
     assert not schedule.due(30, datetime(2026, 9, 27, 20, 31), sunday_night)
+    assert schedule.due(30, datetime(2026, 9, 27, 21, 30), sunday_night)  # (the clock went back: summer time ended)
     assert schedule.due(30, None, sunday_night) and not schedule.due(None, None, sunday_night)
     # due but not started (waiting for its resource): next is the moment it was due, not tomorrow's
     assert schedule.next_run(times, datetime(2026, 9, 27, 19, 0), sunday_night) == datetime(2026, 9, 27, 20, 0)

@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot.library import recording
 from echolot.settings import auth
-from echolot.web.common import DB, back, page
+from echolot.web.common import DB, back, page, safe_next
 
 router = APIRouter(include_in_schema=False)
 
@@ -50,9 +50,10 @@ def account_view(request: Request, con: DB, view: Annotated[str, Form()]) -> Red
 
 
 def _same_page(request: Request) -> str:
-    """The referring page's path; never another site."""
-    path = urllib.parse.urlparse(request.headers.get("referer") or "/").path or "/"
-    return path if path.startswith("/") and not path.startswith("//") else "/"
+    """The referring page with its tab and filter, without the message it showed; never another site."""
+    page_ = urllib.parse.urlsplit(request.headers.get("referer") or "/")
+    kept = [(k, v) for k, v in urllib.parse.parse_qsl(page_.query) if k not in ("ok", "error")]
+    return safe_next(page_.path) + (f"?{urllib.parse.urlencode(kept)}" if kept else "")
 
 
 @router.post("/account/sessions/end-others")

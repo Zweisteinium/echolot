@@ -65,45 +65,52 @@ def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict
     return entries
 
 
+def _alone(request: Request, con: sqlite3.Connection, song: str) -> JSONResponse:
+    row = stats.playable(con, song, stats.scope(request.state.user))
+    if row is None:
+        raise HTTPException(404, "No file of this song to play.")
+    return JSONResponse({"title": "", "start": 0, "songs": _entries(request, con, [row])})
+
+
+def _from(request: Request, con: sqlite3.Connection, title: str, rows: list, song: str) -> JSONResponse:
+    """The queue from `song` on, or from its start without one. A song the list has no more (the page was open for a
+    while) plays alone: never another one in its place."""
+    start = next((n for n, s in enumerate(rows) if s["key"] == song), None)
+    if song and start is None:
+        return _alone(request, con, song)
+    return JSONResponse({"title": title, "start": start or 0, "songs": _entries(request, con, rows)})
+
+
 @router.get("/player/queue")
 def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = "", song: str = "") -> JSONResponse:
     """What to play: a list's songs that have a file, each recording once (the whole queue comes, and `start`
     says where `song` is in it), or the one song."""
     uid = stats.scope(request.state.user)
     if not key:
-        row = stats.playable(con, song, uid)
-        if row is None:
-            raise HTTPException(404, "No file of this song to play.")
-        return JSONResponse({"title": "", "start": 0, "songs": _entries(request, con, [row])})
+        return _alone(request, con, song)
     if key.startswith(stats.LIBRARY):  # the Library's songs, as its tabs show them
         heard = listening.tab_of(key)  # (Liked and Recently played: the user's hearts and plays in Navidrome)
         rows = listening.queue(request, con, *heard) if heard else stats.library_queue(con, uid, key)
         if not rows:
             raise HTTPException(404, "No song is in the library yet.")
-        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-        title = listening.TABS[heard[0]] if heard else "Library"
-        return JSONResponse({"title": title, "start": start, "songs": _entries(request, con, rows)})
+        return _from(request, con, listening.TABS[heard[0]] if heard else "Library", rows, song)
     if key.startswith(stats.BY):  # an artist's songs, as their page shows them (web/artists.named)
         name = key.removeprefix(stats.BY)
         if not (rows := stats.artist_songs(con, uid, name)):
             raise HTTPException(404, "No song of theirs is in the library yet.")
-        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-        return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
+        return _from(request, con, name, rows, song)
     if key.startswith(stats.ALBUM):
         album = stats.album_of(con, uid, key.removeprefix(stats.ALBUM))
         if album is None:
             raise HTTPException(404, "That album is no longer in the library.")
-        start = next((n for n, s in enumerate(album["songs"]) if s["key"] == song), 0)
-        songs = _entries(request, con, album["songs"])
-        return JSONResponse({"title": album["title"], "start": start, "songs": songs})
+        return _from(request, con, album["title"], album["songs"], song)
     if key.startswith(stats.RELEASE):  # a release's songs, as its page shows them
         from echolot.web import discography  # (it needs Search's page, which needs the player)
 
         name, rows = discography.queue(con, uid, key)
         if not rows:
             raise HTTPException(404, "No song of this release is in the library yet.")
-        start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-        return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
+        return _from(request, con, name, rows, song)
     lst = stats.get_list(con, key, uid)
     if lst is None:
         raise HTTPException(404, "No such playlist.")
@@ -112,8 +119,7 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
     rows = [s for s in songs if s["file"] and s["position"] not in same]
     if not rows:
         raise HTTPException(404, "No song of this playlist is in the library yet.")
-    start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
-    return JSONResponse({"title": lst["title"] or "", "start": start, "songs": _entries(request, con, rows)})
+    return _from(request, con, lst["title"] or "", rows, song)
 
 
 def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:

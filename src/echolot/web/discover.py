@@ -537,7 +537,7 @@ def _track(request: Request, con: sqlite3.Connection, url: str) -> tuple[str, st
             return ", ".join(a["name"] for a in t.get("artists") or []), t.get("name") or ""
         except spotify.SpotifyError:
             return None
-    host = urllib.parse.urlparse(url if "://" in url else "https://" + url).hostname or ""
+    host = sources.split_link(url).hostname or ""
     service = "soundcloud" if host.endswith("soundcloud.com") else "youtube" if "youtu" in host else ""
     if not service:
         return None

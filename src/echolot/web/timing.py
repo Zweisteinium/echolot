@@ -7,6 +7,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 SLOW_MS = 1000  # a request whose answer starts later than this is logged
+WAITS = {"/player/warm", "/api/recorder/poll"}  # (these answer once something is ready)
 
 
 class Timing:
@@ -23,7 +24,7 @@ class Timing:
             if message["type"] == "http.response.start":
                 ms = (time.perf_counter() - began) * 1000
                 message["headers"] = [*message.get("headers", []), (b"server-timing", f"app;dur={ms:.1f}".encode())]
-                if ms > SLOW_MS:
+                if ms > SLOW_MS and scope["path"] not in WAITS:
                     log.warning("slow: %s %s took %.0f ms", scope["method"], scope["path"], ms)
             await send(message)
 

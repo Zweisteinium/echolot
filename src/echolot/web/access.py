@@ -36,6 +36,11 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/search"),
     ("GET", "/stats"),
     ("GET", "/library"),
+    ("GET", "/albums/of"),
+    ("GET", "/albums/{key}"),
+    ("GET", "/albums/{key}/songs"),
+    ("POST", "/albums/{key}/get"),
+    ("GET", "/folder"),  # (your music folder is everyone's: web/folder)
     ("GET", "/quality"),
     ("GET", "/lyrics"),
     ("GET", "/library/graphs"),
@@ -77,6 +82,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/artists/{aid}/discography"),
     ("GET", "/artists/{aid}/releases/{rid}"),
     ("POST", "/artists/{aid}/releases/{rid}/choose"),
+    ("POST", "/artists/{aid}/releases/{rid}/get"),
     ("POST", "/artists/{aid}/settings"),
     ("GET", "/artists/{aid}/pictures"),
     ("POST", "/artists/{aid}/picture"),
@@ -144,6 +150,8 @@ PERMITTED: dict[tuple[str, str], str] = {  # (method, route path) -> permission 
     ("POST", "/review/{event_id}"): "review",
     ("POST", "/review/{event_id}/discard-all"): "review",
     ("POST", "/review/{event_id}/revert"): "review",
+    ("GET", "/folder/match"): "review",
+    ("POST", "/folder/pick"): "review",
     ("POST", "/buy/link"): "upload",  # where a short link leads, for a song of the user's (web/pages)
     ("GET", "/missing/upload"): "upload",
     ("POST", "/missing/upload/{batch}/file"): "upload",

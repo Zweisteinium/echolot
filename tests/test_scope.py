@@ -48,6 +48,9 @@ def test_a_user_sees_their_own_songs(app, login: Callable[..., TestClient]) -> N
     owner = login(app)  # an admin: their own, then everyone's
     assert "Gone Song" in owner.get("/missing").text
     assert owner.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
+    here = {"Referer": "http://testserver/library?tab=albums&q=x&ok=Saved"}  # (the page as it was)
+    r = owner.post("/account/view", data={"view": "everyone"}, headers=here, follow_redirects=False)
+    assert r.headers["location"] == "/library?tab=albums&q=x"
     assert "<h1>Quality</h1>" in owner.get("/stats").text  # everyone's
     assert "owner, timon" in owner.get("/stats").text  # who follows Playlist A
 
@@ -170,3 +173,15 @@ def test_try_again_only_for_your_own_songs(app, login: Callable[..., TestClient]
     for action in ("spotify-again", "origin-again"):
         mine, other = timon.post(f"/songs/spotify%3As1/{action}"), timon.post(f"/songs/spotify%3As3/{action}")
         assert mine.status_code == 200 and "another user" in other.text  # s1 on his Playlist A, s3 the owner's
+
+
+def test_the_history_filter_knows_capital_umlauts(app) -> None:
+    con = db.connect(app.state.settings.db_path)
+    with con:
+        add = "INSERT INTO events (ts, action, path, artist, title) VALUES ('x', 'new', 'p', ?, 't')"
+        for artist in ("Die Ärzte", "BJÖRK", "Ólafur"):
+            con.execute(add, (artist,))
+    for query in ("ärzte", "Ärzte", "die ÄRZTE", "björk", "Björk", "ólafur", "Ólafur t"):
+        assert len(stats.activity(con, query=query)) == 1, query
+    assert stats.activity(con, query="q " * 5000) == []
+    con.close()

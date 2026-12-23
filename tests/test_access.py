@@ -522,3 +522,59 @@ def test_a_songs_artists_open_for_every_user(app, login: Callable[..., TestClien
     viewer = login(app, "guest", admin=False)
     assert viewer.get("/artists/named", params={"name": "Artist A"}, headers=HTML).status_code == 200
     assert ("GET", "/artists/named/follow") in access.USER
+
+
+def test_every_page_a_user_is_sent_to_opens(app, login: Callable[..., TestClient]) -> None:
+    """Albums, a release's Get all and your music folder are linked for everyone, so no user is refused there."""
+    timon = login(app, "timon", admin=False)
+    for path in ("/albums/of?song=x", "/albums/x", "/albums/x/songs", "/folder"):
+        assert timon.get(path).status_code in (200, 404), path
+    assert timon.post("/albums/x/get").status_code == 404
+    assert timon.post("/artists/x/releases/1/get").status_code == 404
+    r = timon.post("/folder/pick", data={"path": "x"})
+    assert r.status_code == 403 and "the review permission" in r.json()["detail"]
+    con = db.connect(app.state.settings.db_path)
+    auth.set_rights(con, auth.get_user(con, "timon").id, False, {"review"})
+    con.close()
+    assert timon.get("/folder/match", params={"path": "x", "q": "x"}).status_code == 200
+    assert timon.post("/folder/pick", data={"path": "x"}).status_code == 404  # (no such file)
+
+
+def test_a_browser_gets_a_page_for_every_error(app, login: Callable[..., TestClient], monkeypatch) -> None:
+    """Never raw JSON: a method not there, a field missing or odd, a source down, a bug. A page's own request (htmx)
+    and scripts get a sentence as `detail`."""
+    from echolot.web import stats
+
+    owner = login(app)
+    page = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+    for r, code in (
+        (owner.get("/sources/add", headers=page), 405),
+        (owner.post("/sources/add", headers=page), 422),
+        (owner.get("/lists/spotify:playlist:AAA111?from=abc", headers=page), 422),
+        (owner.get("/artists/7", headers=page), 502),  # (Deezer is down)
+        (owner.get("/artists/7/platforms", headers=page), 502),
+    ):
+        assert r.status_code == code and "<html" in r.text and "Not possible" in r.text, code
+    r = owner.post("/sources/add", headers={"HX-Request": "true"})
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str)
+
+    def broken(*args: object) -> None:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(stats, "missing", broken)
+    quiet = TestClient(app, raise_server_exceptions=False)
+    quiet.cookies = owner.cookies
+    r = quiet.get("/missing", headers=page)
+    assert r.status_code == 500 and "<html" in r.text and "a bug" not in r.text
+    assert isinstance(quiet.get("/missing", headers={"HX-Request": "true"}).json()["detail"], str)
+
+
+def test_a_card_names_only_your_own_lists(app, login: Callable[..., TestClient]) -> None:
+    """The key a form posts may be anyone's list: its title and cover stay theirs."""
+    timon = login(app, "timon", admin=False)
+    form = {"key": "spotify:playlist:BBB222", "service": "spotify", "url": "https://open.spotify.com/x", "mode": "off"}
+    r = timon.post("/sources/follow", data=form, headers={"HX-Request": "true"})
+    assert r.status_code == 200 and "Renamed" not in r.text
+    assert (
+        "Renamed" in login(app).post("/sources/follow", data=form | {"mode": "x"}, headers={"HX-Request": "true"}).text
+    )

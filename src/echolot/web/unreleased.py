@@ -241,7 +241,7 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     form = await request.form()
     rows = {}
     for field, value in form.multi_items():
-        if field.startswith("song_") and field[5:].isdigit() and isinstance(value, str) and value:
+        if field.startswith("song_") and field[5:].isdecimal() and isinstance(value, str) and value:
             n = int(field[5:])
             names = songs.Names(*(str(form.get(f"{part}_{n}") or "") for part in ("artist", "title", "album")))
             rows[n] = (value, names)

@@ -97,7 +97,7 @@ def client(settings: Settings, login: Callable[..., TestClient], monkeypatch) ->
     return login(create_app(settings))
 
 
-def test_the_albums_tab_and_an_albums_page(client: TestClient, settings: Settings) -> None:
+def test_the_albums_tab_and_an_albums_page(client: TestClient, settings: Settings, login) -> None:
     con = db.connect(settings.db_path)
     album = next(a for a in stats.albums(con, 1) if a["title"] == "Harbour")
     tab = client.get("/library?tab=albums").text
@@ -113,6 +113,10 @@ def test_the_albums_tab_and_an_albums_page(client: TestClient, settings: Setting
     assert client.get("/songs/menu?song=spotify:s1").json()["album"] == f"/albums/{album['id']}"
     assert "Harbour" in client.get("/search/quick?q=harb").text
     assert client.get("/albums/nothing").status_code == 404
+    other = login(client.app, "timon", admin=False)  # (on none of their lists: its files play all the same)
+    queue = other.get("/player/queue", params={"list": f"album:{album['id']}"}).json()["songs"]
+    assert len(queue) == 2 and all(s["key"].startswith("file:") for s in queue)
+    assert all(stats.playable(con, s["key"], 99) for s in queue)
     con.close()
 
 

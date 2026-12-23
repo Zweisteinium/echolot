@@ -8,7 +8,7 @@
 {% set here = '?list=' ~ selected|urlencode ~ '&' if selected else '?' %}
 <div class="page-head">
   <div class="page-title"><h1>Missing <span class="count" id="missing-count">{{ songs|length|num }}</span></h1>
-    <p class="lead">Songs of your playlists that are not in the library yet.</p></div>
+    <p class="lead">Songs of {{ 'everyone\'s' if user.everyone else 'your' }} playlists that are not in the library yet.</p></div>
   <div class="actions">
     {% if counts.wiped %}<nav class="tabs" aria-label="Show">
       <a href="/missing{{ here[:-1] }}"{% if not show %} aria-current="page"{% endif %}>All</a>

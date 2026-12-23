@@ -209,13 +209,13 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     form = await request.form()
     songs = _songs(request, con)
     _batch(request, batch)
-    chosen, remove = {}, {int(n[7:]) for n in form if n.startswith("remove_") and n[7:].isdigit()}
+    chosen, remove = {}, {int(n[7:]) for n in form if n.startswith("remove_") and n[7:].isdecimal()}
     froms = {
-        int(n[5:]): str(v) for n, v in form.items() if n.startswith("from_") and n[5:].isdigit() and v in origin.KINDS
+        int(n[5:]): str(v) for n, v in form.items() if n.startswith("from_") and n[5:].isdecimal() and v in origin.KINDS
     }
     wished: dict[int, str] = {}  # released songs on none of the user's lists (n -> the release's id)
     for name, value in form.multi_items():
-        if name.startswith("song_") and name[5:].isdigit() and isinstance(value, str) and value:
+        if name.startswith("song_") and name[5:].isdecimal() and isinstance(value, str) and value:
             if value.startswith(WISH):
                 wished[int(name[5:])] = value.removeprefix(WISH)
             elif value not in songs:
@@ -258,7 +258,7 @@ def _close_names(
     by_n = {f.n: f for f in _batch(request, batch)}
     out = {}
     for name, value in form.multi_items():
-        n = int(name[6:]) if name.startswith("close_") and name[6:].isdigit() else None
+        n = int(name[6:]) if name.startswith("close_") and name[6:].isdecimal() else None
         if n is None or n not in chosen or not isinstance(value, str) or n not in by_n:
             continue
         song = songs[chosen[n]]

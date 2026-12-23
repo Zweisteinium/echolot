@@ -239,6 +239,7 @@ def _account_card(key: str, uid: int) -> dict[str, Any] | None:
 
 
 def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[str, Any]:
+    """The list as Echolot stored it. The caller checks that the user may see it (or that it is an artist's)."""
     row = con.execute("SELECT title, cover_url FROM lists WHERE key = ?", (key,)).fetchone()
     name, image = (row["title"], row["cover_url"]) if row else (url, None)
     return {"key": key, "service": service, "url": url, "name": name, "owner": "", "songs": None, "image": image}
@@ -278,10 +279,11 @@ def follow(
     follower chose already, and is checked against `spotify_id` (the artist followed there, or a link's) unless they have one."""
     uid = request.state.user.id
     account_card = _account_card(key, uid)
-    card = account_card or _db_card(con, key, service, url)
+    mine, added = "SELECT 1 FROM sources WHERE user_id = ? AND key = ?", False
+    theirs = not artists.artist_of(key) and con.execute(mine, (uid, key)).fetchone() is None  # (maybe another user's)
+    card = account_card or _db_card(con, "" if theirs else key, service, url) | {"key": key}
     if mode not in MODES or service not in JOB:
         return _card_answer(request, con, card, "Unknown choice.", at)
-    mine, added = "SELECT 1 FROM sources WHERE user_id = ? AND key = ?", False
     try:
         if url == "likes":
             user = sources.soundcloud_user(con, uid) if service == "soundcloud" else None

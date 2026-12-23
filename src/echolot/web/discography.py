@@ -109,8 +109,8 @@ def artist(con: sqlite3.Connection, aid: str) -> tuple[dict[str, Any], list[dict
         raise HTTPException(404, "No such artist.")
     try:
         return kept.artist(con, aid)
-    except deezer.DeezerError as e:
-        raise HTTPException(404, f"Echolot can't find this artist. {e}") from e
+    except deezer.NoData as e:  # (Deezer down: web.deezer_away says so)
+        raise HTTPException(404, "Deezer has no such artist.") from e
 
 
 def _release(con: sqlite3.Connection, aid: str, rid: str) -> dict[str, Any] | None:
@@ -132,8 +132,8 @@ def _release(con: sqlite3.Connection, aid: str, rid: str) -> dict[str, Any] | No
             return None
     try:
         songs = kept.get("release", rid, lambda: deezer.release_songs(rid))
-    except deezer.DeezerError as e:
-        raise HTTPException(404, f"Deezer did not list this release's songs. Try it again later. {e}") from e
+    except deezer.NoData as e:
+        raise HTTPException(404, "Deezer does not list this release's songs.") from e
     return listed | {"by": "", "songs": discography.matched(con, songs)}
 
 

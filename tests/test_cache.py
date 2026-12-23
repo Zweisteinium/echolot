@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.web import cache, create_app
+from echolot.web import cache, common, create_app
 
 
 @pytest.fixture
@@ -68,6 +68,44 @@ def test_a_change_drops_the_figures_and_they_are_computed_again(
         assert client.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
         assert eventually(lambda: len(calls) == 2)  # computed again after the change, without a page asking
         assert cache.get(con, figures, 1) == (1, 2) and len(calls) == 2
+    finally:
+        con.close()
+
+
+def test_only_what_pages_ask_for_is_computed_again(
+    settings: Settings, clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A playlist opened once is not read again after every change for as long as Echolot runs."""
+    (calls, figures), con = counting(), db.connect(settings.db_path)
+    try:
+        cache.clear()
+        cache.get(con, figures, 1)
+        clock[0] += cache.RECENT + 1
+        cache.get(con, figures, 2)
+        monkeypatch.setattr(cache, "WARM", 0.01)
+        cache.clear()
+        assert eventually(lambda: calls == [1, 2, 2])
+        time.sleep(0.05)
+        assert calls == [1, 2, 2]
+    finally:
+        con.close()
+
+
+def test_a_search_that_notes_its_songs_keeps_the_figures(
+    settings: Settings, clock: list[float], login: Callable[..., TestClient]
+) -> None:
+    app = create_app(settings)
+
+    @app.get("/noted")
+    def noted(con: common.DB) -> None:
+        with con:
+            db.set_meta(con, "noted", "x")
+
+    client, con = login(app), db.connect(settings.db_path)
+    try:
+        cache.get(con, counting()[1], 1)
+        before = dict(cache._values)
+        assert client.get("/noted").json() is None and before and cache._values == before
     finally:
         con.close()
 
