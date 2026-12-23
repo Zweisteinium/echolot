@@ -81,7 +81,9 @@ def test_one_job_per_resource_and_failures_recorded(w) -> None:
     with con:  # sweep and upgrade run at fixed times: one may be due at this hour, so they just ran; YouTube's
         now = datetime.now().isoformat(timespec="seconds")  # and Deezer's lists and the artists waited behind
         ran = [(n, now, now) for n in ("sweep", "upgrade", "youtube", "deezer", "artists")]  # SoundCloud's: too
-        con.executemany("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", ran)
+        con.executemany(
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')", ran
+        )
     con.close()
     wk._start_due()
     wait_for(lambda: len(started) == 1)
@@ -130,7 +132,8 @@ def test_the_upgrade_gives_way_and_goes_on_after(w) -> None:
         options.update(con, options.Jobs, paused=False)
         now = datetime.now().isoformat(timespec="seconds")
         con.executemany(
-            "INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", [(n, now, now) for n in worker.FUNCTIONS]
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')",
+            [(n, now, now) for n in worker.FUNCTIONS],
         )
     con.close()
     ran: list[tuple[str, int | None, str, frozenset[str]]] = []
@@ -205,7 +208,8 @@ def test_only_a_more_urgent_job_makes_one_give_way(w) -> None:
         options.update(con, options.Jobs, paused=False)
         now = datetime.now().isoformat(timespec="seconds")
         con.executemany(
-            "INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", [(n, now, now) for n in worker.FUNCTIONS]
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')",
+            [(n, now, now) for n in worker.FUNCTIONS],
         )
     con.close()
     wk.trigger("sweep")
@@ -244,7 +248,9 @@ def test_a_run_that_gave_way_goes_on_after_a_restart(w) -> None:
             options.update(con, options.Jobs, paused=False)
             now = datetime.now().isoformat(timespec="seconds")
             ran = [(n, now, now) for n in worker.FUNCTIONS]
-            con.executemany("INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", ran)
+            con.executemany(
+                "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')", ran
+            )
         con.close()
         again._start_due()
         wait_for(lambda: "fallback" in started)
@@ -267,7 +273,8 @@ def test_a_list_check_runs_beside_the_search_and_claims_only_to_download(w) -> N
         options.update(con, options.Jobs, paused=False)
         now = datetime.now().isoformat(timespec="seconds")
         con.executemany(
-            "INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", [(n, now, now) for n in worker.FUNCTIONS]
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')",
+            [(n, now, now) for n in worker.FUNCTIONS],
         )
     con.close()
     checking, claim = threading.Event(), threading.Event()
@@ -303,7 +310,8 @@ def test_a_follow_up_waits_while_paused_and_keeps_the_songs_waits(w) -> None:
     with con:  # nothing due by the schedule
         now = datetime.now().isoformat(timespec="seconds")
         con.executemany(
-            "INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", [(n, now, now) for n in worker.FUNCTIONS]
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')",
+            [(n, now, now) for n in worker.FUNCTIONS],
         )
     con.close()
     triggers: dict[str, str] = {}
@@ -341,7 +349,8 @@ def test_a_run_starts_a_job_of_another_resource_at_once(w) -> None:
         options.update(con, options.Jobs, paused=False)
         now = datetime.now().isoformat(timespec="seconds")
         con.executemany(
-            "INSERT OR REPLACE INTO jobs VALUES (?, ?, ?, 1, '')", [(n, now, now) for n in worker.FUNCTIONS]
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')",
+            [(n, now, now) for n in worker.FUNCTIONS],
         )
     con.close()
     triggers: dict[str, str] = {}

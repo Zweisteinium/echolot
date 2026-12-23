@@ -120,6 +120,7 @@ PLACES = {  # the pages a back link leads to (came_from): name, menu item
     "/account": ("Your account", "account"),
     "/users": ("Users", "users"),
     "/settings": ("Server settings", "settings"),
+    "/setup": ("Setup", "settings"),
 }
 
 

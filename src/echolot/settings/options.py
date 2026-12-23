@@ -124,7 +124,7 @@ class Jobs(Section):
 class Spotify(Section):
     SECTION = "spotify"
     client_id: str = Field("", description="of your Spotify developer app")
-    market: str = Field("DE", pattern=r"^[A-Z]{2}$", description="the country whose catalogue is checked")
+    market: str = Field("US", pattern=r"^[A-Z]{2}$", description="the country whose catalogue is checked")
 
 
 class Soulseek(Section):
@@ -154,6 +154,11 @@ class Exports(Section):
     links: bool = Field(True, description="a download may get a link that works without login, for a time")
 
 
+class Notify(Section):
+    SECTION = "notify"
+    kind: Literal["off", "ntfy", "webhook"] = Field("off", description="where notifications go (address in the vault)")
+
+
 class Review(Section):
     SECTION = "review"
     versions: Literal["review", "reject"] = Field(
@@ -174,6 +179,7 @@ SECTIONS: list[type[Section]] = [
     Soulseek,
     Discogs,
     Exports,
+    Notify,
     Review,
 ]
 BY_NAME = {s.SECTION: s for s in SECTIONS}

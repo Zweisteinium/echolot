@@ -12,7 +12,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 76
+VERSION = 77
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -416,7 +416,8 @@ CREATE TABLE jobs (                 -- last run of each scheduled job
     started TEXT,
     finished TEXT,                  -- NULL while running
     ok INTEGER,
-    message TEXT
+    message TEXT,
+    fails INTEGER NOT NULL DEFAULT 0  -- runs in a row that failed (jobs/notices)
 );
 CREATE TABLE song_facts (           -- what each song counts as on the pages, kept ready (library/facts.py)
     key TEXT PRIMARY KEY,
@@ -436,6 +437,12 @@ CREATE TABLE user_songs (           -- the songs on the lists each user follows 
 ) WITHOUT ROWID;
 CREATE TABLE facts_dirty (          -- songs to work out again into song_facts and user_songs (facts.TRIGGERS)
     key TEXT PRIMARY KEY
+) WITHOUT ROWID;
+CREATE TABLE loudness (             -- how loud each file is (library/loudness.py), for the player's even volume
+    path TEXT PRIMARY KEY,          -- files.path
+    duration REAL NOT NULL,         -- files.duration and kbps when it was measured: others are another audio
+    kbps INTEGER NOT NULL,
+    lufs REAL NOT NULL
 ) WITHOUT ROWID;
 CREATE TABLE existing (             -- the names of each file of your music folder (library/existing.py)
     path TEXT PRIMARY KEY,          -- files.path: ../<folder>/...
@@ -1031,6 +1038,15 @@ MIGRATIONS = {
         *(f"ALTER TABLE existing ADD COLUMN {c} INTEGER" for c in ("track", "disc")),
         "ALTER TABLE existing ADD COLUMN added TEXT NOT NULL DEFAULT ''",
         *(f"ALTER TABLE existing ADD COLUMN {c} TEXT" for c in ("song", "near", "picked")),
+    ],
+    77: [  # how loud the files are, jobs that keep failing, and the setup guide, for new installs only (web/setup)
+        "CREATE TABLE IF NOT EXISTS loudness (path TEXT PRIMARY KEY, duration REAL NOT NULL, kbps INTEGER NOT NULL, "
+        "lufs REAL NOT NULL) WITHOUT ROWID",
+        "ALTER TABLE jobs ADD COLUMN fails INTEGER NOT NULL DEFAULT 0",
+        "INSERT OR IGNORE INTO meta (key, value) SELECT 'setup', 'done' WHERE EXISTS (SELECT 1 FROM users)",
+        # Germany was the country unless one was set. It stays for those who have run so
+        "INSERT INTO settings (section, value, updated) SELECT 'spotify', '{\"market\": \"DE\"}', datetime('now') WHERE "
+        "EXISTS (SELECT 1 FROM users) ON CONFLICT (section) DO UPDATE SET value = json_insert(value, '$.market', 'DE')",
     ],
 }
 

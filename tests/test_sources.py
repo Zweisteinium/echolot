@@ -166,7 +166,9 @@ def test_schedule(con: sqlite3.Connection) -> None:
     assert schedule.rules(con)["library"] == 5
     schedule.save(con, {"soundcloud": 1})
     with con:
-        con.execute("INSERT INTO jobs VALUES ('sweep', '2026-12-09T20:00:00', '2026-12-09T23:00:00', 1, '')")
+        con.execute(
+            "INSERT INTO jobs (name, started, finished, ok, message) VALUES ('sweep', '2026-12-09T20:00:00', '2026-12-09T23:00:00', 1, '')"
+        )
     with pytest.raises(sources.ConfigError, match="Missing songs: its last run took 3 h, so runs at least 1 h apart"):
         schedule.save(con, {"sweep": 30})
     with pytest.raises(sources.ConfigError, match="at least 1 h apart"):

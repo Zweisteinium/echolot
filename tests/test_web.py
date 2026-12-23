@@ -602,6 +602,7 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
         "keep_hires": "1",
         "covers_as_listed": "1",
         "versions": "reject",
+        "tags": "clean",
     }
     assert 'name="versions" value="review" checked' in page  # other versions: Worth a look
     response = client.post("/settings", data=form)
@@ -625,7 +626,9 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
     assert 'value="2"' in bad.text and 'value="4"' in bad.text  # the rest as typed too
     con = db.connect(settings.db_path)
     with con:  # a run of 3 h: the next one no sooner than a third of it after
-        con.execute("INSERT OR REPLACE INTO jobs VALUES ('fallback', '2026-12-09T20:00', '2026-12-09T23:00', 1, '')")
+        con.execute(
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('fallback', '2026-12-09T20:00', '2026-12-09T23:00', 1, '')"
+        )
     con.close()
     bad = client.post("/settings", data=form | {"fallback": "2"})
     assert "its last run took 3 h, so runs at least 1 h apart" in bad.text

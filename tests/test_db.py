@@ -9,7 +9,7 @@ import pytest
 
 from echolot import db
 from echolot.library import history
-from echolot.settings import auth
+from echolot.settings import auth, options
 
 
 def columns(con, table: str) -> set[str]:
@@ -25,7 +25,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V75 = (  # schema 75
+V76 = "DROP TABLE loudness; ALTER TABLE jobs DROP COLUMN fails; "  # schema 76
+V75 = V76 + (  # schema 75
     "DROP TABLE existing; CREATE TABLE existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
     "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID; "
 )
@@ -313,7 +314,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V75} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V76} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -837,4 +838,25 @@ def test_a_music_folder_read_before_is_read_again_for_its_albums(tmp_path: Path)
     con = db.connect(path)
     row = con.execute("SELECT album, song, near, picked, added FROM existing").fetchone()
     assert tuple(row) == (None, None, None, None, "")
+    con.close()
+
+
+@pytest.mark.parametrize("used", [True, False])
+def test_only_a_new_install_gets_the_setup_guide_and_its_own_country(tmp_path: Path, used: bool) -> None:
+    """Schema 77: Germany was the default country. Whoever has run so keeps it."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V76} PRAGMA user_version = 76;")
+    if used:
+        with con:
+            con.execute("INSERT INTO users (name, created) VALUES ('me', 't')")
+            con.execute("INSERT INTO settings VALUES ('spotify', '{\"client_id\": \"x\"}', 't')")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    spotify = options.get(con, options.Spotify)
+    assert (db.get_meta(con, "setup"), spotify.market) == (("done", "DE") if used else ("", "US"))
+    assert spotify.client_id == ("x" if used else "")
+    assert con.execute("SELECT count(*) FROM loudness").fetchone()[0] == 0
     con.close()

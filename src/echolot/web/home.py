@@ -12,7 +12,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from echolot.library import existing
-from echolot.web import cache, folder, listening, player, stats
+from echolot.web import cache, folder, listening, player, setup, stats
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -63,6 +63,7 @@ def home(request: Request, con: DB) -> HTMLResponse:
         "home.html",
         nav="home",
         folder_offer=folder.offer(request, con),
+        setup_open=setup.open_for(con, request.state.user),
         playlists=playlists[:PLAYLISTS],
         played=[s | {"cover": cover(s)} for s in played[:SHELF]],
         played_key=stats.library_key("played"),

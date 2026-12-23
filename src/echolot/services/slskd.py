@@ -88,7 +88,7 @@ class Slskd:
         except urllib.error.HTTPError as e:
             raise DaemonError(f"slskd refused the login of {self.user!r} (HTTP {e.code})") from e
         except (OSError, TimeoutError) as e:
-            raise DaemonError(f"slskd at {self.url} not reachable: {e}") from e
+            raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
 
     def _call(self, method: str, path: str, body: object = None, again: bool = True, busy: int = 0) -> Any:
         headers = {"Content-Type": "application/json"}
@@ -115,7 +115,7 @@ class Slskd:
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"slskd {method} {path}: HTTP {e.code} {detail}") from e
         except (OSError, TimeoutError) as e:
-            raise DaemonError(f"slskd at {self.url} not reachable: {e}") from e
+            raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
         return json.loads(raw) if raw else None
 
     # ------------------------------------------------------------ the calls of soulseek.Daemon

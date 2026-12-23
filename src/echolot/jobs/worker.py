@@ -35,7 +35,9 @@ from echolot.jobs import (
     genres,
     lists,
     lossycheck,
+    loudness,
     lyrics,
+    notices,
     schedule,
 )
 from echolot.library import (
@@ -51,6 +53,7 @@ from echolot.library import (
     review,
     stars,
 )
+from echolot.library import loudness as levels
 from echolot.services import navidrome, slskd, soulseek
 from echolot.settings import auth, options, sources
 from echolot.settings.vault import Vault
@@ -153,7 +156,8 @@ def upkeep(run: Run) -> str:
     """The library upkeep job: the day's copy of the database (db.daily_backup), users, review decisions, rescan,
     merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot and the daily
     purge (and the database's statistics); the covers of a Covers switch when they wait (covers.resync), the File tags
-    job when files wait (filetags.due), the Genres and BPM job when it is on and files wait (genres.due); downloads
+    job when files wait (filetags.due), the Genres and BPM job when it is on and files wait (genres.due), Even volume
+    when files wait (loudness.due); downloads
     past their time, and the export job for those waiting."""
     con = run.connect()
     try:
@@ -222,6 +226,8 @@ def upkeep(run: Run) -> str:
             run.after.add("filetags")
         if genres.due(con, run):  # switched on, and files wait to be heard
             run.after.add("genres")
+        if levels.due(con):  # files not measured yet
+            run.after.add("loudness")
         if gone := exports.purge(con, run.vault, run.paths.music):
             parts.append(f"downloads past their time deleted: {', '.join(gone)}")
         if exports.waiting(con) and not exports.BUSY.is_set():  # (one cut off by a restart)
@@ -276,6 +282,7 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "lossy": lossycheck.run,
     "existing": existing.run,
     "genres": genres.run,
+    "loudness": loudness.run,
     "lyrics": lyrics.run,
     "faces": faces.run,
     "bandcamp": bandcamp.run,
@@ -298,6 +305,7 @@ class Worker:
         self.changed = threading.Event()  # a run started or ended (the bus publishes at once)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._looked = time.monotonic()  # when it last looked for what needs the admin (a start is no trouble)
         self.new_files = genres.NewFiles(settings, vault)  # (Genres and BPM: new files heard outside the jobs)
 
     def start(self) -> None:
@@ -371,8 +379,21 @@ class Worker:
                 self._start_due()
             except Exception:
                 log.exception("worker")
+            if time.monotonic() - self._looked >= notices.EVERY:
+                self._looked = time.monotonic()
+                threading.Thread(target=self._notices, name="notices", daemon=True).start()
             self._wake.wait(TICK)
             self._wake.clear()
+
+    def _notices(self) -> None:
+        """Tell the admin what needs them (jobs/notices), beside the jobs: a service may take its time."""
+        con = db.connect(self.settings.db_path)
+        try:
+            notices.check(con, self.vault, self.settings.library_dir)
+        except Exception:
+            log.exception("notices")
+        finally:
+            con.close()
 
     def _start_due(self) -> None:
         con = db.connect(self.settings.db_path)
@@ -465,8 +486,8 @@ class Worker:
                 message, ok = f"{type(e).__name__}: {e}", False
                 log.exception("%s failed", name)
             with con:
-                con.execute("UPDATE jobs SET finished = ?, ok = ?, message = ? WHERE name = ?",
-                            (_now(), int(ok), message[:2000], name))  # fmt: skip
+                con.execute("UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = iif(?, 0, fails + 1) "
+                            "WHERE name = ?", (_now(), int(ok), message[:2000], ok, name))  # fmt: skip
         finally:
             con.close()
             with self._lock:

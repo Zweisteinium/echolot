@@ -155,7 +155,7 @@ class Daemon:
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"{method} {path}: HTTP {e.code} {detail}") from e
         except (OSError, TimeoutError) as e:
-            raise DaemonError(f"Sockseek daemon at {self.url} not reachable: {e}") from e
+            raise DaemonError(f"Sockseek daemon at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
         return json.loads(raw) if raw else None
 
     def status(self) -> dict[str, Any]:

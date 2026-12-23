@@ -18,6 +18,11 @@
   {% endif %}
 </section>
 
+<section class="card" id="app">
+  <h2>On your phone</h2>
+  <p class="lead">Echolot can sit on your home screen like an app. Open it in the phone's browser, then choose <strong>Install app</strong> or <strong>Add to Home Screen</strong> in the browser's menu.{% if request.url.scheme != 'https' %} Android needs https for that.{% endif %}</p>
+</section>
+
 {% if user.can('upload') %}
 <section class="card" id="recorders">
   <div class="card-head">

@@ -18,6 +18,7 @@
   const AHEAD_S = 10;        // seconds loaded ahead before the next song loads on the spare deck
   const STALL_MS = 8000;     // a song that waits this long for data loads again where it was
   const END_S = 5;           // a file that cannot be read on this close to its end has ended (Chrome says so some 3 s early)
+  const EVEN = -14, USUAL = -9;  // LUFS: what loud songs are turned down to, and what a song not measured yet counts as
   const RETRIES = 2;         // a failed file loads again this often (after 1 s, then 2 s) before the next song
   const REST_MS = 60000;     // paused this long, the audio output is given back (else the computer never sleeps)
   const KNOCK_MS = 5000;     // with the connection gone, how often to ask the server
@@ -45,6 +46,7 @@
   const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
   const atHome = document.getElementById("playbar")?.dataset.home === "1";  // (the server's word, with the page)
   const user = document.getElementById("playbar")?.dataset.user;
+  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", quality: "auto", even: true, ...(read(localStorage, SETUP) || {}) });
   const chosen = () => { const q = read(localStorage, SETUP)?.quality; return q in RATES ? q : "auto"; };
   const rate = () => {
     if (!opus) return "";
@@ -211,14 +213,17 @@
     };
     const joined = new Set();  // the decks the visualizer hears
     let crossing = false;
-    const full = (deck) => (joined.has(deck) ? 1 : level);
+    // Even volume: a loud song is turned down to EVEN, as loud as streaming services play. One not measured yet counts
+    // as a usual one. Never up: that could distort. (iOS lets no page set the volume)
+    const evened = new Map(), factor = (s) => (setup().even ? Math.min(10 ** ((EVEN - (s?.lufs ?? USUAL)) / 20), 1) : 1);  // deck -> its song's
+    const full = (deck) => (joined.has(deck) ? 1 : level * factor(evened.get(deck)));
     const loud = () => {  // (once the visualizer listens, the volume is set after it: it sees the full level)
-      if (graph) graph.gain.gain.value = muted ? 0 : level;
+      if (graph) graph.gain.gain.value = muted ? 0 : level * factor(evened.get(audio));
       for (const deck of decks) {
         if (!crossing || deck !== spare) deck.volume = full(deck);  // (one that takes over is silent until it does)
         deck.muted = muted && !joined.has(deck);
       }
-      sc.volume(muted ? 0 : level);
+      sc.volume(muted ? 0 : level * factor(null));
       write(localStorage, VOLUME, { level, muted });
     };
     // the song's picture, made small in a worker: a copy for the lock screen and the line, and the visualizer's pixels
@@ -301,6 +306,8 @@
       audio.preload = play ? "auto" : "metadata";
       audio.src = source(s);
       holds.set(audio, source(s));
+      evened.set(audio, s);
+      loud();
       if (time) audio.currentTime = time;
       if (play) begin();
     };
@@ -321,6 +328,7 @@
         to.volume = 0;
         to.preload = "auto";
         if (holds.get(to) !== url) { to.src = url; holds.set(to, url); }
+        evened.set(to, s);
         const until = performance.now() + STALL_MS;
         for (let lead = 0.1, n = 0; ; n++) {
           to.currentTime = was.currentTime + lead;
@@ -354,6 +362,8 @@
       if (holds.get(spare) !== source(s) || spare.error || single()) return put(s, play, time);
       [audio, spare] = [spare, audio];
       media = audio;
+      evened.set(audio, s);
+      loud();
       if (Math.abs(audio.currentTime - time) > 0.3) audio.currentTime = time;
       if (play) begin();
       position();
@@ -757,6 +767,7 @@
       },
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
       mute() { muted = !muted; loud(); tell(); },
+      even() { loud(); },  // (the setting changed)
       shuffle() {
         shuffle = !shuffle;
         const now = order[at], next = order.slice(at + 1, at + 1 + queuedNext());  // (those put in the queue stay next)
@@ -1087,7 +1098,6 @@
     else choose();
   });
   const settings = panel("settings");
-  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", quality: "auto", ...(read(localStorage, SETUP) || {}) });
   const tune = () => {
     const t = setup();
     stage?.classList.toggle("keep-title", t.idle === "title");
@@ -1099,6 +1109,8 @@
     pick(settings.elements.bar, t.bar);
     settings.elements.announce.checked = !!t.announce;
     settings.elements.details.checked = !!t.details;
+    settings.elements.even.checked = !!t.even;
+    settings.elements.even.closest("label").hidden = apple;
     settings.querySelector('[data-for="fading"]').hidden = t.idle === "show";
     quality();
   };
@@ -1119,11 +1131,12 @@
     write(localStorage, SETUP, t);
     tune();
     paint();
+    P.even?.();
     if (rate() !== was) P.requality?.();  // (an engine from before a deploy has none)
   };
   settings?.addEventListener("input", () => {
     const f = settings.elements;
-    retune({ idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain", quality: opus ? f.quality.value : chosen() });
+    retune({ even: f.even.checked, idle: f.idle.value || "hide", after: Number(f.after.value) || 5, announce: f.announce.checked, details: f.details.checked, bar: f.bar.value || "plain", quality: opus ? f.quality.value : chosen() });
   });
   // the waveform behind the stage's seek bar (Progress: Waveform). A song without one keeps the plain bar
   const track = stage?.querySelector(".seek-wave"), waves = new Map();

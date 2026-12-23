@@ -23,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from echolot.library import audio, existing, lyrics, sense, transcode
+from echolot.library import audio, existing, loudness, lyrics, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 from echolot.web.format import credit
@@ -53,11 +53,16 @@ def _entry(s: sqlite3.Row) -> dict[str, Any]:
 def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict[str, Any]]:
     """The songs as the player takes them, each with whether the user gave it a heart in Navidrome (liked), where
     Navidrome has answered (web/listening; without, the player asks for the song that plays). One song (a song's
-    menu asks) is looked up alone then."""
+    menu asks) is looked up alone then. lufs: how loud its file is, once measured (library/loudness)."""
     liked = listening.liked_files(request, con)
     if liked is None and len(rows) == 1:
         liked = listening.hearts_of(request, con, rows[0]["file"])
-    return [_entry(s) | ({"liked": s["file"] in liked} if liked is not None else {}) for s in rows]
+    lufs = cache.get(con, loudness.levels)
+    entries = []
+    for s in rows:
+        more = {"liked": s["file"] in liked} if liked is not None else {}
+        entries.append(_entry(s) | more | ({"lufs": lufs[s["file"]]} if s["file"] in lufs else {}))
+    return entries
 
 
 @router.get("/player/queue")

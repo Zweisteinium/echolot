@@ -9,6 +9,7 @@ from echolot import db
 from echolot.library import identity
 from echolot.library.discover import Hit
 from echolot.services import catalogs
+from echolot.settings import options
 
 
 def noisy(fp: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
@@ -21,6 +22,8 @@ def noisy(fp: np.ndarray, share: float, rng: np.random.Generator) -> np.ndarray:
 def con(tmp_path: Path):
     db.init(tmp_path / "e.db")
     c = db.connect(tmp_path / "e.db")
+    with c:
+        options.update(c, options.Spotify, market="DE")
     yield c
     c.close()
 

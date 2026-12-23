@@ -120,6 +120,7 @@
       <div class="stage-row"><span>Progress</span>{{ choices('bar', [('plain', 'Plain'), ('wave', 'Waveform')]) }}</div>
       {{ switch('announce', 'Show new songs', 'While the controls are hidden, a new song shows its title for a few seconds') }}
       {{ switch('details', 'Genre and tempo', 'The line under the artist: genre, tempo and key') }}
+      {{ switch('even', 'Even volume', 'Loud songs play as loud as the others') }}
       {# Streaming quality, per device (player.js rate): the files, or smaller copies for a slow line #}
       <label class="stage-row"><span>Streaming</span><select name="quality">
         <option value="auto">Automatic</option><option value="original">Original</option><option value="high">High · Opus 160 kbps</option><option value="saver">Data saver · Opus 96 kbps</option>

@@ -3,64 +3,11 @@
 {% extends "base.html" %}
 {% block title %}Server settings · Echolot{% endblock %}
 {% block content %}
-<div class="page-head"><div class="page-title"><h1>Server settings</h1><p class="lead">Settings for the whole server and every user.</p></div></div>
+<div class="page-head"><div class="page-title"><h1>Server settings</h1><p class="lead">Settings for the whole server and every user.</p></div><div class="actions"><a class="button" href="/setup">Setup guide</a></div></div>
 <div class="sections">
 {% include "_soulseek.html" %}
 <form method="post" action="/settings">{{ csrf_input }}
-<section class="card" id="jobs">
-  <div class="section-head"><h2>When the jobs run</h2></div>
-    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. A job never runs twice at once: one due while it runs starts when it ends. So runs come at least a third of the last run apart. Soulseek jobs share one connection, so a due job waits its turn. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
-  {% if form_error %}<p class="flash error" role="alert">Not saved: {{ form_error }}</p>{% endif %}
-  {% macro when_field(job, when) -%}
-    <div class="field">
-      <label for="when-{{ job.name }}">{{ job.label }}<span class="hint">{{ job.help }}</span></label>
-      <div class="control">{% if job.started_by and when == 'off' %}<span class="muted">After {{ job.started_by }}</span><input type="hidden" name="{{ job.name }}" value="off">
-        {%- else %}{% set fill, words = best[job.name] %}
-        <input type="text" id="when-{{ job.name }}" name="{{ job.name }}" value="{{ when }}"{% if bad == job.name %} aria-invalid="true" autofocus{% endif %}
-          hx-post="/settings/pace/{{ job.name }}" hx-trigger="input changed delay:400ms" hx-target="#pace-{{ job.name }}" hx-swap="outerHTML" hx-sync="this:replace">
-        <button type="button" class="link-button recommend" data-fill="when-{{ job.name }}" data-value="{{ fill }}" title="Put it in the field">Recommended: {{ words }}</button>
-        {% with name=job.name, tone=notes[job.name][0], words=notes[job.name][1] %}{% include "_pace.html" %}{% endwith %}{% endif %}</div>
-    </div>
-  {%- endmacro %}
-  {% for task, steps in tasks if task.group == 'music' %}
-  <h3 class="field-group">{{ task.label }}</h3>
-  <div class="fields schedule">{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}</div>
-  {% endfor %}
-  {% for group, (label, _) in groups.items() %}
-  <h3 class="field-group">{{ label }}</h3>
-  <div class="fields schedule">{% for task, steps in tasks if task.group == group %}{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}{% endfor %}</div>
-  {% endfor %}
-  <div class="section-actions"><button class="primary">Save</button></div>
-</section>
-
-<section class="card" id="soulseek">
-  <div class="section-head"><h2>Soulseek search</h2></div>
-  <div class="fields">
-    <div class="field">
-      <label for="parallel">Songs at a time<span class="hint">Searched and downloaded at once. Soulseek allows about 34 searches per 220 s.</span></label>
-      <div class="control"><input id="parallel" type="number" name="parallel" value="{{ soulseek.parallel }}" min="1" max="8" class="short"></div>
-    </div>
-    <div class="field">
-      <label for="upgrade_batch">FLAC upgrade<span class="hint">Songs per run, the longest waiting first.</span></label>
-      <div class="control"><input id="upgrade_batch" type="number" name="upgrade_batch" value="{{ soulseek.upgrade_batch }}" min="1" max="2000" class="short"> <span class="muted small">songs</span></div>
-    </div>
-    <div class="field">
-      <label for="stall_minutes">Stuck downloads<span class="hint">How long without progress before the next file is tried.</span></label>
-      <div class="control"><input id="stall_minutes" type="number" name="stall_minutes" value="{{ soulseek.stall_minutes }}" min="2" max="120" class="short"> <span class="muted small">min</span></div>
-    </div>
-    <div class="field">
-      <div class="label" id="versions-label">Other versions<span class="hint">A remix, live or instrumental take of a song. Worth a look puts one in Review, also for a song still missing.</span></div>
-      <div class="control">
-        <span class="seg" role="radiogroup" aria-labelledby="versions-label">
-          <label><input type="radio" name="versions" value="review" {% if review.versions == 'review' %}checked{% endif %}> Worth a look</label>
-          <label><input type="radio" name="versions" value="reject" {% if review.versions == 'reject' %}checked{% endif %}> Reject</label>
-        </span>
-      </div>
-    </div>
-  </div>
-  <div class="section-actions"><button class="primary">Save</button></div>
-</section>
-
+{% if form_error and not advanced %}<p class="flash error" role="alert">Not saved: {{ form_error }}</p>{% endif %}
 <section class="card" id="files">
   <div class="section-head"><h2>Files</h2></div>
   <div class="fields">
@@ -121,24 +68,6 @@
   <div class="section-actions"><button class="primary">Save</button></div>
 </section>
 
-<section class="card" id="downloads">
-  <div class="section-head"><h2>Downloads</h2></div>
-  <div class="fields">
-    <div class="field">
-      <label for="export-cpu">CPU share<span class="hint">The most of the CPU a download's encoding may use, counting everything else. It runs at the lowest priority.</span></label>
-      <div class="control"><input id="export-cpu" type="number" name="export_cpu" value="{{ downloads.cpu }}" min="10" max="100" class="short"> <span class="muted small">%</span></div>
-    </div>
-    <div class="field">
-      <label for="export-keep">Kept for<span class="hint">Then a zip is deleted. One with a link stays until the link stops working.</span></label>
-      <div class="control"><input id="export-keep" type="number" name="export_keep_days" value="{{ downloads.keep_days }}" min="1" max="90" class="short"> <span class="muted small">days</span></div>
-    </div>
-    <div class="field">
-      <div class="label">Links<span class="hint">A download can get a link that needs no login, for the days its maker sets.</span></div>
-      <div class="control"><label class="switch"><input type="checkbox" role="switch" name="export_links" value="1" {% if downloads.links %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Allowed</label></div>
-    </div>
-  </div>
-  <div class="section-actions"><button class="primary">Save</button></div>
-</section>
 </form>
 <script>
   // Reset asks first (Echolot's dialog: data-confirm), unless it is the saved choice already
@@ -181,6 +110,36 @@
     </div>
   </div>
   <div class="section-actions"><button class="primary">Save</button></div>
+</section>
+</form>
+
+<form method="post" action="/settings/notify">{{ csrf_input }}
+<section class="card" id="notifications">
+  <div class="section-head"><h2>Notifications</h2></div>
+  <p class="lead">Echolot writes to your phone or chat when it needs you, and stays quiet otherwise.</p>
+  <div class="fields">
+    <div class="field">
+      <div class="label" id="notify-label">Send to<span class="hint">When a job keeps failing, a login runs out, Soulseek is out of reach or space runs low.</span></div>
+      <div class="control tags-modes">
+        <span class="seg" role="radiogroup" aria-labelledby="notify-label">
+          <label><input type="radio" name="kind" value="off" {% if notify.kind == 'off' %}checked{% endif %}> Off</label>
+          <label><input type="radio" name="kind" value="ntfy" {% if notify.kind == 'ntfy' %}checked{% endif %}> ntfy</label>
+          <label><input type="radio" name="kind" value="webhook" {% if notify.kind == 'webhook' %}checked{% endif %}> Webhook</label>
+        </span>
+        <p class="tags-about" data-mode="ntfy">Install the <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> app and subscribe to a topic. Its address is https://ntfy.sh/ and the topic. Pick a name nobody guesses, as anyone who knows it can read along.</p>
+        <p class="tags-about" data-mode="webhook">For Discord, Slack, Mattermost, Home Assistant and others that take a message as JSON.</p>
+      </div>
+    </div>
+    <div class="field notify-to">
+      <label for="notify-address">Address<span class="hint">Stored encrypted.</span></label>
+      <div class="control">{{ secret('address', notify_address, 'Address', id='notify-address', placeholder='https://ntfy.sh/my-secret-topic', token=true) }}</div>
+    </div>
+    <div class="field notify-to">
+      <label for="notify-token">Token<span class="hint">Only if the address asks for one.</span></label>
+      <div class="control">{{ secret('token', notify_token, 'Token', id='notify-token', placeholder='Token', token=true) }}</div>
+    </div>
+  </div>
+  <div class="section-actions"><button class="primary">Save and test</button></div>
 </section>
 </form>
 
@@ -287,5 +246,91 @@
     </div>
   </div>
 </section>
+
+<details class="advanced" id="advanced"{% if form_error and advanced %} open{% endif %}>
+<summary><h2>Advanced</h2><span class="muted">When the jobs run, how Soulseek is searched, how downloads are made. The defaults suit most.</span></summary>
+<form method="post" action="/settings" class="sections">{{ csrf_input }}<input type="hidden" name="advanced" value="1">
+{% if form_error and advanced %}<p class="flash error" role="alert">Not saved: {{ form_error }}</p>{% endif %}
+<section class="card" id="jobs">
+  <div class="section-head"><h2>When the jobs run</h2></div>
+    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. A job never runs twice at once: one due while it runs starts when it ends. So runs come at least a third of the last run apart. Soulseek jobs share one connection, so a due job waits its turn. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
+  {% macro when_field(job, when) -%}
+    <div class="field">
+      <label for="when-{{ job.name }}">{{ job.label }}<span class="hint">{{ job.help }}</span></label>
+      <div class="control">{% if job.started_by and when == 'off' %}<span class="muted">After {{ job.started_by }}</span><input type="hidden" name="{{ job.name }}" value="off">
+        {%- else %}{% set fill, words = best[job.name] %}
+        <input type="text" id="when-{{ job.name }}" name="{{ job.name }}" value="{{ when }}"{% if bad == job.name %} aria-invalid="true" autofocus{% endif %}
+          hx-post="/settings/pace/{{ job.name }}" hx-trigger="input changed delay:400ms" hx-target="#pace-{{ job.name }}" hx-swap="outerHTML" hx-sync="this:replace">
+        <button type="button" class="link-button recommend" data-fill="when-{{ job.name }}" data-value="{{ fill }}" title="Put it in the field">Recommended: {{ words }}</button>
+        {% with name=job.name, tone=notes[job.name][0], words=notes[job.name][1] %}{% include "_pace.html" %}{% endwith %}{% endif %}</div>
+    </div>
+  {%- endmacro %}
+  {% for task, steps in tasks if task.group == 'music' %}
+  <h3 class="field-group">{{ task.label }}</h3>
+  <div class="fields schedule">{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}</div>
+  {% endfor %}
+  {% for group, (label, _) in groups.items() %}
+  <h3 class="field-group">{{ label }}</h3>
+  <div class="fields schedule">{% for task, steps in tasks if task.group == group %}{% for job, when in steps %}{{ when_field(job, when) }}{% endfor %}{% endfor %}</div>
+  {% endfor %}
+  <div class="section-actions"><button class="primary">Save</button></div>
+</section>
+
+<section class="card" id="soulseek">
+  <div class="section-head"><h2>Soulseek search</h2></div>
+  <div class="fields">
+    <div class="field">
+      <label for="parallel">Songs at a time<span class="hint">Searched and downloaded at once. Soulseek allows about 34 searches per 220 s.</span></label>
+      <div class="control"><input id="parallel" type="number" name="parallel" value="{{ soulseek.parallel }}" min="1" max="8" class="short"></div>
+    </div>
+    <div class="field">
+      <label for="upgrade_batch">FLAC upgrade<span class="hint">Songs per run, the longest waiting first.</span></label>
+      <div class="control"><input id="upgrade_batch" type="number" name="upgrade_batch" value="{{ soulseek.upgrade_batch }}" min="1" max="2000" class="short"> <span class="muted small">songs</span></div>
+    </div>
+    <div class="field">
+      <label for="stall_minutes">Stuck downloads<span class="hint">How long without progress before the next file is tried.</span></label>
+      <div class="control"><input id="stall_minutes" type="number" name="stall_minutes" value="{{ soulseek.stall_minutes }}" min="2" max="120" class="short"> <span class="muted small">min</span></div>
+    </div>
+    <div class="field">
+      <div class="label" id="versions-label">Other versions<span class="hint">A remix, live or instrumental take of a song. Worth a look puts one in Review, also for a song still missing.</span></div>
+      <div class="control">
+        <span class="seg" role="radiogroup" aria-labelledby="versions-label">
+          <label><input type="radio" name="versions" value="review" {% if review.versions == 'review' %}checked{% endif %}> Worth a look</label>
+          <label><input type="radio" name="versions" value="reject" {% if review.versions == 'reject' %}checked{% endif %}> Reject</label>
+        </span>
+      </div>
+    </div>
+  </div>
+  <div class="section-actions"><button class="primary">Save</button></div>
+</section>
+
+<section class="card" id="downloads">
+  <div class="section-head"><h2>Downloads</h2></div>
+  <div class="fields">
+    <div class="field">
+      <label for="export-cpu">CPU share<span class="hint">The most of the CPU a download's encoding may use, counting everything else. It runs at the lowest priority.</span></label>
+      <div class="control"><input id="export-cpu" type="number" name="export_cpu" value="{{ downloads.cpu }}" min="10" max="100" class="short"> <span class="muted small">%</span></div>
+    </div>
+    <div class="field">
+      <label for="export-keep">Kept for<span class="hint">Then a zip is deleted. One with a link stays until the link stops working.</span></label>
+      <div class="control"><input id="export-keep" type="number" name="export_keep_days" value="{{ downloads.keep_days }}" min="1" max="90" class="short"> <span class="muted small">days</span></div>
+    </div>
+    <div class="field">
+      <div class="label">Links<span class="hint">A download can get a link that needs no login, for the days its maker sets.</span></div>
+      <div class="control"><label class="switch"><input type="checkbox" role="switch" name="export_links" value="1" {% if downloads.links %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Allowed</label></div>
+    </div>
+  </div>
+  <div class="section-actions"><button class="primary">Save</button></div>
+</section>
+</form>
+</details>
 </div>
+<script>
+  // a link to a card of Advanced opens it
+  (() => {
+    const show = () => { const card = location.hash.length > 1 && document.getElementById(location.hash.slice(1)), all = card && card.closest("details.advanced"); if (all) { all.open = true; card.scrollIntoView(); } };
+    addEventListener("hashchange", show);
+    show();
+  })();
+</script>
 {% endblock %}

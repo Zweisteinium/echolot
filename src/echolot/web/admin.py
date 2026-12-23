@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -14,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from echolot import db
 from echolot.jobs import schedule
 from echolot.library import existing, sense
-from echolot.services import discogs, navidrome
+from echolot.services import discogs, navidrome, notify
 from echolot.services import sense as container
 from echolot.settings import configfile, options
 from echolot.settings.sources import ConfigError
@@ -52,10 +53,11 @@ def _settings_page(
     review["versions"] = typed.get("versions", review["versions"])
     yours = options.get(con, options.Existing).model_dump()
     yours |= {k: typed[f"existing_{k}"] for k in yours if f"existing_{k}" in typed}
-    if typed:
+    if "tags" in typed:  # (the page's first form: the files. The other one: Advanced)
         files |= {"gate_email": typed.get("gate_email", ""), "keep_hires": typed.get("keep_hires") == "1"}
         files["covers_as_listed"] = typed.get("covers_as_listed") == "1"
-        files["tags"] = typed.get("tags", files["tags"])
+        files["tags"] = typed["tags"]
+    if "export_cpu" in typed:
         downloads |= {k: typed[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in typed}
         downloads["links"] = typed.get("export_links") == "1"
     return page(
@@ -64,6 +66,7 @@ def _settings_page(
         nav="settings",
         status_code=422 if error else 200,
         form_error=error,
+        advanced=typed.get("advanced") == "1",
         bad=bad,
         tasks=[(t, [(schedule.BY_NAME[n], when[n]) for n in t.jobs]) for t in schedule.TASKS],
         best={n: (schedule.when_text(rule), schedule.describe(rule)) for n, rule in best.items()},
@@ -84,9 +87,12 @@ def _settings_page(
         genres=options.get(con, options.Genres),
         genres_state=_genres_state(request, con),
         discogs_token=request.app.state.vault.has(con, discogs.TOKEN),
+        notify=options.get(con, options.Notify),
+        notify_address=request.app.state.vault.has(con, notify.ADDRESS),
+        notify_token=request.app.state.vault.has(con, notify.TOKEN),
         service_saved=request.app.state.vault.has(con, navidrome.SERVICE_PASSWORD),
         navidrome_env=os.environ.get("ECHOLOT_NAVIDROME_URL", ""),
-        navidrome_ok=_service_state(request, con),
+        navidrome_ok=service_state(request, con),
         vault_source=request.app.state.vault.source,
         backup=db.last_backup(con, request.app.state.settings.db_path),
         s=accounts.status(request, con),  # for _soulseek.html
@@ -134,10 +140,11 @@ async def settings_save(request: Request, con: DB) -> Response:
         bad = ""
         typed_soulseek = {k: form[k] for k in ("parallel", "upgrade_batch", "stall_minutes") if k in form}
         soulseek = options.validate(options.Soulseek, options.get(con, options.Soulseek).model_dump() | typed_soulseek)
-        checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed")}
-        was = options.get(con, options.Files)
-        sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form.get("tags", was.tags))}
-        files = options.validate(options.Files, checked | sent)
+        was = files = options.get(con, options.Files)
+        if "tags" in form:  # (the Files card)
+            checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed")}
+            sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form["tags"])}
+            files = options.validate(options.Files, checked | sent)
         switched = files.covers_as_listed != was.covers_as_listed
         versions = str(form.get("versions", options.get(con, options.Review).versions))
         review = options.validate(options.Review, {"versions": versions})
@@ -171,7 +178,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         return back("/settings", ok=f"Settings saved. {TAGS_NEXT[files.tags]}, under Jobs.")
     if switched:
         return back("/settings", ok="Settings saved. The covers that change come next, under Jobs.")
-    return back("/settings", ok="Settings saved.")
+    return back("/settings#advanced" if typed.get("advanced") else "/settings", ok="Settings saved.")
 
 
 TAGS_NEXT = {  # what the File tags job does next, after a switch
@@ -181,7 +188,7 @@ TAGS_NEXT = {  # what the File tags job does next, after a switch
 }
 
 
-def _service_state(request: Request, con: sqlite3.Connection) -> str:
+def service_state(request: Request, con: sqlite3.Connection) -> str:
     """'' when the Navidrome service account works, else what is wrong."""
     svc = navidrome.service(con, request.app.state.vault)
     if svc is None:
@@ -237,7 +244,7 @@ def settings_access(
         with con:
             request.app.state.vault.set(con, navidrome.SERVICE_PASSWORD, service_password)
         request.app.state.service_offers.clear()  # (no one needs them now: nor their passwords)
-    problem = _service_state(request, con)
+    problem = service_state(request, con)
     if problem:
         return back("/settings", error=f"Saved. The service account does not work yet: {problem}")
     return back("/settings", ok="Access settings saved. The service account works.")
@@ -261,9 +268,49 @@ def settings_service_mine(
     with con:
         options.update(con, options.Navidrome, service_user=name)
         vault.set(con, navidrome.SERVICE_PASSWORD, password)
-    if problem := _service_state(request, con):
+    if problem := service_state(request, con):
         return back("/settings", error=f"Saved. The service account does not work yet: {problem}")
     return back(target, ok=f"Done. Echolot works in Navidrome as {name}.")
+
+
+@router.post("/settings/notify", include_in_schema=False)
+def settings_notify(
+    request: Request,
+    con: DB,
+    kind: Annotated[str, Form()] = "off",
+    address: Annotated[str, Form()] = "",
+    token: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    """Notifications: where they go (empty address or token: the saved one). A message goes there at once, so one
+    that does not arrive is noticed now."""
+    vault, card = request.app.state.vault, "/settings#notifications"
+    try:
+        opts = options.validate(options.Notify, {"kind": kind})
+    except options.OptionsError as err:
+        return back(card, error=f"Not saved: {err}")
+    address, token = address.strip(), token.strip()
+    if opts.kind != "off":
+        if address and not re.fullmatch(r"https?://[^\s/]+(/\S*)?", address):
+            return back(card, error="Not saved: enter an address like https://ntfy.sh/my-topic.")
+        # (a new address gets no token of the old one)
+        to, key = address or vault.get(con, notify.ADDRESS), token or ("" if address else vault.get(con, notify.TOKEN))
+        if not to:
+            return back(card, error="Not saved: enter the address first.")
+        try:
+            notify.send(opts.kind, to, key or "", "Notifications work. Echolot writes only when it needs you.")
+        except notify.NotifyError as e:
+            return back(card, error=f"Not saved. {e}")
+    with con:
+        options.put(con, opts)
+        if address:
+            vault.set(con, notify.ADDRESS, address)
+            vault.delete(con, notify.TOKEN)
+        if token:
+            vault.set(con, notify.TOKEN, token)
+        if opts.kind == "off":
+            vault.delete(con, notify.ADDRESS)
+            vault.delete(con, notify.TOKEN)
+    return back(card, ok="Notifications are off." if opts.kind == "off" else "Saved. A test message is on its way.")
 
 
 @router.post("/settings/discogs", include_in_schema=False)

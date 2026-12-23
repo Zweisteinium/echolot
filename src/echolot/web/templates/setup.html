@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Setup · Echolot{% endblock %}
+{# a step: its number or a check, its name, what it is now. state: ok, bad, or '' for one that is free to choose #}
+{% macro step(id, n, title, state='', live=false) -%}
+<li class="card setup-step{{ ' ' ~ state if state }}" id="setup-{{ id }}"{% if live %} hx-get="/setup" hx-trigger="every 5s" hx-select="#setup-{{ id }}" hx-swap="outerHTML"{% endif %}>
+  <span class="setup-mark" aria-hidden="true">{% if state == 'ok' %}{{ icon('check', 18) }}{% elif state == 'bad' %}!{% else %}{{ n }}{% endif %}</span>
+  <div class="setup-body"><h2>{{ title }}{% if state %}<span class="sr-only">: {{ 'works' if state == 'ok' else 'needs you' }}</span>{% endif %}</h2>{{ caller() }}</div>
+</li>
+{%- endmacro %}
+{% block content %}
+<div class="page-head"><div class="page-title"><h1>Setup</h1><p class="lead">Echolot checks each step by itself.</p></div></div>
+<ol class="setup">
+{% set m = steps.music %}
+{% call step('music', 1, 'Music folder', 'ok' if m.ok and not m.low else 'bad') %}
+  {% if m.ok %}<p>{{ m.free|size }} free, room for about {{ m.songs|num }} songs in FLAC.{% if m.low %} That fills up soon.{% endif %}</p>
+  {% else %}<p>{{ m.problem }}</p>{% endif %}
+{% endcall %}
+
+{% set n = steps.navidrome %}
+{% call step('navidrome', 2, 'Navidrome', 'ok' if n.ok else 'bad') %}
+  {% if n.ok %}<p>Echolot can give everyone their own playlists and hearts there.</p>
+  {% elif n.mine %}<p>Echolot needs an admin's account there, to give everyone their own playlists and hearts.</p>
+  <form method="post" action="/settings/service/mine">{{ csrf_input }}<input type="hidden" name="next" value="/setup"><button class="primary" name="answer" value="yes">Use my account</button></form>
+  {% else %}<p>{{ n.problem }}</p>
+  <p><a class="button" href="/settings#access">Set the account</a></p>{% endif %}
+{% endcall %}
+
+{% set s = steps.soulseek %}
+{% call step('soulseek', 3, 'Soulseek', 'ok' if s.ok else 'bad', live=not s.ok) %}
+  {% if s.ok %}<p>Most songs come from this file sharing network. Echolot made its own account there. Other users see your IP address unless you <a href="https://github.com/Zweisteinium/echolot/blob/main/docs/setup.md#through-a-vpn" target="_blank" rel="noopener">use a VPN</a>.</p>
+  {% elif s.problem %}<p>The Soulseek client does not answer yet. After the first start that takes a minute.</p><p class="muted small">{{ s.problem }}</p>
+  {% else %}<p>Not logged in yet. This page looks again every few seconds.</p>
+  <p><a class="button" href="/settings#soulseek-client">Set the account</a></p>{% endif %}
+{% endcall %}
+
+{% call step('country', 4, 'Your country', 'ok') %}
+  <p>Which songs play on Spotify differs by country.</p>
+  <form method="post" action="/setup/country" class="row-form">{{ csrf_input }}<input type="text" name="market" value="{{ steps.country.market }}" maxlength="2" pattern="[A-Za-z]{2}" class="short" aria-label="Country, two letters" required> <button>Save</button></form>
+{% endcall %}
+
+{% set y = steps.yours %}
+{% call step('yours', 5, 'Music you have', 'ok' if y.ok else '') %}
+  {% if y.ok %}<p>Echolot plays your files in {{ ('/music' if y.folder == '.' else '/music/' ~ y.folder)|breakable }} and never changes them. <a href="/folder">See the files</a></p>
+  {% elif y.found and not y.skipped %}{% set folder, files = y.found[0] %}
+  <p>Echolot found {{ files|num }} files in {{ ('/music' if folder == '.' else '/music/' ~ folder)|breakable }}. It can play them from there and never changes them.</p>
+  <form method="post" action="/folder/use" class="row-form">{{ csrf_input }}<input type="hidden" name="folder" value="{{ folder }}"><input type="hidden" name="next" value="/setup"><button class="primary" name="answer" value="yes">Play them here</button> <button name="answer" value="no">Skip</button></form>
+  {% else %}<p>Optional. Put a folder with your music into the music folder, and Echolot offers to play it.</p>{% endif %}
+{% endcall %}
+
+{% call step('songs', 6, 'First songs', 'ok' if steps.songs.ok else '') %}
+  {% if steps.songs.ok %}<p>They are on their way. <a href="/activity">History</a> shows each one as it comes in.</p>
+  {% else %}<p>Sync a playlist from Spotify, SoundCloud, YouTube or Deezer, or start with a single song.</p>{% endif %}
+  <p class="row-form"><a class="button{{ ' primary' if not steps.songs.ok }}" href="/sync">{{ icon('add', 16) }} Sync a playlist</a> <a class="button" href="/search">{{ icon('search', 16) }} Find a song</a></p>
+{% endcall %}
+</ol>
+<form method="post" action="/setup/done" class="setup-end">{{ csrf_input }}
+  <p class="muted">{{ 'Everything Echolot needs works.' if ready else 'You can finish later. Home keeps a link to this page.' }}</p>
+  {% if ready %}<button class="primary">Finish</button>{% else %}<a class="button" href="/">Later</a>{% endif %}
+</form>
+{% endblock %}

@@ -13,7 +13,7 @@ from echolot import db
 from echolot.library import existing, rules
 from echolot.settings import options
 from echolot.web import cache, stats
-from echolot.web.common import DB, back, page
+from echolot.web.common import DB, back, page, safe_next
 
 router = APIRouter(include_in_schema=False)
 SHOWN = {"unsure": "Unsure", "found": "On playlists", "only": "Only here"}  # the page's tabs (?show=)
@@ -106,14 +106,23 @@ def pick(
 
 
 @router.post("/folder/use")
-def use(request: Request, con: DB, folder: Annotated[str, Form()], answer: Annotated[str, Form()]) -> RedirectResponse:
+def use(
+    request: Request,
+    con: DB,
+    folder: Annotated[str, Form()],
+    answer: Annotated[str, Form()],
+    next: Annotated[str, Form()] = "",
+) -> RedirectResponse:
     """An admin's answer to the offer: the folder set, its music played from there, or the offer gone for good."""
     if not request.state.user.admin:
         raise HTTPException(403, "Only an admin sets the music folder.")
     if answer != "yes":
         with con:
             db.set_meta(con, SKIPPED, "1")
-        return back("/library", ok="Skipped. You can still set it in Server settings, under Your music folder.")
+        return back(
+            safe_next(next or "/library"),
+            ok="Skipped. You can still set it in Server settings, under Your music folder.",
+        )
     try:
         with con:
             options.update(con, options.Existing, folder=folder)
@@ -122,4 +131,5 @@ def use(request: Request, con: DB, folder: Annotated[str, Form()], answer: Annot
     if (library := request.app.state.settings.library_dir) is not None:
         existing.setup(con, library.parent)
     request.app.state.worker.trigger("existing")
-    return back("/library?tab=songs", ok="Echolot reads your music folder now. Its songs show here as they are read.")
+    where, here = safe_next(next or "/library?tab=songs"), "in the Library" if next else "here"
+    return back(where, ok=f"Echolot reads your music folder now. Its songs show {here} as they are read.")

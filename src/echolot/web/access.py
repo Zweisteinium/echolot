@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from echolot import db
 from echolot.services import navidrome
 from echolot.settings import auth, options, sources
+from echolot.web import setup
 from echolot.web.common import DB, page, safe_next
 
 log = logging.getLogger(__name__)
@@ -334,7 +335,11 @@ def login(
     if user.admin and navidrome_admin and not request.app.state.vault.get(con, navidrome.SERVICE_PASSWORD):
         request.app.state.service_offers[user.id] = (account, password)  # in memory until answered (admin.py)
     throttle.passed(client, name)
-    response = RedirectResponse(safe_next(next), status_code=303)
+    target = safe_next(next)
+    if setup.open_for(con, user):  # (a new install)
+        setup.begin(request, con)
+        target = "/setup" if target == "/" else target
+    response = RedirectResponse(target, status_code=303)
     set_session_cookie(request, response, con, user)
     return response
 

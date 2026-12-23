@@ -380,6 +380,7 @@ block Echolot, or so seldom that songs wait. The **Jobs** page starts, stops and
 | Artist pictures | every hour | pictures of the artists nobody follows |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
 | File tags | after new files | gives them the File tags setting |
+| Even volume | after Library upkeep | measures how loud new files are, for the player |
 | Genres and BPM | after Library upkeep | hears the files not heard yet, once it is switched on |
 | FLAC upgrade for all songs, Covers, Lossy check | off | started by hand |
 

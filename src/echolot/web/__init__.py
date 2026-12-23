@@ -45,6 +45,7 @@ from echolot.web import (
     playlist,
     recorders,
     review,
+    setup,
     songmenu,
     sources,
     stats,
@@ -87,6 +88,7 @@ ROUTERS = (
     sources,
     accounts,
     admin,
+    setup,
     albums,
     api,
 )

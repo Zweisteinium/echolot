@@ -139,6 +139,11 @@ JOBS = [
             "heard and judges the genre and the tempo from it. A changed setting judges the songs again without "
             "listening again.",
             started_by="Library upkeep, while files wait"),
+    JobInfo("loudness", "Even volume", "audio", None,
+            "Measures how loud each file is, so the player can even it out.",
+            "Reads each file once, about half a second at the lowest priority, and notes its loudness. The files "
+            "stay as they are. The player turns loud songs down to the level of the others. Each device can "
+            "switch that off in the player settings.", started_by="Library upkeep, while files wait"),
     JobInfo("lyrics", "Lyrics", "pictures", 60,
             "Adds lyrics from LRCLIB, synced where it has them.",
             "Keeps only lyrics that surely are the song's: same artist, title and version, as long as the file. They "
@@ -362,6 +367,15 @@ TASKS = [
         (("Run now", ("filetags",), "Save new files' tags and apply the setting now"),),
         group="files",
         about="Each file's tags are saved once, as they came. Then the files get the File tags setting from Server settings: kept as they came, cleaned of what players show wrongly, or reset to release info. Switching back to Keep puts everything back.",
+    ),
+    Task(
+        "loudness",
+        "Even volume",
+        "Measures how loud each file is, so songs play equally loud.",
+        ("loudness",),
+        (("Run now", ("loudness",), "Measure the files not measured yet"),),
+        group="files",
+        about="Each file is measured once, about half a second a song, and stays as it is. The player turns loud songs down to the level of the others. Each device can switch that off in the player settings.",
     ),
     Task(
         "genres",
