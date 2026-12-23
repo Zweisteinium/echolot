@@ -507,6 +507,22 @@ def test_follow_and_stop_following(client: TestClient, settings: Settings, monke
     assert set(client.app.state.worker.requested) == {"sync"}
 
 
+def test_a_list_synced_names_no_other_list(client: TestClient, settings: Settings, monkeypatch) -> None:
+    monkeypatch.setattr("echolot.web.sources._preview", lambda con, request, service, url: ("Mine", None))
+    theirs = "spotify:playlist:THEIRS"
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("INSERT INTO users (id, name, created) VALUES (2, 'sam', '2026-12-23')")
+    assert sources_web.sources.add_list(con, 2, "https://open.spotify.com/playlist/THEIRS") == theirs
+    sources_web.lists.sync_table(con)
+    before = con.execute("SELECT title FROM lists WHERE key = ?", (theirs,)).fetchone()[0]
+    card = {"key": theirs, "service": "spotify", "url": "https://open.spotify.com/playlist/NEW2"}
+    client.post("/sources/follow", data=card | {"mode": "songs"}, headers={"HX-Request": "true"})
+    titles = dict(con.execute("SELECT key, title FROM lists WHERE key LIKE 'spotify:playlist:%'").fetchall())
+    con.close()
+    assert titles[theirs] == before != "Mine" and titles["spotify:playlist:NEW2"] == "Mine"
+
+
 def test_add_by_link(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr("echolot.web.sources._preview", lambda con, request, service, url: ("Their list", None))
     r = client.post("/sources/add", data={"url": "https://soundcloud.com/other/sets/techno", "mode": "songs"},
