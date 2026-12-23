@@ -264,7 +264,7 @@ def test_a_playlist_gone_from_spotify_is_asked_again_hourly(run: Run, monkeypatc
     assert message == f"2 playlists, 0 changed, failed: Renamed: {spotify.GONE}" and embeds == ["BBB222"]
     assert [r[0] for r in con.execute(listed)] == before  # the last listing stays
     FakeSpotify.calls = []
-    assert lists.fetch_spotify(run) == "2 playlists, 0 changed, 1 gone from Spotify, asked again hourly"
+    assert lists.fetch_spotify(run) == "2 playlists, 0 changed, 1 gone from Spotify"
     assert embeds == ["BBB222"] and "playlist BBB222" not in FakeSpotify.calls
     an_hour_ago = (datetime.datetime.now() - lists.GONE_AGAIN).isoformat(timespec="seconds")
     with con:

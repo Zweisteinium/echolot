@@ -289,7 +289,7 @@ def _fetch_spotify(run: "Run", con: sqlite3.Connection) -> str:
             for s in public:
                 read_list(app, s, {}, None)
     message = f"{playlists(done)}, {read} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
-    message += f", {len(gone)} gone from Spotify, asked again hourly" if gone else ""
+    message += f", {len(gone)} gone from Spotify" if gone else ""
     unread = sum(1 for s in sources.followed(con) if s.service == "spotify" and s.key not in tried)
     why = "; ".join(dict.fromkeys(logins)) or "nobody who syncs them is connected to Spotify"
     return message + (f", {unread} not read ({why})" if unread else "")

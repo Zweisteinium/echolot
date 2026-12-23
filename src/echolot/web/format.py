@@ -209,7 +209,7 @@ OUTCOMES = {  # a song outcome in a job's line -> (icon, tone); the word is the 
     "bad file": ("block", "bad"),
 }
 SAID = {"upgrade": "upgraded"}  # an outcome's word where the action's name reads wrong after a count
-_COUNT = re.compile(r"(\d+)(?: of (\d+))?(?: ([a-z][a-z0-9 '’()-]*))?")  # "43 lists", "163 of 200 songs"
+_COUNT = re.compile(r"(\d+)(?: of (\d+))?(?: ([a-z][\w '’()-]*))?", re.ASCII)  # "43 lists", "163 of 200 songs"
 
 
 @dataclass(frozen=True)
