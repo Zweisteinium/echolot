@@ -700,7 +700,7 @@ export function create(canvas, ears, parts) {
       strokes = 0;
       pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
-      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral }) ?? 1);  // (real: for measures)
+      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn }) ?? 1);  // (real: for measures)
     }
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;
@@ -862,7 +862,7 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(draws.show.at.u_much, much);
     pass(draws.show, null, draws.whole);
   };
-  // what a theme (themes.js) draws with: the GL, the ears, the feel, the pen and its lines through a view of its own
+  // what a theme (themes.js, festival.js) draws with: the GL, the ears, the feel, the pen and its lines through a view of its own
   const flush = (matrix, W, H) => {
     if (!strokes) return;
     gl.useProgram(draws.stroke.p);
@@ -877,7 +877,7 @@ export function create(canvas, ears, parts) {
     strokes = 0;
   };
   const kit = {
-    gl, canvas, heard, now, pen, program, flush, COLS, wide: () => wide,
+    gl, canvas, heard, now, pen, program, flush, COLS, perspective, lookAt, multiply, wide: () => wide,
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
   let theme = "", themes = null, made = {};
@@ -904,7 +904,7 @@ export function create(canvas, ears, parts) {
       spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
       feel.want(choice);
     },
-    theme(name, module) {                                   // a whole other scene (themes.js: `module`), or the fountain ("")
+    theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain ("")
       if (module) themes = module;
       const was = theme;
       theme = themes && name in themes.THEMES ? name : "";

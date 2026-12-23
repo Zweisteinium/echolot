@@ -2100,7 +2100,7 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-row .segmented label { flex: 1; padding: 0 0.35rem; white-space: nowrap; }
 .stage-row select { width: 100%; max-width: none; height: var(--h-sm); background: var(--track); }
 /* the themes: a tile each, drawn in one thin line of the tile's color with a touch of teal, the chosen one outlined */
-.stage-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.stage-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; margin: 0; padding: 0; border: 0; min-width: 0; }
 .stage-theme { position: relative; display: grid; gap: 0.35rem; padding: 0.3rem 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
   color: var(--muted); font-size: var(--fs-sm); font-weight: 500; text-align: center; transition: border-color 0.15s, color 0.15s; }
 .stage-theme svg { display: block; width: 100%; height: auto; aspect-ratio: 64 / 40; }
