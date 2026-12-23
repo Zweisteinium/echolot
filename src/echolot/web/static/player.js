@@ -589,6 +589,7 @@
           await making;
         }
         if (view && dialog.open) view.start();
+        else if (ears && !view) tell("word", "This browser can't draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
       } catch (e) { making = null; console.error(e); }
     };
 
@@ -1566,6 +1567,7 @@
     if (stage?.classList.contains("idle") && P.state().paused) wake();  // (it pauses: they come back)
     if (what === "song") told();
     if (what === "panel") return above ? undefined : open(detail);  // (the line in the frame opens it on the window's stage)
+    if (what === "word") return stage?.open ? say(detail, 15000) : undefined;
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);
     window.toast?.(detail, "error");
