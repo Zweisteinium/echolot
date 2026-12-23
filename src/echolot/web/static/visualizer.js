@@ -862,7 +862,7 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(draws.show.at.u_much, much);
     pass(draws.show, null, draws.whole);
   };
-  // what a theme (themes.js) draws with: the GL, the ears, the feel, the pen and its lines through a view of its own
+  // what a theme (themes.js, festival.js) draws with: the GL, the ears, the feel, the pen and its lines through a view of its own
   const flush = (matrix, W, H) => {
     if (!strokes) return;
     gl.useProgram(draws.stroke.p);
@@ -904,7 +904,7 @@ export function create(canvas, ears, parts) {
       spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
       feel.want(choice);
     },
-    theme(name, module) {                                   // a whole other scene (themes.js: `module`), or the fountain ("")
+    theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain ("")
       if (module) themes = module;
       const was = theme;
       theme = themes && name in themes.THEMES ? name : "";

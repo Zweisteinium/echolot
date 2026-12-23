@@ -521,11 +521,11 @@
     })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
     let themeWanted = "";
-    const themed = (name) => {  // static/themes.js, loaded the first time a theme is chosen
+    const themed = (name) => {  // static/themes.js or festival.js, loaded the first time a theme of it is chosen
       themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
-      import(stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => console.error(e));
+      import(name === "festival" ? stage().dataset.festival : stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => console.error(e));
     };
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
@@ -952,8 +952,9 @@
   const shades = () => {  // what shows for the choices made
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
-    visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks and the rotation are the fountain's)
-    visual.querySelector('[data-for="spiral"]').hidden = !["", "pulse"].includes(visual.elements.theme.value);  // (the fountain's rings, Pulse's whirls)
+    visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks are the fountain's)
+    visual.querySelector('[data-for="turn"]').hidden = !["", "festival"].includes(visual.elements.theme.value);  // (Festival: how far you drift and its figure turns)
+    visual.querySelector('[data-for="spiral"]').hidden = !["", "pulse", "festival"].includes(visual.elements.theme.value);  // (the fountain's rings, Pulse's whirls, the turn through the fourth dimension)
     for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {
       const range = visual.elements[name];
       range.style.setProperty("--v", `${50 * range.value}%`);

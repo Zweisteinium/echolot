@@ -1,6 +1,7 @@
 """The player: a list's queue, a song's file, picture, waveform and feel, and what its page frame needs of every answer."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -129,6 +130,9 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'id="playbar"' in page.text and 'id="stage"' in page.text and "/static/player.js?v=" in page.text
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
+    assert 'data-themes="/static/themes.js?v=' in page.text and 'data-festival="/static/festival.js?v=' in page.text
+    themes = re.findall(r'<input type="radio" name="theme" value="(\w*)">', page.text)
+    assert themes == ["", "pulse", "lab", "festival"]  # (T goes through them in this order)
     assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
     assert f'data-player-list="{LIKES}" data-player-song="spotify:s2"' in page.text
