@@ -3,7 +3,7 @@ checks, tags and embedded covers.
 
 prepare(), which every download goes through:
   1. the codec must match the extension, else Rejected; a FLAC must decode without errors and as long as its
-     header says, else Damaged
+     header says, a lossy file to any sound at all, else Damaged
   2. a FLAC mutagen cannot read (junk before the header) is remuxed, else re-encoded; stray bytes after its
      last frame are cut (cut_tail)
   3. WAV, AIFF and ALAC become FLAC (exact_flac)
@@ -68,7 +68,7 @@ class Rejected(Exception):
 
 class Damaged(Rejected):
     """A FLAC with overwritten or missing bytes (noise, gaps, wrong seeks) or cut off (its header still
-    claims the whole song)."""
+    claims the whole song), or a lossy file without any sound (all zeros)."""
 
 
 SHORT = 0.5  # s: decoding this much shorter than the header says is cut off (a short last frame is less)
@@ -100,8 +100,9 @@ def probe(path: Path) -> tuple[float, int]:
         info = audio.info if audio is not None else None
         if info is None:
             return 0.0, 0
-        kbps = int((getattr(info, "bitrate", 0) or 0) / 1000)
-        return float(getattr(info, "length", 0) or 0), kbps
+        length = float(getattr(info, "length", 0) or 0)
+        bitrate = getattr(info, "bitrate", 0) or (path.stat().st_size * 8 / length if length else 0)  # (some m4a: 0)
+        return length, int(bitrate / 1000)
     except Exception:
         return 0.0, 0
 
@@ -155,6 +156,9 @@ def _stream_bytes(path: Path) -> tuple[int, int]:
     return start, size - end
 
 
+COUNTED = ["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]  # volumedetect counts the samples
+
+
 def damage(path: Path) -> str:
     """Why a FLAC's audio is damaged, '' if it is not. Decoded in full with frame checksums: a CRC error,
     lost frames or a cut-off end is damage; bytes after the last frame are not."""
@@ -168,9 +172,8 @@ def damage(path: Path) -> str:
         start, end, header = 0, path.stat().st_size, 0
     stream = f"subfile,,start,{start},end,{end},,:{path}"  # the FLAC stream without the tags around it
     checked = ["-nostats", "-loglevel", "level+info", "-err_detect", "crccheck+bitstream+buffer"]
-    counted = ["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]  # volumedetect counts the samples
     try:
-        r = _run(["ffmpeg", *checked, "-i", stream, *counted])
+        r = _run(["ffmpeg", *checked, "-i", stream, *COUNTED])
     except (OSError, subprocess.TimeoutExpired):
         return ""  # unknown: the other checks decide
     said = r.stderr.decode(errors="replace")
@@ -183,6 +186,15 @@ def damage(path: Path) -> str:
     if lost > SHORT:
         return f"cut-off FLAC ({lost:.0f} s of the song missing)"
     return ""
+
+
+def _plays(path: Path) -> bool:
+    """Whether a file decodes to any sound at all: ffprobe takes one of zeros for the codec its name says."""
+    try:
+        r = _run(["ffmpeg", "-v", "info", "-nostats", "-i", str(path), *COUNTED])
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # unknown: the other checks decide
+    return any(int(n) for n in re.findall(r"n_samples: (\d+)", r.stderr.decode(errors="replace")))
 
 
 TAIL = 200_000  # bytes read before the last frame's longest: more than the stray ones seen (some 5 KB)
@@ -321,6 +333,9 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
         path = exact_flac(path, codec)
         ext = path.suffix.lower().lstrip(".")
     if ext not in (*LOSSLESS, "aif"):
+        if not _plays(path):
+            path.unlink(missing_ok=True)
+            raise Damaged("damaged file (no sound in it)")
         return Prepared(path, False, None)
     rate = int(stream(path, "sample_rate") or 0)
     if ext == "flac" and rate > 48000 and not keep_hires:  # (an original exact_flac kept is left alone)

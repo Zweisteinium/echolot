@@ -853,6 +853,19 @@ def test_a_damaged_or_cut_off_flac_is_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_lossy_file_without_sound_is_damaged(tmp_path: Path) -> None:
+    """ffprobe takes a file of zeros named .mp3 for an MP3; one that plays passes."""
+    good, zeros = tmp_path / "good.m4a", tmp_path / "zeros.mp3"
+    tone = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=3", "-c:a", "aac", str(good)]
+    subprocess.run(tone, check=True)
+    assert audio.prepare(good).path.exists()
+    zeros.write_bytes(bytes(300_000))
+    with pytest.raises(audio.Damaged, match="no sound"):
+        audio.prepare(zeros)
+    assert not zeros.exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 @pytest.mark.parametrize("sample", ["s16", "s32"])
 def test_stray_bytes_after_the_last_frame_are_cut(tmp_path: Path, sample: str) -> None:
     """The file is then byte for byte the one without them, a tag after them stays (as do zeros, which hurt
