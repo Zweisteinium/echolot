@@ -58,7 +58,7 @@ def test_a_job_asked_for_runs_and_shows_live(pair) -> None:
     _, client, release = pair
     assert client.health().word == "running"
     assert client.trigger("library") and not client.trigger("nope")
-    assert "library" in client.requested  # (asked, maybe not yet taken)
+    assert "library" in client.requested or "library" in client.state()[0]  # (asked, maybe taken already)
     wait_for(lambda: "library" in client.state()[0])
     wait_for(lambda: client.state()[0]["library"].done == 1)
     run = client.state()[0]["library"]
