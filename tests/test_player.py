@@ -152,6 +152,8 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
     assert page.text.count('data-player="up-next"') == 1  # the line's Queue key
+    assert page.text.count('class="icon-button playbar-menu" data-song-menu=""') == 1  # and the song's menu
+    assert page.text.count('data-dialog="shortcuts"') == 1 and '<dialog id="shortcuts"' in page.text
     assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head
     assert page.text.count(f'data-queue-list="{LIKES}"') == 2  # Play next and Add to queue, in the More menu
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
@@ -174,6 +176,15 @@ def test_a_kept_queue_knows_its_user(settings: Settings, login: Callable[..., Te
     assert users[0] != users[1]
     assert all(f'kept?.user === "{user}"' in page for user, page in zip(users, pages, strict=True))
     assert "echolot:player:kept" not in TestClient(app).get("/login").text
+
+
+def test_the_shortcuts_are_the_keys_the_player_takes(client: TestClient) -> None:
+    """Each letter the dialog lists under Everywhere and Visualizer is one player.js acts on, and the other way."""
+    page = client.get("/").text
+    dialog = page.split('<dialog id="shortcuts"')[1].split("<h3>Review</h3>")[0]
+    listed = {key.lower() for key in re.findall(r"<kbd>([A-Z])</kbd>", dialog)}
+    script = client.get("/static/player.js").text.split("(listed in _player.html #shortcuts)")[1]
+    assert listed == set(re.findall(r'key === "([a-z])"', script))
 
 
 def _asked(dest: str) -> Request:

@@ -82,6 +82,7 @@
     <a href="/users" {% if nav == 'users' %}aria-current="page"{% endif %}>Users</a>
     <a href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>Server settings</a>
     {% endif %}
+    <button type="button" class="menu-keys" data-dialog="shortcuts" popovertarget="user-menu" popovertargetaction="hide">Keyboard shortcuts</button>
     <div class="sep"></div>
     <form method="post" action="/logout">{{ csrf_input }}<button>Log out</button></form>
     <span class="muted version"{% if commit %} title="commit {{ commit }}"{% endif %}>Echolot v{{ version }}</span>

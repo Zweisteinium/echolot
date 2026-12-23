@@ -125,7 +125,7 @@
     const holds = new Map(), primed = new Set();  // deck -> the source it has loaded, the decks a click let play
     const sc = soundcloud();
     const heard = new Set();  // each page's listener: (what, detail) => …
-    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false, media = audio;  // media: what plays the song
+    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = "", media = audio;  // repeat: "", "all" or "one". media: what plays the song
     let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0, making = null;
     let asked = { play: false, time: 0 };  // how the song was last asked for
     let broke = 0;  // where the song last failed
@@ -135,7 +135,7 @@
     const feels = new Map();  // each song's saved feel (web/player.py)
     const song = () => songs[order[at]] || null;
     const single = () => apple && document.hidden;  // (iOS may not let the spare deck start while the screen is locked)
-    const upcoming = () => songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
+    const upcoming = () => (repeat === "one" ? song() : null) || songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
     const time = () => (pending || held ? asked.time : media.currentTime || 0);
     const paused = () => (pending || held ? !asked.play : media.paused);
     const feel = (s) => {
@@ -747,7 +747,7 @@
         at = shuffle ? 0 : now;
         changed();
       },
-      repeat() { repeat = !repeat; keep(false); tell(); },
+      repeat() { repeat = { "": "all", all: "one", one: "" }[repeat]; keep(false); tell(); ahead(); },
       close(out = false) {  // (out: the user logs out, so no tab plays on)
         if (stage()?.open) stage().close();
         for (const timer of [settle, retry, stall]) clearTimeout(timer);
@@ -809,13 +809,15 @@
           history.pushState({ framed: true }, "", win.location.href);
           if (!stage()?.open) win.focus();
         } else history.replaceState({ framed: true }, "", win.location.href);
-        document.title = win.document.title;
+        named = win.document.title;
+        titled();
       },
     };
 
     const on = (name, fn) => { for (const m of [...decks, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
-    on("ended", () => { if (!quiet()) player.forth(); });
+    const over = () => (repeat === "one" ? load(true) : player.forth());
+    on("ended", () => { if (!quiet()) over(); });
     on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
     on("error", () => {
       const s = song();
@@ -823,7 +825,7 @@
       // stray bytes after a file's last sound are an error to the browser: the song is over, not broken
       const length = (Number.isFinite(media.duration) && media.duration) || s.length;
       if (media === audio && audio.error?.code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
-        if (at + 1 < order.length || repeat) return player.forth();
+        if (at + 1 < order.length || repeat) return over();
         asked = { play: false, time: 0 };
         put(s, false, 0);
         return tell();
@@ -871,6 +873,11 @@
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
     }
 
+    // the tab names the song while it plays, else the page
+    let named = document.title;
+    const titled = () => { document.title = song() && !paused() ? `${song().title} · ${by(song())}` : named; };
+    heard.add((what) => { if (what !== "time") titled(); });
+
     // plays (web/listening): a library song is told to Navidrome as playing now, and as played once half of it or
     // 4 min was heard (seeks and pauses left out, never a song under 30 s). count.told: 1 playing now, 2 played
     (() => {
@@ -914,7 +921,7 @@
       const all = kept?.songs || kept?.keys?.map((key, i) => kept.whole?.[i] || stub(key));
       if (!all?.length || !was) return;
       if (!here) for (const s of all) delete s.liked;  // (asked again: it may have changed since)
-      songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = !!was.repeat;
+      songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = was.repeat === true ? "all" : was.repeat || "";  // (true: kept before Repeat one)
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
       for (const i of order.slice(0, at + 1)) delete songs[i].queued;
@@ -1176,7 +1183,7 @@
       return li;
     };
     const list = (songs, here) => { const ol = make("ol"); ol.append(...songs.map((song) => row(song, here))); return ol; };
-    const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", "Now playing"), list([s.song], true)];
+    const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", s.repeat === "one" ? "Now playing, on repeat" : "Now playing"), list([s.song], true)];
     const other = next.findIndex((song) => !song.queued), mine = other < 0 ? next.length : other;
     if (mine) {
       const label = make("p", "stage-queue-label", "Next in queue"), clear = Object.assign(make("button", "link", "Clear"), { type: "button", title: "Take out the songs you queued" });
@@ -1185,7 +1192,7 @@
       parts.push(label, list(next.slice(0, mine), false));
     }
     if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
-    if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
+    if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat === "all" && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
     if (more > 0) parts.push(make("p", "stage-queue-more", `and ${more.toLocaleString("en")} more`));
     body.replaceChildren(...parts);
     if (top) body.scrollTop = 0;
@@ -1283,6 +1290,11 @@
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
         all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
+        all(".playbar-menu").forEach((b) => {  // (its menu: static/songmenu.js)
+          b.hidden = elsewhere;
+          Object.assign(b.dataset, { songMenu: song.key || "", title: song.title, artist: by(song) });
+          b.setAttribute("aria-label", `More for ${song.title}`);
+        });
         all('[data-player="stage"], [data-player="up-next"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
@@ -1317,7 +1329,12 @@
       all('[data-player="toggle"]').forEach((b) => b.setAttribute("aria-label", s.paused ? "Play" : "Pause"));
       all('[data-player="mute"]').forEach((b) => { b.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"); b.title = `${s.muted ? "Unmute" : "Mute"} (M)`; });
       all('[data-player="shuffle"]').forEach((b) => b.setAttribute("aria-pressed", String(s.shuffle)));
-      all('[data-player="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(s.repeat)));
+      all('[data-player="repeat"]').forEach((b) => {
+        b.dataset.repeat = s.repeat;
+        b.setAttribute("aria-pressed", String(!!s.repeat));
+        b.title = { all: "Repeat all", one: "Repeat one" }[s.repeat] || "Repeat";
+        b.setAttribute("aria-label", b.title);
+      });
       all('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });  // (nothing after it)
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
@@ -1575,19 +1592,22 @@
     document.addEventListener(name, () => setTimeout(() => { if (seeking) { hint(seeking, null); seeking = false; paint("time"); } }));
   }
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
-  // keys while nothing is typed: Space, ← →, Shift+← →, M and V. On the stage also ↑ ↓, F, N, P, T and L
+  // keys while nothing is typed (listed in _player.html #shortcuts): ?, Space, ← →, Shift with an arrow, M and V. On
+  // the stage also ↑ ↓, F, N, P, T, L and Y
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
+    if (!e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;  // (no key: a field the browser fills in)
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
-    const dialog = !staged && !!document.querySelector("dialog[open]:not(.stage)");  // (a dialog over the page keeps its keys)
-    const busy = e.target.matches?.("button, a, summary, input, label") || dialog;
+    const dialog = !!document.querySelector("dialog[open]:not(.stage)");  // (a dialog over the page or the stage keeps its keys)
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (key === " " && !typing && (staged || !busy)) {
+    if (key === "?" && !typing && !dialog) { e.preventDefault(); return document.getElementById("shortcuts")?.showModal(); }
+    if (!P.state().song) return;
+    const busy = !staged && e.target.matches?.("button, a, summary, input, label");
+    if (key === " " && !typing && !busy && !dialog) {
       e.preventDefault();
       const other = staged ? null : [...others].find((a) => !a.paused);  // (a download in Review that plays stops first)
       return other ? other.pause() : P.toggle();
     }
-    if (key === "v" && !typing && !e.repeat && (staged || !document.querySelector("dialog[open]"))) return P.stage();
+    if (key === "v" && !typing && !e.repeat && !dialog) return P.stage();
     if (typing || dialog) return;
     const s = P.state(), slider = e.target.matches?.("input, [role=slider], [role=tab], [role=option], [role=menuitem]");  // (a control that takes the arrows)
     if ((key === "ArrowLeft" || key === "ArrowRight") && !slider) {
@@ -1595,16 +1615,18 @@
       if (e.shiftKey) return key === "ArrowLeft" ? P.back() : P.forth();
       return P.seek(s.time + (key === "ArrowLeft" ? -10 : 10));
     }
-    if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
-    if (!staged) return;
-    if ((key === "ArrowUp" || key === "ArrowDown") && !slider) {
+    if ((key === "ArrowUp" || key === "ArrowDown") && !slider && (staged || e.shiftKey)) {  // (on a page they scroll)
       e.preventDefault();
       P.volume((s.muted ? 0 : s.level) + (key === "ArrowUp" ? 0.1 : -0.1));
-      say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
+      if (staged) say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
+      return;
     }
-    else if (key === "f") full();
+    if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
+    if (!staged) return;
+    if (key === "f") full();
     else if (key === "n") P.forth();
     else if (key === "p") P.back();
+    else if (key === "y" && s.song.key) lyrics.toggle();
     else if (key === "l") {  // L: the next piece in the middle, whatever the song (the fountain's: from a theme back to it)
       if (P.visual().theme) changed({ theme: "" });
       say(LOOKS[P.look()] || "");
