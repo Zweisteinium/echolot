@@ -17,6 +17,7 @@
   const SETTLE_MS = 350;     // …and the song they end on loads once no other came for this long
   const AHEAD_S = 10;        // seconds loaded ahead before the next song loads on the spare deck
   const STALL_MS = 8000;     // a song that waits this long for data loads again where it was
+  const SCREEN_S = 0.025;    // what is drawn shows this much later: a sound output as quick needs no waiting
   const END_S = 5;           // a file that cannot be read on this close to its end has ended (Chrome says so some 3 s early)
   const EVEN = -14, USUAL = -9;  // LUFS: what loud songs are turned down to, and what a song not measured yet counts as
   const RETRIES = 2;         // a failed file loads again this often (after 1 s, then 2 s) before the next song
@@ -520,8 +521,16 @@
       const both = Object.assign(ctx.createGain(), { channelCount: 2, channelCountMode: "explicit" });  // (a mono song on both sides)
       const ear = (size) => Object.assign(ctx.createAnalyser(), { fftSize: size, smoothingTimeConstant: 0 });
       const all = ear(2048), left = ear(1024), right = ear(1024);
-      into.connect(all);
-      into.connect(both).connect(sides);
+      // Bluetooth plays a sound a fifth of a second after it left here. What the visualizer hears and its clock wait as long
+      const late = ctx.createDelay(1);
+      let behind = 0;
+      const wait = () => {
+        const now = Math.min(Math.max((ctx.outputLatency || 0) - SCREEN_S, 0), 0.6);
+        if (Math.abs(now - behind) > 0.02) late.delayTime.value = behind = now;
+      };
+      into.connect(late);
+      late.connect(all);
+      late.connect(both).connect(sides);
       sides.connect(left, 0);
       sides.connect(right, 1);
       into.connect(gain).connect(ctx.destination);
@@ -533,7 +542,8 @@
         else if (ahead === null || Math.abs(by - ahead) > 0.12 || by > ahead) ahead = by;  // (a step is never early, and a jump is a seek)
         else ahead -= 0.00002;
         const length = Number.isFinite(audio.duration) ? audio.duration : song()?.length || 0;  // (a copy still being made has none)
-        return { time: ahead === null ? time : wall + ahead, paused: audio.paused, level, muted, length };
+        wait();
+        return { time: Math.max((ahead === null ? time : wall + ahead) - behind, 0), paused: audio.paused, level, muted, length };
       };
       graph = { ctx, into, gain, all, left, right, clock };
       loud();
