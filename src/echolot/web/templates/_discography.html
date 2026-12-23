@@ -19,7 +19,7 @@
     <div class="disco-grid{{ ' whole' if not chips }}">
       {% for r in tiles %}
       {% set year = (r.released or '')[:4] %}
-      {% set count = (r.songs|num ~ ' song' ~ ('s' if r.songs != 1 else '') if r.have in (0, r.songs) else r.have|num ~ ' of ' ~ r.songs|num ~ ' songs') if r.songs else (r.have|num ~ ' in your library' if r.have else '') %}
+      {% set count = (r.songs|num ~ ' song' ~ ('s' if r.songs != 1 else '') if r.have in (0, r.songs) else r.have|num ~ ' of ' ~ r.songs|num ~ ' songs') if r.songs else (r.have|num ~ ' in the library' if r.have else '') %}
       <article class="lib-card disco-tile{{ ' absent' if not r.have }}">
         <a class="lib-link" href="/artists/{{ aid }}/releases/{{ r.id }}">
           <span class="lib-cover"><img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"><span class="cover-note" aria-hidden="true">{{ use('songs', 28) }}</span></span>

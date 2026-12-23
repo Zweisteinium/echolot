@@ -117,7 +117,7 @@ def test_the_discography_of_a_followed_artist(settings: Settings, login: Callabl
     assert queue["title"] == "True" and [s["title"] for s in queue["songs"]] == ["Levels"]
     assert client.get("/player/queue", params={"list": f"release:{AID}:30"}).status_code == 404
     page = client.get(f"/artists/{AID}/releases/11").text
-    assert "1 of 3 songs in your library" in page and "Waits for you" in page and "Waiting" in page
+    assert "1 of 3 songs in the library" in page and "Waits for you" in page and "Waiting" in page
     assert f'data-player-list="release:{AID}:11" data-player-song=' in page and "/discover/preview?track=4" in page
     page = client.get(f"/artists/{AID}/releases/10").text
     assert "Not taken" in page and "Take it" in page
@@ -163,7 +163,7 @@ def test_the_discography_of_an_artist_nobody_follows(
     page = client.get(f"/artists/{AID}").text
     assert ">True</span>" in page and 'value="own" form="follow" checked' in page and not asked
     page = client.get(f"/artists/{AID}/releases/11").text
-    assert "2 of 3 songs in your library" in page and page.count("get-download") == 1 and "Take it" not in page
+    assert "2 of 3 songs in the library" in page and page.count("get-download") == 1 and "Take it" not in page
     queue = client.get("/player/queue", params={"list": f"release:{AID}:11"}).json()
     assert [s["title"] for s in queue["songs"]] == ["Levels", "Hey Brother"] and asked == ["11"]
     assert client.get(f"/artists/{AID}/releases/99").status_code == 404

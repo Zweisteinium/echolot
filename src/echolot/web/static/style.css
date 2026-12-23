@@ -1527,6 +1527,7 @@ a.get-box:hover { text-decoration: none; filter: brightness(1.12); }
 @container hero (max-width: 19rem) { .lp-actions .pl-actions .follow { padding: 0 0.6rem; } .lp-actions .follow .icon { display: none; } }  /* (the four in a row at 320 px) */
 .artist-steps, .artist-named { display: grid; gap: 0.35rem; justify-items: start; max-width: 100%; margin: 0.35rem 0 0; }
 .artist-steps .hint, .artist-named .hint { margin: 0; }
+@container hero (max-width: 19rem) { .artist-steps .steps label { padding: 0 0.4rem; font-size: var(--fs-xs); white-space: nowrap; } .artist-steps .plus { display: none; } }
 .artist-steps:has(input[value="main"]:checked) :is(.for-own, .for-all), .artist-steps:has(input[value="own"]:checked) :is(.for-main, .for-all),
 .artist-steps:has(input[value="all"]:checked) :is(.for-main, .for-own) { display: none; }
 .named-follow { display: grid; gap: 0.3rem; }
