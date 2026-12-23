@@ -16,7 +16,7 @@ from echolot.config import Settings
 from echolot.jobs import acquire, covers, schedule
 from echolot.jobs import existing as job
 from echolot.jobs.worker import Run
-from echolot.library import audio, catalog, existing, filing, originals, playlists, stars
+from echolot.library import arrivals, audio, catalog, existing, filing, originals, playlists, stars
 from echolot.settings import options, vault
 from echolot.web import create_app
 
@@ -199,7 +199,7 @@ def test_the_search_takes_your_file_and_downloads_nothing(settings: Settings, yo
 
 def test_copy_takes_your_files_in_and_leaves_them(settings: Settings, yours: Path, monkeypatch) -> None:
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))  # (no ffmpeg)
-    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)
+    monkeypatch.setattr(arrivals, "pictures", lambda *a, **k: None)
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Existing, mode="copy")
@@ -229,7 +229,7 @@ def test_copy_takes_your_files_in_and_leaves_them(settings: Settings, yours: Pat
 def test_a_copy_the_disk_did_not_take_is_tried_again(settings: Settings, yours: Path, monkeypatch) -> None:
     """A full disk ends the run and is no fault of your file: it is copied once there is room."""
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))  # (no ffmpeg)
-    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)
+    monkeypatch.setattr(arrivals, "pictures", lambda *a, **k: None)
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Existing, mode="copy")
@@ -252,7 +252,7 @@ def test_a_copy_found_fake_stands_in_for_your_file(settings: Settings, yours: Pa
     once, not every hour (existing.COPIED). A changed file of yours is a candidate again."""
     fake = audio.Prepared
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: fake(p, True, {"source": "MP3 ~320 kbps"}))
-    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)
+    monkeypatch.setattr(arrivals, "pictures", lambda *a, **k: None)
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Existing, mode="copy")

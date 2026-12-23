@@ -170,7 +170,7 @@ def test_a_free_download_is_filed_from_bandcamp(run, settings, monkeypatch: pyte
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 900))  # as long as the song (no ffprobe on CI)
     copy = "Uploader/Uploader - Trance Tune.m4a"
     monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
-    monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
+    monkeypatch.setattr(job, "finish", lambda *a, **k: None)
     r = run("after")
     assert job.run(r).endswith("1 free, 1 filed") and "library" in r.after  # (it matches the song to the FLAC)
     assert offers(settings)["soundcloud:1001"]["result"] == "upgrade"
@@ -445,7 +445,7 @@ def test_a_linked_dropbox_file_is_filed(run, settings, monkeypatch: pytest.Monke
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 900))
     copy = "Uploader/Uploader - Trance Tune.m4a"
     monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
-    monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
+    monkeypatch.setattr(job, "finish", lambda *a, **k: None)
     r = run("after")
     assert job.run(r).endswith("1 filed") and "library" in r.after
     row = free(settings)["soundcloud:1001"]
@@ -634,7 +634,7 @@ def test_a_hypeddit_gate_is_got_and_recorded_as_a_free_download(
     monkeypatch.setattr(audio, "probe", lambda p: (seconds, 900))  # (no ffprobe on CI)
     copy = "Uploader/Uploader - Trance Tune.m4a"
     monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
-    monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
+    monkeypatch.setattr(job, "finish", lambda *a, **k: None)
     r = _gates_run(settings)
     assert "1 filed" in job.gates(r) and "library" in r.after
     assert free(settings)["soundcloud:1001"]["result"] == "upgrade"
@@ -803,7 +803,7 @@ def test_a_gates_audio_decides_not_its_names(
     monkeypatch.setattr(acquire, "same_audio", lambda *a: None)  # (lossy against lossy: under its bar)
     monkeypatch.setattr(acquire, "copy_of", lambda con, want: "Uploader/Uploader - Trance Tune.m4a")
     monkeypatch.setattr(job.identity, "compare", lambda a, b: said)
-    monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
+    monkeypatch.setattr(job, "finish", lambda *a, **k: None)
     job.gates(_gates_run(settings))
     assert free(settings)["soundcloud:1001"]["result"] == result
     kept = list((settings.library_dir.parent / "inbox" / "review").rglob("*.mp3"))

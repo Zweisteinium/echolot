@@ -51,7 +51,8 @@ from pools import (
 )
 
 from echolot import db
-from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
+from echolot.jobs.availability import GREYED_OUT
+from echolot.jobs.soundcloud import NOT_ON_SOUNDCLOUD
 from echolot.library import history, identity
 from echolot.library.rules import clean_name
 
@@ -604,7 +605,7 @@ def artwork(artist: str, title: str) -> str:
     return "data:image/svg+xml," + urllib.parse.quote(svg, safe="/:='.()")
 
 
-for s in songs.values():  # each song with a file on a single of its own, as jobs/covers finds them
+for s in songs.values():  # each song with a file on a single of its own, as library/covers finds them
     if s["file"]:
         release = {"song_key": s["key"], "album_id": f"demo:{s['key']}", "album": s["title"], "track": 1, "tracks": 1}
         release |= {"image": artwork(s["artist"], s["title"]), "how": "isrc", "checked": TODAY, "listed": "same"}

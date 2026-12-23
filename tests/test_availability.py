@@ -390,7 +390,7 @@ def test_the_availability_and_changes_pages(settings: Settings, login: Callable[
     con.close()
     owner = login(app).get("/availability").text
     assert "Taken down" in owner and "Gone Song" in owner and 'playable <span class="count">2</span>' in owner
-    assert "2026-10-01</td>" in owner and ">unknown</span>" in owner  # since when it was so: not known
+    assert "2026-10-01</td>" in owner and ">Unknown</span>" in owner  # since when it was so: not known
     assert "Second Song" not in owner  # a list's change: on Changes
     timon = login(app, "timon", admin=False)
     assert "Gone Song" not in timon.get("/availability").text and "Gone Song" not in timon.get("/changes").text

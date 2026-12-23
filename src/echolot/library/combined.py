@@ -289,7 +289,7 @@ def delete(con: sqlite3.Connection, user_id: int, key: str) -> str:
 
 def settle(con: sqlite3.Connection) -> None:
     """Which playlists follow their source and which stay as they were (no commit): called when playlists come or go
-    (jobs/lists.sync_table, before it drops their songs), after each reading of one, and by save.
+    (sources.sync_table, before it drops their songs), after each reading of one, and by save.
     A copy keeps every playlist, one in sync those the user stopped syncing; one synced again (and read) follows
     again; a playlist of their own the user deleted is out."""
     joined = "FROM combined_lists x JOIN combined c ON c.key = x.combined"

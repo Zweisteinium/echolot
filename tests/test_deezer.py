@@ -1,4 +1,4 @@
-"""Deezer playlists as a source (services/deezer, jobs/lists.deezer): links, the public API's answers, reading a
+"""Deezer playlists as a source (services/deezer, jobs/deezer): links, the public API's answers, reading a
 list (again only when its checksum changed), its songs searched by their names and ISRC, and the account by a
 profile's link on the Playlists page."""
 
@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, lists
+from echolot.jobs import acquire
+from echolot.jobs import deezer as job
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.services import deezer
@@ -140,7 +141,7 @@ def dz(monkeypatch: pytest.MonkeyPatch) -> dict:
 def read(settings: Settings) -> tuple[str, Run]:
     r = Run(BY_NAME["deezer"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
-    return lists.deezer(r), r
+    return job.run(r), r
 
 
 def test_a_deezer_list(settings: Settings, dz: dict) -> None:

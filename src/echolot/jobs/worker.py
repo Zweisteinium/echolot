@@ -26,10 +26,12 @@ from echolot import db
 from echolot.config import Settings
 from echolot.jobs import (
     acquire,
+    artists,
     availability,
     bandcamp,
     bus,
     covers,
+    deezer,
     discogs,
     existing,
     faces,
@@ -41,6 +43,8 @@ from echolot.jobs import (
     lyrics,
     notices,
     schedule,
+    soundcloud,
+    youtube,
 )
 from echolot.library import (
     catalog,
@@ -304,10 +308,10 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "sweep": acquire.sweep,
     "upgrade": acquire.upgrade,
     "upgrade_all": acquire.upgrade_all,
-    "soundcloud": lists.soundcloud,
-    "youtube": lists.youtube,
-    "deezer": lists.deezer,
-    "artists": lists.artists,
+    "soundcloud": soundcloud.run,
+    "youtube": youtube.run,
+    "deezer": deezer.run,
+    "artists": artists.run,
     "fallback": acquire.fallback,
     "covers": covers.run,
     "covers_all": covers.run_all,

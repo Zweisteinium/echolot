@@ -1,4 +1,4 @@
-"""YouTube Music with a login (services/youtube, jobs/lists.youtube, web/accounts): the browser's cookie as it
+"""YouTube Music with a login (services/youtube, jobs/youtube, web/accounts): the browser's cookie as it
 is pasted, the library with Liked Music first, Liked Music and a private list read with a follower's login (a
 public list as nobody), and connecting and disconnecting on the Playlists page."""
 
@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists
+from echolot.jobs import youtube as job
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.services import youtube, ytdlp
@@ -129,7 +129,7 @@ def yt(monkeypatch: pytest.MonkeyPatch) -> dict:
 def read(settings: Settings) -> str:
     r = Run(BY_NAME["youtube"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
-    return lists.youtube(r)
+    return job.run(r)
 
 
 def test_liked_music_and_a_private_list_are_read_with_a_login(settings: Settings, yt: dict) -> None:

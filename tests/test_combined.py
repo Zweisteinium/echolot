@@ -40,12 +40,12 @@ def follow(con: sqlite3.Connection, key: str, user: int = 1) -> None:
     with con:
         row = [(user, key, service, urls[service], 0, "t")]
         insert(con, "sources", "user_id, key, service, url, position, added", row)
-    list_jobs.sync_table(con)
+    sources.sync_table(con)
 
 
 def stop(con: sqlite3.Connection, key: str, user: int = 1) -> None:
     sources.remove_list(con, user, key)
-    list_jobs.sync_table(con)
+    sources.sync_table(con)
 
 
 def song(con: sqlite3.Connection, key: str, title: str = "", file: str = "", **more) -> str:
@@ -71,7 +71,7 @@ def read(con: sqlite3.Connection, key: str, *songs: tuple[str, str]) -> None:
         if not con.execute("SELECT 1 FROM songs WHERE key = ?", (k,)).fetchone():
             song(con, k)
     s = Source(key, key, key.split(":")[0], "", None, True)
-    list_jobs._store(
+    list_jobs.store(
         con, s, [k for k, _ in songs], key[-1].upper(), None, added={k: f"{day}T12:00:00Z" for k, day in songs}
     )
 
@@ -358,11 +358,11 @@ def test_a_song_it_keeps_still_plays(settings: Settings, login: Callable[..., Te
             columns,
             [(uid, k, k.split(":")[0], f"https://x/{n}", n, "t") for n, k in enumerate((LIKES, SET))],
         )
-    list_jobs.sync_table(con)
+    sources.sync_table(con)
     key = combined.save(con, uid, "Mix", [LIKES, SET], "oldest", False)
     with con:
         con.execute("DELETE FROM sources WHERE user_id = ?", (uid,))
-    list_jobs.sync_table(con)
+    sources.sync_table(con)
     con.close()
     page = sam.get(f"/lists/{key}").text
     assert page.count("not synced any more, its songs stay") == 2 and f'href="/lists/{LIKES}"' not in page

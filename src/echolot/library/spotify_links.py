@@ -1,6 +1,6 @@
 """Songs from elsewhere (YouTube; SoundCloud later) on Spotify: the track that plays each one here, so
 Mitschnitt can record it (library/recording). A link is found by the song's names and length as its list is read
-(jobs/lists._on_spotify: names), or by its ISRC (isrc), and checked against the market (refresh)."""
+(jobs/youtube._on_spotify: names), or by its ISRC (isrc), and checked against the market (refresh)."""
 
 import json
 import sqlite3

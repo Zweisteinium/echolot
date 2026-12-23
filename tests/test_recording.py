@@ -1017,7 +1017,7 @@ def test_a_relink_with_the_songs_title_that_sounds_different_waits_in_review(
     assert kept.close_name == "moo - Gone Song" and e["path"].startswith(review.KEPT)
     assert "Sounds different: another recording than the release" in owner.get("/review").text
     assert recording.blocks(con)["spotify:s3"]["reason"] == "other"  # not recorded again meanwhile
-    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.review.finish", lambda *a, **k: None)
     review.decide(con, paths.music, e["id"], "accept")
     with con:
         con.execute("UPDATE review_decisions SET decided = '2000-01-01T00:00:00'")

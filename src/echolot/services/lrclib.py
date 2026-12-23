@@ -24,7 +24,7 @@ _local = threading.local()  # .timeout: this thread's, while quick()
 
 @contextlib.contextmanager
 def quick(timeout: float) -> Iterator[None]:
-    """Questions from this thread wait at most `timeout` s each (a file just filed: jobs.lyrics.arrived)."""
+    """Questions from this thread wait at most `timeout` s each (a file just filed: lyrics.arrived)."""
     _local.timeout = timeout
     try:
         yield

@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from echolot import db
 from echolot.jobs import lists
+from echolot.jobs.soundcloud import READ_AGAIN
 from echolot.library import artists, combined, takes
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
@@ -68,7 +69,7 @@ def _after(request: Request, con: sqlite3.Connection, key: str, taken: set[str],
         worker.trigger("library")
     if any(k.startswith("soundcloud:") for k in taken):
         with con:
-            db.set_meta(con, lists.READ_AGAIN + key, "1")
+            db.set_meta(con, READ_AGAIN + key, "1")
         worker.trigger("soundcloud")
     if any(not k.startswith("soundcloud:") for k in taken):
         worker.trigger("search_new")

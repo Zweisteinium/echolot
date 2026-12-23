@@ -12,10 +12,10 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, lists, lyrics
+from echolot.jobs import acquire, lists
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
-from echolot.library import audio, catalog, filing, identity, review, rules, tagging
+from echolot.library import arrivals, audio, catalog, filing, identity, lyrics, review, rules, tagging
 from echolot.library.filing import Want
 from echolot.services import slskd, soulseek
 from echolot.settings import options, vault
@@ -96,7 +96,7 @@ def run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Run:
     FakeDaemon.ready, FakeDaemon.release = True, threading.Event()
     monkeypatch.setattr(soulseek, "Daemon", FakeDaemon)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))  # no ffmpeg here
-    monkeypatch.setattr(acquire, "pictures", lambda *a, **k: None)  # no Spotify pictures
+    monkeypatch.setattr(arrivals, "pictures", lambda *a, **k: None)  # no Spotify pictures
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Soulseek, daemon_music=str(settings.library_dir.parent), stall_minutes=2)
@@ -559,7 +559,7 @@ def test_a_filed_song_is_tagged_from_the_song(run: Run) -> None:
 
 
 def test_a_filed_song_has_its_file_before_its_lyrics_are_looked_up(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The look-up beside (jobs.lyrics.due) finds the song by its file: without it, it had nothing to do."""
+    """The look-up beside (lyrics.due) finds the song by its file: without it, it had nothing to do."""
     due: list[int] = []
     monkeypatch.setattr(lyrics, "KINDS", (*lyrics.KINDS, "wav"))
     monkeypatch.setattr(lyrics, "arrived", lambda con, paths, rel: due.append(len(lyrics.due(con, rel))))

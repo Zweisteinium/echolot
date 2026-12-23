@@ -11,6 +11,7 @@ from test_artists import AID, KEY, URL, song
 
 from echolot import db
 from echolot.config import Settings
+from echolot.jobs import artists as artists_job
 from echolot.jobs import lists
 from echolot.library import artists, discography, takes
 from echolot.library.discover import Hit
@@ -52,7 +53,7 @@ def con(settings: Settings, monkeypatch: pytest.MonkeyPatch):
 def follow(con, uid: int = 1) -> None:
     sources.add_list(con, uid, URL, playlist=False)
     con.commit()
-    lists.sync_table(con)
+    sources.sync_table(con)
     with con:
         for rid, title, kind, day, songs in RELEASES:
             sql = (
@@ -63,11 +64,11 @@ def follow(con, uid: int = 1) -> None:
         con.execute(sql, (AID, "deezer", "7", json.dumps(APPEARS)))
         con.execute(sql, (AID, "soundcloud", "50", json.dumps(artists.upload(UPLOAD, "Avicii", "Only Here"))))
         artists.save_settings(con, AID, name="Avicii", soundcloud=1, sp_how="off")
-        for s in lists._artist_songs(con, AID):
+        for s in artists_job._artist_songs(con, AID):
             about = {k: s[k] for k in ("artist", "title", "album", "length", "isrc", "released")}
-            lists._song(con, artists.song_key(s), s.get("service") or "deezer", **about)
+            lists.store_song(con, artists.song_key(s), s.get("service") or "deezer", **about)
     source = next(s for s in sources.followed(con) if s.key == KEY)
-    lists._store(con, source, [artists.song_key(s) for s in lists._artist_songs(con, AID)], "Avicii", None)
+    lists.store(con, source, [artists.song_key(s) for s in artists_job._artist_songs(con, AID)], "Avicii", None)
     with con:
         con.execute("DELETE FROM list_songs WHERE song_key = 'deezer:5'")
         con.execute(

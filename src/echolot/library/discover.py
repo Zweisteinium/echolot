@@ -101,7 +101,7 @@ class Result:
 
     @property
     def cover(self) -> str:
-        """The picture of a hit on the song's single (as the library's file gets it: jobs/covers), else the best
+        """The picture of a hit on the song's single (as the library's file gets it: library/covers), else the best
         hit's."""
         return next((h.cover for h in sorted(self.hits, key=lambda h: not h.single) if h.cover), "")
 

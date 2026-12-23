@@ -18,7 +18,7 @@ from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
-from echolot.jobs import lists
+from echolot.jobs.youtube import DROP
 from echolot.library import artists, recording, takes
 from echolot.services import deezer, soundcloud, spotify, youtube
 from echolot.settings import sources
@@ -46,7 +46,7 @@ def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
     counts = {r["key"]: r for r in cache.get(con, stats.lists, None)}
     asks = dict(con.execute(f"SELECT list_key, count(*) FROM list_held WHERE why IN {takes.ASKED} GROUP BY list_key"))
     since = db.now(-DROP_SHOWN)
-    drops = {k.removeprefix(lists.DROP): json.loads(v) for k, v in con.execute(DROPS, (lists.DROP + "%",))}
+    drops = {k.removeprefix(DROP): json.loads(v) for k, v in con.execute(DROPS, (DROP + "%",))}
     out = {}
     for s in sources.user_lists(con, uid):
         c, drop = counts.get(s.key), drops.get(s.key)
@@ -63,7 +63,7 @@ RULES = "rules:"  # _state's entry of the followed artists' rules (no list key l
 
 
 DROPS = "SELECT key, value FROM meta WHERE key LIKE ?"
-DROP_SHOWN = datetime.timedelta(days=14)  # how long a list's card tells of its big drop (lists._gone_twice)
+DROP_SHOWN = datetime.timedelta(days=14)  # how long a list's card tells of its big drop (jobs/youtube._gone_twice)
 
 
 def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -301,7 +301,7 @@ def follow(
             key, added = sources.add_list(con, uid, url, "", shown), True
     except ConfigError as e:
         return _card_answer(request, con, card, str(e), at)
-    lists.sync_table(con)
+    sources.sync_table(con)
     if added and service == artists.SERVICE:
         _followed(con, uid, key, which, spotify_id)
     if added and not account_card:  # a list by its link: named by its preview
@@ -382,7 +382,7 @@ def add(
         key = sources.add_list(con, request.state.user.id, canonical, "", playlist)
     except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field, the field in view
         return back("/sync#follow", error=str(e), url=url)
-    lists.sync_table(con)
+    sources.sync_table(con)
     with con:
         con.execute("UPDATE lists SET title = ?, cover_url = ? WHERE key = ? AND NOT fetched", (name, image, key))
     request.app.state.worker.trigger(JOB[service])

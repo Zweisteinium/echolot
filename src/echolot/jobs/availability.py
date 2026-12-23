@@ -6,7 +6,7 @@ plays as another release of the recording (replaced: Spotify relinks it, or one 
 Spotify does not link, or one of other names and ISRC that sounds as its file), plays nowhere (taken_down), not in that market (blocked), or exists no more (gone).
 SoundCloud, through any user's token: gone (deleted or private: SoundCloud does not tell which), blocked
 here (policy BLOCK), or a 30-second preview without Go+ (preview); a label release that can't be
-downloaded still plays. YouTube, as its lists are read (lists.youtube): available, blocked or gone
+downloaded still plays. YouTube, as its lists are read (jobs/youtube): available, blocked or gone
 (YouTube's reason as the detail).
 
 A list's songs coming and going are recorded when it is read (record_list); why a removed song went, the

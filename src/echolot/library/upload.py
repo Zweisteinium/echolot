@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from echolot.library import audio, catalog, discover, filing, identity, origin, recordings, rules
+from echolot.library.arrivals import finish
 from echolot.library.filing import Paths, Want
 
 if TYPE_CHECKING:
@@ -612,7 +613,7 @@ def _mmss(seconds: float) -> str:
 
 @dataclass
 class _Run:
-    """What filing a song needs of a job run (acquire.finish: tags, cover, artist picture)."""
+    """What filing a song needs of a job run (arrivals.finish: tags, cover, artist picture)."""
 
     paths: Paths
     vault: "Vault"
@@ -640,8 +641,6 @@ def import_files(
     why) of a file filed on a probable match, which waits in Review; `close`: n -> (artist, title) of a file
     filed as a close match under that name (_file_close). One line per file, with the song key when the song
     has the file now."""
-    from echolot.jobs.acquire import finish
-
     by_n = {f.n: f for f in files(paths, batch)}
     out = []
     for n, key in sorted(chosen.items()):
@@ -705,8 +704,6 @@ def _file_close(
     """File an upload as a close match of a song without its own copy, as Review's Close match does
     (review._close_kept): under what it is (`name`: artist, title), the song linked to it and searched for
     still; a close match it had stays a file of its own, or goes (`remove`). Its lines (import_files)."""
-    from echolot.jobs.acquire import finish
-
     key, song_name = song["key"], f"{song['artist']} – {song['title']}"
     if song["file"] and not song["close_match"]:
         return [(f"{song_name}: not imported, it has its own copy", None)]

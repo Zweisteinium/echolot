@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists
 from echolot.settings import auth, sources
 from echolot.web import create_app, home, stats
 
@@ -70,7 +69,7 @@ def test_home_before_the_first_song(app, bare_settings: Settings, login: Callabl
     con = db.connect(bare_settings.db_path)
     uid = con.execute("SELECT id FROM users WHERE name = 'newbie'").fetchone()[0]
     sources.add_list(con, uid, "https://www.deezer.com/playlist/1", "New")
-    lists.sync_table(con)
+    sources.sync_table(con)
     con.close()
     page = me.get("/").text
     assert "The first songs are on their way" in page and "nothing waits for you" not in page

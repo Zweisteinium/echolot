@@ -606,7 +606,7 @@ def test_an_uploaded_json_is_no_record_of_the_batch(settings: Settings) -> None:
 
 def test_each_file_of_a_batch_keeps_its_own_close_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A close match chosen for a later file of the batch stays one, after a song covered by a close match too."""
-    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.upload.finish", lambda *a, **k: None)
     paths = Paths(tmp_path / "music")
     paths.create()
     db.init(tmp_path / "data" / "echolot.db")
@@ -635,7 +635,7 @@ def test_an_upload_is_not_another_versions_file_of_the_same_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The song is the short one, the library has the long "(Original Mix)": the upload is filed, not a duplicate."""
-    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.upload.finish", lambda *a, **k: None)
     monkeypatch.setattr(audio, "prepare", lambda p, keep=False: audio.Prepared(p, False, {"verdict": "ok"}))
     paths = Paths(tmp_path / "music")
     paths.create()

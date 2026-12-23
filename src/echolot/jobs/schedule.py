@@ -492,7 +492,7 @@ def idle(con: sqlite3.Connection) -> set[str]:
     services = {r[0] for r in con.execute("SELECT service FROM sources WHERE enabled UNION SELECT service FROM lists")}
     none = {job for job, service in READERS.items() if service not in services}
     if "soundcloud" in none and con.execute("SELECT 1 FROM artist_settings WHERE soundcloud LIMIT 1").fetchone():
-        none.discard("soundcloud")  # (followed artists' uploads: lists.ARTIST_UPLOADS)
+        none.discard("soundcloud")  # (followed artists' uploads: jobs/soundcloud.ARTIST_UPLOADS)
     return none if options.get(con, options.Existing).folder else none | {"existing"}
 
 

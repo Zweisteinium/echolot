@@ -764,7 +764,7 @@ def test_a_kept_flac_with_your_copys_audio_is_filed_as_the_upgrade(env, monkeypa
     assert review.compare_open(con, paths.music) == 1
     [kept] = review.items(con, paths.music)["kept"]
     assert kept.verdict[:2] == ("Same audio as your copy", "ok")
-    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.review.finish", lambda *a, **k: None)
     assert review.file_same_audio(run, con) == [f"{CAPO.artist} - {CAPO.title}: the same audio as your copy, upgrade"]
     e = events(con)[-1]
     assert (e["action"], e["matched"], e["audio"]) == ("upgrade", "probable", "the same audio as your copy")
@@ -1004,7 +1004,7 @@ def test_the_same_audio_ending_early_is_no_upgrade(env, monkeypatch) -> None:
     assert file_capo(con, paths, probable=False)[0] in ("wrong-song", "mismatch")  # (the download is 200 s)
     monkeypatch.setattr("echolot.library.identity.compare", lambda a, b: "same audio, 60 s shorter")
     assert review.compare_open(con, paths.music) == 1
-    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.review.finish", lambda *a, **k: None)
     assert review.file_same_audio(run, con) == [] and lossy.exists()
     assert len(review.items(con, paths.music)["kept"]) == 1
 

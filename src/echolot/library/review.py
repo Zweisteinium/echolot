@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from echolot import db
 from echolot.library import audio, catalog, filing, identity, recording, recordings, rules, tagging
+from echolot.library.arrivals import finish
 from echolot.library.filing import MUSIC, Want
 from echolot.settings import options
 from echolot.settings.sources import ConfigError
@@ -501,8 +502,6 @@ def file_same_audio(run: "Run", con: sqlite3.Connection) -> list[str]:
     song's lossy copy and as long: your song in better quality, whatever their names. Filed as the upgrade they
     are, on a probable match (Please confirm), the copy kept 30 days in inbox/replaced (as acquire does at
     download)."""
-    from echolot.jobs.acquire import finish
-
     done = []
     for i in items(con, run.paths.music)["kept"]:
         e = i.event
@@ -898,8 +897,6 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
     origin = {"fake": bool(d["fake"]), "url": d["url"] or "", "replaces": own}
     action, dest = filing.file_into(con, paths, p, want, d["source"] or "", match="review", **origin)
     if dest and action in ("new", "upgrade"):
-        from echolot.jobs.acquire import finish
-
         finish(run, con, dest, want)  # tagged as this song
     if key and dest and action in ("new", "upgrade", "duplicate"):  # this file whatever its length (another edit)
         catalog.link_file(con, key, dest.relative_to(paths.tracks).as_posix())
@@ -925,8 +922,6 @@ def _discard_rest(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str)
 
 def _close_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, p: Path) -> str:
     """File a kept download under what it is (the decision's name) and link the song to it."""
-    from echolot.jobs.acquire import finish
-
     artist, title = split_name(d["close_name"])
     if key:
         _unlink(con, key)  # filing compares with the song's link: not the old one

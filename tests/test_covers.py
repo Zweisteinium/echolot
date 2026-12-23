@@ -1,4 +1,4 @@
-"""Covers from your lists (jobs/covers.py, audio.picture and embed_cover): the song's cover replaces the
+"""Covers from your lists (library/covers, jobs/covers, audio.picture and embed_cover): the song's cover replaces the
 uploader's, the old one is backed up, and a run goes on where the last one stopped."""
 
 import datetime
@@ -14,10 +14,11 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import covers
+from echolot.jobs import covers as job
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
-from echolot.library import audio, catalog, tagging
+from echolot.library import audio, catalog, covers, tagging
+from echolot.library.arrivals import finish, pictures
 from echolot.settings.vault import Vault
 
 AUDIO = Path(__file__).parent / "fixtures" / "audio"
@@ -71,7 +72,7 @@ def test_the_covers_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> 
         return SONG
 
     monkeypatch.setattr(covers.Covers, "of", of)
-    message = covers.run(run)
+    message = job.run(run)
     first = lib / "Artist A" / "Artist A - First Song.flac"
     assert audio.picture(first) == SONG and audio.picture(lib / "Artist B" / "Artist B - Second Song.flac") == SONG
     assert (
@@ -81,16 +82,16 @@ def test_the_covers_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> 
     assert "retagged" in message and tagging.read(first)["album"] == "First Single"  # its tags: the single's
     assert "First Song" in (settings.data_dir / "cover-backups" / "tags.jsonl").read_text()  # the old ones kept
     asked.clear()
-    assert covers.run(run) == "nothing to do" and asked == []  # done files are not asked again
+    assert job.run(run) == "nothing to do" and asked == []  # done files are not asked again
     for f in lib.rglob("*.flac"):  # covered an hour ago
         os.utime(f, (time.time() - 3600, time.time() - 3600))
     run_all = Run(BY_NAME["covers_all"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     run_all.stop = threading.Event()
-    assert covers.run_all(run_all) == "2 right already" and len(asked) == 2  # Replace all: every file again
+    assert job.run_all(run_all) == "2 right already" and len(asked) == 2  # Replace all: every file again
     asked.clear()
-    assert covers.run(run) == "nothing to do" and asked == []  # and noted done again
+    assert job.run(run) == "nothing to do" and asked == []  # and noted done again
     run_all.budget = 0  # (goes on after a crash, which left no list of the songs handled)
-    assert covers.run_all(run_all) == "nothing to do" and asked == []
+    assert job.run_all(run_all) == "nothing to do" and asked == []
 
 
 def test_a_spotify_wait_ends_the_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,21 +123,20 @@ def test_a_spotify_wait_ends_the_run(settings: Settings, monkeypatch: pytest.Mon
         raise spotify.SpotifyResting(time.time() + 3600)
 
     monkeypatch.setattr(covers.Covers, "of", resting)
-    message = covers.run(run)
+    message = job.run(run)
     assert message.startswith("Spotify asked to wait until") and "failed" not in message and len(asked) == 1
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: SONG)
-    assert covers.run(run).startswith("2 replaced")  # (none was noted done)
+    assert job.run(run).startswith("2 replaced")  # (none was noted done)
     for f in lib.rglob("*.flac"):
         os.utime(f, (time.time() - 3600, time.time() - 3600))
     monkeypatch.setattr(covers.Covers, "of", resting)
     run_all = Run(BY_NAME["covers_all"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     run_all.stop = threading.Event()
-    assert "Spotify asked to wait until" in covers.run_all(run_all)
+    assert "Spotify asked to wait until" in job.run_all(run_all)
 
 
 def test_a_file_filed_with_its_cover_is_noted_done(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A song filed gets its cover (acquire.pictures) and is noted done: Add missing does not ask for it again."""
-    from echolot.jobs import acquire
+    """A song filed gets its cover (arrivals.pictures) and is noted done: Add missing does not ask for it again."""
     from echolot.library.filing import Want
     from echolot.services import spotify
 
@@ -146,11 +146,11 @@ def test_a_file_filed_with_its_cover_is_noted_done(settings: Settings, monkeypat
     shutil.copy(AUDIO / "silence.flac", p)
     monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: None)
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: SONG)
-    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
+    monkeypatch.setattr(tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: (_ for _ in ()).throw(spotify.SpotifyError("off")))
     con = db.connect(settings.db_path)
     want = Want("Artist N", "New Song", 200, "spotify:n1")
-    acquire.pictures(run, con, p, want, None)
+    pictures(run, con, p, want, None)
     con.close()
     assert audio.picture(p) == SONG
     assert covers.journal(settings.data_dir).read_text().splitlines() == ["Artist N/Artist N - New Song.flac"]
@@ -193,7 +193,6 @@ def test_a_track_the_songs_search_found_is_not_asked_again(settings: Settings, m
 def test_a_youtube_songs_artist_picture_is_its_folders_artists(settings: Settings, monkeypatch) -> None:
     """A song not from Spotify gets the picture of the found track's artist that is its own: Ddark's upload of
     "Shootin Stars" (Aero Chord's, with Ddark) gets Ddark's, not Aero Chord's; a track without its artist none."""
-    from echolot.jobs import acquire
     from echolot.library.filing import Want
     from echolot.services import spotify
 
@@ -213,15 +212,15 @@ def test_a_youtube_songs_artist_picture_is_its_folders_artists(settings: Setting
         def artist_image(self, aid: str) -> str:
             return f"https://i.scdn.co/{aid}"
 
-    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: None)
+    monkeypatch.setattr(tagging, "lead", lambda con, rel, key=None: None)
     monkeypatch.setattr(spotify, "Spotify", Sp)
     monkeypatch.setattr(covers, "download", lambda url: url.encode())
     con = db.connect(settings.db_path)
-    acquire.pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
+    pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
     assert (p.parent / "artist.jpg").read_bytes() == b"https://i.scdn.co/dd"
     (p.parent / "artist.jpg").unlink()
     found["artists"] = found["artists"][:1]
-    acquire.pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
+    pictures(run, con, p, Want("Ddark", "Shootin Stars", 200, "youtube:v1"), None)
     con.close()
     assert not (p.parent / "artist.jpg").exists()
 
@@ -229,7 +228,6 @@ def test_a_youtube_songs_artist_picture_is_its_folders_artists(settings: Setting
 def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings, monkeypatch) -> None:
     """A song filed asks for its artist's picture only when the folder has none, with the artist of the track
     the cover's search found (that track not asked again)."""
-    from echolot.jobs import acquire
     from echolot.library.filing import Want
     from echolot.services import spotify
 
@@ -258,14 +256,14 @@ def test_filing_asks_for_the_artist_picture_only_when_missing(settings: Settings
 
     monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: setattr(self, "sp", Sp()))
     monkeypatch.setattr(covers.Covers, "of", of)
-    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
+    monkeypatch.setattr(tagging, "lead", lambda con, rel, key=None: {"key": "spotify:n1"})
     monkeypatch.setattr(spotify, "Spotify", Sp)
     monkeypatch.setattr(covers, "download", lambda url: b"the artist")
     con = db.connect(settings.db_path)
     want = Want("Artist N", "New Song", 200, "spotify:n1")
-    acquire.pictures(run, con, p, want, None)
+    pictures(run, con, p, want, None)
     assert asked == ["artist ar1"] and (p.parent / "artist.jpg").read_bytes() == b"the artist"
-    acquire.pictures(run, con, p, want, None)  # the folder has its picture now: nothing asked
+    pictures(run, con, p, want, None)  # the folder has its picture now: nothing asked
     con.close()
     assert asked == ["artist ar1"] and audio.picture(p) == SONG
 
@@ -276,7 +274,6 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
     each). A cover found without it replaces the uploader's: a song got in Search gets the picture Search showed,
     not the compilation's its file came with. The covers job and the artist's next song ask later, also for a
     file in place of one done (a fake FLAC's upgrade at its path)."""
-    from echolot.jobs import acquire
     from echolot.library.filing import Want
     from echolot.services import spotify
 
@@ -286,7 +283,7 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
     shutil.copy(AUDIO / "silence.flac", p)
     audio.embed_cover(p, UPLOADER)
     fetched: list[str] = []
-    monkeypatch.setattr(acquire.tagging, "lead", lambda con, rel, key=None: {"key": song})
+    monkeypatch.setattr(tagging, "lead", lambda con, rel, key=None: {"key": song})
     monkeypatch.setattr(covers, "download", lambda url: fetched.append(url) or SONG)
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: pytest.fail("asked Spotify"))
     monkeypatch.setattr(spotify, "resting_until", lambda con: time.time() + 3600)
@@ -296,7 +293,7 @@ def test_a_song_filed_while_spotify_rests_asks_it_nothing(settings: Settings, mo
     shown = '{"cover": "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/250x250bb.jpg"}'
     with con:
         con.execute("INSERT INTO discover_songs (id, data, seen) VALUES ('ex-abc', ?, 'now')", (shown,))
-    acquire.pictures(run, con, p, Want("Artist N", "New Song", 200, song), None)
+    pictures(run, con, p, Want("Artist N", "New Song", 200, song), None)
     con.close()
     large = "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/1000x1000bb.jpg"  # (Search's, large)
     assert audio.picture(p) == picture and not (p.parent / "artist.jpg").exists()
@@ -437,7 +434,7 @@ def test_one_files_trouble_ends_no_covers_run(settings: Settings, monkeypatch: p
         return SONG
 
     monkeypatch.setattr(covers.Covers, "of", of)
-    message = covers.run(run)
+    message = job.run(run)
     assert "1 replaced" in message and "1 failed" in message
 
 
@@ -643,8 +640,7 @@ def test_the_tags_follow_the_songs_own_release(settings: Settings) -> None:
 def test_a_song_filed_is_tagged_as_its_own_release(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, arrivals: list[str]
 ) -> None:
-    """Filing (acquire.finish) finds the song's own release first, then tags the file as it."""
-    from echolot.jobs import acquire
+    """Filing (arrivals.finish) finds the song's own release first, then tags the file as it."""
     from echolot.library.filing import Want
     from echolot.services import spotify
 
@@ -668,11 +664,11 @@ def test_a_song_filed_is_tagged_as_its_own_release(
     monkeypatch.setattr(covers.Covers, "__init__", lambda self, con, run, resting=False: setattr(self, "con", con))
     monkeypatch.setattr(covers.Covers, "of", of)
     monkeypatch.setattr(spotify, "Spotify", lambda con, vault: (_ for _ in ()).throw(spotify.SpotifyError("off")))
-    acquire.finish(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"))
+    finish(run, con, p, Want("Artist N", "New Song", 200, "spotify:n1"))
     con.close()
     now = tagging.read(p)
     assert audio.picture(p) == SONG and now["album"] == "New Song (Single)" and now["facts"]["date"] == "2018-05-04"
-    assert arrivals == [rel]  # then its lyrics, beside (jobs.lyrics.arrived)
+    assert arrivals == [rel]  # then its lyrics, beside (lyrics.arrived)
 
 
 def test_a_picture_comes_as_uploaded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -784,7 +780,7 @@ def test_a_shared_file_by_the_switch(settings: Settings) -> None:
         options.put(con, options.Files(covers_as_listed=False))
     tags = tagging.for_file(con, SHARED, path)
     assert (tags.album, tags.facts["date"], tags.facts["track"]) == ("Song", "2012-01-01", "1/1")
-    assert covers.switched(con) == [SHARED]  # the only file the switch changes
+    assert job.switched(con) == [SHARED]  # the only file the switch changes
     with con:
         con.execute("UPDATE song_releases SET listed = 'other'")  # the list's release: a compilation
     assert tagging.release_of(con, tagging.lead(con, SHARED, listed=True), True)["album"] == "Song"
@@ -802,28 +798,28 @@ def test_the_switch_covers_only_the_files_it_changes(settings: Settings, monkeyp
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: asked.append(song["key"]) or SONG)
 
     def waits() -> bool:
-        return covers.waits(con, Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "after"))
+        return job.waits(con, Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "after"))
 
     def resync() -> str:
         run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
         run.stop = threading.Event()
-        return covers.resync(run)
+        return job.resync(run)
 
-    assert waits() and db.get_meta(con, covers.MODE) == ""  # (a library from before the switch)
+    assert waits() and db.get_meta(con, job.MODE) == ""  # (a library from before the switch)
     stopped = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     stopped.stop = threading.Event()
     stopped.stop.set()  # Stop on the Jobs page: nothing done, and the switch is not either
-    assert covers.resync(stopped) == "nothing to do" and asked == [] and db.get_meta(con, covers.MODE) == ""
+    assert job.resync(stopped) == "nothing to do" and asked == [] and db.get_meta(con, job.MODE) == ""
     message = resync()
     assert asked == ["spotify:t1"] and message.startswith("1 replaced") and "retagged" in message
     assert audio.picture(path) == SONG and tagging.read(path)["album"] == "The Album"
-    assert db.get_meta(con, covers.MODE) == "listed" and not waits()
+    assert db.get_meta(con, job.MODE) == "listed" and not waits()
     assert resync() == "nothing to do" and asked == ["spotify:t1"]
     with con:
         options.put(con, options.Files(covers_as_listed=False))
     os.utime(path, (time.time() - 3600, time.time() - 3600))
     assert resync().startswith("1 right already") and asked[-1] == "spotify:t0"
-    assert tagging.read(path)["album"] == "Song" and db.get_meta(con, covers.MODE) == "original"
+    assert tagging.read(path)["album"] == "Song" and db.get_meta(con, job.MODE) == "original"
     con.close()
 
 
@@ -836,19 +832,19 @@ def test_a_cover_that_did_not_come_is_got_without_asking(settings: Settings, mon
     asked: list[str] = []
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: asked.append(song["key"]) or SONG)
     with con:
-        db.set_meta(con, covers.MODE, "listed")
+        db.set_meta(con, job.MODE, "listed")
         con.execute("DELETE FROM events")
-    assert not covers.waits(con, run) and covers.run(run) == "nothing to do" and asked == []
+    assert not job.waits(con, run) and job.run(run) == "nothing to do" and asked == []
     now = datetime.datetime.now().isoformat(timespec="seconds")
     with con:
         con.execute("INSERT INTO events (ts, action, path) VALUES (?, 'new', ?)", (now, SHARED))
         con.execute("UPDATE files SET mtime = ?", (int(time.time()),))
-    assert not covers.waits(con, run)  # (its tags may still be written)
+    assert not job.waits(con, run)  # (its tags may still be written)
     with con:
         con.execute("UPDATE files SET mtime = mtime - 3600")
-    assert covers.waits(con, run)
-    assert covers.run(run).startswith("1 replaced") and audio.picture(path) == SONG and len(asked) == 1
-    assert not covers.waits(con, run)  # noted done
+    assert job.waits(con, run)
+    assert job.run(run).startswith("1 replaced") and audio.picture(path) == SONG and len(asked) == 1
+    assert not job.waits(con, run)  # noted done
     con.close()
 
 

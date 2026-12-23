@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot import db
-from echolot.jobs.acquire import finish
 from echolot.jobs.filetags import DISK
 from echolot.library import audio, catalog, existing, filing
+from echolot.library.arrivals import finish
 from echolot.library.filing import Want
 from echolot.settings import options
 

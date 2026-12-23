@@ -1,4 +1,4 @@
-"""Followed artists (library/artists, jobs/lists.artists): a release's songs of the artist, one song per recording,
+"""Followed artists (library/artists, jobs/artists): a release's songs of the artist, one song per recording,
 their own songs or all, Deezer's answers, the job reading only what changed, the artists followed on Spotify
 offered one by one, the search order, and the pages: Search, Artists, an artist's page, the list's rule."""
 
@@ -13,8 +13,10 @@ from test_deezer import answers
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, lists
+from echolot.jobs import acquire
+from echolot.jobs import artists as job
 from echolot.jobs.schedule import BY_NAME
+from echolot.jobs.soundcloud import ARTIST_UPLOADS
 from echolot.jobs.worker import Run
 from echolot.library import artists, spotify_links, takes
 from echolot.services import catalogs, deezer, musicbrainz, spotify
@@ -281,9 +283,9 @@ def test_a_release_is_looked_up_until_half_of_it_is_theirs(settings: Settings) -
             return set() if isrc == "SE2" else {SPOTIFY_ID}
 
     run = Run(BY_NAME["artists"], settings, Vault.from_env(settings.data_dir, {}), "manual")
-    assert lists._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is True
+    assert job._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is True
     assert asked == ["SE1", "SE2", "SE3", "SE4"] and artists.checks(con, AID) == {}
-    assert lists._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is False  # (nothing left to ask)
+    assert job._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is False  # (nothing left to ask)
     con.close()
 
 
@@ -393,8 +395,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(deezer, "search_tracks", search)
     monkeypatch.setattr(deezer, "top", lambda aid: list(state["top"]))
     monkeypatch.setattr(deezer, "track", track)
-    monkeypatch.setattr(lists.spotify, "Spotify", NoSpotify)
-    monkeypatch.setattr(lists.sc_api, "any_token", lambda con, vault: None)
+    monkeypatch.setattr(job.spotify, "Spotify", NoSpotify)
+    monkeypatch.setattr(job.sc_api, "any_token", lambda con, vault: None)
     return state
 
 
@@ -406,7 +408,7 @@ class NoSpotify:
 def run_artists(settings: Settings) -> tuple[str, Run]:
     r = Run(BY_NAME["artists"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
-    return lists.artists(r), r
+    return job.run(r), r
 
 
 def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> None:
@@ -416,7 +418,7 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     con = db.connect(settings.db_path)
     assert run_artists(settings)[0] == "no followed artists"
     sources.add_list(con, 1, URL, playlist=False)
-    lists.sync_table(con)
+    sources.sync_table(con)
     message, run = run_artists(settings)
     assert message == "1 playlist, 1 changed; 4 new songs to search" and "search_new" in run.after
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
@@ -424,7 +426,7 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     held = "SELECT song_key, why FROM list_held WHERE list_key = ?"
     assert [tuple(r) for r in con.execute(held, (KEY,))] == [("deezer:2", "skip")]
     row = con.execute("SELECT artist, artists, album, released, track, tracks, url FROM songs WHERE key = 'deezer:4'")
-    assert tuple(row.fetchone()) == ("Avicii", '["Avicii"]', "True", "2013-09-13", 2, 2, f"{lists.TRACK}4")
+    assert tuple(row.fetchone()) == ("Avicii", '["Avicii"]', "True", "2013-09-13", 2, 2, f"{job.TRACK}4")
     assert con.execute("SELECT released FROM songs WHERE key = 'deezer:5'").fetchone()[0] == "2008-05-01"
     title, snapshot = con.execute("SELECT title, snapshot FROM lists WHERE key = ?", (KEY,)).fetchone()
     assert title == "Avicii" and snapshot.startswith("3 ")
@@ -441,7 +443,7 @@ def test_an_artists_songs_and_what_changed(settings: Settings, api: dict) -> Non
     takes.set_rule(con, KEY, "all", None)
     assert takes.apply(con, KEY) == ({"deezer:2"}, set())
     sources.remove_list(con, 1, KEY)
-    lists.sync_table(con)
+    sources.sync_table(con)
     run_artists(settings)
     assert con.execute("SELECT count(*) FROM artist_releases").fetchone()[0] == 0
     con.close()
@@ -469,7 +471,7 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
         api["tracks"][n]["album"] = api["tracks"][n]["title"].split(" (")[0]
     con = db.connect(settings.db_path)
     sources.add_list(con, 1, URL, playlist=False)
-    lists.sync_table(con)
+    sources.sync_table(con)
     run_artists(settings)
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     assert [r[0] for r in con.execute(listed, (KEY,))][:2] == ["deezer:7", "deezer:3"] and api["asked"] == ["7", "8"]
@@ -498,10 +500,10 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
     tracks.append(upload("65", "PREVIEW #2 Avicii - New Song", 90))  # (a snippet)
     fan = profile | {"id": "48", "name": "Avicii Fan", "page_name": "aviciifan", "followers": 900}
     namesake = profile | {"id": "49", "page_name": "avicii-music", "followers": 90}  # (another Avicii: other songs)
-    monkeypatch.setattr(lists.sc_api, "any_token", lambda con, vault: "token")
-    monkeypatch.setattr(lists.sc_api, "find_users", lambda token, q: [fan, namesake, profile])
-    monkeypatch.setattr(lists.sc_api, "user", lambda token, uid: profile)
-    monkeypatch.setattr(lists.sc_api, "uploads", lambda token, uid: tracks if uid == "50" else [upload("90", "Ha")])
+    monkeypatch.setattr(job.sc_api, "any_token", lambda con, vault: "token")
+    monkeypatch.setattr(job.sc_api, "find_users", lambda token, q: [fan, namesake, profile])
+    monkeypatch.setattr(job.sc_api, "user", lambda token, uid: profile)
+    monkeypatch.setattr(job.sc_api, "uploads", lambda token, uid: tracks if uid == "50" else [upload("90", "Ha")])
     assert run_artists(settings)[0] == "1 playlist, 0 changed"  # (off: SoundCloud is not asked)
     with con:
         artists.save_settings(con, AID, soundcloud=1)
@@ -511,7 +513,7 @@ def test_their_songs_on_others_releases_and_on_soundcloud(
     assert "soundcloud:61" in keys and not left & set(keys)
     held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
     assert held_now["soundcloud:62"] == "skip" and held_now["soundcloud:63"] == "skip"  # (a set; another cut)
-    assert "soundcloud" in run.after and [tuple(r) for r in con.execute(lists.ARTIST_UPLOADS)] == [
+    assert "soundcloud" in run.after and [tuple(r) for r in con.execute(ARTIST_UPLOADS)] == [
         ("61", "https://soundcloud.com/avicii/61")
     ]
     cfg = artists.settings(con, AID)
@@ -537,7 +539,7 @@ def test_the_search_takes_the_lists_songs_first(settings: Settings, api: dict) -
     a list's song. Spotify is asked about one of theirs only once Soulseek did not find it."""
     con = db.connect(settings.db_path)
     sources.add_list(con, 1, URL, playlist=False)
-    lists.sync_table(con)
+    sources.sync_table(con)
     run_artists(settings)
     missing = acquire._missing(con)
     flags = [r["artist_only"] for r in missing]
@@ -572,7 +574,7 @@ def test_artists_followed_on_spotify(settings: Settings, api: dict, monkeypatch:
                 raise spotify.SpotifyScope("Connect Spotify again to see the artists you follow there.")
             return follows
 
-    monkeypatch.setattr(lists.spotify, "Spotify", Fake)
+    monkeypatch.setattr(job.spotify, "Spotify", Fake)
     found = [{"id": AID, "name": "Avicii", "fans": 9}, {"id": "2", "name": "AVICII", "fans": 90}]
     monkeypatch.setattr(deezer, "search_artists", lambda q: found)
     monkeypatch.setattr(
@@ -583,7 +585,7 @@ def test_artists_followed_on_spotify(settings: Settings, api: dict, monkeypatch:
     assert [r["deezer_id"] for r in artists.suggestions(con, 1)] == [AID]
     state["scope"] = True
     run_artists(settings)
-    assert db.get_meta(con, f"{lists.FOLLOWS}1") == lists.NO_PERMISSION
+    assert db.get_meta(con, f"{job.FOLLOWS}1") == job.NO_PERMISSION
     con.close()
 
 
@@ -609,7 +611,7 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
             asked.append(isrc)
             return credits.get(isrc, set())
 
-    monkeypatch.setattr(lists.spotify, "Spotify", Catalog)
+    monkeypatch.setattr(job.spotify, "Spotify", Catalog)
     base = {"artist": "Avicii", "length": 210, "position": 1, "disc": 1, "album": "Club Night 2026"}
     api["named"]["Avicii Nights (Avicii Edit)"] = [{"id": "20", "title": "Nights", "artist_id": AID, "release": "200"}]
     api["tracks"]["20"] = base | {"id": "20", "title": "Nights (Avicii Edit)", "isrc": "SE20", "credits": [AID]}
@@ -758,7 +760,7 @@ def test_an_artist_gets_no_navidrome_playlist(
     other.post("/sources/follow", data=data, headers=htmx)
     with con:
         con.execute("UPDATE sources SET playlist = 1 WHERE key = ?", (KEY,))  # (as before)
-    lists.sync_table(con)
+    sources.sync_table(con)
     run_artists(settings)
     client.post(f"/artists/{AID}/settings", data={"set": "takes", "takes": "all"})
     client.post("/sources/follow", data=data | {"mode": "songs"}, headers=htmx)
@@ -801,7 +803,7 @@ def test_an_artists_rule_on_their_list(
     first LEFT_SHOWN, all on request, folded until then (their songs first)."""
     con = db.connect(settings.db_path)
     sources.add_list(con, 1, URL, playlist=False)
-    lists.sync_table(con)
+    sources.sync_table(con)
     run_artists(settings)
     client = login(create_app(settings))
     page = client.get(f"/lists/{KEY}").text
@@ -879,7 +881,7 @@ def test_musicbrainz_checks_their_artist_on_spotify(
     one, the page says so. When MusicBrainz fails, what it said stays. With no Spotify artist of their name the
     one MusicBrainz links is theirs."""
     monkeypatch.setattr(AppSpotify, "named", {SPOTIFY_ID: "AVICII", OTHER_ID: "Avicii"})
-    monkeypatch.setattr(lists.spotify, "Spotify", AppSpotify)
+    monkeypatch.setattr(job.spotify, "Spotify", AppSpotify)
     other = f"https://open.spotify.com/artist/{OTHER_ID}"
     mb = {"pages": {URL: {"mb1"}, f"https://open.spotify.com/artist/{SPOTIFY_ID}": {"mb2"}}, "fail": False}
 
@@ -1092,18 +1094,18 @@ def test_finding_their_soundcloud_profile(settings: Settings, monkeypatch: pytes
     songs = {"1": [upload("60", "Hum"), upload("61", "Ha")], "2": [upload("62", "Levels - Skrillex Remix")]}
     links = ["https://soundcloud.com/tim287", "https://www.deezer.com/artist/7"]
     asked: list[str] = []
-    monkeypatch.setattr(lists.sc_api, "find_users", lambda token, q: asked.append("name") or [other])
-    monkeypatch.setattr(lists.sc_api, "profile", lambda token, link: asked.append(link) or theirs)
-    monkeypatch.setattr(lists.sc_api, "uploads", lambda token, uid: songs[uid])
+    monkeypatch.setattr(job.sc_api, "find_users", lambda token, q: asked.append("name") or [other])
+    monkeypatch.setattr(job.sc_api, "profile", lambda token, link: asked.append(link) or theirs)
+    monkeypatch.setattr(job.sc_api, "uploads", lambda token, uid: songs[uid])
     monkeypatch.setattr(musicbrainz, "artists_of", lambda pages: {pages[0]: {"mb1"}})
     monkeypatch.setattr(musicbrainz, "pages_of", lambda mbid: links)
-    find = lambda titles: lists.find_profile(con, "token", AID, "Avicii", titles)  # noqa: E731
+    find = lambda titles: job.find_profile(con, "token", AID, "Avicii", titles)  # noqa: E731
     assert find([]) is None and asked == []  # (nothing to tell it by)
     assert find(["Levels", "Hey Brother"])[0]["id"] == "2" and asked == ["name", links[0]]
     assert find(["Hey Brother", "Silhouettes"]) is None  # (linked, but not one song of theirs)
-    names = lists.upload_names(con, songs["2"], "Avicii", ["Levels"])
+    names = job.upload_names(con, songs["2"], "Avicii", ["Levels"])
     assert names == [("Avicii", "Levels (Skrillex Remix)")]
-    assert lists.upload_names(con, songs["2"], "Avicii", ["True"]) == [("Levels", "Skrillex Remix")]
+    assert job.upload_names(con, songs["2"], "Avicii", ["True"]) == [("Levels", "Skrillex Remix")]
     with con:
         artists.save_settings(con, AID, mb_id="mb1", mb_how="same")
     asked.clear()
@@ -1111,9 +1113,9 @@ def test_finding_their_soundcloud_profile(settings: Settings, monkeypatch: pytes
     songs["1"].append(upload("63", "Levels"))
 
     def gone(token: str, link: str) -> dict:
-        raise lists.sc_api.SoundCloudError("SoundCloud: HTTP 404")
+        raise job.sc_api.SoundCloudError("SoundCloud: HTTP 404")
 
-    monkeypatch.setattr(lists.sc_api, "profile", gone)
+    monkeypatch.setattr(job.sc_api, "profile", gone)
     assert find(["Levels"])[0]["id"] == "1"
     with con:
         artists.save_settings(con, AID, mb_how="other")

@@ -147,9 +147,7 @@ def _apply(con: sqlite3.Connection, parsed: Parsed) -> None:
 
 def apply(con: sqlite3.Connection, text: str, navidrome: bool = True) -> None:
     """Import an echolot.yml (checked first, then all of it in one transaction)."""
-    from echolot.jobs import lists
-
     parsed = parse(con, text, navidrome)
     with con:
         _apply(con, parsed)
-    lists.sync_table(con)
+    sources.sync_table(con)

@@ -25,6 +25,7 @@ from echolot import db
 from echolot.library import audio, catalog, filing, identity, recordings, rules, tagging, upload
 from echolot.library.filing import Paths
 from echolot.library.upload import File
+from echolot.settings.sources import sync_table
 
 LOCAL = catalog.LOCAL
 UNAVAILABLE = "unreleased: there is no other copy"  # (songs.unavailable: nothing better can be had, nothing searches)
@@ -65,12 +66,6 @@ def _name(con: sqlite3.Connection, user_id: int, name: str, key: str = "") -> st
     return name
 
 
-def _sync(con: sqlite3.Connection) -> None:
-    from echolot.jobs import lists as list_jobs
-
-    list_jobs.sync_table(con)
-
-
 def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
     """A new playlist of the user's own (at most MAX_LISTS); its key."""
     if len(lists(con, user_id)) >= MAX_LISTS:
@@ -84,7 +79,7 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
             "VALUES (?, ?, ?, 0, ?, ?, 1, 1, ?, ?)",
             (user_id, key, LOCAL, f"/lists/{key}", name, position, db.now()),
         )
-    _sync(con)
+    sync_table(con)
     with con:  # (no source to fetch it from: listed from the start)
         con.execute("UPDATE lists SET fetched = 1, fetched_at = ? WHERE key = ?", (db.now(), key))
     return key
@@ -97,7 +92,7 @@ def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
     name = _name(con, user_id, name, key)
     with con:
         con.execute("UPDATE sources SET title = ? WHERE user_id = ? AND key = ?", (name, user_id, key))
-    _sync(con)
+    sync_table(con)
 
 
 def show_playlist(con: sqlite3.Connection, user_id: int, key: str, on: bool) -> None:
@@ -106,7 +101,7 @@ def show_playlist(con: sqlite3.Connection, user_id: int, key: str, on: bool) -> 
         raise Refused(NOT_YOURS)
     with con:
         con.execute("UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?", (int(on), user_id, key))
-    _sync(con)
+    sync_table(con)
 
 
 DROP = "delete"  # delete's choice for the songs on no other list: deleted with it
@@ -139,7 +134,7 @@ def delete(con: sqlite3.Connection, paths: Paths, user_id: int, key: str, songs_
             add_to(con, user_id, songs_to, song)
     with con:
         con.execute("DELETE FROM sources WHERE user_id = ? AND key = ?", (user_id, key))
-    _sync(con)  # (the list's row goes, and with it its songs: list_songs cascades)
+    sync_table(con)  # (the list's row goes, and with it its songs: list_songs cascades)
     return len(alone)
 
 

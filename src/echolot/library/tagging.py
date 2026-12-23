@@ -5,7 +5,7 @@ came from). A close match gets the name given in
 review. The comment, the cover and the other fields stay, but what the File tags setting cleans (library/cleaning,
 in a file whose own tags are saved: library/originals).
 
-Written when a song is filed (acquire.finish) and for the whole library (normalize: backs the old tags up,
+Written when a song is filed (arrivals.finish) and for the whole library (normalize: backs the old tags up,
 leaves a file alone whose tags name another song, changes nothing on a second run)."""
 
 import json
@@ -155,7 +155,7 @@ def _lists(con: sqlite3.Connection, songs: list[sqlite3.Row], listed: bool | Non
 
 def release_of(con: sqlite3.Connection, song: sqlite3.Row, listed: bool | None = None) -> sqlite3.Row | None:
     """The release a file of the song is tagged with and has the cover of: its original release (song_releases,
-    jobs/covers), or the list's (None): when it has none, or, covers as listed (`listed`; None: the setting),
+    library/covers), or the list's (None): when it has none, or, covers as listed (`listed`; None: the setting),
     when the list's is its artist's own single or album (not a compilation)."""
     own = con.execute("SELECT * FROM song_releases WHERE song_key = ?", (song["key"],)).fetchone()
     if own is not None and own["listed"] == "own" and (as_listed(con) if listed is None else listed):

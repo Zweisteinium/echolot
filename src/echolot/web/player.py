@@ -342,7 +342,7 @@ def _gateways() -> frozenset[ipaddress.IPv4Address]:
 
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:
-    """The picture the pages show of a song, as its file gets it (jobs/covers): its own release's, else Search's of a
+    """The picture the pages show of a song, as its file gets it (library/covers): its own release's, else Search's of a
     song got there."""
     song = stats.file_song(con, song)  # (a file's own key: a song that has it)
     row = con.execute(f"SELECT {stats.cover_sql(con)} FROM song_releases r WHERE song_key = ?", (song,)).fetchone()

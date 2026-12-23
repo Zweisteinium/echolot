@@ -12,8 +12,8 @@ from urllib.parse import quote, urlsplit
 
 from echolot import db
 from echolot.jobs import acquire, bandcamp
-from echolot.jobs.availability import UNPLAYABLE
-from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
+from echolot.jobs.availability import GREYED_OUT, UNPLAYABLE
+from echolot.jobs.soundcloud import NOT_ON_SOUNDCLOUD
 from echolot.library import albums as grouped_albums
 from echolot.library import artists as followed
 from echolot.library import (
@@ -232,7 +232,7 @@ def library_artists_find(con: Connection, uid: int | None, user_id: int, query: 
 
 
 _LRC_STAMP = re.compile(r"^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+\s?")
-LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
+LYRICS_STATES = {  # library/lyrics' states, as the song panel says them
     "synced": "synced lyrics from LRCLIB",
     "plain": "lyrics from LRCLIB",
     "instrumental": "an instrumental, says LRCLIB",
@@ -1245,7 +1245,7 @@ def _arrivals(con: Connection) -> dict[str, str]:
 def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
     """The songs of the (user's) lists that have a file, and your music folder's (_yours), a row per file (a file two
     songs share once, named as its own song, not a close match, names it), the newest first (_arrivals; '' unknown,
-    last). `album`: its own release's (jobs/covers), else the list's."""
+    last). `album`: its own release's (library/covers), else the list's."""
     songs_of, _ = facts.tables(con)
     mine, args = _mine(con, uid, "f.key")
     sql = (

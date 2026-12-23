@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists
+from echolot.jobs import soundcloud, youtube
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import takes
@@ -96,7 +96,7 @@ def liked(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict:
 def read(settings: Settings) -> str:
     r = Run(BY_NAME["youtube"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
-    return lists.youtube(r)
+    return youtube.run(r)
 
 
 def placed(con, key: str = LIKES) -> tuple[list[str], dict[str, str]]:
@@ -149,7 +149,7 @@ def test_two_reads_must_agree_before_songs_go(settings: Settings, liked: dict) -
     liked["videos"] = liked["videos"][:5]
     read(settings)
     assert read(settings).startswith("1 playlist, 1 changed") and len(placed(con)[0]) == 5  # twice: gone
-    before, after, _ = json.loads(db.get_meta(con, lists.DROP + LIKES))
+    before, after, _ = json.loads(db.get_meta(con, youtube.DROP + LIKES))
     assert (before, after) == (20, 5)  # (the card tells of it)
     con.close()
 
@@ -243,19 +243,19 @@ def test_soundcloud_holds_a_long_upload_before_downloading_it(
 
     monkeypatch.setattr(ytdlp, "YtDlp", Sets)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
     monkeypatch.setattr(catalogs, "deezer", lambda q, limit=20: [])
     run = Run(BY_NAME["soundcloud"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     run.stop = threading.Event()
-    lists.soundcloud(run)
+    soundcloud.run(run)
     assert sorted(calls, key=str) == [(720, ["3003"]), (None, ["2002"])]  # (2002 is on the set too: any length)
     con = db.connect(settings.db_path)
     assert placed(con, "soundcloud:someone/likes") == (["1001", "2002"], {"3003": "long"})
     calls.clear()
-    lists.soundcloud(run)
+    soundcloud.run(run)
     assert calls == []  # held: not downloaded again
     takes.choose(con, "soundcloud:someone/likes", ["soundcloud:3003"], "keep", 1)
     takes.apply(con, "soundcloud:someone/likes")
-    lists.soundcloud(run)
+    soundcloud.run(run)
     assert calls == [(None, ["3003"])]  # kept: at any length
     con.close()

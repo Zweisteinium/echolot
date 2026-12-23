@@ -16,11 +16,13 @@ from test_acquire import run as sync_run  # noqa: F401 (a fixture: a sync run wi
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, covers, lossycheck
+from echolot.jobs import acquire, lossycheck
 from echolot.jobs.worker import Run
 from echolot.library import (
+    arrivals,
     audio,
     catalog,
+    covers,
     discover,
     filing,
     identity,
@@ -165,8 +167,8 @@ def test_jobs_leave_an_unreleased_song_alone(settings: Settings, monkeypatch: py
     c = covers.Covers.__new__(covers.Covers)
     c.con, c.cache, c.token, c.sp = con, {}, "token", Sp()
     assert c.of(tagging.lead(con, rel)) is None and asked == []
-    monkeypatch.setattr(acquire.spotify, "Spotify", lambda *a: Sp())
-    acquire.pictures(None, con, settings.library_dir / rel, acquire.Want.of(tagging.lead(con, rel)), None)
+    monkeypatch.setattr(arrivals.spotify, "Spotify", lambda *a: Sp())
+    arrivals.pictures(None, con, settings.library_dir / rel, acquire.Want.of(tagging.lead(con, rel)), None)
     assert asked == []
     copy = settings.library_dir / "Artist B" / "Artist B - Night Drive.flac"
     shutil.copy(AUDIO / "silence.flac", copy)

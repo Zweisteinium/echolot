@@ -4,7 +4,8 @@ playlists and Liked Music, public Deezer playlists (a Deezer profile's Loved Tra
 passes the config import's checks (check). Each list has a stable key and name (derive) that its state and
 playlist file are named after. A list two users follow is fetched once (lists table), with per-user options;
 Spotify and YouTube likes are per user (spotify:likes:<user id>, youtube:likes:<user id>), SoundCloud likes per
-SoundCloud account (soundcloud:<name>/likes). Lists from before users had lists are nobody's until adopt.
+SoundCloud account (soundcloud:<name>/likes). Lists from before users had lists are nobody's until adopt. The
+lists table follows them (sync_table).
 """
 
 import dataclasses
@@ -19,7 +20,7 @@ from typing import Any
 import yaml
 
 from echolot import db
-from echolot.library import artists
+from echolot.library import artists, combined
 from echolot.library.catalog import LOCAL
 from echolot.services import deezer as deezer_api
 from echolot.services import spotify as spotify_api
@@ -31,6 +32,7 @@ PLAYLISTS_ONLY = ("deezer",)  # services without likes of their own
 TOP_LEVEL = {*SERVICES, "artists", "removed_playlists"}  # removed_playlists: of old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
 LIKES = {"Spotify Liked Songs", "SoundCloud Likes", "YouTube Likes"}  # the likes lists' names
+LIKES_TITLE = "Spotify Likes"  # the Spotify likes list's name (SoundCloud's: SoundCloud Likes)
 WISHED = "discover"  # the songs a user downloaded on Search or gave a heart in a player (web/wishes): a list that
 WISHED_TITLE = "Downloads"  # keeps them wanted. No playlist, and out of the configuration (as_config, replace_rows)
 OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Downloads, the Unreleased lists
@@ -433,6 +435,32 @@ def followers(con: sqlite3.Connection, key: str) -> list[int]:
     """Who follows a list, the oldest user first."""
     sql = "SELECT user_id FROM sources WHERE key = ? AND user_id IS NOT NULL AND enabled ORDER BY user_id"
     return [r[0] for r in con.execute(sql, (key,))]
+
+
+def sync_table(con: sqlite3.Connection) -> None:
+    """The lists table follows the sources: a new source gets a row ('waiting for the first listing'),
+    a removed one loses its row and current songs (its history stays), names and flags follow."""
+    srcs = followed(con)  # once each, as its oldest follower has it
+    keys = [s.key for s in srcs]
+    with con:
+        combined.settle(con)  # (a playlist nobody syncs any more: its songs are still there to keep)
+        for n, s in enumerate(srcs):
+            con.execute(
+                "INSERT INTO lists (key, service, title, url, position, playlist, fetched) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT (key) DO UPDATE SET position = excluded.position, "
+                "playlist = excluded.playlist, url = excluded.url",
+                (s.key, s.service, s.title or default_title(s), s.url, n, int(s.playlist)),
+            )
+            if s.title:
+                con.execute("UPDATE lists SET title = ? WHERE key = ?", (s.title, s.key))
+        marks = ", ".join("?" * len(keys))
+        con.execute(f"DELETE FROM lists WHERE key NOT IN ({marks})", keys)
+
+
+def default_title(s: Source) -> str:
+    if s.name == "Spotify Liked Songs":
+        return LIKES_TITLE
+    return s.name if s.name in LIKES else s.url
 
 
 # ---------------------------------------------------------------- changes

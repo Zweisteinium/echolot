@@ -514,7 +514,7 @@ def test_a_list_synced_names_no_other_list(client: TestClient, settings: Setting
     with con:
         con.execute("INSERT INTO users (id, name, created) VALUES (2, 'sam', '2026-12-23')")
     assert sources_web.sources.add_list(con, 2, "https://open.spotify.com/playlist/THEIRS") == theirs
-    sources_web.lists.sync_table(con)
+    sources_web.sources.sync_table(con)
     before = con.execute("SELECT title FROM lists WHERE key = ?", (theirs,)).fetchone()[0]
     card = {"key": theirs, "service": "spotify", "url": "https://open.spotify.com/playlist/NEW2"}
     client.post("/sources/follow", data=card | {"mode": "songs"}, headers={"HX-Request": "true"})

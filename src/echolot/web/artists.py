@@ -18,7 +18,7 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
-from echolot.jobs import lists
+from echolot.jobs import artists as artists_job
 from echolot.library import artists, rules, takes
 from echolot.library import named as named_artists
 from echolot.services import catalogs, deezer, images, spotify
@@ -81,7 +81,7 @@ def _cards(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
     followed = [s for s in sources.user_lists(con, uid) if s.service == artists.SERVICE]
     shown = [sources_page._card(sources_page._db_card(con, s.key, s.service, s.url), state) for s in followed]
     offered = [sources_page._card(_offer(r), state) for r in artists.suggestions(con, uid)]
-    spotify_note = db.get_meta(con, f"{lists.FOLLOWS}{uid}") == lists.NO_PERMISSION
+    spotify_note = db.get_meta(con, f"{artists_job.FOLLOWS}{uid}") == artists_job.NO_PERMISSION
     turned_down = "SELECT count(*) FROM artist_suggestions WHERE user_id = ? AND choice = 'skip'"
     out = {"cards": shown, "offered": offered, "unmatched": artists.unmatched(con, uid), "spotify_note": spotify_note}
     return out | {"turned_down": con.execute(turned_down, (uid,)).fetchone()[0]}
@@ -395,7 +395,7 @@ def choose_picture(request: Request, con: DB, aid: str, source: Annotated[str, F
     artists.choose_picture(con, aid, found and {"source": source, "picture": found["picture"], "full": found["full"]})
     about = kept.artist(con, aid)[0]
     photo = artists.pictures(con, [aid]).get(aid) or about["picture"]
-    lists.picture_chosen(con, aid, photo)
+    artists_job.picture_chosen(con, aid, photo)
     return page(request, "_artist_photo.html", aid=aid, picture=photo, fallback=about["picture"], may=True, oob=True)
 
 
@@ -448,9 +448,9 @@ def _apple(name: str, country: str, mine: list[dict[str, Any]]) -> dict[str, Any
 
 
 def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, followed: bool) -> dict[str, Any]:
-    """The artist's SoundCloud profile: theirs as found (lists.find_profile) or pasted, with followers, uploads and,
-    for a followed artist whose songs were read, the songs only there (artists.only_uploads). state: found, none (no
-    profile of theirs), login (no SoundCloud login), failed."""
+    """The artist's SoundCloud profile: theirs as found (artists_job.find_profile) or pasted, with followers, uploads
+    and, for a followed artist whose songs were read, the songs only there (artists.only_uploads). state: found, none
+    (no profile of theirs), login (no SoundCloud login), failed."""
     token = sc_api.any_token(con, request.app.state.vault)
     if not token:
         return {"state": "login"}
@@ -465,10 +465,10 @@ def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, 
             profile = sc_api.user(token, known)
             listed = sc_api.uploads(token, profile["id"])
         else:
-            if (found := lists.find_profile(con, token, aid, name, titles)) is None:
+            if (found := artists_job.find_profile(con, token, aid, name, titles)) is None:
                 return {"state": "none"}
             profile, listed = found
-        named = zip(listed, lists.upload_names(con, listed, name, titles), strict=True)
+        named = zip(listed, artists_job.upload_names(con, listed, name, titles), strict=True)
         songs = [s for t, (artist, title) in named if (s := artists.upload(t, artist, title))]
         return profile | {"state": "found", "songs": songs}
 
@@ -515,7 +515,7 @@ def settings(
         cache.clear()  # (the answer counts them)
     elif change == "playlist" and mine and not on:
         sources.set_playlist(con, user.id, key, False)
-        lists.sync_table(con)
+        sources.sync_table(con)
         worker.trigger("artists")
     elif change == "soundcloud":
         with con:

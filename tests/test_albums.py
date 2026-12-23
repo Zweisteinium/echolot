@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import covers
-from echolot.library import albums
+from echolot.library import albums, covers
 from echolot.services import catalogs, deezer
 from echolot.web import create_app, kept, stats, wishes
 

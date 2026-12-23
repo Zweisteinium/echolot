@@ -7,7 +7,7 @@ import yaml
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists, schedule
+from echolot.jobs import schedule
 from echolot.settings import auth, sources
 
 OWNER = 1  # conftest: the owner of the small collection
@@ -68,10 +68,10 @@ def test_add_playlist_flag_remove(con: sqlite3.Connection) -> None:
     assert not next(s for s in sources.lists(con) if s.key == key).playlist
     sources.set_playlist(con, OWNER, key, True)
     assert next(s for s in sources.lists(con) if s.key == key).playlist
-    lists.sync_table(con)
+    sources.sync_table(con)
     assert con.execute("SELECT fetched FROM lists WHERE key = ?", (key,)).fetchone()[0] == 0
     sources.remove_list(con, OWNER, key)
-    lists.sync_table(con)
+    sources.sync_table(con)
     assert key not in keys(con) and not con.execute("SELECT 1 FROM lists WHERE key = ?", (key,)).fetchone()
     with pytest.raises(sources.ConfigError, match="don't sync"):
         sources.remove_list(con, OWNER, key)
@@ -88,7 +88,7 @@ def test_two_users_follow_a_list(con: sqlite3.Connection) -> None:
     assert mine == {"spotify:likes:2": True, "spotify:playlist:AAA111": False}  # their own likes, their own mode
     assert next(s for s in sources.user_lists(con, OWNER) if s.key == "spotify:playlist:AAA111").playlist
     sources.remove_list(con, OWNER, "spotify:playlist:AAA111")
-    lists.sync_table(con)
+    sources.sync_table(con)
     assert con.execute("SELECT 1 FROM lists WHERE key = 'spotify:playlist:AAA111'").fetchone()  # timon's still
     assert "spotify:playlist:AAA111" not in [s.key for s in sources.user_lists(con, OWNER)]
     with pytest.raises(sources.ConfigError, match="don't sync"):
@@ -125,7 +125,7 @@ def test_adopt(con: sqlite3.Connection, settings: Settings) -> None:
 def test_remove_keeps_songs_and_history(con: sqlite3.Connection) -> None:
     songs = con.execute("SELECT count(*) FROM songs").fetchone()[0]
     sources.remove_list(con, OWNER, "spotify:playlist:AAA111")
-    lists.sync_table(con)
+    sources.sync_table(con)
     assert con.execute("SELECT count(*) FROM songs").fetchone()[0] == songs
     assert con.execute("SELECT count(*) FROM list_history WHERE list_key = 'spotify:playlist:AAA111'").fetchone()[0]
     assert not con.execute("SELECT 1 FROM list_songs WHERE list_key = 'spotify:playlist:AAA111'").fetchone()

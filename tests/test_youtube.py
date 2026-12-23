@@ -1,4 +1,4 @@
-"""YouTube playlists as a source (jobs/lists.youtube): links, reading a list (names from Spotify where it
+"""YouTube playlists as a source (jobs/youtube): links, reading a list (names from Spotify where it
 has them, dead videos kept) and searching a YouTube song (its own video first)."""
 
 import logging
@@ -11,11 +11,13 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, lists
+from echolot.jobs import acquire
+from echolot.jobs import youtube as job
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import catalog, spotify_links
 from echolot.library.filing import Want
+from echolot.library.titles import plain_title
 from echolot.services import spotify, ytdlp
 from echolot.services import youtube as youtube_api
 from echolot.settings import sources
@@ -95,7 +97,7 @@ def youtube(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict:
         "v3": {"id": "v3", "title": "Other", "artists": ["Artist C"], "album": "", "length": 250, "kind": "omv"},
     }
     monkeypatch.setattr(spotify, "Spotify", FakeSpotify)
-    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    monkeypatch.setattr(job.time, "sleep", lambda s: None)
     monkeypatch.setattr(ytdlp.YtDlp, "video_ids", lambda self, url, stop: list(yt["order"]))
     playlist = {"title": "Tunes", "image": "https://img/tunes"}
     monkeypatch.setattr(youtube_api, "playlist", lambda pid: playlist | {"songs": [song[v] for v in yt["playing"]]})
@@ -106,7 +108,7 @@ def youtube(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict:
 def read(settings: Settings) -> tuple[str, Run]:
     r = Run(BY_NAME["youtube"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
-    return lists.youtube(r), r
+    return job.run(r), r
 
 
 def test_a_youtube_list(settings: Settings, youtube: dict) -> None:
@@ -224,7 +226,7 @@ def test_an_uploads_names() -> None:
         ("Monstercat", "[Electro] - Rogue - Ultimatum [Monstercat Release]"): (["Rogue"], "Ultimatum"),
     }
     for (channel, title), names in cases.items():
-        assert lists._upload_names(channel, title) == names
+        assert job._upload_names(channel, title) == names
 
 
 def test_follow_a_youtube_list_by_its_link(settings: Settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -284,13 +286,13 @@ def test_an_official_video_cut_from_the_release(monkeypatch: pytest.MonkeyPatch)
         def search(self, q: str, limit: int = 5) -> list[dict]:
             return [{"id": "x", "name": "Shine", "artists": [{"name": "Spektrem"}], "duration_ms": 316000}]
 
-    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    monkeypatch.setattr(job.time, "sleep", lambda s: None)
     video = {"id": "v", "title": "Shine", "artists": ["Spektrem"], "album": "", "length": 260, "kind": "omv"}
-    assert (lists._on_spotify(Spotify(), video, ["Spektrem"], "Shine") or {}).get("id") == "x"  # 56 s cut
-    assert lists._on_spotify(Spotify(), video | {"length": 250}, ["Spektrem"], "Shine") is None  # 66 s
-    assert lists._on_spotify(Spotify(), video | {"kind": "ugc"}, ["Spektrem"], "Shine") is None
+    assert (job._on_spotify(Spotify(), video, ["Spektrem"], "Shine") or {}).get("id") == "x"  # 56 s cut
+    assert job._on_spotify(Spotify(), video | {"length": 250}, ["Spektrem"], "Shine") is None  # 66 s
+    assert job._on_spotify(Spotify(), video | {"kind": "ugc"}, ["Spektrem"], "Shine") is None
     sped = video | {"title": "Shine (Sped Up)", "length": 270}
-    assert lists._on_spotify(Spotify(), sped, ["Spektrem"], lists._plain(sped["title"])) is None
+    assert job._on_spotify(Spotify(), sped, ["Spektrem"], plain_title(sped["title"])) is None
 
 
 def test_an_instrumental_video_is_no_original(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -301,14 +303,14 @@ def test_an_instrumental_video_is_no_original(monkeypatch: pytest.MonkeyPatch) -
         def search(self, q: str, limit: int = 5) -> list[dict]:
             return [{"id": "x", "name": "Shine", "artists": [{"name": "Spektrem"}], "duration_ms": 260000}]
 
-    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    monkeypatch.setattr(job.time, "sleep", lambda s: None)
     for title in ("Shine (Instrumental)", "Shine [Karaoke]", "Shine (Pt. 2)", "Shine (Acoustic)"):
-        assert lists._plain(title) == title
+        assert plain_title(title) == title
         video = {"id": "v", "title": title, "artists": ["Spektrem"], "album": "", "length": 260, "kind": "atv"}
-        assert lists._on_spotify(Spotify(), video, ["Spektrem"], lists._plain(title)) is None
-    assert lists._plain("Shine [HQ Full] (Official Video)") == "Shine"
+        assert job._on_spotify(Spotify(), video, ["Spektrem"], plain_title(title)) is None
+    assert plain_title("Shine [HQ Full] (Official Video)") == "Shine"
     piano = {"id": "v", "title": "Shine", "artists": ["Spektrem Piano"], "album": "", "length": 260, "kind": "atv"}
-    assert (lists._on_spotify(Spotify(), piano, ["Spektrem"], "Shine") or {}).get("id") == "x"
+    assert (job._on_spotify(Spotify(), piano, ["Spektrem"], "Shine") or {}).get("id") == "x"
 
 
 def test_a_video_found_on_spotify_later_keeps_its_copy(

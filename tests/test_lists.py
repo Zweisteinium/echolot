@@ -1,4 +1,4 @@
-"""Reading the lists at their source (lists.py) and writing the playlists (playlists.py)."""
+"""Reading the lists at their source (jobs/lists, jobs/soundcloud) and writing the playlists (playlists.py)."""
 
 import datetime
 import json
@@ -13,10 +13,11 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists
+from echolot.jobs import lists, soundcloud
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import audio, catalog, playlists
+from echolot.library.titles import track_names
 from echolot.services import soundcloud as sc_api
 from echolot.services import spotify, ytdlp
 from echolot.settings.vault import Vault
@@ -81,7 +82,7 @@ class FakeSpotify:
 def run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Run:
     FakeSpotify.calls = []
     monkeypatch.setattr(spotify, "Spotify", FakeSpotify)
-    monkeypatch.setattr(lists, "NO_FILE", {})
+    monkeypatch.setattr(soundcloud, "NO_FILE", {})
     r = Run(BY_NAME["sync"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     r.stop = threading.Event()
     return r
@@ -338,8 +339,8 @@ def test_an_artist_in_another_script_gets_its_english_name(run: Run, monkeypatch
     asked = [c for c in FakeSpotify.calls if c.startswith("track")]
     assert sorted(asked) == ["track k1 en", "track k2 en"]
     with con:
-        lists._song(con, "spotify:k1", "spotify", artist="Masayoshi Soken", title="Dynamis")
-        lists._song(con, "spotify:k2", "spotify", artist="川子", title="Song K")
+        lists.store_song(con, "spotify:k1", "spotify", artist="Masayoshi Soken", title="Dynamis")
+        lists.store_song(con, "spotify:k2", "spotify", artist="川子", title="Song K")
     assert con.execute("SELECT artist_alias FROM songs WHERE key = 'spotify:k1'").fetchone()[0] is None  # renamed
     assert con.execute("SELECT artist_alias FROM songs WHERE key = 'spotify:k2'").fetchone()[0] == ""  # the same
     con.close()
@@ -360,7 +361,7 @@ def test_a_name_spotify_blanks_is_kept_or_asked_in_english(run: Run, monkeypatch
     row = con.execute("SELECT artist, artists FROM songs WHERE key = 'spotify:t1'").fetchone()
     assert (row[0], json.loads(row[1])) == ("Timati", ["Timati", "Snoop Dogg"])
     with con:
-        lists._song(
+        lists.store_song(
             con, "spotify:t1", "spotify", artist=".", artists=json.dumps([".", "Snoop Dogg"]), title="Groove On"
         )
     assert con.execute("SELECT artist FROM songs WHERE key = 'spotify:t1'").fetchone()[0] == "Timati"
@@ -392,7 +393,7 @@ def test_playlists(run: Run) -> None:
     from echolot.settings import sources
 
     sources.remove_list(con, 1, "spotify:playlist:AAA111")
-    lists.sync_table(con)
+    sources.sync_table(con)
     assert (mine / "spotify-AAA111.m3u").exists()
     playlists.write(con, folder)
     assert not (mine / "spotify-AAA111.m3u").exists() and (folder / "spotify-GONE.m3u").exists()
@@ -402,7 +403,7 @@ def test_playlists(run: Run) -> None:
             sources.set_likes(con, 1, s.service, False)
         else:
             sources.remove_list(con, 1, s.key)
-    lists.sync_table(con)
+    sources.sync_table(con)
     playlists.write(con, folder)
     assert (mine / "Spotify Liked Songs.m3u").exists()
     con.close()
@@ -467,8 +468,8 @@ class FakeYtDlp:
 def test_soundcloud(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
-    message = lists.soundcloud(run)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
+    message = soundcloud.run(run)
     assert message == "2 playlists, 2 changed; 1 new songs"
     con = run.connect()
     new = con.execute("SELECT artist, title, archived, stem FROM songs WHERE key = 'soundcloud:2002'").fetchone()
@@ -488,16 +489,16 @@ def test_soundcloud(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert likes == sc_api.LIKES_IMAGE  # (SoundCloud has no likes cover)
     con.close()
     library(run)
-    assert lists.soundcloud(run) == "2 playlists, 2 changed; 0 new songs"  # nothing downloaded twice
+    assert soundcloud.run(run) == "2 playlists, 2 changed; 0 new songs"  # nothing downloaded twice
     library(run)
     asked = len(FakeYtDlp.asked)  # the pages of the songs stored in the first run
-    lists.soundcloud(run)
+    soundcloud.run(run)
     assert len(FakeYtDlp.asked) == asked  # no page asked for twice
     con = run.connect()  # a download that left the library is fetched again
     (run.paths.tracks / con.execute("SELECT file FROM songs WHERE key = 'soundcloud:2002'").fetchone()[0]).unlink()
     con.close()
     library(run)
-    assert lists.soundcloud(run) == "2 playlists, 2 changed; 1 new songs"
+    assert soundcloud.run(run) == "2 playlists, 2 changed; 1 new songs"
 
 
 def test_an_empty_soundcloud_set_is_read_at_once(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -514,14 +515,14 @@ def test_an_empty_soundcloud_set_is_read_at_once(run: Run, monkeypatch: pytest.M
             pytest.fail("waited for a set that is empty")
 
     monkeypatch.setattr(ytdlp.YtDlp, "run", lambda self, args, *a, **k: asked.append(args[-1]) or Page())
-    monkeypatch.setattr(lists, "_sc_token", lambda con, vault, key: "token")
+    monkeypatch.setattr(soundcloud, "_sc_token", lambda con, vault, key: "token")
     trance = "https://soundcloud.com/someone/sets/trance"
     likes = "https://soundcloud.com/someone/likes"
     monkeypatch.setattr(sc_api, "states", lambda token: {trance: "0:2026-12-23", likes: "0:None:"})
     monkeypatch.setattr(sc_api, "liked", lambda token, page: {})
     run.stop = Stop()
-    assert lists.soundcloud(run) == "2 playlists, 2 changed; 0 new songs" and len(asked) == 2
-    assert lists.soundcloud(run) == "2 playlists, 0 changed" and len(asked) == 2
+    assert soundcloud.run(run) == "2 playlists, 2 changed; 0 new songs" and len(asked) == 2
+    assert soundcloud.run(run) == "2 playlists, 0 changed" and len(asked) == 2
 
 
 def test_soundcloud_starts_the_next_jobs_only_for_work(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -529,8 +530,8 @@ def test_soundcloud_starts_the_next_jobs_only_for_work(run: Run, monkeypatch: py
     at Bandcamp that job. A run that found nothing new, only followed artists' uploads as before, starts nothing."""
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
-    lists.soundcloud(run)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
+    soundcloud.run(run)
     assert run.after == {"library", "bandcamp", "fallback"}
     run.after.clear()
     library(run)
@@ -542,9 +543,9 @@ def test_soundcloud_starts_the_next_jobs_only_for_work(run: Run, monkeypatch: py
             "INSERT INTO attempts (song_key, tries, last_fallback) VALUES ('soundcloud:3003', 0, ?)", (time.time(),)
         )
     con.close()
-    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
-    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
-    assert lists.soundcloud(run) == "2 playlists, 0 changed; 0 new songs" and run.after == set()
+    monkeypatch.setattr(soundcloud, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(soundcloud, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    assert soundcloud.run(run) == "2 playlists, 0 changed; 0 new songs" and run.after == set()
 
 
 def test_one_bad_soundcloud_download_stops_nothing(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -556,8 +557,8 @@ def test_one_bad_soundcloud_download_stops_nothing(run: Run, monkeypatch: pytest
     def broken(*a, **k):
         raise OSError("disk trouble")
 
-    monkeypatch.setattr(lists, "_file_sc", broken)
-    assert lists.soundcloud(run) == "2 playlists, 2 changed; 0 new songs"
+    monkeypatch.setattr(soundcloud, "_file_sc", broken)
+    assert soundcloud.run(run) == "2 playlists, 2 changed; 0 new songs"
     con = run.connect()
     assert con.execute("SELECT count(*) FROM list_songs WHERE list_key = 'soundcloud:someone/likes'").fetchone()[0] == 3
     con.close()
@@ -566,19 +567,19 @@ def test_one_bad_soundcloud_download_stops_nothing(run: Run, monkeypatch: pytest
 def test_an_artist_unfollowed_during_the_run_downloads_nothing(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """Their uploads are read before the lists are, whose reading takes minutes: no list has them any more."""
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
-    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
-    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    monkeypatch.setattr(soundcloud, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(soundcloud, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
     monkeypatch.setattr(FakeYtDlp, "fetched", [])
-    assert lists.soundcloud(run) == "2 playlists, 0 changed; 0 new songs" and FakeYtDlp.fetched == []
+    assert soundcloud.run(run) == "2 playlists, 0 changed; 0 new songs" and FakeYtDlp.fetched == []
 
 
 def test_an_upload_that_gives_no_file_is_tried_hourly(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """A followed artist's upload whose download is no usable audio: not downloaded again at every run (each makes a
     running fallback give way), but hourly, as a playlist's song is."""
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
-    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
-    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
-    monkeypatch.setattr(lists, "ARTIST_LISTS", "SELECT 'soundcloud:2002', 'artist:1'")
+    monkeypatch.setattr(soundcloud, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(soundcloud, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    monkeypatch.setattr(soundcloud, "ARTIST_LISTS", "SELECT 'soundcloud:2002', 'artist:1'")
     monkeypatch.setattr(FakeYtDlp, "fetched", [])
     monkeypatch.setattr(FakeYtDlp, "meta", lambda self, url, stop: {"formats": [{}], "duration": 250})
 
@@ -587,10 +588,10 @@ def test_an_upload_that_gives_no_file_is_tried_hourly(run: Run, monkeypatch: pyt
 
     monkeypatch.setattr(audio, "prepare", rejected)
     for _ in range(3):
-        assert lists.soundcloud(run).startswith("2 playlists, 0 changed")
+        assert soundcloud.run(run).startswith("2 playlists, 0 changed")
     assert FakeYtDlp.fetched == ["2002"]
-    lists.NO_FILE["2002"] -= 3600
-    lists.soundcloud(run)
+    soundcloud.NO_FILE["2002"] -= 3600
+    soundcloud.run(run)
     assert FakeYtDlp.fetched == ["2002", "2002"]
 
 
@@ -598,7 +599,7 @@ def test_soundcloud_likes_keep_when_they_were_liked(run: Run, monkeypatch: pytes
     """Like times come from SoundCloud's API, asked while a like is untimed; a set's songs get first-seen time."""
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
     monkeypatch.setattr(sc_api, "any_token", lambda con, vault: "token")
     asked = []
 
@@ -607,7 +608,7 @@ def test_soundcloud_likes_keep_when_they_were_liked(run: Run, monkeypatch: pytes
         return {"1001": "2026-01-02T03:04:05Z", "2002": "2025-05-05T05:05:05Z"}
 
     monkeypatch.setattr(sc_api, "liked", liked)
-    lists.soundcloud(run)
+    soundcloud.run(run)
     con = run.connect()
     added = {(r[0], r[1]): r[2] for r in con.execute("SELECT list_key, song_key, added FROM list_songs")}
     likes, trance = "soundcloud:someone/likes", "soundcloud:someone/sets/trance"
@@ -617,7 +618,7 @@ def test_soundcloud_likes_keep_when_they_were_liked(run: Run, monkeypatch: pytes
     assert added[likes, "soundcloud:2002"] == "2025-05-05T05:05:05Z"
     assert added[likes, "soundcloud:3003"] > "2026-10" and added[trance, "soundcloud:2002"] > "2026-10"
     con.close()
-    lists.soundcloud(run)
+    soundcloud.run(run)
     assert len(asked) == 1  # all timed
 
 
@@ -630,7 +631,7 @@ def test_a_soundcloud_song_the_library_has_by_its_page_is_not_downloaded(
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
     monkeypatch.setattr(FakeYtDlp, "fetched", [])
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
     copy = run.paths.tracks / "DJ Nobody" / "DJ Nobody - Night Drive.flac"
     copy.parent.mkdir(parents=True)
     copy.write_bytes((Path(__file__).parent / "fixtures" / "audio" / "silence.flac").read_bytes())
@@ -651,7 +652,7 @@ def test_a_soundcloud_song_the_library_has_by_its_page_is_not_downloaded(
 
     monkeypatch.setattr(FakeYtDlp, "listing", with_set_track)
     library(run)
-    message = lists.soundcloud(run)
+    message = soundcloud.run(run)
     assert message.endswith("; 0 new songs, 2 linked to the library's file of their page")
     assert "2002" not in FakeYtDlp.fetched and "4004" not in FakeYtDlp.fetched
     library(run)
@@ -659,7 +660,7 @@ def test_a_soundcloud_song_the_library_has_by_its_page_is_not_downloaded(
     song = con.execute("SELECT artist, title, file, archived FROM songs WHERE key = 'soundcloud:2002'").fetchone()
     con.close()
     assert tuple(song) == ("DJ Nobody", "Night Drive", "DJ Nobody/DJ Nobody - Night Drive.flac", 1)
-    assert lists.soundcloud(run).endswith("; 0 new songs")  # known now: nothing linked or downloaded again
+    assert soundcloud.run(run).endswith("; 0 new songs")  # known now: nothing linked or downloaded again
 
 
 def test_the_pages_in_the_files_tags_are_read_once(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -674,27 +675,27 @@ def test_the_pages_in_the_files_tags_are_read_once(run: Run, monkeypatch: pytest
     tags.save()
     library(run)
     read = []
-    real = lists.tagging.read
-    monkeypatch.setattr(lists.tagging, "read", lambda path: read.append(path.name) or real(path))
+    real = soundcloud.tagging.read
+    monkeypatch.setattr(soundcloud.tagging, "read", lambda path: read.append(path.name) or real(path))
     con = run.connect()
     try:
-        first = lists._file_pages(con, run.paths.tracks)
+        first = soundcloud._file_pages(con, run.paths.tracks)
         assert first["DJ Nobody/DJ Nobody - Night Drive.flac"] == [
-            lists._page_key("https://soundcloud.com/dj-nobody/night-drive")
+            soundcloud._page_key("https://soundcloud.com/dj-nobody/night-drive")
         ]
         assert read.count("DJ Nobody - Night Drive.flac") == 1
         read.clear()
-        assert lists._file_pages(con, run.paths.tracks) == first and not read  # kept: nothing read again
+        assert soundcloud._file_pages(con, run.paths.tracks) == first and not read  # kept: nothing read again
         tags = FLAC(copy)
         tags["source"] = "https://soundcloud.com/dj-nobody/night-drive-2"
         tags.save()
         os.utime(copy, (time.time() + 5, time.time() + 5))
-        changed = lists._file_pages(con, run.paths.tracks)  # changed since the scan: read, not kept
+        changed = soundcloud._file_pages(con, run.paths.tracks)  # changed since the scan: read, not kept
         assert read == ["DJ Nobody - Night Drive.flac"] and changed != first
         library(run)  # the scan notes the change: read once more, then kept
         read.clear()
-        lists._file_pages(con, run.paths.tracks)
-        lists._file_pages(con, run.paths.tracks)
+        soundcloud._file_pages(con, run.paths.tracks)
+        soundcloud._file_pages(con, run.paths.tracks)
         assert read == ["DJ Nobody - Night Drive.flac"]
     finally:
         con.close()
@@ -710,12 +711,12 @@ def library(run: Run) -> None:
 def test_a_soundcloud_title_naming_a_known_artist_is_turned_round(run: Run) -> None:
     """'Song - Artist' by a third uploader: the side that is a known Spotify artist is the artist."""
     con = run.connect()
-    assert lists._names(con, "user-1", "NA", "First Song (Hardstyle) - Artist A") == (
+    assert track_names(con, "user-1", "NA", "First Song (Hardstyle) - Artist A") == (
         "Artist A",
         "First Song (Hardstyle)",
     )
-    assert lists._names(con, "user-1", "NA", "Artist A - First Song") == ("Artist A", "First Song")
-    assert lists._names(con, "someone", "NA", "DJ Nobody - Night Drive") == ("DJ Nobody", "Night Drive")
+    assert track_names(con, "user-1", "NA", "Artist A - First Song") == ("Artist A", "First Song")
+    assert track_names(con, "someone", "NA", "DJ Nobody - Night Drive") == ("DJ Nobody", "Night Drive")
     con.close()
 
 
@@ -756,7 +757,7 @@ def test_a_soundcloud_title_naming_a_known_artist_is_turned_round(run: Run) -> N
 def test_a_soundcloud_title_keeps_its_characters(run: Run, uploader: str, title: str, names: tuple) -> None:
     """Names as written (file names are made safe when the file is filed); a channel's "Premiere:" is no artist."""
     con = run.connect()
-    assert lists._names(con, uploader, "NA", title) == names
+    assert track_names(con, uploader, "NA", title) == names
     con.close()
 
 
@@ -764,7 +765,7 @@ def test_a_soundcloud_download_the_library_has_is_linked(run: Run, monkeypatch: 
     """A download that sounds the same as a library file (other artist name) is linked to it, not filed."""
     monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
-    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
+    monkeypatch.setattr("echolot.library.arrivals.pictures", lambda *a, **k: None)
     monkeypatch.setattr("echolot.library.identity.same_master", lambda a, b: 0.995)
     there = run.paths.tracks / "Night Rider" / "Night Rider - Night Drive (Original Mix).wav"
     there.parent.mkdir(parents=True)
@@ -772,7 +773,7 @@ def test_a_soundcloud_download_the_library_has_is_linked(run: Run, monkeypatch: 
         w.setnchannels(1), w.setsampwidth(1), w.setframerate(100)
         w.writeframes(b"\x80" * 100 * 251)
     library(run)
-    assert lists.soundcloud(run) == "2 playlists, 2 changed; 0 new songs"
+    assert soundcloud.run(run) == "2 playlists, 2 changed; 0 new songs"
     library(run)
     con = run.connect()
     assert con.execute("SELECT file FROM songs WHERE key = 'soundcloud:2002'").fetchone()[0] == (
@@ -790,24 +791,24 @@ def test_a_soundcloud_list_is_read_when_it_changed_or_hourly(run: Run) -> None:
     con = run.connect()
     likes = next(s for s in sources.lists(con) if s.key == "soundcloud:someone/likes")
     states = {likes.url: "218:2026-10-01T20:32:39Z:42"}
-    assert lists._sc_changed(con, likes, states)  # never read with this state
+    assert soundcloud._sc_changed(con, likes, states)  # never read with this state
     recently = (datetime.now() - timedelta(minutes=10)).isoformat(timespec="seconds")
     with con:
         con.execute(
             "UPDATE lists SET snapshot = ?, fetched = 1, fetched_at = ? WHERE key = ?",
             (states[likes.url], recently, likes.key),
         )
-    assert not lists._sc_changed(con, likes, states)  # unchanged, read 10 min ago
-    assert lists._sc_changed(con, likes, {likes.url: "219:2026-10-02T09:00:00Z:43"})  # a new like
-    assert lists._sc_changed(con, likes, {})  # the state could not be asked (no token)
-    assert not lists._sc_changed(con, likes, {}, refused=True)  # the token refused: waits for the hour
+    assert not soundcloud._sc_changed(con, likes, states)  # unchanged, read 10 min ago
+    assert soundcloud._sc_changed(con, likes, {likes.url: "219:2026-10-02T09:00:00Z:43"})  # a new like
+    assert soundcloud._sc_changed(con, likes, {})  # the state could not be asked (no token)
+    assert not soundcloud._sc_changed(con, likes, {}, refused=True)  # the token refused: waits for the hour
     with con:
         con.execute(
             "UPDATE lists SET fetched_at = ? WHERE key = ?",
             ((datetime.now() - timedelta(hours=2)).isoformat(), likes.key),
         )
-    assert lists._sc_changed(con, likes, states)  # read again at least hourly
-    assert lists._sc_changed(con, likes, {}, refused=True)
+    assert soundcloud._sc_changed(con, likes, states)  # read again at least hourly
+    assert soundcloud._sc_changed(con, likes, {}, refused=True)
     con.close()
 
 
@@ -828,7 +829,7 @@ def test_each_users_playlists(run: Run) -> None:
         db.set_meta(con, "playlist_files", '["Spotify Liked Songs.m3u", "spotify-AAA111.m3u", "spotify-AAA111.jpg"]')
     timon = auth.logged_in(con, "timon", "nd-timon", False).id
     sources.add_list(con, timon, "https://open.spotify.com/playlist/AAA111")
-    lists.sync_table(con)
+    sources.sync_table(con)
     playlists.write(con, folder)
     ours, theirs = (folder / "owner" / "spotify-AAA111.m3u", folder / "timon" / "spotify-AAA111.m3u")
     assert ours.read_text() == theirs.read_text()
@@ -946,7 +947,7 @@ def test_playlist_comments() -> None:
 
 def test_a_lists_name_on_the_jobs_line(settings) -> None:
     """The jobs line names a list by its stored title, else its URL."""
-    from echolot.jobs.lists import _name
+    from echolot.jobs.lists import name_of
     from echolot.settings.sources import Source
 
     con = db.connect(settings.db_path)
@@ -954,9 +955,9 @@ def test_a_lists_name_on_the_jobs_line(settings) -> None:
         with con:
             con.execute("UPDATE lists SET title = 'Techno Bunker' WHERE key = 'spotify:playlist:AAA111'")
         s = Source("spotify:playlist:AAA111", "x", "spotify", "https://open.spotify.com/playlist/AAA111", None, True)
-        assert _name(con, s) == "Techno Bunker"
+        assert name_of(con, s) == "Techno Bunker"
         assert (
-            _name(con, Source("spotify:playlist:none", "x", "spotify", "https://x/none", None, True))
+            name_of(con, Source("spotify:playlist:none", "x", "spotify", "https://x/none", None, True))
             == "https://x/none"
         )
     finally:
@@ -978,8 +979,8 @@ def test_soundcloud_says_that_a_token_was_refused(run: Run, monkeypatch: pytest.
     def refused(token: str) -> dict:
         raise sc_api.SoundCloudError("SoundCloud refused the token (expired or copied wrong).")
 
-    monkeypatch.setattr(lists, "_sc_token", lambda con, vault, key: "token")
+    monkeypatch.setattr(soundcloud, "_sc_token", lambda con, vault, key: "token")
     monkeypatch.setattr(sc_api, "states", refused)
-    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(soundcloud, "_sc_changed", lambda *a: False)
     said = "2 playlists, 0 changed. Not every change is known: SoundCloud refused the token (expired or copied wrong)."
-    assert lists.soundcloud(run) == said
+    assert soundcloud.run(run) == said

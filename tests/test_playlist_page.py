@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import lists, schedule
+from echolot.jobs import schedule
 from echolot.jobs.worker import Run
 from echolot.library import unreleased
 from echolot.services import spotify
@@ -101,7 +101,7 @@ def test_the_more_menu_holds_what_curates_it_for_whom_may(settings: Settings, lo
     con = db.connect(settings.db_path)
     guest_id = con.execute("SELECT id FROM users WHERE name = 'guest'").fetchone()[0]
     sources.add_list(con, guest_id, "https://open.spotify.com/playlist/AAA111")
-    lists.sync_table(con)
+    sources.sync_table(con)
     con.close()
     items = menu(guest.get("/lists/spotify:playlist:AAA111").text)
     assert "Open on Spotify ↗" in items and "Upload files" not in items and "Record" not in items

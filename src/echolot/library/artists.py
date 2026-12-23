@@ -345,7 +345,7 @@ def appearance(artist_id: str, track: Mapping[str, Any]) -> dict[str, Any] | Non
 
 def upload(track: Mapping[str, Any], artist: str, title: str) -> dict[str, Any] | None:
     """An upload of the artist's SoundCloud profile (soundcloud.uploads) as an artist song (artist_songs.song),
-    named `artist` and `title` (as lists.upload_names reads them); None for one SoundCloud only previews (SNIP: a
+    named `artist` and `title` (as jobs/artists.upload_names reads them); None for one SoundCloud only previews (SNIP: a
     label's release, which a store sells; BLOCK) and for a snippet ("PREVIEW: Song", "Song (Teaser)")."""
     if track["policy"] in ("SNIP", "BLOCK") or set(rules.words(track["title"]).split()) & SNIPPETS:
         return None

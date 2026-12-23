@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from echolot.jobs import covers
+from echolot.library import covers
 from echolot.services import (
     beatport,
     catalogs,

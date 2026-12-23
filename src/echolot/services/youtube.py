@@ -2,7 +2,7 @@
 user's library (Liked Music, private playlists) with their browser login, a cookie (YouTube gives such apps no
 keys). Per song the video, title and artists as YouTube Music names the song (not the video's title), album,
 length and kind: atv (the release's audio), omv (an official video, often longer) or ugc (an upload, names as
-uploaded). YouTube Music leaves out videos that no longer play; yt-dlp's listing has them (lists.youtube), state
+uploaded). YouTube Music leaves out videos that no longer play; yt-dlp's listing has them (jobs/youtube), state
 says why."""
 
 import json

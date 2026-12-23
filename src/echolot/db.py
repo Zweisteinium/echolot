@@ -23,7 +23,7 @@ CREATE TABLE files (                -- audio files in the library
     duration REAL NOT NULL,         -- seconds, 0 = unknown
     kbps INTEGER NOT NULL,
     quality TEXT,                   -- see catalog.QUALITY
-    pages TEXT,                     -- JSON: the track pages in its source tags (jobs/lists); NULL: not read since it changed
+    pages TEXT,                     -- JSON: the track pages in its source tags (jobs/soundcloud); NULL: not read since it changed
     tier TEXT                       -- the tier the pages count it in (catalog.TIERS: a fake FLAC in its source's)
 );
 CREATE TABLE lossy_sourced (        -- FLACs the lossy checks found to be made from lossy files (audio.judge)
@@ -127,7 +127,7 @@ CREATE TABLE song_uploads (         -- what a YouTube or SoundCloud song is as a
     kind TEXT,                      -- release, official, version, known, upload (none of these); NULL: not judged
     video_title TEXT                -- YouTube: the title of the video (the song names are read from it)
 );
-CREATE TABLE song_releases (       -- a song's own release on Spotify, else Deezer (jobs/covers): its cover, and the
+CREATE TABLE song_releases (       -- a song's own release on Spotify, else Deezer (library/covers): its cover, and the
                                     -- album, date and track its file is tagged with; none: the list's release
     song_key TEXT PRIMARY KEY,
     album_id TEXT NOT NULL,
@@ -146,7 +146,7 @@ CREATE TABLE song_releases (       -- a song's own release on Spotify, else Deez
     listed TEXT,
     listed_image TEXT
 );
-CREATE TABLE lyrics (               -- the library files' lyrics (jobs/lyrics)
+CREATE TABLE lyrics (               -- the library files' lyrics (library/lyrics)
     path TEXT PRIMARY KEY,          -- files.path
     song_key TEXT NOT NULL,         -- the song they were looked up as
     state TEXT NOT NULL,            -- synced, plain, instrumental (from LRCLIB), own (the file had some), none, unreadable,
@@ -604,7 +604,7 @@ CREATE TABLE spotify_links (        -- a song from elsewhere (YouTube; SoundClou
     song_key TEXT PRIMARY KEY,
     track_id TEXT,                  -- NULL: no release of it plays here (looked for again after spotify_links.AGAIN)
     plays TEXT,                     -- JSON: its names as Spotify shows them (artist, artists, title, album, length, isrc)
-    how TEXT NOT NULL,              -- names (its names and length: jobs/lists._on_spotify), isrc (a release of its ISRC)
+    how TEXT NOT NULL,              -- names (its names and length: jobs/youtube._on_spotify), isrc (a release of its ISRC)
     found TEXT NOT NULL,            -- when it was found, or last looked for
     checked TEXT                    -- when Spotify last said it plays here; NULL: not asked yet
 );
@@ -864,12 +864,12 @@ MIGRATIONS = {
     46: [  # a song played as another one lately, offered for recording again (library/recording.offer_again)
         "ALTER TABLE recording_items ADD COLUMN offered_again INTEGER NOT NULL DEFAULT 0"
     ],
-    47: [  # songs' own releases (jobs/covers.own_release), from the next cover of each
+    47: [  # songs' own releases (library/covers.own_release), from the next cover of each
         "CREATE TABLE IF NOT EXISTS song_releases (song_key TEXT PRIMARY KEY, album_id TEXT NOT NULL, album TEXT "
         "NOT NULL, released TEXT, track INTEGER, tracks INTEGER, disc INTEGER, image TEXT NOT NULL, how TEXT NOT "
         "NULL, checked TEXT NOT NULL)"
     ],
-    48: [  # the library files' lyrics (jobs/lyrics)
+    48: [  # the library files' lyrics (library/lyrics)
         "CREATE TABLE IF NOT EXISTS lyrics (path TEXT PRIMARY KEY, song_key TEXT NOT NULL, state TEXT NOT NULL, "
         "source TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, mtime INTEGER NOT NULL, checked TEXT NOT NULL)"
     ],
@@ -1012,7 +1012,7 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS named_artists (key TEXT PRIMARY KEY, deezer_id TEXT, picture TEXT, checked TEXT "
         "NOT NULL) WITHOUT ROWID"
     ],
-    73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],  # the list's release's cover (jobs/covers)
+    73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],  # the list's release's cover (library/covers)
     74: [  # combined playlists (library/combined)
         "CREATE TABLE IF NOT EXISTS combined (key TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON "
         "DELETE CASCADE, title TEXT NOT NULL, arrange TEXT NOT NULL DEFAULT 'oldest', copied TEXT, playlist INTEGER "

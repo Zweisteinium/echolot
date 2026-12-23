@@ -14,10 +14,10 @@ import pytest
 from echolot import db
 from echolot.config import Settings
 from echolot.jobs import lyrics as job
-from echolot.jobs.lyrics import arrived as arrived_now  # (the conftest's arrivals fixture stands in for it)
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import audio, catalog, filing, lyrics
+from echolot.library.lyrics import arrived as arrived_now  # (the conftest's arrivals fixture stands in for it)
 from echolot.services import lrclib
 from echolot.settings.vault import Vault
 
@@ -223,7 +223,7 @@ def test_the_lyrics_job(library: Settings, monkeypatch: pytest.MonkeyPatch) -> N
         return lyrics.Lyrics("synced", SYNCED, "lrclib:7")
 
     monkeypatch.setattr(lyrics, "find", find)
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     message, _ = run_job(library)
     assert message == "1 synced" and asked == ["spotify:s1"] and audio.read_lyrics(p) == SYNCED
     assert run_job(library)[0] == "nothing to do" and len(asked) == 1  # (the rescan has not seen the change yet)
@@ -243,7 +243,7 @@ def test_a_files_own_lyrics_stay_and_none_is_asked_again_later(
     library: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     p = library.library_dir / "Artist A" / "Artist A - First Song.mp3"
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     monkeypatch.setattr(lyrics, "find", lambda song, length, album=None: None)
     assert run_job(library)[0] == "1 none on LRCLIB"
     assert run_job(library)[0] == "nothing to do"  # asked again only after a month
@@ -270,7 +270,7 @@ def test_a_new_file_waits_and_lrclib_failing_ends_the_run(library: Settings, mon
     rescan(library)
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("a file being filed waits"))
     assert run_job(library)[0] == "nothing to do"
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
 
     def down(*a, **k):
         raise lrclib.LrclibError("LRCLIB: HTTP 503")
@@ -280,10 +280,10 @@ def test_a_new_file_waits_and_lrclib_failing_ends_the_run(library: Settings, mon
     assert message == "1 LRCLIB failed" and not run.handled
     con = db.connect(library.db_path)
     assert con.execute("SELECT state FROM lyrics").fetchone()[0] == "failed"
-    assert job.due(con) == []  # not again today: a file LRCLIB fails on can't hold up the others run after run
+    assert lyrics.due(con) == []  # not again today: a file LRCLIB fails on can't hold up the others run after run
     with con:
         con.execute("UPDATE lyrics SET checked = '2000-01-01'")
-    assert [r["path"] for r in job.due(con)] == ["Artist A/Artist A - First Song.mp3"]  # the next day
+    assert [r["path"] for r in lyrics.due(con)] == ["Artist A/Artist A - First Song.mp3"]  # the next day
     con.close()
 
 
@@ -304,7 +304,7 @@ def test_a_band_is_credited_whole_and_the_release_album_comes_first(monkeypatch:
 def test_close_matches_and_files_to_confirm_get_no_lyrics(library: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     """A file taken as a close match is another version: the song's names would find the wrong lyrics. A file
     filed as probable waits until Review confirms it is the song."""
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("not asked"))
     con = db.connect(library.db_path)
     with con:
@@ -349,14 +349,14 @@ def test_a_file_just_filed_gets_its_lyrics_at_once(library: Settings, monkeypatc
 
     monkeypatch.setattr(lyrics, "find", find)
     con = db.connect(library.db_path)
-    assert job.look_up(con, paths, rel) == "synced" and timeouts == [job.QUICK] and audio.read_lyrics(p) == SYNCED
+    assert lyrics.look_up(con, paths, rel) == "synced" and timeouts == [lyrics.QUICK] and audio.read_lyrics(p) == SYNCED
     assert lrclib._local.timeout is None  # (the job's questions get their usual time again)
     row = con.execute("SELECT state, source, size, mtime FROM lyrics WHERE path = ?", (rel,)).fetchone()
     assert (row["state"], row["source"]) == ("synced", "lrclib:7")
     assert (row["size"], row["mtime"]) == (p.stat().st_size, int(p.stat().st_mtime))
-    assert job.look_up(con, paths, rel) == "kept" and len(timeouts) == 1  # has them now: LRCLIB not asked
+    assert lyrics.look_up(con, paths, rel) == "kept" and len(timeouts) == 1  # has them now: LRCLIB not asked
     con.close()
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     rescan(library)
     assert run_job(library)[0] == "nothing to do" and len(timeouts) == 1
 
@@ -373,7 +373,7 @@ def test_a_file_just_filed_lrclib_fails_on_or_review_holds_waits_for_the_job(
 
     monkeypatch.setattr(lyrics, "find", down)
     con = db.connect(library.db_path)
-    assert job.look_up(con, paths, rel) == "failed"
+    assert lyrics.look_up(con, paths, rel) == "failed"
     assert not con.execute("SELECT 1 FROM lyrics").fetchone()
     with con:
         con.execute(
@@ -382,11 +382,11 @@ def test_a_file_just_filed_lrclib_fails_on_or_review_holds_waits_for_the_job(
             (rel,),
         )
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: pytest.fail("a file to confirm is not asked about"))
-    assert job.look_up(con, paths, rel) == "waits in Review"
+    assert lyrics.look_up(con, paths, rel) == "waits in Review"
     with con:
         con.execute("DELETE FROM events")
     con.close()
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: None)
     rescan(library)
     assert run_job(library)[0] == "1 none on LRCLIB"
@@ -416,7 +416,7 @@ def test_an_unwritable_file_is_noted_and_a_replaced_one_waits(
     """A file whose lyrics cannot be written is not asked about at every run; one that filing replaced while
     LRCLIB was asked gets nothing (the lyrics were for the old one's length)."""
     p = library.library_dir / "Artist A" / "Artist A - First Song.mp3"
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     asked: list[str] = []
 
     def find(song, length, album=None):
@@ -484,7 +484,7 @@ def test_an_answer_of_another_shape_is_no_entry(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_a_full_disk_ends_the_run_and_marks_nothing(library: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(job, "QUIET", 0)
+    monkeypatch.setattr(lyrics, "QUIET", 0)
     monkeypatch.setattr(lyrics, "find", lambda *a, **k: lyrics.Lyrics("synced", SYNCED, "lrclib:7"))
 
     def full(path: Path, text: str) -> bool:

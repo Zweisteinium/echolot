@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from echolot import db
 from echolot.jobs import acquire
 from echolot.library import audio, filing, identity, origin
+from echolot.library.arrivals import finish
 from echolot.services import bandcamp, free_links, hypeddit, short_links
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options
@@ -284,7 +285,7 @@ def _file(
         checks |= {"sure": sure, "replace": better}  # the artist's same audio at a higher bitrate takes over
     action, dest = filing.file_into(con, run.paths, prepared.path, want, source, **found, **checks)
     if dest and action in ("new", "upgrade"):
-        acquire.finish(run, con, dest, want)
+        finish(run, con, dest, want)
         if origin_kind:  # the file is the artist's own (a free download): kept even lossy, off the Buy list
             origin.note(con, want.key, dest.relative_to(run.paths.tracks).as_posix(), origin_kind)
     return action

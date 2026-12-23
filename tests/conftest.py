@@ -140,9 +140,9 @@ def figures_computed_each_time(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def arrivals(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """A file filed in a test is not looked up for lyrics beside (jobs.lyrics.arrived: its thread would outlive
+    """A file filed in a test is not looked up for lyrics beside (library/lyrics.arrived: its thread would outlive
     the test); the files that would be, in order."""
-    from echolot.jobs import lyrics
+    from echolot.library import lyrics
 
     filed: list[str] = []
     monkeypatch.setattr(lyrics, "arrived", lambda con, paths, rel: filed.append(rel))

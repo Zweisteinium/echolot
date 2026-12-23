@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from echolot import db
-from echolot.jobs import lists
+from echolot.jobs import youtube
 from echolot.library import catalog, identity, recordings
 from echolot.library.filing import Paths, Want
 
@@ -122,7 +122,7 @@ def test_spotify_is_asked_without_featured_artists(monkeypatch: pytest.MonkeyPat
                 return [{"name": "Mortals", "artists": [{"name": "Warriyo"}], "duration_ms": 228000}]
             return []
 
-    monkeypatch.setattr(lists.time, "sleep", lambda s: None)
+    monkeypatch.setattr(youtube.time, "sleep", lambda s: None)
     t = {"title": "Warriyo - Mortals (feat. Laura Brehm)", "artists": ["Warriyo"], "length": 230, "kind": "omv"}
-    hit = lists._on_spotify(Spotify(), t, ["Warriyo"], "Mortals (feat. Laura Brehm)")
+    hit = youtube._on_spotify(Spotify(), t, ["Warriyo"], "Mortals (feat. Laura Brehm)")
     assert hit and hit["name"] == "Mortals" and "Warriyo Mortals" in asked
