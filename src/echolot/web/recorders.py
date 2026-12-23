@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from echolot import __version__, db
 from echolot.library import filing, recording, review, spotify_links, upload
-from echolot.settings import auth, options
+from echolot.settings import auth, options, sources
 from echolot.web import pages, stats
 from echolot.web.common import DB, back, page
 
@@ -490,6 +490,7 @@ def api_export(request: Request, con: DB, below: str = "lossless") -> Response:
         data = recording.export(con, user.id, user.name, _base(request), key, below, everyone)
     except recording.RecordingError as e:
         raise HTTPException(400, str(e)) from e
-    name = "echolot-" + "".join(c if c.isalnum() else "-" for c in data["title"].lower()).strip("-")[:60] + ".json"
+    title = sources.slug(data["title"])[:60] or "songs"  # (a header holds no "ü" or "ソ")
+    name = f"echolot-{title}.json"
     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
     return JSONResponse(data, headers=headers)
