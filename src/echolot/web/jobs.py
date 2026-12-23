@@ -18,7 +18,7 @@ LAST = {"last_start": "started", "last_end": "finished", "last_message": "messag
 
 def status(request: Request, con: sqlite3.Connection) -> dict:
     now = datetime.now()
-    rules = schedule.rules(con)
+    rules, idle = schedule.rules(con), schedule.idle(con)
     last = {r["name"]: r for r in con.execute("SELECT * FROM jobs")}
     snapshot = request.app.state.worker.snapshot()
     runs, requested = snapshot.runs, snapshot.requested
@@ -28,11 +28,12 @@ def status(request: Request, con: sqlite3.Connection) -> dict:
     for j in schedule.JOBS:
         r, run = last.get(j.name), runs.get(j.name)
         started = datetime.fromisoformat(r["started"]) if r and r["started"] else None
-        nxt = schedule.next_run(rules[j.name], started, now)
+        nxt = schedule.next_run(None if j.name in idle else rules[j.name], started, now)
         starting, stopping = j.name in requested and not run, bool(run and run.stop.is_set())
         waiting = busy.get(j.resource) if not run and (starting or (nxt and nxt <= now)) else None
         next_start = nxt.isoformat(timespec="seconds") if nxt else None
         state = {"next": next_start, "waiting": waiting, "starting": starting, "stopping": stopping}
+        state["idle"] = j.name in idle and not run
         songs = _songs(con, run) if run and j.resource == "soulseek" else []
         rows.append({"job": j, "rule": rules[j.name], "last": r, "run": run, "songs": songs} | state)
     changing = any(r["starting"] or r["stopping"] for r in rows)  # the page then polls every second
@@ -63,6 +64,8 @@ def _tasks(rows: list[dict], finished: dict) -> list[dict]:
     by_job = {r["job"].name: r for r in rows}
     out = []
     for t in schedule.TASKS:
+        if t.name == "existing" and by_job["existing"]["idle"]:
+            continue  # (no folder set: nothing to show)
         steps = [by_job[j] for j in t.jobs]
         running = [s for s in steps if s["run"]]
         done = [s for s in steps if s["last"] and s["last"]["started"]]

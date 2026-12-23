@@ -195,7 +195,7 @@ def test_the_lossy_check_skips_unreleased(sync_run: Run, monkeypatch: pytest.Mon
     put(sync_run.settings, src="silence.flac")
     checked = []
     monkeypatch.setattr(audio, "lossprint_on", lambda: True)
-    monkeypatch.setattr(lossycheck, "_one", lambda run, con, row, old: checked.append(row["path"]) or "ok")
+    monkeypatch.setattr(lossycheck, "_one", lambda run, con, row, old, arrived: checked.append(row["path"]) or "ok")
     lossycheck.run(sync_run)
     assert checked == ["Artist B/Artist B - Second Song.flac"]
 

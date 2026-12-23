@@ -36,7 +36,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from echolot import db
-from echolot.library import audio, discover, existing, filing, rules, tagging
+from echolot.library import audio, catalog, discover, existing, filing, rules, tagging
 from echolot.services import deezer, spotify
 from echolot.services import soundcloud as sc_api
 
@@ -457,16 +457,55 @@ def _year(album: dict) -> float:
     return year + (month - 1) / 12 + (day - 1) / 365
 
 
+NOTHING = "nothing to do"
+LATELY = datetime.timedelta(days=14)  # a file filed since without its cover gets it without asking (waits)
+
+
+def _done(data: Path) -> set[str]:
+    path = journal(data)
+    return set(path.read_text(encoding="utf-8").splitlines()) if path.exists() else set()
+
+
+def _missed(con: sqlite3.Connection, data: Path) -> list[str]:
+    """The files filed LATELY whose cover did not come then (Spotify resting, the network down)."""
+    lately = "SELECT path FROM events WHERE action IN ('new', 'upgrade') AND ts >= ?"
+    sql = f"SELECT path FROM files WHERE {existing.OWN} AND path IN ({lately}) AND path NOT LIKE ? AND mtime < ? ORDER BY path"
+    since = (datetime.datetime.now() - LATELY).isoformat(timespec="seconds")
+    rows = con.execute(sql, (since, f"{catalog.UNRELEASED}/%", time.time() - SETTLED)).fetchall()
+    done = _done(data) if rows else set()
+    return [r[0] for r in rows if r[0] not in done]
+
+
+def waits(con: sqlite3.Connection, run: "Run") -> bool:
+    """Whether files wait for a cover: of the release the Covers switch gives them, or one that did not come."""
+    return db.get_meta(con, MODE) != _mode(con) or bool(_missed(con, run.data))
+
+
 def run(run: "Run") -> str:
-    """Give every library file not done yet its song's cover (see the module)."""
+    """Covers: first what the Covers switch changed (resync), then the files that missed theirs (_missed). By hand
+    every library file never done."""
+    con = run.connect()
+    try:
+        switch = db.get_meta(con, MODE) != _mode(con)
+        only = None if run.trigger == "manual" else _missed(con, run.data)
+    finally:
+        con.close()
+    parts = [resync(run)] if switch else []
+    if not (run.left or run.stop.is_set() or (parts and only == [])):
+        parts.append(_cover(run, only))
+    return "; ".join(p for p in parts if p != NOTHING) or NOTHING
+
+
+def _cover(run: "Run", only: list[str] | None = None) -> str:
+    """Give the library files not done yet their song's cover (see the module); `only`: these."""
     backups = run.data / "cover-backups"
     backups.mkdir(parents=True, exist_ok=True)
-    done_list = journal(run.data)
-    done = set(done_list.read_text(encoding="utf-8").splitlines()) if done_list.exists() else set()
+    done_list, done = journal(run.data), _done(run.data)
     con = run.connect()
     try:
         covers = Covers(con, run)
-        files = [r[0] for r in con.execute(f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path")]
+        own = f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path"
+        files = [r[0] for r in con.execute(own)] if only is None else only
         todo = run.todo([rel for rel in files if rel not in done], str)
         counts = {"replaced": 0, "right already": 0, "no cover found": 0, "failed": 0, "retagged": 0}
         resting = ""
@@ -496,37 +535,28 @@ def run(run: "Run") -> str:
         con.close()
     said = [f"{v} {k}" for k, v in counts.items() if v] + ([resting] if resting else [])
     left = f"; {run.left} left" if run.left else ""
-    return ", ".join(said) + left if said else "nothing to do"
+    return ", ".join(said) + left if said else NOTHING
 
 
 def run_all(job: "Run") -> str:
-    """Replace all: every library file its song's cover again, done before or not (the list of the files done
-    starts anew, so Add missing goes on from a stopped run; one that goes on after giving way keeps it)."""
+    """Replace all covers: every library file its song's cover again, done before or not (the list of the files done
+    starts anew, so Covers by hand goes on from a stopped run; one that goes on after giving way keeps it)."""
     if not job.skip:
         journal(job.data).unlink(missing_ok=True)
-    return run(job)
+    return _cover(job)
 
 
 # ---------------------------------------------------------------- the Covers switch
 
+SETTLED = 600  # s since a file changed until a cover goes in: just filed or retagged, it waits for the next run
 MODE = "covers_mode"  # meta: listed or original, as the library's covers and album tags are ('' or none: not
 # known, while a switch is under way or for a library from before the switch)
-RETRY = 3600  # s: a switch not done (Spotify failing, a file just changed) is tried again this long after
 FAILURES = 3  # files in a row failing end a switch's run (Spotify resting, the network down)
 BATCH = 50  # tracks to a request (Spotify's limit)
 
 
 def _mode(con: sqlite3.Connection) -> str:
     return "listed" if tagging.as_listed(con) else "original"
-
-
-def resync_due(con: sqlite3.Connection) -> bool:
-    """Whether files wait for the release the Covers switch gives them (resync), not tried in the last RETRY s."""
-    if db.get_meta(con, MODE) == _mode(con):
-        return False
-    last = con.execute("SELECT started FROM jobs WHERE name = 'covers_release'").fetchone()
-    then = datetime.datetime.fromisoformat(last[0]).timestamp() if last and last[0] else 0
-    return time.time() - then >= RETRY
 
 
 def switched(con: sqlite3.Connection) -> list[str]:
@@ -588,14 +618,14 @@ def resync(run: "Run") -> str:
     """After the Covers switch (options.Files.covers_as_listed): the files whose cover and album tags it
     changes (switched) get them, the rest stay; first what the songs' list releases are, where not known yet
     (fill_listed). Done files are noted (switch_journal), so a stopped run goes on where it was (upkeep starts
-    it again, RETRY after); MODE is set once all are done. Spotify failing FAILURES times in a row ends the run."""
+    it again: JobInfo.waits); MODE is set once all are done. Spotify failing FAILURES times in a row ends the run."""
     backups = run.data / "cover-backups"
     backups.mkdir(parents=True, exist_ok=True)
     con = run.connect()
     try:
         mode = _mode(con)
         if db.get_meta(con, MODE) == mode:
-            return "nothing to do"
+            return NOTHING
         with con:
             db.set_meta(con, MODE, "")  # under way: a stop, or a switch back meanwhile, finds it so
         covers = Covers(con, run)
@@ -648,7 +678,7 @@ def resync(run: "Run") -> str:
     looked = [f"{asked} songs' playlist releases looked up"] if asked else []
     after = looked + ([resting] if resting else []) + ([f"{run.left} left"] if run.left else [])
     parts = [f"{v} {k}" for k, v in counts.items() if v] + after
-    return ", ".join(parts) or "no file changes"
+    return ", ".join(parts) or NOTHING
 
 
 def _retag(run: "Run", con: sqlite3.Connection, rel: str, backups: Path) -> bool:
@@ -672,7 +702,7 @@ def _one(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backups:
     song = tagging.lead(con, rel)
     if song is None or path.suffix.lower().lstrip(".") not in KINDS or not path.is_file():
         return "no cover found"
-    if time.time() - path.stat().st_mtime < 600:
+    if time.time() - path.stat().st_mtime < SETTLED:
         return "just changed"  # just filed or retagged: the next run
     try:
         jpg = covers.of(song)

@@ -69,7 +69,7 @@ def test_export_import_round_trip(con: sqlite3.Connection) -> None:
     text = configfile.export_text(con)
     data = yaml.safe_load(text)
     assert set(data) == {"version", "sources", "schedule", "settings"}
-    assert "sources" not in data["settings"] and data["schedule"]["fallback"] == 120
+    assert "sources" not in data["settings"] and data["schedule"]["youtube"] == 30
     assert configfile.preview(con, text) == ""
     data["sources"]["owner"]["spotify"]["playlists"].append("https://open.spotify.com/playlist/NEW1")
     data["schedule"]["sync"] = 20
@@ -86,8 +86,8 @@ def test_export_import_round_trip(con: sqlite3.Connection) -> None:
 
 def test_partial_import_keeps_the_rest(con: sqlite3.Connection) -> None:
     before = sources.as_config(con, 1)
-    configfile.apply(con, "schedule:\n  fallback: off\n")
-    assert sources.as_config(con, 1) == before and schedule.rules(con)["fallback"] is None
+    configfile.apply(con, "schedule:\n  youtube: off\n")
+    assert sources.as_config(con, 1) == before and schedule.rules(con)["youtube"] is None
     assert schedule.rules(con)["sync"] == 3
 
 
@@ -106,7 +106,7 @@ def test_a_file_of_format_1(con: sqlite3.Connection) -> None:
         ("version: 3", "format version 3"),
         ("sources:\n  owner:\n    spotfy: {}", "sources: Unknown setting"),
         ("sources:\n  nobody: {}", "no user nobody"),
-        ("schedule:\n  fallback: 0.5", "minutes"),
+        ("schedule:\n  youtube: 0.5", "minutes"),
         ("settings:\n  auth: {session_days: 0}", "session_days"),
         ("settings:\n  nope: {}", "unknown section"),
         ("settings:\n  sources: {}", "unknown section"),
@@ -125,23 +125,23 @@ def test_config_pages(settings: Settings, login: Callable[..., TestClient]) -> N
     r = client.get("/settings/config/export")
     assert "attachment" in r.headers["content-disposition"]
     data = yaml.safe_load(r.text)
-    data["schedule"]["fallback"] = "off"
+    data["schedule"]["youtube"] = "off"
     upload = {"file": ("echolot.yml", io.BytesIO(configfile.dump(data).encode()), "text/yaml")}
     html = client.post("/settings/config/import", files=upload).text
-    assert "-  fallback: 120" in html and "+  fallback: &#39;off&#39;" in html
+    assert "-  youtube: 30" in html and "+  youtube: &#39;off&#39;" in html
     r = client.post("/settings/config/import/apply", data={"text": configfile.dump(data)})
     assert "Configuration imported" in r.text
     con = db.connect(settings.db_path)
-    assert schedule.rules(con)["fallback"] is None
+    assert schedule.rules(con)["youtube"] is None
     con.close()
     html = client.post("/settings/config/import", files={
         "file": ("x.yml", io.BytesIO(b"sourcez: 1"), "text/yaml")}).text  # fmt: skip
     assert "Not imported: Unknown part" in html
     api = client.get("/api/config").json()
-    assert api["schedule"]["fallback"] == "off"
-    r = client.put("/api/config", json={"schedule": {"fallback": 90}}, params={"dry_run": True})
+    assert api["schedule"]["youtube"] == "off"
+    r = client.put("/api/config", json={"schedule": {"youtube": 90}}, params={"dry_run": True})
     assert r.json()["changed"] and not r.json()["applied"]
-    assert client.put("/api/config", json={"schedule": {"fallback": 0.5}}).status_code == 422
+    assert client.put("/api/config", json={"schedule": {"youtube": 0.5}}).status_code == 422
 
 
 def test_cli_config_and_secrets(settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys, tmp_path) -> None:
@@ -150,13 +150,13 @@ def test_cli_config_and_secrets(settings: Settings, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("ECHOLOT_DATA_DIR", str(settings.data_dir))
     out = tmp_path / "echolot.yml"
     assert main(["config", "export", str(out)]) == 0
-    out.write_text(out.read_text().replace("fallback: 120", "fallback: 90"))
+    out.write_text(out.read_text().replace("youtube: 30", "youtube: 90"))
     assert main(["config", "import", str(out), "--dry-run"]) == 0
-    assert "+  fallback: 90" in capsys.readouterr().out
+    assert "+  youtube: 90" in capsys.readouterr().out
     con = db.connect(settings.db_path)
-    assert schedule.rules(con)["fallback"] == 120
+    assert schedule.rules(con)["youtube"] == 30
     assert main(["config", "import", str(out)]) == 0
-    assert schedule.rules(con)["fallback"] == 90
+    assert schedule.rules(con)["youtube"] == 90
     con.close()
     monkeypatch.setattr("sys.stdin", io.StringIO("tok-123\n"))
     assert main(["secret", "set", "soundcloud.token", "--stdin"]) == 0

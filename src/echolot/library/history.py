@@ -14,7 +14,8 @@ from pathlib import PurePosixPath
 from echolot.library.catalog import COUNTED, TIERS
 
 SNAPSHOT_SECONDS = 3600
-KEEP_HOURLY_DAYS = 30
+KEEP_HOURLY_DAYS = 14
+ALWAYS = "library_files"  # a metric every snapshot has, one row each
 REASONS = ("not_found", "unavailable", "waiting")  # why a song is missing
 
 # metric -> (label name, help); the label name is None for a single value
@@ -142,7 +143,7 @@ def snapshot(con: sqlite3.Connection, now: datetime | None = None, force: bool =
     """Store a snapshot unless the last is younger than SNAPSHOT_SECONDS (less a minute, so a 5-min refresh
     does not drift to every 65 min). True if one was stored."""
     now = (now or datetime.now()).astimezone(UTC)
-    last = con.execute("SELECT max(ts) FROM snapshots").fetchone()[0]
+    last = _last(con)
     if not force and last and (now - datetime.fromisoformat(last)).total_seconds() < SNAPSHOT_SECONDS - 60:
         return False
     ts, cutoff = utc(now), utc(now - timedelta(days=KEEP_HOURLY_DAYS))
@@ -151,12 +152,17 @@ def snapshot(con: sqlite3.Connection, now: datetime | None = None, force: bool =
             "INSERT OR REPLACE INTO snapshots (ts, metric, key, value) VALUES (?, ?, ?, ?)",
             [(ts, m, k, v) for m, k, v in collect(con)],
         )
-        con.execute(
-            "DELETE FROM snapshots WHERE ts < ? AND ts NOT IN "
-            "(SELECT max(ts) FROM snapshots WHERE ts < ? GROUP BY substr(ts, 1, 10))",
-            (cutoff, cutoff),
-        )
+        old = "SELECT ts FROM snapshots WHERE metric = ? AND ts < ?"  # (every snapshot has this metric)
+        kept = f"SELECT max(ts) FROM ({old}) GROUP BY substr(ts, 1, 10)"
+        thin = con.execute(f"{old} AND ts NOT IN ({kept})", (ALWAYS, cutoff, ALWAYS, cutoff)).fetchall()
+        if thin:
+            con.execute(f"DELETE FROM snapshots WHERE ts IN ({', '.join('?' * len(thin))})", [r[0] for r in thin])
     return True
+
+
+def _last(con: sqlite3.Connection) -> str | None:
+    """When the newest snapshot was taken."""
+    return con.execute("SELECT max(ts) FROM snapshots WHERE metric = ?", (ALWAYS,)).fetchone()[0]
 
 
 def totals(con: sqlite3.Connection, metric: str, key: str | None = None) -> list[tuple[str, float]]:
@@ -178,7 +184,7 @@ def keyed(con: sqlite3.Connection, metric: str, prefix: str = "") -> list[tuple[
 
 def latest(con: sqlite3.Connection) -> tuple[str | None, dict[str, dict[str, float]]]:
     """The newest snapshot: (ts, {metric: {key: value}})."""
-    ts = con.execute("SELECT max(ts) FROM snapshots").fetchone()[0]
+    ts = _last(con)
     out: dict[str, dict[str, float]] = {}
     sql = "SELECT metric, key, value FROM snapshots WHERE ts = ? ORDER BY metric, key"
     for metric, key, value in con.execute(sql, (ts,)):

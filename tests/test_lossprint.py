@@ -211,4 +211,14 @@ def test_the_library_check(settings: Settings, monkeypatch: pytest.MonkeyPatch) 
     catalog.refresh(con, tracks)
     con.close()
     assert run_it("on") == "1 retagged" and len(checked) == 4
+    # a download judged as it arrived is not judged again, whatever its name is now
+    (tracks / "Artist E").mkdir()
+    (tracks / "Artist E/Artist E - Fresh.flac").write_bytes(b"0123456789")
+    told = {"md5": "md5-Artist E - Fresh.flac", "spectrum": {"verdict": "ok"}, "lossprint": {"p": 0.02}}
+    (settings.data_dir / audio.CHECKS).write_text("{cut short\n" + json.dumps(told) + "\n")
+    monkeypatch.setenv("ECHOLOT_DATA_DIR", str(settings.data_dir))
+    con = db.connect(settings.db_path)
+    catalog.refresh(con, tracks)
+    con.close()
+    assert run_it("on") == "1 ok" and len(checked) == 4
     assert run_it("off") == "off (ECHOLOT_LOSSPRINT)"

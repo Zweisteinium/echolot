@@ -555,7 +555,8 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
                 queue = sorted(queue + came, key=lambda r: r["artist_only"])  # (the lists' songs first)
                 total += len(came)
                 deadline += 15 * len(came)
-    run.after.add("library")
+    if counts.keys() & FOUND:
+        run.after.add("library")
     summary = f"{done} of {total} songs: " + (", ".join(f"{n} {a}" for a, n in sorted(counts.items())) or "none")
     if run.give_way.is_set() and not run.stop.is_set() and done < total:
         run.left = total - done
@@ -748,7 +749,8 @@ def search_new(run: "Run") -> str:
 
 
 def sweep(run: "Run") -> str:
-    """The songs found nowhere, again: each daily, weekly after WEEKLY_AFTER misses; by hand every one."""
+    """The songs found nowhere, again: each daily, weekly after WEEKLY_AFTER misses; by hand every one. Then YouTube
+    and SoundCloud (fallback), for the songs due there."""
     con = run.connect()
     try:
         catalog.refresh(con, run.paths.tracks)
@@ -757,6 +759,8 @@ def sweep(run: "Run") -> str:
         now, missing = time.time(), _for(run, con, _missing(con))
         by_hand = run.trigger == "manual"
         songs = [r for r in missing if by_hand or now >= next_search(r["tries"], r["last_try"])]
+        if songs or fallback_songs(con):  # (also when Soulseek is down)
+            run.after.add("fallback")
     finally:
         con.close()
     if not songs:
@@ -825,21 +829,10 @@ def fallback(run: "Run") -> str:
     """Songs Soulseek did not find, and SoundCloud songs SoundCloud hands out to nobody: YouTube, then
     SoundCloud (_fallback_song), each song at most once a week (a day after a failing site cut it short), the
     ones never tried first."""
-    now = int(time.time())
-    week, day = (now + 1, now + 1) if run.trigger == "manual" else (now - 7 * 86400, now - RETRY)  # Run now: all
     con = run.connect()
     try:
         catalog.refresh(con, run.paths.tracks)
-        songs = con.execute(
-            "SELECT s.*, coalesce(a.tries, 0) AS tries FROM wanted s LEFT JOIN attempts a ON a.song_key = s.key "
-            f"WHERE s.file IS NULL AND coalesce(a.last_fallback, 0) < {CUT_SHORT} AND (({SEARCHED} "
-            "AND a.tries >= 1) OR (s.service = 'soundcloud' AND s.unavailable IS NOT NULL)) "
-            f"ORDER BY coalesce(a.last_fallback, 0) > 0, {followed.only_artists()}, s.unavailable IS NULL",
-            (day, week),
-        ).fetchall()
-        twins = recordings.twins(songs)
-        songs = [r for r in songs if r["key"] not in twins]
-        songs = run.todo(_for(run, con, songs))
+        songs = run.todo(_for(run, con, fallback_songs(con, everything=run.trigger == "manual")))
         token = sc_api.any_token(con, run.vault)
     finally:
         con.close()
@@ -883,7 +876,8 @@ def fallback(run: "Run") -> str:
         log.info("fallback: %s - %s: %s", want.artist, want.title, action)
         run.note(f"{want.artist} – {want.title}: {action}")
     shutil.rmtree(run.paths.inbox("fallback"), ignore_errors=True)
-    run.after.add("library")
+    if added or linked or kept:
+        run.after.add("library")
     return (
         f"{added} of {len(songs)} songs found"
         + (f", {linked} in the library under other names" if linked else "")
@@ -897,6 +891,21 @@ SITES = {"youtube": "YouTube", "soundcloud": "SoundCloud"}  # the fallback's sit
 RETRY = 86400  # a fallback try a failing site cut short is due again a day later, not a week
 # the due cutoff (args: a day's, a week's): a day for a try cut short (a site's "failed" in its report)
 CUT_SHORT = "CASE WHEN a.fallback_result LIKE '%\"failed\":%' THEN ? ELSE ? END"
+
+
+def fallback_songs(con: sqlite3.Connection, everything: bool = False) -> list[sqlite3.Row]:
+    """The missing songs due on YouTube and SoundCloud (`everything`: whatever their wait), one per recording."""
+    now = int(time.time())
+    day, week = (now + 1, now + 1) if everything else (now - RETRY, now - 7 * 86400)
+    songs = con.execute(
+        "SELECT s.*, coalesce(a.tries, 0) AS tries FROM wanted s LEFT JOIN attempts a ON a.song_key = s.key "
+        f"WHERE s.file IS NULL AND coalesce(a.last_fallback, 0) < {CUT_SHORT} AND (({SEARCHED} "
+        "AND a.tries >= 1) OR (s.service = 'soundcloud' AND s.unavailable IS NOT NULL)) "
+        f"ORDER BY coalesce(a.last_fallback, 0) > 0, {followed.only_artists()}, s.unavailable IS NULL",
+        (day, week),
+    ).fetchall()
+    twins = recordings.twins(songs)
+    return [r for r in songs if r["key"] not in twins]
 
 
 def _stamp_fallback(con: sqlite3.Connection, key: str, report: dict | None) -> None:

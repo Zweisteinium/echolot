@@ -799,33 +799,54 @@ def test_the_switch_covers_only_the_files_it_changes(settings: Settings, monkeyp
     asked: list[str] = []
     monkeypatch.setattr(covers.Covers, "of", lambda self, song: asked.append(song["key"]) or SONG)
 
+    def waits() -> bool:
+        return covers.waits(con, Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "after"))
+
     def resync() -> str:
-        run = Run(BY_NAME["covers_release"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+        run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
         run.stop = threading.Event()
         return covers.resync(run)
 
-    assert covers.resync_due(con) and db.get_meta(con, covers.MODE) == ""  # (a library from before the switch)
-    stopped = Run(BY_NAME["covers_release"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    assert waits() and db.get_meta(con, covers.MODE) == ""  # (a library from before the switch)
+    stopped = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     stopped.stop = threading.Event()
     stopped.stop.set()  # Stop on the Jobs page: nothing done, and the switch is not either
-    assert covers.resync(stopped) == "no file changes" and asked == [] and db.get_meta(con, covers.MODE) == ""
+    assert covers.resync(stopped) == "nothing to do" and asked == [] and db.get_meta(con, covers.MODE) == ""
     message = resync()
     assert asked == ["spotify:t1"] and message.startswith("1 replaced") and "retagged" in message
     assert audio.picture(path) == SONG and tagging.read(path)["album"] == "The Album"
-    assert db.get_meta(con, covers.MODE) == "listed" and not covers.resync_due(con)
+    assert db.get_meta(con, covers.MODE) == "listed" and not waits()
     assert resync() == "nothing to do" and asked == ["spotify:t1"]
     with con:
         options.put(con, options.Files(covers_as_listed=False))
     os.utime(path, (time.time() - 3600, time.time() - 3600))
     assert resync().startswith("1 right already") and asked[-1] == "spotify:t0"
     assert tagging.read(path)["album"] == "Song" and db.get_meta(con, covers.MODE) == "original"
+    con.close()
+
+
+def test_a_cover_that_did_not_come_is_got_without_asking(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file filed lately whose cover failed then waits for the Covers job, which upkeep starts. One from before is
+    left to a run by hand, and a file just changed to the next run."""
+    con, path = _shared(settings)
+    run = Run(BY_NAME["covers"], settings, Vault.from_env(settings.data_dir, {}), "after")
+    run.stop = threading.Event()
+    asked: list[str] = []
+    monkeypatch.setattr(covers.Covers, "of", lambda self, song: asked.append(song["key"]) or SONG)
     with con:
-        db.set_meta(con, covers.MODE, "")  # a switch not done
-        now = datetime.datetime.now().isoformat(timespec="seconds")
-        con.execute(
-            "INSERT INTO jobs (name, started, finished, ok, message) VALUES ('covers_release', ?, ?, 1, '')", (now, now)
-        )
-    assert not covers.resync_due(con)  # tried a moment ago: again in an hour
+        db.set_meta(con, covers.MODE, "listed")
+        con.execute("DELETE FROM events")
+    assert not covers.waits(con, run) and covers.run(run) == "nothing to do" and asked == []
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    with con:
+        con.execute("INSERT INTO events (ts, action, path) VALUES (?, 'new', ?)", (now, SHARED))
+        con.execute("UPDATE files SET mtime = ?", (int(time.time()),))
+    assert not covers.waits(con, run)  # (its tags may still be written)
+    with con:
+        con.execute("UPDATE files SET mtime = mtime - 3600")
+    assert covers.waits(con, run)
+    assert covers.run(run).startswith("1 replaced") and audio.picture(path) == SONG and len(asked) == 1
+    assert not covers.waits(con, run)  # noted done
     con.close()
 
 

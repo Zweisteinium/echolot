@@ -1,7 +1,8 @@
 """The library's lossy check, by hand (downloads are judged as they arrive: audio.prepare): every library
 FLAC not checked yet through both checks (audio.judge; lossprint at the lowest CPU priority), stored in
-lossy_checks. Once per audio: a retag (the same STREAMINFO MD5) is not checked again. apply turns the
-verdicts into marks (lossy_sourced): lossy marks, ok and doubtful unmark. ECHOLOT_LOSSPRINT off: nothing.
+lossy_checks. Once per audio (the STREAMINFO MD5): neither a retag nor a download judged on arrival
+(audio.arrivals) is checked again. apply turns the verdicts into marks (lossy_sourced): lossy marks, ok and
+doubtful unmark. ECHOLOT_LOSSPRINT off: nothing.
 """
 
 import datetime
@@ -29,12 +30,13 @@ def run(run: "Run") -> str:
         )
         stale = [r for r in con.execute(flacs, (f"{catalog.UNRELEASED}/%",)) if _stale(r, checks.get(r["path"]))]
         todo = run.todo(stale, lambda r: r["path"])
+        arrived = audio.arrivals() if todo else {}
         counts: Counter[str] = Counter()
         for n, row in enumerate(todo, 1):
             if run.ending(n, len(todo)):
                 break
             run.say(f"{run.of(n, len(todo))}: {row['path']}", n - 1, len(todo))
-            outcome = _one(run, con, row, checks.get(row["path"]))
+            outcome = _one(run, con, row, checks.get(row["path"]), arrived)
             counts[outcome] += 1
             if outcome == "lossy":
                 run.note(f"{row['path']}: lossy")
@@ -59,8 +61,9 @@ def _stale(row: sqlite3.Row, check: sqlite3.Row | None) -> bool:
     return check is None or (check["size"], check["mtime"]) != (row["size"], row["mtime"])
 
 
-def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row | None) -> str:
-    """Check one library FLAC (its old check stands when only its tags changed); its verdict, or why none."""
+def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row | None, arrived: audio.Checks) -> str:
+    """Check one library FLAC (its old check, or the one on arrival, stands for the same audio); its verdict, or
+    why none."""
     path = run.paths.tracks / row["path"]
     if not path.is_file():
         return "gone"
@@ -71,8 +74,10 @@ def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row
         with con:
             con.execute(moved, (row["size"], row["mtime"], row["path"]))
         return "retagged"
-    spec = audio.spectrum(path)
-    lp = audio.lossprint(path, background=True)
+    if md5 in arrived:
+        spec, lp = arrived[md5]
+    else:
+        spec, lp = audio.spectrum(path), audio.lossprint(path, background=True)
     if lp is None:
         return "not checked (lossprint not installed)"
     verdict, _ = audio.judge(spec, lp)

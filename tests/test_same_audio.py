@@ -85,7 +85,7 @@ def test_a_fake_flac_gives_way_to_the_lossy_file(env, monkeypatch: pytest.Monkey
     con, paths = env
     monkeypatch.setattr(identity, "same_master", lambda a, b: 0.999)
     with con:
-        con.execute("INSERT INTO lossy_sourced (stem, master) VALUES (?, 0)", (FLAC.rpartition(".")[0],))
+        con.execute("INSERT INTO lossy_sourced (stem) VALUES (?)", (FLAC.rpartition(".")[0],))
     assert recordings.merge_same(con, paths) == [f"{FLAC} -> {LOSSY}"]
     catalog.match_songs(con)
     assert file_of(con, "spotify:u") == file_of(con, "soundcloud:1") == LOSSY

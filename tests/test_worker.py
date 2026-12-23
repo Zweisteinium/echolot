@@ -8,7 +8,7 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import worker
+from echolot.jobs import schedule, worker
 from echolot.settings import options
 from echolot.settings.vault import Vault
 
@@ -22,7 +22,7 @@ def w(settings: Settings, monkeypatch: pytest.MonkeyPatch):
         def run(r: worker.Run) -> str:
             started.append(name)
             release.wait(5)
-            if name == "fallback":
+            if name == "artists":
                 raise RuntimeError("no network")
             return f"{name} done"
 
@@ -68,6 +68,9 @@ def test_one_job_per_resource_and_failures_recorded(w) -> None:
     with con:
         options.update(con, options.Jobs, paused=False)
         con.execute("DELETE FROM jobs")  # never run: everything is due
+        con.execute(
+            "INSERT INTO sources (user_id, key, service, url, position, added) VALUES (1, 'soundcloud:x', 'soundcloud', 'u', 9, '')"
+        )
     con.close()
     wk._start_due()
     wait_for(lambda: {"sync", "soundcloud", "library"} <= set(started))
@@ -78,20 +81,20 @@ def test_one_job_per_resource_and_failures_recorded(w) -> None:
     started.clear()
     release.clear()
     con = db.connect(settings.db_path)
-    with con:  # sweep and upgrade run at fixed times: one may be due at this hour, so they just ran; YouTube's
-        now = datetime.now().isoformat(timespec="seconds")  # and Deezer's lists and the artists waited behind
-        ran = [(n, now, now) for n in ("sweep", "upgrade", "youtube", "deezer", "artists")]  # SoundCloud's: too
+    with con:  # sweep and upgrade run at fixed times: one may be due at this hour, so they just ran
+        now = datetime.now().isoformat(timespec="seconds")
+        ran = [(n, now, now) for n in ("sweep", "upgrade", "availability")]
         con.executemany(
             "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')", ran
         )
     con.close()
     wk._start_due()
     wait_for(lambda: len(started) == 1)
-    assert started == ["fallback"]
+    assert started == ["artists"]  # (it waited behind SoundCloud)
     release.set()
     wait_for(lambda: not wk.runs)
-    fallback = last(settings, "fallback")
-    assert fallback["ok"] == 0 and fallback["message"] == "RuntimeError: no network"
+    artists = last(settings, "artists")
+    assert artists["ok"] == 0 and artists["message"] == "RuntimeError: no network"
 
 
 def test_interrupted_runs_are_marked(w) -> None:
@@ -408,3 +411,53 @@ def test_slskd_rescans_its_share_after_the_library_changed(settings: Settings, m
     client.scanning = False
     assert worker._reshare(run, con) == "slskd scans its share again" and len(asked) == 3
     con.close()
+
+
+def test_a_service_nobody_follows_is_not_asked(w) -> None:
+    """The readers of services without playlists, and Your music folder without one, start only by hand."""
+    wk, started, release, settings = w
+    con = db.connect(settings.db_path)
+    with con:
+        options.update(con, options.Jobs, paused=False)
+        con.execute("DELETE FROM sources WHERE service != 'spotify'")
+        con.execute("DELETE FROM lists WHERE service != 'spotify'")
+        con.execute("DELETE FROM jobs")
+    assert schedule.idle(con) == {"soundcloud", "youtube", "deezer", "existing"}
+    with con:  # followed artists' SoundCloud uploads come through the SoundCloud job
+        con.execute("INSERT INTO artist_settings (artist, soundcloud) VALUES ('1', 1)")
+    assert "soundcloud" not in schedule.idle(con)
+    with con:
+        con.execute("DELETE FROM artist_settings")
+    con.close()
+    release.set()
+    for _ in range(3):
+        wk._start_due()
+        wait_for(lambda: not wk.runs)
+    assert "sync" in started and not {"soundcloud", "youtube", "deezer", "existing"} & set(started)
+    wk.trigger("deezer")
+    wk._start_due()
+    wait_for(lambda: "deezer" in started)
+
+
+def test_upkeep_starts_what_something_waits_for(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A job of WAITING starts after upkeep while something waits for it, at most every JobInfo.waits minutes."""
+    monkeypatch.setattr(worker.navidrome, "service", lambda con, vault: None)
+    waiting = {"lyrics", "loudness"}
+    monkeypatch.setattr(worker, "WAITING", {n: lambda con, run, n=n: n in waiting for n in worker.WAITING})
+
+    def after() -> set[str]:
+        job = schedule.BY_NAME["library"]
+        run = worker.Run(job, settings, Vault.from_env(settings.data_dir, {}), "schedule")
+        worker.upkeep(run)
+        return run.after
+
+    assert after() == {"lyrics", "loudness"}
+    con = db.connect(settings.db_path)
+    with con:
+        now = datetime.now().isoformat(timespec="seconds")
+        con.executemany(
+            "INSERT OR REPLACE INTO jobs (name, started, message) VALUES (?, ?, '')", [(n, now) for n in waiting]
+        )
+    con.close()
+    assert after() == {"loudness"}  # (what lyrics could not do waits an hour)
+    assert all(schedule.BY_NAME[n].waits is not None for n in worker.WAITING)

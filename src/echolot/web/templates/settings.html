@@ -20,6 +20,10 @@
       <div class="control"><label class="switch"><input type="checkbox" role="switch" name="covers_as_listed" value="1" {% if files.covers_as_listed %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>As on your playlists</label></div>
     </div>
     <div class="field">
+      <div class="label">Lyrics<span class="hint">From LRCLIB, synced where it has them, saved in the file. A file's own lyrics stay.</span></div>
+      <div class="control"><label class="switch"><input type="checkbox" role="switch" name="lyrics" value="1" {% if files.lyrics %}checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Look up lyrics</label></div>
+    </div>
+    <div class="field">
       <div class="label" id="tags-label">File tags<span class="hint">What players show besides Echolot's names, cover and lyrics. Each file's original tags are kept, so every choice can be undone.</span></div>
       <div class="control tags-modes">
         <span class="seg" role="radiogroup" aria-labelledby="tags-label" data-was="{{ files.tags }}">
@@ -253,16 +257,15 @@
 {% if form_error and advanced %}<p class="flash error" role="alert">Not saved: {{ form_error }}</p>{% endif %}
 <section class="card" id="jobs">
   <div class="section-head"><h2>When the jobs run</h2></div>
-    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. A job never runs twice at once: one due while it runs starts when it ends. So runs come at least a third of the last run apart. Soulseek jobs share one connection, so a due job waits its turn. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
+    {% call how('schedule', 'Each job: minutes between starts, fixed local times, or off.') %}Minutes between starts (<code>30</code>), fixed times separated by <code>;</code> (<code>20:00; sat,sun 15:00</code>), or <code>off</code>. A job never runs twice at once: one due while it runs starts when it ends. So runs come at least a third of the last run apart. Soulseek jobs share one connection, so a due job waits its turn. The other jobs start by themselves when there is something to do. Start a job by hand under <a href="/jobs">Jobs</a>.{% endcall %}
   {% macro when_field(job, when) -%}
     <div class="field">
       <label for="when-{{ job.name }}">{{ job.label }}<span class="hint">{{ job.help }}</span></label>
-      <div class="control">{% if job.started_by and when == 'off' %}<span class="muted">After {{ job.started_by }}</span><input type="hidden" name="{{ job.name }}" value="off">
-        {%- else %}{% set fill, words = best[job.name] %}
+      <div class="control">{% set fill, words = best[job.name] %}
         <input type="text" id="when-{{ job.name }}" name="{{ job.name }}" value="{{ when }}"{% if bad == job.name %} aria-invalid="true" autofocus{% endif %}
           hx-post="/settings/pace/{{ job.name }}" hx-trigger="input changed delay:400ms" hx-target="#pace-{{ job.name }}" hx-swap="outerHTML" hx-sync="this:replace">
         <button type="button" class="link-button recommend" data-fill="when-{{ job.name }}" data-value="{{ fill }}" title="Put it in the field">Recommended: {{ words }}</button>
-        {% with name=job.name, tone=notes[job.name][0], words=notes[job.name][1] %}{% include "_pace.html" %}{% endwith %}{% endif %}</div>
+        {% with name=job.name, tone=notes[job.name][0], words=notes[job.name][1] %}{% include "_pace.html" %}{% endwith %}</div>
     </div>
   {%- endmacro %}
   {% for task, steps in tasks if task.group == 'music' %}

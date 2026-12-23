@@ -39,12 +39,24 @@ REFUSED = "bandcamp_refused"  # meta: when Bandcamp last asked for its bot check
 COOLDOWN = datetime.timedelta(hours=24)  # after REFUSED, runs not by hand leave Bandcamp alone this long
 
 
+def _resting(con: sqlite3.Connection) -> str:
+    """When Bandcamp last refused, while it is left alone for it (COOLDOWN); else ''."""
+    refused = db.get_meta(con, REFUSED)
+    resting = refused and datetime.datetime.fromisoformat(refused) + COOLDOWN > datetime.datetime.now()
+    return refused if resting else ""
+
+
+def waits(con: sqlite3.Connection) -> bool:
+    """Whether songs were never looked at, and Bandcamp may be asked."""
+    never = f"SELECT 1 FROM ({SONGS}) WHERE looked IS NULL OR looked_free IS NULL LIMIT 1"
+    return con.execute(never).fetchone() is not None and not _resting(con)
+
+
 def run(run: "Run") -> str:
     every = run.trigger == "manual"
     con = run.connect()
     try:
-        refused = db.get_meta(con, REFUSED)
-        if not every and refused and datetime.datetime.fromisoformat(refused) + COOLDOWN > datetime.datetime.now():
+        if not every and (refused := _resting(con)):
             return f"Bandcamp refused at {refused[11:16]}: left alone for a day (Refresh asks again)"
         rows = run.todo([r for r in con.execute(SONGS) if every or r["looked"] is None or r["looked_free"] is None])
         token = sc_api.any_token(con, run.vault)

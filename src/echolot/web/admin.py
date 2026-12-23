@@ -46,7 +46,8 @@ def _settings_page(
     what was typed, the error by its card and the field focused, so nothing has to be typed again."""
     rules, typed, last = schedule.rules(con), typed or {}, schedule.took(con)
     when = {n: typed.get(n, schedule.when_text(rules[n])) for n in schedule.BY_NAME}
-    best = {n: schedule.BY_NAME[n].default for n in schedule.TASK_OF}
+    best = {n: schedule.BY_NAME[n].default for n in schedule.SCHEDULED}
+    jobs = [(t, [(schedule.BY_NAME[n], when[n]) for n in t.jobs if n in schedule.SCHEDULED]) for t in schedule.TASKS]
     soulseek, files = options.get(con, options.Soulseek).model_dump(), options.get(con, options.Files).model_dump()
     soulseek |= {k: typed[k] for k in soulseek if k in typed}
     downloads, review = options.get(con, options.Exports).model_dump(), options.get(con, options.Review).model_dump()
@@ -55,7 +56,7 @@ def _settings_page(
     yours |= {k: typed[f"existing_{k}"] for k in yours if f"existing_{k}" in typed}
     if "tags" in typed:  # (the page's first form: the files. The other one: Advanced)
         files |= {"gate_email": typed.get("gate_email", ""), "keep_hires": typed.get("keep_hires") == "1"}
-        files["covers_as_listed"] = typed.get("covers_as_listed") == "1"
+        files |= {k: typed.get(k) == "1" for k in ("covers_as_listed", "lyrics")}
         files["tags"] = typed["tags"]
     if "export_cpu" in typed:
         downloads |= {k: typed[f"export_{k}"] for k in ("cpu", "keep_days") if f"export_{k}" in typed}
@@ -68,9 +69,9 @@ def _settings_page(
         form_error=error,
         advanced=typed.get("advanced") == "1",
         bad=bad,
-        tasks=[(t, [(schedule.BY_NAME[n], when[n]) for n in t.jobs]) for t in schedule.TASKS],
+        tasks=jobs,
         best={n: (schedule.when_text(rule), schedule.describe(rule)) for n, rule in best.items()},
-        notes={n: _pace(schedule.BY_NAME[n], when[n], last) for n in schedule.TASK_OF},
+        notes={n: _pace(schedule.BY_NAME[n], when[n], last) for n in schedule.SCHEDULED},
         groups=schedule.GROUPS,
         settings=request.app.state.settings,
         soulseek=soulseek,
@@ -118,7 +119,7 @@ def settings_page(request: Request, con: DB) -> HTMLResponse:
 @router.post("/settings/pace/{name}", response_class=HTMLResponse, include_in_schema=False)
 async def settings_pace(request: Request, con: DB, name: str) -> HTMLResponse:
     """The words under a job's schedule field, as it is typed (settings.html)."""
-    if name not in schedule.TASK_OF:
+    if name not in schedule.SCHEDULED:
         raise HTTPException(404, "No such job.")
     text = str((await request.form()).get(name, ""))
     tone, words = _pace(schedule.BY_NAME[name], text, schedule.took(con))
@@ -132,7 +133,7 @@ async def settings_save(request: Request, con: DB) -> Response:
     try:
         values, rules, last = {}, schedule.rules(con), schedule.took(con)
         for j in schedule.JOBS:
-            if j.name in form and j.name in schedule.TASK_OF:
+            if j.name in form and j.name in schedule.SCHEDULED:
                 bad = j.name
                 values[j.name] = schedule.parse_when(typed[j.name], j)
                 if values[j.name] != rules[j.name]:  # (a third of its last run: schedule.least)
@@ -142,7 +143,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         soulseek = options.validate(options.Soulseek, options.get(con, options.Soulseek).model_dump() | typed_soulseek)
         was = files = options.get(con, options.Files)
         if "tags" in form:  # (the Files card)
-            checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed")}
+            checked = {k: form.get(k) == "1" for k in ("keep_hires", "covers_as_listed", "lyrics")}
             sent = {"gate_email": str(form.get("gate_email", "")), "tags": str(form["tags"])}
             files = options.validate(options.Files, checked | sent)
         switched = files.covers_as_listed != was.covers_as_listed
@@ -167,7 +168,7 @@ async def settings_save(request: Request, con: DB) -> Response:
     except (ConfigError, options.OptionsError) as err:  # (the page asks the services: not on the event loop)
         return await run_in_threadpool(_settings_page, request, con, typed, str(err), bad)
     if switched:  # the files whose cover comes from another release now (jobs/covers.resync)
-        request.app.state.worker.trigger("covers_release")
+        request.app.state.worker.follow("covers")
     if yours != was_yours:  # (guarded here at once: library/existing.setup)
         if (library := request.app.state.settings.library_dir) is not None:
             existing.setup(con, library.parent)

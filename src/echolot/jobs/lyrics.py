@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from echolot import db
 from echolot.library import audio, catalog, filing, lyrics, review
 from echolot.services import lrclib
+from echolot.settings import options
 
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
@@ -38,13 +39,26 @@ QUICK = 8  # s: LRCLIB's time for each question about a file just filed (arrived
 log = logging.getLogger(__name__)
 
 
+def waits(con: sqlite3.Connection, run: "Run") -> bool:
+    """Switched on (Server settings, Files), and files wait to be looked at."""
+    return options.get(con, options.Files).lyrics and bool(_todo(con, run))
+
+
+def _todo(con: sqlite3.Connection, run: "Run") -> list[sqlite3.Row]:
+    """The files due, but for those in Review: they may be another song."""
+    rows = due(con)
+    confirm = {i.event["path"] for i in review.items(con, run.paths.music)["filed"]} if rows else set()
+    return [r for r in rows if r["path"] not in confirm]
+
+
 def run(run: "Run") -> str:
     con = run.connect()
     try:
+        if not options.get(con, options.Files).lyrics:
+            return "off (Server settings, Files)"
         with con:
             con.execute("DELETE FROM lyrics WHERE path NOT IN (SELECT path FROM files)")
-        confirm = {i.event["path"] for i in review.items(con, run.paths.music)["filed"]}  # may be another song
-        todo = run.todo([r for r in due(con) if r["path"] not in confirm], lambda r: r["path"])[:PER_RUN]
+        todo = run.todo(_todo(con, run), lambda r: r["path"])[:PER_RUN]
         counts: Counter[str] = Counter()
         failed = 0
         for n, row in enumerate(todo, 1):
@@ -147,6 +161,8 @@ _starting = threading.Lock()
 
 def arrived(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> None:
     """A file just filed and tagged (`rel`, in the library): its lyrics are looked up beside (_look_ups)."""
+    if not options.get(con, options.Files).lyrics:
+        return
     database = con.execute("PRAGMA database_list").fetchone()[2]
     if not database:  # (a database in memory: no other connection reaches it)
         return

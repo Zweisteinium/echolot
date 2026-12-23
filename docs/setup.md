@@ -382,10 +382,11 @@ Put changes to the containers into a `compose.override.yaml` next to `compose.ya
 
 ## Jobs
 
-They run on their schedule from **Server settings**, which warns when one runs so often that a service may
-block Echolot, or so seldom that songs wait. The **Jobs** page starts, stops and pauses them.
+Some jobs run on a schedule. **Server settings** has it, and warns when one runs so often that a service may block
+Echolot, or so seldom that songs wait. The others start by themselves when there is something for them to do. A service
+nobody has a playlist on is not asked. The **Jobs** page starts, stops and pauses them all.
 
-| Job | Default | What it does |
+| Job | When | What it does |
 |---|---|---|
 | Spotify playlists | every 3 min | reads the playlists that changed |
 | New SoundCloud songs | every 5 min | reads the playlists that changed and downloads new songs |
@@ -393,19 +394,23 @@ block Echolot, or so seldom that songs wait. The **Jobs** page starts, stops and
 | YouTube playlists | every 30 min | reads each playlist in full |
 | Followed artists | every 3 h | looks for new releases of the artists you follow |
 | New songs search | after Spotify, YouTube and Deezer playlists, and followed artists | the library first, then Soulseek |
-| YouTube & SoundCloud search | every 2 h | the songs Soulseek lacks |
+| YouTube & SoundCloud search | after New songs search and Missing songs | the songs Soulseek lacks |
 | Missing songs | 20:00, weekends also 15:00 | Soulseek again for songs found nowhere |
 | FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
 | Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
 | Library upkeep | every 5 min | rescans the files, applies review decisions, writes the Navidrome playlists |
 | Your music folder | every hour | reads the music you already have, once its folder is set |
-| Lyrics | every hour | lyrics from LRCLIB for the files that have none |
-| Artist pictures | every hour | pictures of the artists nobody follows |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
-| File tags | after new files | gives them the File tags setting |
-| Even volume | after Library upkeep | measures how loud new files are, for the player |
+| Lyrics | after Library upkeep | lyrics from LRCLIB for the files that have none |
+| Covers | after Library upkeep | the covers that did not come with their songs |
+| File tags | after Library upkeep | gives the files the File tags setting |
+| Even volume | after Library upkeep | measures how loud the files are, for the player |
 | Genres and BPM | after Library upkeep | hears the files not heard yet, once it is switched on |
-| FLAC upgrade for all songs, Covers, Lossy check | off | started by hand |
+| Artist pictures | after Library upkeep | pictures of the artists nobody follows |
+| FLAC upgrade for all songs, Covers for all files, Lossy check | by hand | |
+
+A new file gets its lyrics, cover, tags and genre as it arrives. The jobs after Library upkeep do the files that missed
+one, and those from before.
 
 ## API and metrics
 

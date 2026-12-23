@@ -53,6 +53,7 @@ from echolot.library import (
     review,
     stars,
 )
+from echolot.library import existing as existing_library
 from echolot.library import loudness as levels
 from echolot.services import navidrome, slskd, soulseek
 from echolot.settings import auth, options, sources
@@ -155,10 +156,8 @@ class Run:
 def upkeep(run: Run) -> str:
     """The library upkeep job: the day's copy of the database (db.daily_backup), users, review decisions, rescan,
     merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot and the daily
-    purge (and the database's statistics); the covers of a Covers switch when they wait (covers.resync), the File tags
-    job when files wait (filetags.due), the Genres and BPM job when it is on and files wait (genres.due), Even volume
-    when files wait (loudness.due); downloads
-    past their time, and the export job for those waiting."""
+    purge (and the database's statistics); downloads past their time; then it starts the jobs something waits for
+    (WAITING)."""
     con = run.connect()
     try:
         parts = []
@@ -217,24 +216,41 @@ def upkeep(run: Run) -> str:
             named.forget(con)  # (artists no song credits any more)
             if shown := covers.fill_shown(con, run):
                 parts.append(f"{shown} covers of list releases noted")
+            if not options.get(con, options.Existing).folder:  # (offered on the settings page and Home)
+                found = json.dumps(existing_library.suggest(run.paths.music))
+                with con:
+                    db.set_meta(con, existing_library.OFFER, found)
             con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
             with con:
                 db.set_meta(con, "purged", today)
-        if covers.resync_due(con):  # the Covers switch changed (or a library from before it): those files
-            run.after.add("covers_release")
-        if filetags.due(con):  # files from before wait for their own tags to be saved, or for the File tags setting
-            run.after.add("filetags")
-        if genres.due(con, run):  # switched on, and files wait to be heard
-            run.after.add("genres")
-        if levels.due(con):  # files not measured yet
-            run.after.add("loudness")
         if gone := exports.purge(con, run.vault, run.paths.music):
             parts.append(f"downloads past their time deleted: {', '.join(gone)}")
-        if exports.waiting(con) and not exports.BUSY.is_set():  # (one cut off by a restart)
-            run.after.add("export")
+        run.after |= {name for name, waits in WAITING.items() if _rested(con, name) and waits(con, run)}
         return "; ".join(parts)
     finally:
         con.close()
+
+
+# job -> whether something waits for it. New songs are searched, and a new file gets its lyrics, cover, tags and genre
+# as it arrives: these are what missed it (a service down, a restart), what is from before, and what a setting changed
+WAITING: dict[str, Callable[[sqlite3.Connection, Run], bool]] = {
+    "search_new": lambda con, run: bool(acquire.unsearched(con)),
+    "bandcamp": lambda con, run: bandcamp.waits(con),
+    "lyrics": lyrics.waits,
+    "covers": covers.waits,
+    "filetags": lambda con, run: filetags.due(con),
+    "genres": genres.due,
+    "loudness": lambda con, run: levels.due(con),
+    "faces": lambda con, run: bool(named.due(con)),
+    "export": lambda con, run: exports.waiting(con) and not exports.BUSY.is_set(),  # (one cut off by a restart)
+}
+
+
+def _rested(con: sqlite3.Connection, name: str) -> bool:
+    """Whether a job of WAITING last started long enough ago (JobInfo.waits): what it could not do waits on."""
+    last = con.execute("SELECT started FROM jobs WHERE name = ?", (name,)).fetchone()
+    then = datetime.datetime.fromisoformat(last[0]) if last and last[0] else datetime.datetime.min
+    return datetime.datetime.now() - then >= datetime.timedelta(minutes=schedule.BY_NAME[name].waits or 0)
 
 
 RESHARE_SECONDS = 3600
@@ -275,7 +291,6 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
     "fallback": acquire.fallback,
     "covers": covers.run,
     "covers_all": covers.run_all,
-    "covers_release": covers.resync,
     "filetags": filetags.run,
     "availability": availability.check,
     "library": upkeep,
@@ -399,7 +414,8 @@ class Worker:
         con = db.connect(self.settings.db_path)
         try:
             paused = options.get(con, options.Jobs).paused
-            rules = schedule.rules(con)
+            idle = schedule.idle(con)
+            rules = {n: None if n in idle else rule for n, rule in schedule.rules(con).items()}
             last = {r["name"]: r["started"] for r in con.execute("SELECT name, started FROM jobs")}
         finally:
             con.close()
@@ -456,6 +472,8 @@ class Worker:
 
     def _follow(self, name: str) -> None:
         """Run.start."""
+        if name not in FUNCTIONS:
+            return
         with self._lock:
             self._request_after(name)
         self._wake.set()

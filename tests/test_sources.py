@@ -175,7 +175,7 @@ def test_schedule(con: sqlite3.Connection) -> None:
         schedule.save(con, {"sweep": ["20:00", "20:30"]})
     schedule.save(con, {"sync": 45, "sweep": ["sat,sun 15:00", "20:00"]})
     rules = schedule.rules(con)
-    assert (rules["sync"], rules["sweep"], rules["fallback"]) == (45, ["sat,sun 15:00", "20:00"], 120)
+    assert (rules["sync"], rules["sweep"], rules["fallback"]) == (45, ["sat,sun 15:00", "20:00"], None)
 
 
 def test_advice() -> None:
@@ -202,14 +202,16 @@ def test_parse_when(text: str, expected: object) -> None:
 @pytest.mark.parametrize("text", ["00", "25:00", "someday 10:00", "noon"])
 def test_parse_when_rejects(text: str) -> None:
     with pytest.raises(sources.ConfigError):
-        schedule.parse_when(text, schedule.BY_NAME["fallback"])  # ("00": at least every minute, or off)
+        schedule.parse_when(text, schedule.BY_NAME["youtube"])  # ("00": at least every minute, or off)
 
 
 def test_parse_rules() -> None:
-    assert schedule.parse_rules({"sync": 20, "fallback": "off", "sweep": {"at": ["20:00"]}}) == {
-        "sync": 20, "fallback": None, "sweep": ["20:00"]
+    assert schedule.parse_rules({"sync": 20, "youtube": "off", "sweep": {"at": ["20:00"]}}) == {
+        "sync": 20, "youtube": None, "sweep": ["20:00"]
     }  # fmt: skip
-    for bad in ({"nope": 5}, {"fallback": 0.5}, {"sync": "often"}, {"upgrade": {"at": ["25:00"]}}, [1]):
+    old = {"fallback": 120, "lyrics": 60, "covers_release": "off"}  # (jobs without a schedule, or gone since)
+    assert schedule.parse_rules(old) == {}
+    for bad in ({"nope": 5}, {"youtube": 0.5}, {"sync": "often"}, {"upgrade": {"at": ["25:00"]}}, [1]):
         with pytest.raises(sources.ConfigError):
             schedule.parse_rules(bad)
 

@@ -593,14 +593,19 @@ def test_a_lost_soulseek_login_shows(client: TestClient, settings: Settings, mon
 
 def test_settings_save(client: TestClient, settings: Settings) -> None:
     page = client.get("/settings").text
-    assert "New songs search" in page and 'name="covers_as_listed" value="1" checked' in page  # (the default)
+    assert (
+        "Spotify playlists" in page
+        and "New songs search" not in page
+        and 'name="covers_as_listed" value="1" checked' in page
+    )  # (the default)
     form = {j.name: schedule.when_text(j.default) for j in schedule.JOBS} | {
         "sync": "20",
-        "fallback": "0",
+        "youtube": "0",
         "upgrade": "13:00; sat 10:00",
         "parallel": "3",
         "keep_hires": "1",
         "covers_as_listed": "1",
+        "lyrics": "1",
         "versions": "reject",
         "tags": "clean",
     }
@@ -611,28 +616,29 @@ def test_settings_save(client: TestClient, settings: Settings) -> None:
     rules = schedule.rules(con)
     kept, versions = options.get(con, options.Files).keep_hires, options.get(con, options.Review).versions
     con.close()
-    assert (rules["sync"], rules["fallback"], rules["upgrade"]) == (20, None, ["13:00", "sat 10:00"]) and kept
+    assert (rules["sync"], rules["youtube"], rules["upgrade"]) == (20, None, ["13:00", "sat 10:00"]) and kept
     assert versions == "reject" and 'name="versions" value="reject" checked' in response.text
     off = client.post("/settings", data={k: v for k, v in form.items() if k != "covers_as_listed"})
     assert "The covers that change come next" in off.text  # the files whose cover changes (jobs/covers.resync)
-    assert "covers_release" in client.app.state.worker.state()[1]
+    assert "covers" in client.app.state.worker.state()[1]
     con = db.connect(settings.db_path)
-    assert not options.get(con, options.Files).covers_as_listed
+    files = options.get(con, options.Files)
+    assert files.lyrics and not files.covers_as_listed
     con.close()
     assert 'value="3"' in client.get("/settings").text
-    bad = client.post("/settings", data=form | {"fallback": "2", "sync": "every hour", "parallel": "4"})
+    bad = client.post("/settings", data=form | {"youtube": "2", "sync": "every hour", "parallel": "4"})
     assert bad.status_code == 422 and "Not saved:" in bad.text  # the page as typed, the field at fault focused
     assert 'name="sync" value="every hour" aria-invalid="true" autofocus' in bad.text
     assert 'value="2"' in bad.text and 'value="4"' in bad.text  # the rest as typed too
     con = db.connect(settings.db_path)
     with con:  # a run of 3 h: the next one no sooner than a third of it after
         con.execute(
-            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('fallback', '2026-12-09T20:00', '2026-12-09T23:00', 1, '')"
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES ('youtube', '2026-12-09T20:00', '2026-12-09T23:00', 1, '')"
         )
     con.close()
-    bad = client.post("/settings", data=form | {"fallback": "2"})
+    bad = client.post("/settings", data=form | {"youtube": "2"})
     assert "its last run took 3 h, so runs at least 1 h apart" in bad.text
-    assert 'name="fallback" value="2" aria-invalid="true"' in bad.text
+    assert 'name="youtube" value="2" aria-invalid="true"' in bad.text
 
 
 def test_schedule_words(client: TestClient) -> None:
@@ -919,7 +925,8 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     run.note(f"{long}: not found")
     published(settings, runs={"upgrade": run})
     html = client.get("/jobs").text
-    headings = [f'<h2 class="job-group">{g}</h2>' for g in ("Files", "Upkeep")]
+    headings = [f'<h2 class="job-group">{g}</h2>' for g in ("Upkeep",)]
+    assert "Finishing touches" in html and "Your music folder" not in html  # (no folder set)
     assert all(label in html for label in ("New songs", "Missing songs", "FLAC upgrade", *headings))
     upgrade = html.split("<h3>FLAC upgrade</h3>")[1].split("</article>")[0]  # running: Stop, its other jobs' buttons
     assert " Stop</button>" in upgrade and ">All songs</button>" in upgrade and ">Check FLACs</button>" in upgrade
@@ -952,8 +959,8 @@ def test_the_jobs_card_shows_tasks_with_their_run(client: TestClient, settings: 
     assert {"sync", "soundcloud"} <= set(wk.requested)
     assert client.post("/jobs/start", data={"names": "nope"}).status_code == 404
     settings_html = client.get("/settings").text
-    groups = [f'<h3 class="field-group">{g}</h3>' for g in ("New songs", "Files", "Upkeep")]  # the schedule, by task
-    assert "After Spotify, YouTube and Deezer playlists" in settings_html and all(g in settings_html for g in groups)
+    groups = [f'<h3 class="field-group">{g}</h3>' for g in ("New songs", "Upkeep")]  # the schedule, by task
+    assert all(g in settings_html for g in groups) and 'name="lyrics" value="1"' in settings_html
 
 
 def test_soulseek_backend_choice(client: TestClient, settings: Settings) -> None:

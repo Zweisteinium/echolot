@@ -12,7 +12,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 77
+VERSION = 78
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -28,8 +28,7 @@ CREATE TABLE files (                -- audio files in the library
 CREATE TABLE lossy_sourced (        -- FLACs the lossy checks found to be made from lossy files (audio.judge)
     stem TEXT PRIMARY KEY,          -- files.path without extension
     source TEXT,                    -- estimated original, e.g. "~128 kbps", "AAC ~258 kbps"
-    detected TEXT,
-    master INTEGER NOT NULL DEFAULT 0  -- unused (always 0; kept so older versions run on this database)
+    detected TEXT
 );
 CREATE TABLE lossy_checks (         -- the library FLACs' lossy checks (jobs/lossycheck)
     path TEXT PRIMARY KEY,          -- files.path
@@ -408,9 +407,8 @@ CREATE TABLE snapshots (            -- metrics over time (history.py), hourly
     metric TEXT NOT NULL,           -- see history.METRICS
     key TEXT NOT NULL DEFAULT '',   -- label value: quality tier, format, service, list key, ...
     value REAL NOT NULL,
-    PRIMARY KEY (ts, metric, key)
+    PRIMARY KEY (metric, ts, key)
 ) WITHOUT ROWID;
-CREATE INDEX snapshots_metric ON snapshots(metric, ts);
 CREATE TABLE jobs (                 -- last run of each scheduled job
     name TEXT PRIMARY KEY,
     started TEXT,
@@ -1047,6 +1045,21 @@ MIGRATIONS = {
         # Germany was the country unless one was set. It stays for those who have run so
         "INSERT INTO settings (section, value, updated) SELECT 'spotify', '{\"market\": \"DE\"}', datetime('now') WHERE "
         "EXISTS (SELECT 1 FROM users) ON CONFLICT (section) DO UPDATE SET value = json_insert(value, '$.market', 'DE')",
+    ],
+    78: [  # the snapshots once instead of twice (their index held every column), a column no version uses, a job that
+        # is part of Covers now, and Lyrics as a setting (it was a job to switch off on the schedule)
+        "CREATE TABLE snapshots_new (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', "
+        "value REAL NOT NULL, PRIMARY KEY (metric, ts, key)) WITHOUT ROWID",
+        "INSERT INTO snapshots_new (metric, ts, key, value) SELECT metric, ts, key, value FROM snapshots ORDER BY 1, 2, 3",
+        "DROP TABLE snapshots",
+        "ALTER TABLE snapshots_new RENAME TO snapshots",
+        "ALTER TABLE lossy_sourced DROP COLUMN master",
+        "DELETE FROM jobs WHERE name = 'covers_release'",
+        "DELETE FROM worker_runs WHERE job = 'covers_release'",
+        "DELETE FROM worker_log WHERE job = 'covers_release'",
+        "INSERT INTO settings (section, value, updated) SELECT 'files', '{\"lyrics\": false}', datetime('now') FROM settings "
+        "WHERE section = 'schedule' AND json_type(value, '$.lyrics') = 'null' ON CONFLICT (section) DO UPDATE SET "
+        "value = json_set(value, '$.lyrics', json('false'))",
     ],
 }
 

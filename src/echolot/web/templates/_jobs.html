@@ -13,6 +13,9 @@
   {%- if outcomes %}<span class="outcomes">{% for f in outcomes %}<span class="outcome {{ f.tone }}" title="{{ f.n|num }} {{ f.label }}">{{ icon(f.icon, 14) }}<b>{{ f.n|num }}</b> <span class="outcome-label">{{ f.label }}</span></span>{% endfor %}</span>{% endif -%}
 </div>
 {%- endmacro %}
+{% macro rule_words(s) -%}
+{% if s.rule is not none %}{{ s.rule|minutes }}{% elif s.job.started_by %}after {{ s.job.started_by }}{% elif s.job.default is none %}by hand{% else %}off{% endif %}
+{%- endmacro %}
 {% macro step_tile(s, named) -%}
 {% set run = s.run -%}
 {% set failed = s.last and s.last.ok == 0 and not run -%}
@@ -29,9 +32,10 @@
   {% elif s.starting or s.waiting %}<span class="fact-text warn-text">{{ 'starts in a moment' if s.starting else 'due' }}{{ ', after ' ~ s.waiting if s.waiting }}</span>
   {% elif failed %}<span class="fact-text bad-text" title="{{ s.last.message if user.admin }}">failed{{ ': ' ~ s.last.message if user.admin and s.last.message }}</span>
   {% elif s.last and s.last.started %}{{ show(s.last.message or 'done', steps[s.job.name]) }}
-  {% else %}<span class="fact-text">not run yet</span>{% endif %}
+  {% else %}<span class="fact-text">{{ 'nothing to check yet' if s.idle else 'not run yet' }}</span>{% endif %}
   <div class="step-foot">
-    {% set when = 'after ' ~ s.job.started_by if s.job.started_by and s.rule is none else s.rule|minutes %}<span class="step-rule" title="Runs {{ when }}">{{ icon('clock', 12) }} {{ when }}</span>
+    {# a tile is narrow: what starts the job in full is its title, and in the card's info #}
+    {% set started = s.job.started_by and s.rule is none %}<span class="step-rule" title="Runs {{ rule_words(s) }}">{{ icon('clock', 12) }} {{ 'when needed' if started else rule_words(s) }}</span>
     {% if run %}<span class="ok-text">now</span>{% elif s.last and s.last.started %}<span title="Last run {{ s.last.started }}">{{ s.last.started|ago }}</span>{% endif %}
   </div>
 </div>
@@ -82,7 +86,7 @@
     <p>{{ task.about or task.help }}</p>
     <dl class="job-steps">
       {% for s in t.steps %}
-      <dt>{{ s.job.label }} <span class="muted">· {{ 'after ' ~ s.job.started_by if s.job.started_by and s.rule is none else s.rule|minutes }}</span></dt>
+      <dt>{{ s.job.label }} <span class="muted">· {{ rule_words(s) }}</span></dt>
       <dd>{{ s.job.details }}</dd>
       {% endfor %}
     </dl>

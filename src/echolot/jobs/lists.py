@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from echolot import db
-from echolot.jobs import acquire, availability
+from echolot.jobs import acquire, availability, bandcamp
 from echolot.jobs.acquire import finish
 from echolot.library import artists as followed
 from echolot.library import audio, catalog, combined, existing, filing, recordings, rules, spotify_links, tagging, takes
@@ -1468,6 +1468,7 @@ def soundcloud(run: "Run") -> str:
                                  length=meta.get("duration") or 0, url=url) and locked:  # fmt: skip
                             con.execute("UPDATE songs SET unavailable = ? WHERE key = ?",
                                         (NOT_ON_SOUNDCLOUD, f"soundcloud:{tid}"))  # fmt: skip
+                            run.after.add("fallback")
         finally:
             con.close()
     con = run.connect()
@@ -1481,8 +1482,14 @@ def soundcloud(run: "Run") -> str:
     finally:
         con.close()
     shutil.rmtree(work, ignore_errors=True)
-    run.after.add("library")
-    run.after.add("bandcamp")  # offers of the songs never looked at
+    if listed or added or known:
+        run.after.add("library")
+    con = run.connect()
+    try:
+        if bandcamp.waits(con):  # offers of the songs never looked at
+            run.after.add("bandcamp")
+    finally:
+        con.close()
     unread = f", {len(srcs) - len(listed)} not read" if len(listed) < len(srcs) else ""
     known_part = f", {known} linked to the library's file of their page" if known else ""
     return f"{playlists(total)}, {len(srcs)} changed{unread}; {added} new songs{known_part}"

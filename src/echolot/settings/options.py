@@ -60,6 +60,8 @@ class Files(Section):
         "clean", description="file tags: keep (as they came), clean (what players show), reset (to release info)"
     )
 
+    lyrics: bool = Field(True, description="look up lyrics on LRCLIB and embed them (a file's own stay)")
+
     @field_validator("gate_email")
     @classmethod
     def _gate_email(cls, v: str) -> str:

@@ -25,7 +25,13 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V76 = "DROP TABLE loudness; ALTER TABLE jobs DROP COLUMN fails; "  # schema 76
+V77 = (  # schema 77
+    "ALTER TABLE lossy_sourced ADD COLUMN master INTEGER NOT NULL DEFAULT 0; ALTER TABLE snapshots RENAME TO s77; "
+    "CREATE TABLE snapshots (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL NOT NULL, "
+    "PRIMARY KEY (ts, metric, key)) WITHOUT ROWID; INSERT INTO snapshots SELECT * FROM s77; DROP TABLE s77; "
+    "CREATE INDEX snapshots_metric ON snapshots(metric, ts); "
+)
+V76 = V77 + "DROP TABLE loudness; ALTER TABLE jobs DROP COLUMN fails; "  # schema 76
 V75 = V76 + (  # schema 75
     "DROP TABLE existing; CREATE TABLE existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
     "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID; "
@@ -108,7 +114,7 @@ def test_version_12_is_migrated(tmp_path: Path) -> None:
     assert "searched" in columns(con, "availability")
     assert "uri" in columns(con, "recording_items") and "song_key" in columns(con, "spotify_best")
     assert {"url", "compared", "peer_bytes", "peer", "peer_path", "arrived"} <= columns(con, "events")
-    assert "master" in columns(con, "lossy_sourced") and "verdict" in columns(con, "lossy_checks")
+    assert "master" not in columns(con, "lossy_sourced") and "verdict" in columns(con, "lossy_checks")
     assert {"pages", "tier"} <= columns(con, "files") and "site" in columns(con, "free_links")
     assert "kind" in columns(con, "origins")
     assert {"path", "song_key", "state", "source", "size", "mtime", "checked"} <= columns(con, "lyrics")
@@ -314,7 +320,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V76} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V77} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -859,4 +865,30 @@ def test_only_a_new_install_gets_the_setup_guide_and_its_own_country(tmp_path: P
     assert (db.get_meta(con, "setup"), spotify.market) == (("done", "DE") if used else ("", "US"))
     assert spotify.client_id == ("x" if used else "")
     assert con.execute("SELECT count(*) FROM loudness").fetchone()[0] == 0
+    con.close()
+
+
+@pytest.mark.parametrize(("stored", "lyrics"), [('{"lyrics": null}', False), ('{"lyrics": 60}', True), ("", True)])
+def test_lyrics_switched_off_on_the_schedule_stay_off(tmp_path: Path, stored: str, lyrics: bool) -> None:
+    """Schema 78: Lyrics is a setting of its files. The snapshots are kept once, without a second index."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V77} PRAGMA user_version = 77;")
+    with con:
+        con.execute("INSERT INTO snapshots VALUES ('2026-12-01T10:00:00Z', 'songs', 'a', 3)")
+        con.execute("INSERT INTO settings VALUES ('files', '{\"keep_hires\": true}', 't')")
+        con.execute("INSERT INTO jobs (name, message) VALUES ('covers_release', ''), ('covers', '')")
+        if stored:
+            con.execute("INSERT INTO settings VALUES ('schedule', ?, 't')", (stored,))
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    files = options.get(con, options.Files)
+    assert (files.lyrics, files.keep_hires) == (lyrics, True)
+    assert [tuple(r) for r in con.execute("SELECT ts, metric, key, value FROM snapshots")] == [
+        ("2026-12-01T10:00:00Z", "songs", "a", 3.0)
+    ]
+    assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'snapshots_metric'").fetchone()
+    assert [r[0] for r in con.execute("SELECT name FROM jobs")] == ["covers"]
     con.close()

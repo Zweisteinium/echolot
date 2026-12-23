@@ -458,6 +458,12 @@ def test_the_export(app: FastAPI, login: Callable[..., TestClient]) -> None:
         "spotify:s2",
     ]
     assert {"uri", "duration_ms", "isrc", "have", "artists"} <= set(data["tracks"][0])
+    con = db.connect(app.state.settings.db_path)
+    with con:
+        con.execute("UPDATE lists SET title = 'ソング Ü' WHERE key = 'spotify:likes:1'")
+    con.close()
+    r = owner.get("/api/recorder/export", params={"list": "spotify:likes:1", "below": "lossless"})
+    assert r.headers["content-disposition"] == 'attachment; filename="echolot-all-but-flac.json"'
     assert owner.get("/api/recorder/export", params={"below": "nope"}).status_code == 400
     other = login(app, "timon", admin=False)
     con = db.connect(app.state.settings.db_path)
@@ -638,6 +644,7 @@ def test_spotify_lossy_only_is_for_good_and_migrated(settings: Settings) -> None
         con.execute(
             item + "VALUES (1, 0, 'spotify:s1', 'done', 'lossy_only', 'grid check failed', '2020-01-01T00:00:00')"
         )
+        con.execute("CREATE INDEX snapshots_metric ON snapshots(metric, ts)")  # (until schema 78)
         con.execute("ALTER TABLE jobs DROP COLUMN fails")  # (schema 77's)
         con.execute("ALTER TABLE discover_likes DROP COLUMN hearted")  # (schema 75's)
         con.execute("DROP TABLE existing")  # (schema 76's columns)
@@ -646,7 +653,6 @@ def test_spotify_lossy_only_is_for_good_and_migrated(settings: Settings) -> None
         con.execute("ALTER TABLE recording_items DROP COLUMN uri")
         for column in ("peer", "peer_path", "arrived"):  # (schema 32's)
             con.execute(f"ALTER TABLE events DROP COLUMN {column}")
-        con.execute("ALTER TABLE lossy_sourced DROP COLUMN master")  # (schema 33's)
         con.execute("DROP TABLE lossy_checks")
         con.execute("ALTER TABLE availability DROP COLUMN plays")  # (schema 35's)
         con.execute("ALTER TABLE list_songs DROP COLUMN added")  # (schema 38's)

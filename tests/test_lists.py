@@ -498,6 +498,29 @@ def test_soundcloud(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     assert lists.soundcloud(run) == "2 playlists, 2 changed; 1 new songs"
 
 
+def test_soundcloud_starts_the_next_jobs_only_for_work(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run that read lists starts upkeep, a song SoundCloud hands out to nobody the search, a song without a look
+    at Bandcamp that job. A run that found nothing new, only followed artists' uploads as before, starts nothing."""
+    monkeypatch.setattr(ytdlp, "YtDlp", FakeYtDlp)
+    monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
+    monkeypatch.setattr("echolot.jobs.acquire.pictures", lambda *a, **k: None)
+    lists.soundcloud(run)
+    assert run.after == {"library", "bandcamp", "fallback"}
+    run.after.clear()
+    library(run)
+    con = run.connect()
+    with con:
+        for table in ("bandcamp", "free_links"):
+            con.execute(f"INSERT INTO {table} (song_key, url, checked) SELECT key, '', '' FROM songs")
+        con.execute(
+            "INSERT INTO attempts (song_key, tries, last_fallback) VALUES ('soundcloud:3003', 0, ?)", (time.time(),)
+        )
+    con.close()
+    monkeypatch.setattr(lists, "_sc_changed", lambda *a: False)
+    monkeypatch.setattr(lists, "ARTIST_UPLOADS", "SELECT '2002', 'https://soundcloud.com/a/2002'")
+    assert lists.soundcloud(run) == "2 playlists, 0 changed; 0 new songs" and run.after == set()
+
+
 def test_one_bad_soundcloud_download_stops_nothing(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """A download that fails to file (any error) is skipped: the lists are still stored, so the next run
     doesn't read them again and fail on the same file."""

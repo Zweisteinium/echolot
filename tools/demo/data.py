@@ -1607,13 +1607,17 @@ JOBS = [  # their last runs, in the words the jobs use (the Jobs page reads coun
         4,
         f"{n_files} files, 2 new or changed (2 probed), 0 gone; {n_have} of {n_wanted} songs in the library; 1 playlists written",
     ),
-    ("covers", 60 * 5, 60 * 4.9, "3 replaced, 912 already the song's, 4 without a song or cover"),
+    ("covers", 60 * 5, 60 * 4.9, "3 replaced, 2 retagged"),
     (
         "availability",
         60 * 6.1,
         60 * 5.8,
         f"{n_wanted} songs checked: 9 taken down, 31 replaced; 2 changes, 0 removals explained",
     ),
+    ("lyrics", 33, 32, "4 synced, 1 plain, 2 none on LRCLIB"),
+    ("filetags", 60 * 9, 60 * 9, "nothing to do"),
+    ("loudness", 14, 13, "3 files measured"),
+    ("faces", 41, 40, "2 found, 1 no proof"),
     ("lossy", 60 * 30, 60 * 29, "11 lossy, 3 doubtful, 3790 ok; marked 0 made from lossy, unmarked 0"),
 ]
 for name, start, end, msg in JOBS:

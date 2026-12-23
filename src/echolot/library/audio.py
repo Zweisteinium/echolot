@@ -15,6 +15,7 @@ prepare(), which every download goes through:
 """
 
 import base64
+import contextlib
 import datetime
 import errno
 import hashlib
@@ -412,8 +413,31 @@ def streaminfo_md5(path: Path) -> str:
     return f"{md5:032x}" if md5 else ""
 
 
+CHECKS = "lossy-checks.jsonl"  # in the data folder: a line per FLAC checked on arrival
+Checks = dict[str, tuple[dict, dict]]  # audio MD5 -> (spectrum's result, lossprint's)
+
+
+def _checks_file() -> Path:
+    return Path(os.environ.get("ECHOLOT_DATA_DIR", "data")) / CHECKS
+
+
+def arrivals() -> Checks:
+    """The checks on arrival both tools judged, the latest per audio."""
+    found: Checks = {}
+    try:
+        with open(_checks_file()) as f:
+            for line in f:
+                with contextlib.suppress(ValueError, KeyError, TypeError):  # (a line cut short)
+                    d = json.loads(line)
+                    if d["md5"] and "p" in d["lossprint"]:
+                        found[d["md5"]] = d["spectrum"], d["lossprint"]
+    except OSError:
+        pass
+    return found
+
+
 def _log_checks(path: Path, spec: dict, lp: dict | None, label: str) -> None:
-    """One line per checked FLAC in lossy-checks.jsonl. The STREAMINFO MD5 finds the file later (filing
+    """One line per checked FLAC in CHECKS. The STREAMINFO MD5 finds the file later (filing
     renames it)."""
     md5 = streaminfo_md5(path)
     now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -428,10 +452,10 @@ def _log_checks(path: Path, spec: dict, lp: dict | None, label: str) -> None:
         "verdict": label,
     }
     try:
-        with _log_lock, open(Path(os.environ.get("ECHOLOT_DATA_DIR", "data")) / "lossy-checks.jsonl", "a") as f:
+        with _log_lock, open(_checks_file(), "a") as f:
             f.write(json.dumps(line) + "\n")
     except OSError as e:
-        log.warning("lossy-checks.jsonl: %s", e)
+        log.warning("%s: %s", CHECKS, e)
 
 
 # ---------------------------------------------------------------- spectrum check
