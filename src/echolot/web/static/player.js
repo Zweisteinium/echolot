@@ -128,6 +128,7 @@
     let asked = { play: false, time: 0 };  // how the song was last asked for
     let broke = 0;  // where the song last failed
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
+    let jumps = 0;     // how often the song jumped (cross)
     let held = false;  // a jump in a copy being made, held until the copy is whole (far)
     const feels = new Map();  // each song's saved feel (web/player.py)
     const song = () => songs[order[at]] || null;
@@ -289,8 +290,8 @@
     // without a gap: that deck plays along unheard until both are at the same place, then one fades into the other.
     // False when it cannot, or the song, a jump or a pause came between
     const cross = async (url) => {
-      const s = song(), was = audio, to = spare, had = holds.get(was);
-      const same = () => song() === s && media === was && audio === was && holds.get(was) === had && !was.paused && !was.seeking && !was.ended;
+      const s = song(), was = audio, to = spare, had = holds.get(was), before = jumps;
+      const same = () => song() === s && media === was && audio === was && holds.get(was) === had && jumps === before && !was.paused && !was.seeking && !was.ended;
       if (crossing || apple || pending || !s || !same() || (url === had && !Number.isFinite(was.duration))) return false;
       crossing = true;
       try {
@@ -303,7 +304,7 @@
           if (!n) await to.play();
           while (to.seeking || to.readyState < 3) { if (!same() || to.error || performance.now() > until) return false; await sleep(20); }
           await sleep(150);
-          if (!same() || performance.now() > until) return false;
+          if (!same() || to.paused || performance.now() > until) return false;
           const off = was.currentTime - to.currentTime;
           if (Math.abs(off) < 0.025) break;
           if (n) lead += off;  // (the first wait was for data)
@@ -676,6 +677,7 @@
         const end = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length || 0;
         if (!end) return;
         const to = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
+        jumps += 1;
         if (song()) good = { name: id(song()), time: to };
         if (pending) asked.time = to;
         else if (!far(to)) media.currentTime = to;
