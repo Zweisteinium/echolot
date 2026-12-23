@@ -102,6 +102,10 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/songs/menu"),  # (a song's menu, the user's own playlists: web/songmenu, web/unreleased)
     ("POST", "/playlists/new"),
     ("POST", "/playlists/add"),
+    ("GET", "/playlists/combine"),  # (their combined playlists, of playlists they sync: web/combined)
+    ("POST", "/playlists/combine"),
+    ("POST", "/playlists/combined/{key}/playlist"),
+    ("POST", "/playlists/combined/{key}/delete"),
     ("POST", "/unreleased/{key}/rename"),
     ("POST", "/unreleased/{key}/delete"),
     ("POST", "/unreleased/{key}/remove"),

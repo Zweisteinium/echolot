@@ -24,7 +24,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V72 = "ALTER TABLE song_releases DROP COLUMN listed_image; "  # schema 72
+V73 = "DROP TABLE combined_songs; DROP TABLE combined_lists; DROP TABLE combined; "  # schema 73
+V72 = V73 + "ALTER TABLE song_releases DROP COLUMN listed_image; "  # schema 72
 V71 = V72 + "DROP TABLE named_artists; "  # schema 71
 V70 = V71 + "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
 V69 = V70 + "DROP TABLE artist_pictures; "  # schema 69
@@ -306,7 +307,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V72} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V73} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -445,7 +446,7 @@ def test_releases_keep_the_cover_of_the_lists_release(tmp_path: Path) -> None:
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
-    _undo_last_step(con)
+    con.executescript(f"{V72} PRAGMA user_version = 72;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -453,6 +454,37 @@ def test_releases_keep_the_cover_of_the_lists_release(tmp_path: Path) -> None:
     cols = "song_key, album_id, album, image, how, checked, listed, listed_image"
     con.execute(f"INSERT INTO song_releases ({cols}) VALUES ({', '.join('?' * len(row))})", row)
     assert con.execute("SELECT listed_image FROM song_releases").fetchone()[0] == "q"
+    con.close()
+
+
+def test_combined_playlists_get_their_tables(tmp_path: Path) -> None:
+    """Schema 74: combined playlists, their playlists and the songs they keep; the columns are a new database's, a
+    deleted one takes its rows along, and a deleted song leaves it."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    tables = ("combined", "combined_lists", "combined_songs")
+    new = [[tuple(r) for r in con.execute(f"PRAGMA table_info({t})")] for t in tables]
+    _undo_last_step(con)
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert [[tuple(r) for r in con.execute(f"PRAGMA table_info({t})")] for t in tables] == new
+    with con:
+        con.execute("INSERT INTO users (id, name, created) VALUES (1, 'rick', 't')")
+        song = "INSERT INTO songs (key, service, artist, title) VALUES (?, 'spotify', 'A', 'T')"
+        con.executemany(song, [("s:1",), ("s:2",)])
+        con.execute("INSERT INTO combined (key, user_id, title, added) VALUES ('combined:1', 1, 'Trance', 't')")
+        con.execute("INSERT INTO combined_lists VALUES ('combined:1', 'l', 0, 'L', 'spotify', 't')")
+        kept = "INSERT INTO combined_songs VALUES ('combined:1', 'l', ?, ?, 't')"
+        con.executemany(kept, [(0, "s:1"), (1, "s:2")])
+    assert tuple(con.execute("SELECT arrange, copied, playlist FROM combined").fetchone()) == ("oldest", None, 1)
+    with con:
+        con.execute("DELETE FROM songs WHERE key = 's:1'")
+    assert [r[0] for r in con.execute("SELECT song_key FROM combined_songs")] == ["s:2"]
+    with con:
+        con.execute("DELETE FROM users WHERE id = 1")
+    assert not con.execute("SELECT 1 FROM combined_songs UNION SELECT 1 FROM combined_lists").fetchall()
     con.close()
 
 

@@ -2411,6 +2411,33 @@ tr.now .row-title { color: var(--accent); }
 .lp-menu > button.danger, .lp-menu > button.danger .icon { color: var(--bad); }
 .lp-menu > button.danger:hover { background: color-mix(in srgb, var(--bad) 8%, var(--raised)); }
 .lp-menu .sep { margin: 0.2rem 0; border-top: 1px solid var(--border); }
+/* a combined playlist (web/combined): its playlists as a line of links under the facts */
+.lp-parts { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.lp-part { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--text); }
+.lp-part .icon { flex: none; color: var(--muted); }
+/* its form: the playlists to pick scroll in a frame, each a row with its cover, its number where the order counts */
+.new-kind { display: flex; margin: 0.4rem 0 0.8rem; }
+.new-kind label { flex: 1; }
+.combine p.small { margin: 0 0 0.6rem; }
+.combine-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
+.combine-pick legend { padding: 0; margin-bottom: 0.4rem; font-weight: 500; }
+.combine-pick legend .muted { font-weight: 400; }
+.combine-lists { display: grid; align-content: start; max-height: min(19rem, 40vh); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.combine-lists > p { margin: 0.5rem; }
+.combine-row { --row-cover: 36px; display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.5rem; border-radius: var(--radius-xs); cursor: pointer; }
+.combine-row[hidden] { display: none; }
+.combine-row:hover { background: var(--track); }
+.combine-row:has(input:checked) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.combine-row input { flex: none; margin: 0; }
+.combine-text { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.combine-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combine-nr { display: none; color: var(--accent); font-weight: 500; font-variant-numeric: tabular-nums; }
+.numbered .combine-nr { display: block; }
+.combine-how { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.combine-how > * { flex: 1 1 10rem; }
+.combine-how .segmented label { flex: 1; }
+.combine .hint { margin: 0.5rem 0 0; }
 .lp-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
 .lp-empty p { margin: 0; }
 .held-dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.5rem; }

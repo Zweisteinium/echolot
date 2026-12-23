@@ -88,7 +88,7 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
     if lst is None:
         raise HTTPException(404, "No such playlist.")
     songs = cache.get(con, stats.list_songs, key)
-    same = stats.same_as(songs)
+    same = stats.twins_in(con, key)
     rows = [s for s in songs if s["file"] and s["position"] not in same]
     if not rows:
         raise HTTPException(404, "No song of this playlist is in the library yet.")
