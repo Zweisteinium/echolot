@@ -294,15 +294,21 @@ export function create(heard, style) {
     looks = plan(saved, lean()).looks;
     if (asked) looks = looks.map((l) => ({ ...l, look: asked }));
   };
+  // a dance counted by hand, if this is its recording (told by the length; the ear need not find its beat then)
+  const counted = (length) => {
+    score = Object.entries(SCORES).find(([name, x]) => now.eggs[name] && Math.abs(length - x.length) < 1.5)?.[1].beats || null;
+    now.scored = !!score;
+    if (score) Object.assign(beat, { fixed: true, lock: 1, bar: 4, bpm: beat.bpm || 60 / piece(0)[2] });
+  };
   // the saved values of the song, once they have come
   const take = (feel) => {
     saved = feel && feel.moods && feel.curves ? feel : null;
     now.saved = !!saved;
-    curves = null; parts = []; looks = []; score = null; slip = 0; zero = NaN;
+    curves = null; parts = []; looks = []; score = null; now.scored = false; slip = 0; zero = NaN;
     now.info = saved; now.curves = null;  // (for a theme that shows the song: static/themes.js)
     now.kinds = saved ? saved.kinds || {} : {};
     now.genre = saved ? saved.genre || "" : "";
-    if (!saved) return;
+    if (!saved) return void (feel && song && counted(song.length));  // (nothing saved of it)
     parts = saved.parts || [];
     ({ curves, looks } = plan(saved, lean()));
     now.curves = curves;
@@ -310,8 +316,7 @@ export function create(heard, style) {
       Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
       base = beat.period;
       if (saved.beat != null) Object.assign(beat, { anchor: saved.beat + LAG, fixed: true, lock: 1, down: saved.down != null ? saved.down + LAG : null });
-      else score = Object.entries(SCORES).find(([name, x]) => now.eggs[name] && Math.abs(saved.length - x.length) < 1.5)?.[1].beats || null;
-      if (score) Object.assign(beat, { fixed: true, lock: 1, bar: 4 });
+      else counted(saved.length);
     }
     // its quiet and its loud: how strong a moment is, is measured between them (a calm song has loud parts too)
     const sorted = Array.from(curves.energy).sort((x, y) => x - y);
@@ -424,7 +429,7 @@ export function create(heard, style) {
             // a saved beat is only nudged. Where the kicks keep falling well beside it, it is another file's, and the ear takes over
             const off = wrap(middle(top) - spot), late = Math.abs(off) * beat.period;
             astray = late > 0.08 && best > 0.6 && share < 0.2 ? astray + 1 : 0;
-            if (astray > 16) { Object.assign(beat, { fixed: false, down: null, lock: 0 }); score = null; }
+            if (astray > 16) { Object.assign(beat, { fixed: false, down: null, lock: 0 }); score = null; now.scored = false; }
             else if (late < 0.06 && best > 0.3 && score) slip += 0.06 * off * beat.period;
             else if (late < 0.06 && best > 0.3) { beat.anchor += 0.06 * off * beat.period; if (beat.down != null) beat.down += 0.06 * off * beat.period; }
           } else {
@@ -459,7 +464,7 @@ export function create(heard, style) {
   // less: many songs clap on every beat). Each place in the bar gathers its beats' scores (each cue against its last
   // 64 beats), forgetting over some 24 bars. A saved downbeat stays. Weighed on 25 songs of all kinds against a
   // downbeat tracker (madmom)
-  const trusted = () => beat.fixed && saved && (score || saved.down != null);
+  const trusted = () => beat.fixed && (score || saved?.down != null);
   const first = () => (beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0);
   const ofBar = (count) => ((count % beat.bar) + beat.bar) % beat.bar;
   const decide = () => {  // (to another first beat only when its votes are clearly ahead)
@@ -828,7 +833,7 @@ export function create(heard, style) {
     asked = eggs.cubes ? "cubes" : DANCED.some((name) => eggs[name]) ? "dancers" : "";  // (a title that asks for a piece gets it)
     now.look = asked || "gyro";
     now.style = manner({}, "", eggs);
-    now.pair = false;
+    now.pair = !!(eggs.gangnam || eggs.macarena);
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
     // the picture's pixels, made small by player.js off the main thread (a big cover drawn whole on a canvas took
     // some 25 ms of a frame), else here. A preview's picture from elsewhere gives them where its site allows

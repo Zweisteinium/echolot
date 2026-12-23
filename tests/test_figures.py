@@ -32,7 +32,10 @@ const sung = { moods: { party: 1, happy: 1 }, curves: { energy: "" }, parts: [],
 feel.song({ key: "m", title: "Macarena", saved: sung });
 await new Promise((done) => setTimeout(done, 5));
 const bars = SCORES.macarena.beats.map(([beat, second]) => [beat / 4, feel.now.barOf(second + LAG)]);
-console.log(JSON.stringify({ leaps, ride, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
+feel.song({ key: "n", title: "Macarena", length: 224, saved: {} });  // (a server that has not heard it)
+await new Promise((done) => setTimeout(done, 5));
+const unheard = SCORES.macarena.beats.map(([beat, second]) => [beat / 4, feel.now.barOf(second + LAG)]);
+console.log(JSON.stringify({ unheard, leaps, ride, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
 """
 
 
@@ -57,7 +60,7 @@ def test_a_hit_is_there_on_the_beat(dancers: dict) -> None:
 
 
 def test_the_macarena_is_counted_by_its_recording(dancers: dict) -> None:
-    for bar, heard in dancers["bars"]:
+    for bar, heard in dancers["bars"] + dancers["unheard"]:
         assert heard == pytest.approx(bar, abs=0.01)
 
 

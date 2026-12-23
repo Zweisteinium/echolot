@@ -580,10 +580,11 @@ function around(ax, ay, az, bx, by, bz, side) {
   const along = 0.6 * side * px + 0.8 * pz, out = (Math.sqrt(along * along + SHOULDER * SHOULDER - near * near) - along) * ease((SHOULDER - near) / 0.08);  // (always forward and to its own side: it never turns about on its way)
   return [0.6 * side * out, 0, 0.8 * out];
 }
-// the plan for a song: its parts as [second, energy], barOf a second's bar, bars how many there are
-function planned(egg, parts, barOf, bars) {
+// the plan for a song: its parts as [second, energy], barOf a second's bar, bars how many there are. own: its bars are
+// the original's (feel.js: SCORES), so the original's plan fits as it is
+function planned(egg, parts, barOf, bars, own = false) {
   const known = ORIGINALS[egg];
-  let shift = null, most = Math.max(3, 0.55 * (parts || []).length), r = 0;
+  let shift = own ? 0 : null, most = own ? Infinity : Math.max(3, 0.55 * (parts || []).length), r = 0;
   for (const [t] of parts || []) for (const q of known.parts) {  // (the original: the most parts on its bars, four and over half of them at least. Of two shifts that fit alike the smaller one)
     const k = Math.round(barOf(t) - q), n = parts.filter(([a]) => known.parts.some((x) => Math.abs(barOf(a) - x - k) < 0.6)).length - 0.01 * Math.abs(k);
     if (n > most) { most = n; shift = k; }
@@ -756,7 +757,7 @@ function dancers() {
         if (Math.abs(place - (b - shift) / 4 - offs) > 0.6) { offs = Math.round(place - (b - shift) / 4); act.soft = 1; }  // (a seek: the dancers glide to the new place)
         eb = b - shift + 4 * offs;
         const at = Math.floor(eb / 4), parts = info && info.parts && info.parts.length ? info.parts : null;
-        if (at !== act.bar || act.song !== now.song || act.egg !== egg) act.plan = planned(egg, parts, now.barOf, info ? now.barOf(info.length) + 1 : 400);
+        if (at !== act.bar || act.song !== now.song || act.egg !== egg) act.plan = planned(egg, parts, now.barOf, info ? now.barOf(info.length) + 1 : 400, now.scored);
         Object.assign(act, { bar: at, song: now.song, egg });
       }
       act.locked = !!egg && locked; phase = frac(b);
