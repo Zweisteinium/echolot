@@ -16,9 +16,9 @@ FESTIVAL = Path(web.__file__).parent / "static" / "festival.js"
 READ = """
 import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
-const opened = code + "\\nexport { STEPS, FRAMES, COUNT };";
+const opened = code + "\\nexport { STEPS, TOYS, FRAMES, COUNT };";
 const module = await import("data:text/javascript;base64," + Buffer.from(opened).toString("base64"));
-const { FIGURES, SHOWS, DANCES, STEPS, FRAMES, COUNT, suits, posed } = module, figures = {}, leaps = {};
+const { FIGURES, SHOWS, DANCES, STEPS, TOYS, FRAMES, COUNT, suits, posed } = module, figures = {}, leaps = {};
 for (const [name, edges] of Object.entries(FIGURES)) {
   const ends = edges().flat(), away = ends.map((p) => Math.abs(Math.hypot(...p) - 1));
   figures[name] = [ends.length / 2, Math.max(...away)];
@@ -31,7 +31,7 @@ for (const [name, dance] of Object.entries(DANCES)) {
 }
 const limit = (name) => Number(code.match(new RegExp(name + " = ([0-9.]+)"))[1]);
 const calm = suits({}, { relaxed: 1, party: 0, dance: 0 }), hard = suits({ hard: 1 }, { relaxed: 0, party: 1, dance: 1 });
-const steps = Object.values(STEPS).flat();
+const steps = [...Object.values(STEPS), ...Object.values(TOYS).map(([, list]) => list)].flat();
 console.log(JSON.stringify({ figures, leaps, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
 """
 
