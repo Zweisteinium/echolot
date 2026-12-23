@@ -150,14 +150,16 @@ class Run:
 
 
 def upkeep(run: Run) -> str:
-    """The library upkeep job: users, review decisions, rescan, merges, the artists of Search songs (credits),
-    playlists, slskd's share, hearts, the hourly snapshot and the daily purge (and the database's statistics); the
-    covers of a Covers switch when they wait (covers.resync), the File tags job when files wait (filetags.due), the
-    Genres and BPM job when it is on and files wait (genres.due); downloads past their time, and the export job for
-    those waiting."""
+    """The library upkeep job: the day's copy of the database (db.daily_backup), users, review decisions, rescan,
+    merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot and the daily
+    purge (and the database's statistics); the covers of a Covers switch when they wait (covers.resync), the File tags
+    job when files wait (filetags.due), the Genres and BPM job when it is on and files wait (genres.due); downloads
+    past their time, and the export job for those waiting."""
     con = run.connect()
     try:
         parts = []
+        if copied := db.daily_backup(con, run.settings.db_path):  # first: before anything of today changes it
+            parts.append(copied)
         if svc := navidrome.service(con, run.vault):
             try:
                 if changed := auth.sync_users(con, svc.users()):

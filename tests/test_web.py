@@ -882,7 +882,8 @@ def test_library_job(client: TestClient, settings: Settings) -> None:
                      client.app.state.vault, "manual")  # fmt: skip
     run.stop = threading.Event()
     message = worker.upkeep(run)
-    assert "playlists written" in message
+    assert "playlists written" in message and message.startswith("database backed up; ")
+    assert "Last backup just now" in client.get("/settings").text
     assert (playlists / "owner" / "Spotify Liked Songs.m3u").exists() and (playlists / "My own.m3u").exists()
 
 

@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -599,8 +600,6 @@ def test_a_library_from_before_keeps_its_file_tags(tmp_path: Path) -> None:
 def test_a_schema_change_backs_the_database_up_first(tmp_path) -> None:
     """Before its schema changes the database is copied into backups/ (an update by `docker compose pull`
     gets one too), once per version within an hour; the newest ten of these are kept, other files stay."""
-    import time
-
     path = tmp_path / "echolot.db"
     db.init(path)
     con = db.connect(path)
@@ -646,6 +645,97 @@ def test_a_failed_backup_leaves_nothing_that_passes_as_one(tmp_path, monkeypatch
         db.backup(full, path, 47)
     assert not list((tmp_path / "backups").iterdir())
     assert db.backup(con, path, 47) is not None
+
+
+def _aged(folder: Path, name: str, days: int) -> Path:
+    file = folder / name
+    file.write_text("old")
+    os.utime(file, (time.time() - 86400 * days, time.time() - 86400 * days))
+    return file
+
+
+def test_a_daily_backup_keeps_a_week_and_touches_nothing_else(tmp_path: Path) -> None:
+    """One sound copy a day, the newest seven kept. The copies from before a schema change and any other file stay,
+    and a daily copy counts neither as one of those here nor in deploy.sh, which keeps the newest ten echolot-*.db."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    others = [_aged(folder, f"echolot-202601{n + 10:02d}-120000-v40.db", 300 - n) for n in range(10)]
+    others += [_aged(folder, name, 300) for name in ("daily-notes.db", "daily-20260101.db.bak", "my daily-20260101.db")]
+    dailies = [_aged(folder, f"daily-202601{n + 10:02d}.db", 200 - n) for n in range(9)]
+    cut_off = _aged(folder, "daily-20260130.db.partial", 100)
+    con = db.connect(path)
+    with con:
+        db.set_meta(con, "hello", "there")
+    assert db.last_backup(con, path)["made"] < time.time() - 86400 * 100
+    assert db.daily_backup(con, path) == "database backed up"
+    assert db.daily_backup(con, path) == ""  # (once a day)
+    made = folder / f"daily-{time.strftime('%Y%m%d')}.db"
+    copy = sqlite3.connect(made)
+    assert copy.execute("SELECT value FROM meta WHERE key = 'hello'").fetchone()[0] == "there"
+    assert copy.execute("PRAGMA user_version").fetchone()[0] == db.VERSION
+    copy.close()
+    assert [p.exists() for p in dailies] == [False] * 3 + [True] * 6 and not cut_off.exists()
+    assert all(p.exists() for p in others)
+    last = db.last_backup(con, path)
+    assert last["folder"] == folder and time.time() - last["made"] < 60 and last["error"] == ""
+    assert not made.match("echolot-*.db") and not db._BACKUP.fullmatch(made.name)
+    assert db.backup(con, path, db.VERSION) is not None and len(list(folder.glob("daily-20??????.db"))) == 7
+    con.close()
+
+
+def test_a_daily_backup_that_fails_says_why_and_keeps_the_others(tmp_path: Path, monkeypatch) -> None:
+    """Too little space, a damaged copy or a folder in the way: nothing raises, the older copies stay, no half copy
+    is left, and it is tried again an hour later."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    folder = tmp_path / "backups"
+    folder.write_text("a file in the way")
+    assert db.daily_backup(con, path).startswith("no daily backup: ")
+    assert db.last_backup(con, path)["made"] is None and db.last_backup(con, path)["error"]
+    folder.unlink()
+    assert db.daily_backup(con, path) == ""  # (not at once again)
+
+    def an_hour_later() -> None:
+        with con:
+            db.set_meta(con, db.DAILY_ERROR, f"{time.time() - db.DAILY_RETRY - 1:.0f} it failed")
+
+    folder.mkdir()
+    dailies = [_aged(folder, f"daily-202601{n + 10:02d}.db", 200 - n) for n in range(9)]
+    an_hour_later()
+    usage = type("Usage", (), {"free": path.stat().st_size})
+    with monkeypatch.context() as low:
+        low.setattr(db.shutil, "disk_usage", lambda folder: usage)
+        assert db.daily_backup(con, path) == "no daily backup: too little free space"
+    assert db.last_backup(con, path)["error"] == "too little free space"
+    an_hour_later()
+    with monkeypatch.context() as damaged:
+        damaged.setattr(db, "_sound", lambda copy, version: False)
+        assert db.daily_backup(con, path) == "no daily backup: the copy is damaged"
+    assert sorted(folder.iterdir()) == dailies
+    an_hour_later()
+    assert db.daily_backup(con, path) == "database backed up" and db.last_backup(con, path)["error"] == ""
+    con.close()
+
+
+def test_a_damaged_copy_is_not_sound(tmp_path: Path) -> None:
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    with con:
+        con.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", [(f"k{n}", "x" * 500) for n in range(500)])
+    copy = tmp_path / "copy.db"
+    con.execute("VACUUM INTO ?", (str(copy),))
+    con.close()
+    assert db._sound(copy, db.VERSION) and not db._sound(copy, db.VERSION + 1)
+    whole = copy.read_bytes()
+    copy.write_bytes(whole[: len(whole) // 2])
+    assert not db._sound(copy, db.VERSION)
+    copy.write_bytes(b"no database at all" * 500)
+    assert not db._sound(copy, db.VERSION)
+    assert not db._sound(tmp_path / "nothing.db", db.VERSION)
 
 
 def test_songs_an_isrc_linked_to_another_edit_are_missing_again(tmp_path: Path) -> None:

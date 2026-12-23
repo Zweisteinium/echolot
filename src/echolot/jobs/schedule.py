@@ -122,7 +122,7 @@ JOBS = [
             "Rescans the library, applies Review decisions, writes the playlists.",
             "Reads new and changed files, applies decisions once their undo time is over, matches songs to files and "
             "writes one Navidrome playlist per playlist. Hearts liked songs in Navidrome. Deletes replaced files "
-            "after 30 days."),
+            "after 30 days. Backs up the database once a day."),
     JobInfo("existing", "Your library", "existing", 60,
             "Reads your own library and finds your songs in it.",
             "Reads the new and changed files in the folder set in Server settings, by their tags. Echolot never "
@@ -301,7 +301,7 @@ TASKS = [
         ("library",),
         (("Run now", ("library",), "Rescan the library now"),),
         group="upkeep",
-        about="Keeps Echolot in step with the music folder, applies Review decisions and writes a Navidrome playlist for every playlist.",
+        about="Keeps Echolot in step with the music folder, applies Review decisions and writes a Navidrome playlist for every playlist. Once a day it backs up the database.",
     ),
     Task(
         "existing",

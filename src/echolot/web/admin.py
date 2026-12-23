@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadF
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from echolot import db
 from echolot.jobs import schedule
 from echolot.library import existing, sense
 from echolot.services import discogs, navidrome
@@ -81,6 +82,7 @@ def _settings_page(
         navidrome_env=os.environ.get("ECHOLOT_NAVIDROME_URL", ""),
         navidrome_ok=_service_state(request, con),
         vault_source=request.app.state.vault.source,
+        backup=db.last_backup(con, request.app.state.settings.db_path),
         s=accounts.status(request, con),  # for _soulseek.html
         has_daemon_dir=request.app.state.settings.daemon_dir is not None,
     )
