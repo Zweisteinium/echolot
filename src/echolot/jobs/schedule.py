@@ -91,7 +91,7 @@ JOBS = [
             "Tries the song's own video, the release's audio on YouTube, a YouTube search, then SoundCloud. The "
             "first result that passes the checks is filed. One of another length waits in Review. Each song at most "
             "once a week, or a day later when a site failed. The result is lossy, so FLAC upgrade keeps looking.",
-            priority=2, started_by="New songs search and Missing songs"),
+            priority=2, started_by="New songs search and Missing songs", waits=240),
     JobInfo("sweep", "Missing songs", "soulseek", ["20:00", "sat,sun 15:00"],
             "Searches Soulseek again for songs found nowhere.",
             "Runs at Soulseek's busiest hours. Each song daily, weekly after 7 misses. After 2 misses the search "
