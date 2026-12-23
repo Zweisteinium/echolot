@@ -739,6 +739,7 @@
         if (!frame || win !== frame.contentWindow) return;
         clearTimeout(waiting);
         if (!framed) {
+          others.forEach((a) => a.pause());  // (the first page's own player, as Review's, goes with the page)
           framed = true;
           frame.classList.remove("loading");
           document.querySelectorAll("dialog[open]:not(.stage)").forEach((d) => d.close());
