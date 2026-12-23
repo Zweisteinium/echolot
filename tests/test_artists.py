@@ -104,6 +104,34 @@ def test_their_own_songs_or_all() -> None:
     assert artists.whys("own", songs, [None, None, "keep", None, "out"]) == [None, "skip", None, "skip", "out"]
 
 
+def test_the_songs_they_are_the_main_artist_of() -> None:
+    """main takes of their own songs those they are the main artist of: by them, or by the one artist a release of
+    theirs is shared with. Not a song that features them, their remix of another's, a label sampler's songs by
+    others. A recording theirs on one of its releases is theirs, whichever stands for it. Each step has the songs
+    of the one before."""
+    mine = release(
+        "10", "Levels", "single", "2011-10-28", [song("1", "Levels", 199, "SE1"), song("2", "Levels (Edit)")]
+    )
+    shared = release("11", "Duet", "single", "2012-01-01", [song("3", "Duet", 210, "SE3", aid="9")])
+    guest = release("12", "Hey", "single", "2012-02-01", [song("4", "Hey (feat. Avicii)", 220, aid="9")])
+    sampler = release("13", "Sampler", "ep", "2012-03-01", [song("5", "Mine", 230), song("6", "Hers", 240, aid="9")])
+    sampler["songs"] = json.dumps([*json.loads(sampler["songs"]), song("7", "His", 250) | {"artist": "Third"}])
+    remix = song("8", "Song (Avicii Remix)", 260, aid="9") | {"release": "90", "album": "Song", "released": "2014"}
+    again = song("9", "Duet", 210, "SE3", aid="9") | {"release": "91", "album": "Hits 2015", "released": "2015"}
+    others = [{"source": "deezer", "song": json.dumps(s | {"main": False})} for s in (remix, again)]
+    rows = [mine, shared, guest, sampler, *artists.releases_of(others)]
+    credited = artists.guests(rows, "Avicii")
+    assert credited == {f"deezer:{n}" for n in (4, 6, 7, 8)}
+    songs = artists.songs_of(rows, known={"deezer:9"})  # (the sampler's Duet stands for the single's)
+    none = [None] * len(songs)
+    placed = {t: artists.whys(t, songs, none, "Avicii", guests=credited) for t in artists.TAKES}
+    taken = {t: {s["id"] for s, why in zip(songs, placed[t], strict=True) if why is None} for t in artists.TAKES}
+    assert taken["main"] == {"1", "5", "9"} and taken["own"] == taken["main"] | {"4", "6", "7", "8"}
+    assert taken["all"] == taken["own"] | {"2"}
+    keep = ["keep" if s["id"] == "8" else None for s in songs]
+    assert artists.whys("main", songs, keep, "Avicii", guests=credited).count(None) == 4  # (a choice wins)
+
+
 def test_what_they_made_stands_for_anothers_song() -> None:
     """A title part naming them is their version, one naming someone else or a cover another's. own takes, for a
     song they have no original of, their own version (the catalogue's before an upload, the shorter first), else
@@ -208,6 +236,55 @@ def test_spotify_vouches_for_deezers_releases() -> None:
     ]
     assert artists.whys("own", songs, [None, None], "Avicii", {"deezer:1": "doubt"}) == ["doubt", None]
     assert artists.whys("own", songs, ["keep", None], "Avicii", {"deezer:1": "doubt"}) == [None, "skip"]
+
+
+def test_another_edition_of_a_release_of_theirs() -> None:
+    """Of a release Spotify has in another edition, the bonus songs count once it vouches for two of its recordings
+    and half of them. Not with one or with fewer than half, not the songs by an artist it vouches for none of, not
+    of a release mostly of others' songs. What counts that way vouches for no other release."""
+    songs = [song(str(n), f"Song {n}", 200 + n, f"SE{n}", position=n) for n in range(1, 5)]
+    extra = song("5", "Bonus", 300, position=5)  # (without an ISRC)
+    edition = release("10", "Five Years", "album", "2014-11-24", [*songs, extra])
+    known = {"SE1": True, "SE2": True, "SE3": True}
+    assert artists.doubts([edition], [], [], known) == {}
+    assert artists.doubts([edition], [], [], {"SE1": True, "SE2": True, "SE3": False}) == {
+        "deezer:3": "doubt",
+        "deezer:4": "wait",
+        "deezer:5": "doubt",
+    }
+    pair = release("11", "Pair", "single", "2015-01-01", [songs[0], song("6", "Other", 200, "SE6", position=2)])
+    assert artists.doubts([pair], [], [], {"SE1": True, "SE6": False}) == {"deezer:6": "doubt"}  # (one is not enough)
+    split = release("12", "Split", "ep", "2015-01-01", [*songs[:2], song("7", "Hers", 200, "SE7", aid="9", position=3)])
+    assert artists.doubts([split], [], [], {"SE1": True, "SE2": True, "SE7": False}) == {"deezer:7": "doubt"}
+    label = [s | {"position": 10 * n} for n, s in enumerate(songs[:3], 1)]  # (three of its thirty songs)
+    label = release("13", "Label Hits", "compile", "2015-01-01", label)
+    assert artists.doubts([label], [], [], {"SE1": True, "SE2": True, "SE3": False}) == {"deezer:3": "doubt"}
+    bonus = song("8", "Song 4", 204, "SE4")  # (the same recording is theirs, the song beside it is not by that)
+    later = release("14", "Later", "ep", "2016-01-01", [bonus, song("9", "New", 200, "SE9", position=2)])
+    checked = known | {"SE4": False, "SE9": False}
+    assert artists.doubts([edition, later], [], [], checked) == {"deezer:9": "doubt"}
+
+
+def test_a_release_is_looked_up_until_half_of_it_is_theirs(settings: Settings) -> None:
+    """The recordings of a release are looked up on Spotify only until half of it is vouched for."""
+    con = db.connect(settings.db_path)
+    songs = [song(str(n), f"Song {n}", 200 + n, f"SE{n}", position=n) for n in range(1, 7)]
+    with con:
+        sql = "INSERT INTO artist_releases (artist, release, title, kind, released, songs, upc) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        con.execute(sql, (AID, "10", "Six", "album", "2014-11-24", json.dumps(songs), "1"))
+        artists.save_settings(con, AID, sp_id=SPOTIFY_ID, sp_how="found", sp_releases="[]")
+    asked: list[str] = []
+
+    class Catalog:
+        def credited(self, isrc: str) -> set[str]:
+            asked.append(isrc)
+            return set() if isrc == "SE2" else {SPOTIFY_ID}
+
+    run = Run(BY_NAME["artists"], settings, Vault.from_env(settings.data_dir, {}), "manual")
+    assert lists._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is True
+    assert asked == ["SE1", "SE2", "SE3", "SE4"] and artists.checks(con, AID) == {}
+    assert lists._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is False  # (nothing left to ask)
+    con.close()
 
 
 def test_spotify_follows_are_offered_one_by_one(settings: Settings) -> None:

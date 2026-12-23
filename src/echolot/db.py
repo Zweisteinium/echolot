@@ -185,7 +185,7 @@ CREATE TABLE list_held (            -- a list's songs it does not take (library/
 CREATE INDEX list_held_song ON list_held(song_key);
 CREATE TABLE list_rules (           -- which songs a list takes (library/takes); none: takes.default
     list_key TEXT PRIMARY KEY,
-    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all; an artist: own, all
+    takes TEXT NOT NULL,            -- songs (asking about the rest), strict (songs only), all; an artist: main, own, all
     longest INTEGER                 -- minutes: a longer upload is no song unless released; NULL: no limit
 );
 CREATE TABLE artist_releases (      -- the releases of the followed artists on Deezer, as last read (library/artists)
