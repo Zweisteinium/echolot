@@ -248,6 +248,10 @@ tar czf ~/echolot-backup.tar.gz .env data
 docker compose up -d
 ```
 
+Echolot also copies its own database once a day to `data/echolot/backups/daily-<date>.db` and keeps the last seven.
+That helps after a mistake, not after a broken disk. To take one back, [see below](#update-and-go-back): it goes in the
+same way as a copy from before an update.
+
 **Restore, or move to another machine:** clone the repository there, unpack the archive in `deploy/`, bring the music
 folder with the same owner, and run `docker compose up -d`. Don't let two Echolots run on copies of the same data:
 SoundCloud's login works for one of them only.
