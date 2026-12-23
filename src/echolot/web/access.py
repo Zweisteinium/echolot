@@ -224,8 +224,10 @@ async def authenticate(request: Request, call_next: Callable[[Request], Awaitabl
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse("/login?" + urllib.parse.urlencode({"next": target}), status_code=303)
+        out = "You are logged out. Reload the page and log in again."  # (a page's own request shows it)
+        api = "Log in first, or send Authorization: Bearer <API token>."
         return JSONResponse(
-            {"detail": "Log in first, or send Authorization: Bearer <API token>."},
+            {"detail": out if request.headers.get("hx-request") else api},
             status_code=401,
             headers={"WWW-Authenticate": "Bearer"},
         )

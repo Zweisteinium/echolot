@@ -33,6 +33,7 @@ def test_login_required(app) -> None:
     r = client.get("/api/stats")
     assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
     assert client.post("/sources/add", data={"url": "x"}).status_code == 401
+    assert "log in again" in client.get("/missing", headers={"HX-Request": "true"}).json()["detail"]
 
 
 def test_login_with_navidrome_and_logout(app) -> None:
