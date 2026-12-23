@@ -1,0 +1,8 @@
+{# songs a file of your music folder may be (web/folder.match): one click says so -#}
+{% if q.strip() and not found %}<p class="muted small">No song of your playlists matches “{{ q }}”.</p>
+{% elif found %}
+<form class="held-picks" method="post" action="/folder/pick" hx-post="/folder/pick" hx-target="#folder">{{ csrf_input }}
+  <input type="hidden" name="path" value="{{ path }}"><input type="hidden" name="show" value="only">
+  {% for f in found %}<button name="song" value="{{ f.key }}">{{ f.artist }} – {{ f.title }} <span class="muted">· {{ f.length|mmss }}</span></button>{% endfor %}
+</form>
+{% endif %}

@@ -1,0 +1,13 @@
+{# music found beside Echolot's folders (web/folder.offer), and files of it that wait for the user's word #}
+{% if folder_offer %}
+<form class="card offer" method="post" action="/folder/use">{{ csrf_input }}
+  <input type="hidden" name="folder" value="{{ folder_offer.folder }}">
+  <div><h2>You already have music</h2>
+    <p class="muted">Echolot found {{ folder_offer.files|num }}{{ '+' if folder_offer.files >= 100 }} files in {{ ('/music' if folder_offer.folder == '.' else '/music/' ~ folder_offer.folder)|breakable }}. It can play them from there and never changes them.</p></div>
+  <div class="offer-actions"><button name="answer" value="no">Skip</button><button class="primary" name="answer" value="yes">Play it here</button></div>
+</form>
+{% elif folder_unsure %}
+<div class="card offer"><div><h2>Is this the same song?</h2>
+    <p class="muted">{{ folder_unsure|num }} file{{ 's' if folder_unsure != 1 }} in your music folder may be {{ 'songs' if folder_unsure != 1 else 'a song' }} you miss.</p></div>
+  <div class="offer-actions"><a class="button" href="/folder?show=unsure">Have a look</a></div></div>
+{% endif %}

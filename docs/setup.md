@@ -95,7 +95,9 @@ Echolot can read it and never changes it. A song of your playlists found there i
    ```
 
    Then run `docker compose up -d`.
-2. Enter the folder, `library` here, under **Server settings → Your library**.
+2. Echolot finds it by itself and offers it in the Library. Click **Play it here**. Or enter the folder, `library`
+   here, under **Server settings → Your music folder**. A dot (`.`) takes the whole music directory, all but Echolot's
+   own folders.
 3. Choose what happens to a song found there:
    - **Play from there:** its playlists play your file, and its heart goes to it. For a lossy one, Echolot still
      looks for a FLAC and keeps that in its own folder.
@@ -104,7 +106,11 @@ Echolot can read it and never changes it. A song of your playlists found there i
      twice.
 
 Echolot reads the files by their tags right away and then every hour. They are matched as strictly as its own: by
-artist, title, version and length, or by ISRC. Songs on none of your playlists stay where they are.
+artist, title, version and length, or by ISRC. Songs on none of your playlists show in the Library too, for everyone.
+
+**Library → Your music folder** shows what each file is. Where a file is nearly a song you miss, Echolot asks instead
+of guessing. You can also say yourself which song a file is. The page lists what was left out, like formats the player
+cannot play, folders Echolot may not open or files without readable audio.
 
 ## Navidrome
 
@@ -369,7 +375,7 @@ block Echolot, or so seldom that songs wait. The **Jobs** page starts, stops and
 | FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
 | Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
 | Library upkeep | every 5 min | rescans the files, applies review decisions, writes the Navidrome playlists |
-| Your library | every hour | reads your own library, once its folder is set |
+| Your music folder | every hour | reads the music you already have, once its folder is set |
 | Lyrics | every hour | lyrics from LRCLIB for the files that have none |
 | Artist pictures | every hour | pictures of the artists nobody follows |
 | Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |

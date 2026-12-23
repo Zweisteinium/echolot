@@ -11,6 +11,7 @@
       {% for value, label in sorts.items() %}<label><input type="radio" name="sort" value="{{ value }}"{% if sort == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </span>
     {% include "_library_play.html" %}
+    {% if folder %}<a class="lib-folder small" href="/folder">Your music folder</a>{% endif %}
   </form>
   <table class="rows songs library-songs">
     <thead><tr><th class="cover-cell"><span class="sr-only">Cover</span></th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>

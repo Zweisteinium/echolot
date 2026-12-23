@@ -1,4 +1,4 @@
-"""The Your library job: reads your own library (library/existing.scan), matches the songs to it, and in Copy
+"""The Your music folder job: reads your music folder (library/existing.scan), matches the songs to it, and in Copy
 mode files a copy of each song found there in Echolot's folder (take_in)."""
 
 import json
@@ -24,11 +24,14 @@ def run(run: "Run") -> str:
     try:
         opts = options.get(con, options.Existing)
         existing.setup(con, run.paths.music)
-        scanned = existing.scan(con, run.paths.music, opts.folder, say=run.say)
+        scanned = existing.scan(con, run.paths.music, opts.folder, say=run.say, stop=run.stop.is_set)
         if not opts.folder:
-            return scanned
+            found = existing.suggest(run.paths.music)
+            with con:
+                db.set_meta(con, existing.OFFER, json.dumps(found))
+            return f"{scanned}, music found in {found[0][0]}" if found else scanned
         catalog.match_songs(con)
-        parts = [scanned, f"{existing.counts(con)[1]} songs play from your library"]
+        parts = [scanned, f"{existing.counts(con)['playing']} songs play from it"]
         if opts.mode == "copy":
             parts.append(take_in(run, con))
         return "; ".join(parts)

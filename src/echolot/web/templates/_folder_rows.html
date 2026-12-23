@@ -1,0 +1,24 @@
+{# files of your music folder: what each is, what song it is or may be, and the user's word on it. The last row loads
+   the next #}
+{% from "_macros.html" import quality %}
+{% from "_icons.html" import play_marks %}
+{% for f in rows %}
+<li class="folder-row">
+  <button type="button" class="row-cover" data-player-song="{{ f.key }}" title="Play it" aria-label="Play {{ f.artist }} – {{ f.title }}"><img src="/player/cover?song={{ f.key|urlencode }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{ play_marks(14) }}</button>
+  <div class="folder-file"><b>{{ f.title|breakable }}</b> <span class="muted">{{ f.artist|breakable }} · {{ f.duration|mmss }}</span>
+    <span class="muted small" title="{{ f.place }}">{{ f.place|breakable }}</span></div>
+  {% if f.tab != 'only' %}<div class="folder-song"><span class="muted small">{{ 'Is it this song?' if f.tab == 'unsure' else 'Plays as' if f.plays == f.path else 'Same song, better copy in Echolot' }}</span>
+    <span>{{ f.song_title|breakable }} <span class="muted">{{ f.song_artist|breakable }} · {{ f.song_length|mmss }}</span></span></div>{% endif %}
+  {% if decides %}<form class="folder-actions" method="post" action="/folder/pick" hx-post="/folder/pick" hx-target="#folder">{{ csrf_input }}
+    <input type="hidden" name="path" value="{{ f.path }}"><input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="q" value="{{ q }}">
+    {% if f.tab == 'unsure' %}<button name="song" value="{{ f.near }}" class="small-button primary">Same song</button>{% endif %}
+    {% if f.tab != 'only' %}<button name="song" value="" class="small-button" title="It stays playable as itself">Not this one</button>
+    {% else %}<button type="button" class="small-button" data-find title="Say which song of your playlists it is">Find its song</button>{% endif %}
+  </form>{% endif %}
+  <span class="folder-quality">{{ quality(f.quality, f.kbps) }}</span>
+  {% if decides and f.tab == 'only' %}<div class="folder-find" hidden><input type="search" name="q" placeholder="Which song of your playlists is it?" aria-label="Find its song" autocomplete="off"
+    hx-get="/folder/match?path={{ f.path|urlencode }}" hx-trigger="input changed delay:250ms, search" hx-target="next .folder-found"><div class="folder-found"></div></div>{% endif %}
+</li>
+{% endfor %}
+{% if not rows %}<li class="muted">{% if q %}No file matches “{{ q }}”.{% else %}{{ {'unsure': 'All clear. Every file knows what it is.', 'found': 'No song of your playlists is in here yet.', 'only': 'Every file here is on a playlist. Tidy!'}[show] }}{% endif %}</li>{% endif %}
+{% if more %}<li class="more-rows muted" hx-get="/folder?show={{ show }}&amp;from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML">Loading more files…</li>{% endif %}

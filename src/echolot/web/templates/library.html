@@ -43,5 +43,6 @@
   const tabs = document.querySelector(".library-tabs"), chosen = tabs.querySelector("[aria-current]");
   if (chosen) tabs.scrollLeft += Math.max(0, chosen.getBoundingClientRect().right - tabs.getBoundingClientRect().right);
 }</script>
+{% include "_folder_offer.html" %}
 {% include "_library_" ~ tab ~ ".html" %}
 {% endblock %}

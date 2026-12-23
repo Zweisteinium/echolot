@@ -152,7 +152,7 @@ def album_key(albumartist: str, album: str) -> str:
 
 def missing(con: sqlite3.Connection, limit: int = 0) -> list[str]:
     """Library files without a saved original, or with one of another file (its length differs: replaced by hand).
-    Not your own library's (library/existing: Echolot never tags those)."""
+    Not your music folder's (library/existing: Echolot never tags those)."""
     sql = (
         "SELECT f.path FROM files f LEFT JOIN tag_originals o ON o.path = f.path WHERE (o.path IS NULL OR "
         "abs(coalesce(o.duration, f.duration, 0) - coalesce(f.duration, o.duration, 0)) > 2) AND f.path NOT LIKE "

@@ -43,7 +43,7 @@ def _user(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _library(args: argparse.Namespace, settings: Settings) -> int:
-    """`library rescan`: the scans the library jobs make (Echolot's folder, your own library's), at once;
+    """`library rescan`: the scans the library jobs make (Echolot's folder, your music folder's), at once;
     --accept-missing takes one that sees far fewer files than the last (refused otherwise: a library half
     mounted)."""
     from echolot import db
@@ -58,7 +58,7 @@ def _library(args: argparse.Namespace, settings: Settings) -> int:
         if folder := options.get(con, options.Existing).folder:
             existing.setup(con, settings.library_dir.parent)
             print(
-                f"your library: {existing.scan(con, settings.library_dir.parent, folder, accept=args.accept_missing)}"
+                f"your music folder: {existing.scan(con, settings.library_dir.parent, folder, accept=args.accept_missing)}"
             )
         print(catalog.refresh(con, settings.library_dir, accept=args.accept_missing))
     except (RuntimeError, FileNotFoundError) as e:

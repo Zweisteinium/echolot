@@ -74,7 +74,9 @@ OWN_FOLDERS = ("tracks", "playlists", "inbox")  # Echolot's folders in the music
 
 class Existing(Section):
     SECTION = "existing"
-    folder: str = Field("", description="your own library: a folder in the music directory, read-only (empty: none)")
+    folder: str = Field(
+        "", description="your music folder in the music directory, read-only (empty: none, .: all of it)"
+    )
     mode: Literal["beside", "copy"] = Field(
         "beside", description="beside (its songs play from your files) or copy (Echolot files its own copies)"
     )
@@ -82,7 +84,10 @@ class Existing(Section):
     @field_validator("folder")
     @classmethod
     def _folder(cls, v: str) -> str:
-        v = v.strip().removeprefix("/music/").strip("/")
+        v = v.strip()
+        if v in (".", "./", "/music", "/music/"):  # (all of the music directory but Echolot's own folders)
+            return "."
+        v = v.removeprefix("/music/").strip("/")
         parts = v.split("/") if v else []
         if any(p in ("", ".", "..") or p.startswith(".") for p in parts) or (parts and parts[0] in OWN_FOLDERS):
             raise ValueError("a folder in the music directory beside Echolot's own, like library")

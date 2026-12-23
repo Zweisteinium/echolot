@@ -459,7 +459,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     room = [ARTIST_BATCH]  # (new) songs only followed artists have, still taken this run
     yours = _your_library(run) if purpose == "search" else None
     if yours and (found := [r for r in songs if _in_yours(run, _want(r), yours)]):
-        run.note(f"{len(found)} songs found in your own library")
+        run.note(f"{len(found)} songs found in your music folder")
         songs = [r for r in songs if r not in found]
     songs = _admit(run.todo(songs), room) if new else run.todo(songs)
     if not songs:
@@ -577,7 +577,7 @@ def _admit(rows: list[sqlite3.Row], room: list[int]) -> list[sqlite3.Row]:
 
 
 def _your_library(run: "Run") -> catalog.Catalog | None:
-    """The files of your own library as songs match them (library/existing); None without one."""
+    """The files of your music folder as songs match them (library/existing); None without one."""
     con = run.connect()
     try:
         found = existing.entries(con)
@@ -587,8 +587,10 @@ def _your_library(run: "Run") -> catalog.Catalog | None:
 
 
 def _in_yours(run: "Run", want: Want, yours: catalog.Catalog | None) -> Outcome | None:
-    """The song is a file of your own library: that is its copy (as catalog.match_songs finds it), not searched."""
+    """The song is a file of your music folder: that is its copy (as catalog.match_songs finds it), not searched."""
     hits = yours.song(want.artist, want.title, want.length, want.artists, isrc=want.isrc) if yours else []
+    if yours and (picked := yours.picked.get(want.key)):  # (the user said so)
+        hits = [picked]
     if not hits:
         return None
     con = run.connect()

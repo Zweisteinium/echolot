@@ -13,6 +13,7 @@
 {# the greeting by the browser's clock, set before the page is drawn #}
 <script>(() => { const h = new Date().getHours(), el = document.getElementById("greeting"); el.textContent = `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}, ${el.dataset.name}`; })();</script>
 
+{% include "_folder_offer.html" %}
 {% if playlists %}
 <section class="shelf" aria-labelledby="shelf-playlists">
   <div class="shelf-head"><h2 id="shelf-playlists">{{ "Everyone's playlists" if user.everyone else 'Your playlists' }}</h2><a href="/library">Show all</a></div>

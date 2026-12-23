@@ -639,6 +639,8 @@ def test_spotify_lossy_only_is_for_good_and_migrated(settings: Settings) -> None
             item + "VALUES (1, 0, 'spotify:s1', 'done', 'lossy_only', 'grid check failed', '2020-01-01T00:00:00')"
         )
         con.execute("ALTER TABLE discover_likes DROP COLUMN hearted")  # (schema 75's)
+        con.execute("DROP TABLE existing")  # (schema 76's columns)
+        con.execute("CREATE TABLE existing (path TEXT PRIMARY KEY, artists TEXT, title TEXT, isrc TEXT)")
         con.execute("DROP TABLE spotify_best")
         con.execute("ALTER TABLE recording_items DROP COLUMN uri")
         for column in ("peer", "peer_path", "arrived"):  # (schema 32's)

@@ -4,6 +4,7 @@ import hmac
 import os
 import sqlite3
 from datetime import date
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
@@ -23,7 +24,7 @@ from echolot.web.common import DB, back, page, safe_next
 router = APIRouter()
 
 
-YOURS_WHERE = "your library has to be a folder in the music directory beside Echolot's own, like library."
+YOURS_WHERE = "your music folder has to be in the music directory, beside Echolot's own folders."
 
 
 def _yours(sent: dict[str, str]) -> options.Existing:
@@ -31,6 +32,10 @@ def _yours(sent: dict[str, str]) -> options.Existing:
         return options.validate(options.Existing, sent)
     except options.OptionsError:
         raise options.OptionsError(YOURS_WHERE) from None
+
+
+def _library(request: Request) -> Path | None:
+    return request.app.state.settings.library_dir
 
 
 def _settings_page(
@@ -71,6 +76,7 @@ def _settings_page(
         review=review,
         yours=yours,
         yours_found=existing.counts(con),
+        yours_offer=existing.suggest(library.parent) if (library := _library(request)) and not yours["folder"] else [],
         metrics=options.get(con, options.Metrics),
         auth_options=options.get(con, options.Auth),
         navidrome=options.get(con, options.Navidrome),
@@ -136,7 +142,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         versions = str(form.get("versions", options.get(con, options.Review).versions))
         review = options.validate(options.Review, {"versions": versions})
         was_yours = yours = options.get(con, options.Existing)
-        if "existing_folder" in form:  # (the Your library card)
+        if "existing_folder" in form:  # (the Your music folder card)
             bad = "existing_folder"
             sent = {"folder": str(form["existing_folder"]), "mode": str(form.get("existing_mode", was_yours.mode))}
             yours, bad = _yours(sent), ""
@@ -159,7 +165,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         if (library := request.app.state.settings.library_dir) is not None:
             existing.setup(con, library.parent)
         request.app.state.worker.trigger("existing")
-        return back("/settings", ok="Settings saved. Your library is read next, under Jobs.")
+        return back("/settings", ok="Settings saved. Your music folder is read next, under Jobs.")
     if files.tags != was.tags:  # (jobs/filetags)
         request.app.state.worker.trigger("filetags")
         return back("/settings", ok=f"Settings saved. {TAGS_NEXT[files.tags]}, under Jobs.")

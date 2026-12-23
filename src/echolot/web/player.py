@@ -23,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from echolot.library import audio, lyrics, sense, transcode
+from echolot.library import audio, existing, lyrics, sense, transcode
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 from echolot.web.format import credit
@@ -339,7 +339,10 @@ def shown(con: sqlite3.Connection, song: str) -> str | None:
 def cover(request: Request, con: DB, song: str) -> Response:
     """The file's picture. A file without one (its cover failed when it was filed) shows the pages' picture,
     by its address, so the browser has it already."""
-    data = audio.picture(_file(request, con, song))
+    path = _file(request, con, song)
+    data = audio.picture(path)
+    if not data and any(path.resolve().is_relative_to(root) for root in audio.READ_ONLY):
+        data = existing.picture(path)
     if not data and (url := shown(con, song)):
         return RedirectResponse(url, headers=LENT)
     if not data:  # (kept too: the line, the stage and the next song's prefetch ask for it)

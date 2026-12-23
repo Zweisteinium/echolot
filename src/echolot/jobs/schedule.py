@@ -123,8 +123,8 @@ JOBS = [
             "Reads new and changed files, applies decisions once their undo time is over, matches songs to files and "
             "writes one Navidrome playlist per playlist. Hearts liked songs in Navidrome. Deletes replaced files "
             "after 30 days. Backs up the database once a day."),
-    JobInfo("existing", "Your library", "existing", 60,
-            "Reads your own library and finds your songs in it.",
+    JobInfo("existing", "Your music folder", "existing", 60,
+            "Finds your songs in your music folder.",
             "Reads the new and changed files in the folder set in Server settings, by their tags. Echolot never "
             "changes a file there. A song found there is not downloaded. Beside Echolot, its playlist plays your "
             "file. Copy, Echolot files a copy of its own and keeps it like a download. Off until a folder is set."),
@@ -220,7 +220,7 @@ PACE = {
     "availability": Pace(360, QUOTA, 10080, "Songs that stopped playing show up to {gap} late."),
     "covers_all": Pace(10080, COVERS),
     "lyrics": Pace(slow=10080, late="Songs without lyrics wait up to {gap} for them."),
-    "existing": Pace(slow=1440, late="New files in your library wait up to {gap} to be found."),
+    "existing": Pace(slow=1440, late="New files in your music folder wait up to {gap} to be found."),
 }
 STEPS = {  # each job's short name inside its task
     "sync": "Spotify",
@@ -305,10 +305,10 @@ TASKS = [
     ),
     Task(
         "existing",
-        "Your library",
-        "Reads your own library and finds your songs in it.",
+        "Your music folder",
+        "Finds your songs in your music folder.",
         ("existing",),
-        (("Run now", ("existing",), "Read your library now"),),
+        (("Run now", ("existing",), "Read your music folder now"),),
         group="upkeep",
         about="Reads the folder set in Server settings by the files' tags, and never changes a file there. A song of your playlists found there is not downloaded. It plays from your file, or Echolot copies it into its own folder, as set.",
     ),

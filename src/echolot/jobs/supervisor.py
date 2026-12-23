@@ -45,7 +45,7 @@ def run(settings: Settings) -> int:
     with contextlib.closing(db.connect(settings.db_path)) as con:
         facts.check(con)
         if settings.library_dir is not None:
-            existing.setup(con, settings.library_dir.parent)  # (your own library: never written)
+            existing.setup(con, settings.library_dir.parent)  # (your music folder: never written)
     worker = Worker(settings, Vault.from_env(settings.data_dir))
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):

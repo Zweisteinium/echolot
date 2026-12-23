@@ -34,6 +34,7 @@ from echolot.web import (
     discogs,
     discover,
     exports,
+    folder,
     held,
     home,
     jobs,
@@ -68,6 +69,7 @@ ROUTERS = (
     playlist,
     held,
     exports,
+    folder,
     discogs,
     discography,
     discover,
@@ -102,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     try:
         facts.check(con)
         if settings.library_dir is not None:
-            existing.setup(con, settings.library_dir.parent)  # (your own library: never written)
+            existing.setup(con, settings.library_dir.parent)  # (your music folder: never written)
         with con:
             secrets.claim(con)
         if not secrets.owns(con):

@@ -44,7 +44,7 @@ def _me(request: Request, con: sqlite3.Connection) -> navidrome.Listener | None:
 
 
 def _folders(request: Request, con: sqlite3.Connection) -> tuple[str, str]:
-    """The library folder's name and your own library's (stars.file_of)."""
+    """The library folder's name and your music folder's (stars.file_of)."""
     return request.app.state.settings.library_dir.name, options.get(con, options.Existing).folder
 
 

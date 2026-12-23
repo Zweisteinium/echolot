@@ -1,6 +1,7 @@
 """Your own library beside Echolot's (library/existing.py, jobs/existing.py): read by its tags, matched like
 Echolot's own files, never written; its songs play from it, or are copied in."""
 
+import os
 import threading
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def test_your_library_is_read_and_its_songs_found(settings: Settings, yours: Pat
         "spotify:s6": "../library/Artist F/02.mp3",  # (by its ISRC)
     }
     assert con.execute("SELECT quality FROM files WHERE path LIKE '../library/Artist D/%'").fetchone()[0] == "lossy-low"
-    assert existing.counts(con) == (4, 3)
+    assert existing.counts(con) == {"files": 4, "playing": 3, "found": 3, "unsure": 0, "only": 1}
     assert existing.scan(con, settings.library_dir.parent, "library") == "4 files, 0 new or changed, 0 gone"
     con.close()
 
@@ -139,7 +140,7 @@ def test_nothing_is_written_moved_or_deleted_in_your_library(settings: Settings,
     assert not any(existing.theirs(p) for p in covers.switched(con))  # (the covers jobs)
     assert all(e.own for e in catalog.Catalog.from_db(con).entries)  # (filing, merges and review see only Echolot's)
     catalog.scan(con, settings.library_dir)  # (Echolot's own scan keeps yours)
-    assert existing.counts(con)[0] == 4
+    assert existing.counts(con)["files"] == 4
     con.close()
 
 
@@ -155,7 +156,7 @@ def test_a_library_not_or_half_mounted_changes_nothing(settings: Settings, yours
         existing.scan(con, music, "library")
     with pytest.raises(FileNotFoundError):
         existing.scan(con, music, "elsewhere")
-    assert existing.counts(con)[0] == 124
+    assert existing.counts(con)["files"] == 124
     assert existing.scan(con, music, "library", accept=True).endswith("100 gone")
     assert existing.scan(con, music, "") == "no folder set, 24 files forgotten"
     assert con.execute("SELECT count(*) FROM existing").fetchone()[0] == 0
@@ -262,13 +263,13 @@ def test_the_settings_card(settings: Settings, login) -> None:
     form = {j.name: schedule.when_text(j.default) for j in schedule.JOBS} | {"existing_folder": "tracks"}
     bad = client.post("/settings", data=form)
     focused = 'value="tracks" placeholder="library" class="half" autocomplete="off" aria-invalid="true" autofocus'
-    assert bad.status_code == 422 and focused in bad.text and "Not saved: your library has to be a folder" in bad.text
+    assert bad.status_code == 422 and focused in bad.text and "Not saved: your music folder has to be" in bad.text
     ok = client.post("/settings", data=form | {"existing_folder": "library", "existing_mode": "copy"})
-    assert "Your library is read next" in ok.text and "existing" in client.app.state.worker.state()[1]
+    assert "Your music folder is read next" in ok.text and "existing" in client.app.state.worker.state()[1]
     con = db.connect(settings.db_path)
     assert options.get(con, options.Existing) == options.Existing(folder="library", mode="copy")
     con.close()
-    assert "Nothing read yet. The Your library job reads it next." in client.get("/settings").text
+    assert "Nothing read yet. The Your music folder job reads it next." in client.get("/settings").text
     mp3(settings.library_dir.parent / "library" / "A" / "A - B.mp3", 20, artist="A", title="B")
     con = db.connect(settings.db_path)
     existing.scan(con, settings.library_dir.parent, "library")
@@ -282,12 +283,12 @@ def test_the_rescan_command_takes_a_shrunken_library(settings: Settings, yours: 
     for name, value in {"ECHOLOT_DATA_DIR": settings.data_dir, "ECHOLOT_LIBRARY_DIR": settings.library_dir}.items():
         monkeypatch.setenv(name, str(value))
     assert main(["library", "rescan"]) == 0
-    assert "your library: 4 files, 4 new or changed, 0 gone" in capsys.readouterr().out
+    assert "your music folder: 4 files, 4 new or changed, 0 gone" in capsys.readouterr().out
     con = db.connect(settings.db_path)
     with con:
         options.update(con, options.Existing, folder="gone")
     con.close()
-    assert main(["library", "rescan"]) == 1 and "your library not found" in capsys.readouterr().out
+    assert main(["library", "rescan"]) == 1 and "your music folder not found" in capsys.readouterr().out
 
 
 def test_a_version_tagged_as_the_original_is_not_the_original(settings: Settings, yours: Path) -> None:
@@ -315,3 +316,161 @@ def test_a_version_tagged_as_the_original_is_not_the_original(settings: Settings
     files = dict(con.execute("SELECT key, file FROM songs WHERE key IN ('spotify:orig', 'spotify:remix')"))
     con.close()
     assert files == {"spotify:orig": None, "spotify:remix": "../library/Luis Fonsi/Luis Fonsi - Despacito - Remix.mp3"}
+
+
+def rows_of(con) -> dict[str, tuple]:
+    return {r[0]: tuple(r[1:]) for r in con.execute("SELECT path, song, near, picked FROM existing")}
+
+
+def test_every_file_says_what_it_is(settings: Settings, yours: Path) -> None:
+    """A song of the playlists, maybe one (as named but another length, or a version word more at its length: the
+    user says), or only here."""
+    mp3(yours / "Artist G - Long Song.mp3", 230, artist="Artist G", title="Long Song")
+    mp3(yours / "Artist G - Other.mp3", 100, artist="Artist G", title="Other (Remix)")
+    mp3(yours / "Artist G - Far.mp3", 400, artist="Artist G", title="Far Song")
+    con = db.connect(settings.db_path)
+    with con:
+        for n, (title, length) in enumerate((("Long Song", 200), ("Other", 100), ("Far Song", 200))):
+            row = (f"spotify:g{n}", "Artist G", title, length)
+            con.execute("INSERT INTO songs (key, service, artist, title, length) VALUES (?, 'spotify', ?, ?, ?)", row)
+            put = "INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', ?, ?)"
+            con.execute(put, (50 + n, row[0]))
+    job.run(worker_run(settings))
+    root = "../library/"
+    found = rows_of(con)
+    assert found[f"{root}Artist D/An Album/01 Whatever.mp3"] == ("spotify:s4", None, None)
+    assert found[f"{root}Artist G - Long Song.mp3"] == (None, "spotify:g0", None)
+    assert found[f"{root}Artist G - Other.mp3"] == (None, "spotify:g1", None)
+    assert found[f"{root}Artist G - Far.mp3"] == found[f"{root}Nobody/Nothing.mp3"] == (None, None, None)
+    assert existing.counts(con) == {"files": 7, "playing": 3, "found": 3, "unsure": 2, "only": 2}
+    # the user's word holds: that song, or none
+    assert existing.pick(con, f"{root}Artist G - Long Song.mp3", "spotify:g0")
+    assert existing.pick(con, f"{root}Artist G - Other.mp3", "")
+    assert existing.pick(con, f"{root}Artist D/An Album/01 Whatever.mp3", "")
+    assert not existing.pick(con, f"{root}Artist G - Far.mp3", "spotify:nothing")
+    job.run(worker_run(settings))
+    files = dict(con.execute("SELECT key, file FROM songs WHERE key IN ('spotify:g0', 'spotify:g1', 'spotify:s4')"))
+    assert files == {"spotify:g0": f"{root}Artist G - Long Song.mp3", "spotify:g1": None, "spotify:s4": None}
+    assert existing.counts(con)["unsure"] == 0
+    con.close()
+
+
+def test_what_a_scan_cannot_take_is_told_and_nothing_is_lost(settings: Settings, yours: Path) -> None:
+    """A folder closed to Echolot keeps its files, a link in a circle ends, a file without audio matches nothing,
+    a name that is no text and other formats are counted."""
+    con = db.connect(settings.db_path)
+    music = settings.library_dir.parent
+    existing.scan(con, music, "library")
+    (yours / "Artist D" / "back").symlink_to(yours)
+    (yours / "tracks").symlink_to(settings.library_dir)
+    (yours / "@eaDir").mkdir()
+    mp3(yours / "@eaDir" / "x.mp3", 10)
+    (yours / "old.wma").write_bytes(b"x")
+    (yours / "Artist E - Broken.mp3").write_bytes(b"no audio")
+    os.close(os.open(os.fsencode(yours) + b"/caf\xe9.mp3", os.O_CREAT | os.O_WRONLY))
+    closed = yours / "Nobody"
+    closed.chmod(0)
+    try:
+        said = existing.scan(con, music, "library")
+    finally:
+        closed.chmod(0o755)
+    if os.geteuid():  # (root reads every folder)
+        assert said == "4 files, 1 new or changed, 0 gone, 1 not readable"
+        assert existing.state(con)["unread"] == ["../library/Nobody"]
+    paths = {r[0] for r in con.execute("SELECT path FROM existing")}
+    assert "../library/Nobody/Nothing.mp3" in paths and len(paths) == 5
+    state = existing.state(con)
+    assert (state["other"], state["names"], state["broken"]) == ({"wma": 1}, 1, 1)
+    broken = next(e for e in existing.entries(con) if e.path.endswith("Broken.mp3"))
+    assert broken.apart
+    con.close()
+
+
+def test_all_of_the_music_directory(settings: Settings, yours: Path) -> None:
+    """Folder ".": everything beside Echolot's own folders, which stay writable; a new folder is guarded at once."""
+    con = db.connect(settings.db_path)
+    music = settings.library_dir.parent
+    with con:
+        options.update(con, options.Existing, folder="/music")
+    existing.setup(con, music)
+    mp3(music / "Someone" / "Someone - New.mp3", 70)
+    assert existing.scan(con, music, ".").startswith("5 files")
+    assert "../Someone/Someone - New.mp3" in rows_of(con) and not any("tracks/" in p for p in rows_of(con))
+    with pytest.raises(audio.ReadOnly):
+        audio.guard(music / "Someone" / "Someone - New.mp3")
+    audio.guard(settings.library_dir / "A" / "A - B.mp3")
+    assert stars.file_of("Someone/Someone - New.mp3", "tracks", ".") == "../Someone/Someone - New.mp3"
+    con.close()
+
+
+def test_music_beside_echolots_folders_is_offered(settings: Settings, yours: Path, login) -> None:
+    con = db.connect(settings.db_path)
+    with con:
+        options.update(con, options.Existing, folder="")
+    assert existing.suggest(settings.library_dir.parent) == [("library", 4)]
+    job.run(worker_run(settings))
+    client: TestClient = login(create_app(settings))
+    assert "You already have music" in client.get("/library").text
+    assert 'data-folder="library"' in client.get("/settings").text
+    plain = login(client.app, "timon", admin=False)
+    assert "You already have music" not in plain.get("/library").text
+    assert plain.post("/folder/use", data={"folder": "library", "answer": "yes"}).status_code == 403
+    client.post("/folder/use", data={"folder": "library", "answer": "yes"})
+    assert options.get(con, options.Existing).folder == "library"
+    con.close()
+
+
+def test_everyone_sees_and_plays_your_files(settings: Settings, yours: Path, login) -> None:
+    """Files on no playlist are in the Library, the search and on the artist's page, and play; one goes on a playlist
+    of the user's own as a song."""
+    job.run(worker_run(settings))
+    client: TestClient = login(create_app(settings), "timon", admin=False)
+    key = "file:../library/Nobody/Nothing.mp3"
+    assert key in client.get("/library?tab=songs").text and "Nothing" in client.get("/library?tab=songs&q=nob").text
+    queue = client.get("/player/queue", params={"song": key}).json()["songs"][0]
+    assert (queue["title"], queue["artist"]) == ("Nothing", "Nobody")
+    assert client.get("/player/audio", params={"song": key}).status_code == 200
+    menu = client.get("/songs/menu", params={"song": key}).json()
+    assert menu["playlists"] == [] and menu["artists"][0]["name"] == "Nobody"
+    made = client.post("/playlists/new", data={"name": "Mine", "song": key}, headers={"accept": "application/json"})
+    listed = client.get(f"/lists/{made.json()['key']}").text
+    assert "Nothing.mp3" in listed
+    con = db.connect(settings.db_path)
+    catalog.match_songs(con)
+    song = con.execute("SELECT * FROM songs WHERE title = 'Nothing'").fetchone()
+    assert song["file"] == "../library/Nobody/Nothing.mp3" and song["service"] == "discover"
+    con.close()
+
+
+def test_the_page_of_your_music_folder(settings: Settings, yours: Path, login) -> None:
+    mp3(yours / "Artist H - Song.mp3", 90, artist="Artist H", title="Close Song")
+    con = db.connect(settings.db_path)
+    with con:
+        new = (
+            "INSERT INTO songs (key, service, artist, title, length) VALUES ('spotify:h', 'spotify', 'Artist H', ?, 70)"
+        )
+        con.execute(new, ("Close Song",))
+        con.execute("INSERT INTO list_songs (list_key, position, song_key) VALUES ('spotify:likes:1', 60, 'spotify:h')")
+    job.run(worker_run(settings))
+    client: TestClient = login(create_app(settings))
+    page = client.get("/folder").text
+    assert "Is it this song?" in page and "Same song</button>" in page and "Close Song" in page
+    assert "Close Song" in client.get("/folder/match", params={"path": "x", "q": "close"}).text
+    path = "../library/Artist H - Song.mp3"
+    plain = login(client.app, "timon", admin=False)
+    assert "Same song</button>" not in plain.get("/folder").text
+    assert plain.post("/folder/pick", data={"path": path, "song": "spotify:h"}).status_code == 403
+    client.post("/folder/pick", data={"path": path, "song": "spotify:h"})
+    assert con.execute("SELECT file FROM songs WHERE key = 'spotify:h'").fetchone()[0] == path
+    assert "Close Song" in client.get("/folder?show=found").text
+    con.close()
+
+
+def test_a_picture_beside_the_file_is_its_cover(settings: Settings, yours: Path, login) -> None:
+    job.run(worker_run(settings))
+    client: TestClient = login(create_app(settings))
+    song = {"song": "file:../library/Nobody/Nothing.mp3"}
+    assert client.get("/player/cover", params=song).status_code == 404
+    (yours / "Nobody" / "Folder.JPG").write_bytes(b"\xff\xd8\xff\xe0 a picture")
+    found = client.get("/player/cover", params=song)
+    assert found.content.endswith(b"a picture") and found.headers["content-type"] == "image/jpeg"

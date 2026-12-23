@@ -1,0 +1,13 @@
+{# the files of your music folder by tab (web/folder): an answer about one draws it again #}
+<nav class="tabs folder-tabs" aria-label="Files">
+  {% for key, label in tabs.items() %}<a href="/folder?show={{ key }}" hx-get="/folder?show={{ key }}" hx-target="#folder" hx-push-url="true"{% if key == show %} aria-current="page"{% endif %}>{{ label }} <span class="count">{{ counts[key]|num }}</span></a>{% endfor %}
+</nav>
+<p class="muted small folder-about">{{ {'unsure': 'Each may be a song you miss, but its length or version differs a little. Is it that song?', 'found': 'Playlists play these files. Nothing is downloaded for them.', 'only': 'On none of your playlists. They play from the Library like any song.'}[show] }}</p>
+{% if counts[show] %}
+<form class="list-filter" role="search" action="/folder" hx-get="/folder" hx-target="#folder-rows" hx-select="#folder-rows" hx-swap="outerHTML"
+      hx-trigger="input changed delay:250ms from:#folder-q, submit" hx-replace-url="true" hx-sync="this:replace">
+  <input type="hidden" name="show" value="{{ show }}">
+  <input id="folder-q" type="search" name="q" value="{{ q }}" placeholder="Find a file: artist, title or album" aria-label="Find a file" autocomplete="off">
+</form>
+{% endif %}
+<ul class="folder-rows" id="folder-rows">{% include "_folder_rows.html" %}</ul>

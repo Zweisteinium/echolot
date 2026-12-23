@@ -51,7 +51,7 @@ def source_tier(source: str | None) -> str | None:
 
 
 LOCAL = "local"  # the unreleased songs' service (songs.service; their lists' too)
-YOURS = "../"  # how files.path names a file of your own library (library/existing): relative to tracks/
+YOURS = "../"  # how files.path names a file of your music folder (library/existing): relative to tracks/
 OWN = f"NOT path LIKE '{YOURS}%'"  # SQL: a files row of Echolot's own (path: the files column)
 COUNTED = f"({OWN} OR path IN (SELECT file FROM songs))"  # the library's figures: yours only as a song's copy
 UNRELEASED = "Unreleased"  # the folder of the unreleased songs' files (library/unreleased)
@@ -81,14 +81,17 @@ class Entry:
     kbps: int
     fake: bool  # made from a lossy file (lossy_sourced); only a lossless format can be
     source: str = ""  # a fake's source as the checks estimate it (source_tier)
-    isrc: str = ""  # a file of your own library: its ISRC tag (name)
+    isrc: str = ""  # a file of your music folder: its ISRC tag (name)
     ext: str = field(init=False)
     stem: str = field(init=False)
     title: str = field(init=False)
     akeys: set[str] = field(init=False)
     tkey: str = field(init=False)
     tkeys: set[str] = field(init=False)  # the title keys it is found by: its own name's, or its tag's and file name's
-    vwords: set[str] | None = field(init=False)  # a file of your own library: the version words of both its names
+    vwords: set[str] | None = field(init=False)  # a file of your music folder: the version words of both its names
+    artists: list[str] = field(init=False, default_factory=list)  # and its artists
+    apart: bool = field(init=False, default=False)  # and never found by its names: the user said what it is
+    picked: str = field(init=False, default="")  # the song they said ('': none)
 
     def __post_init__(self) -> None:
         folder, _, name = self.path.rpartition("/")
@@ -102,17 +105,17 @@ class Entry:
         self.tkeys, self.vwords = {self.tkey}, None
 
     def name(self, artists: list[str], titles: list[str], isrc: str = "") -> None:
-        """Match it by these names, not by its path (a file of your own library, library/existing: its tags and
+        """Match it by these names, not by its path (a file of your music folder, library/existing: its tags and
         its file name). A song must have the version words of both (a remix tagged with the original's title,
         "Despacito - Remix.flac" titled "Despacito", is no file of the original)."""
         self.title, self.tkey, self.isrc = titles[0], title_key(titles[0]), isrc
         self.tkeys = {k for t in titles if (k := title_key(t))}
         self.vwords = {w for t in titles for w in version_words(t)}
-        self.akeys = {k for a in artists for k in artist_keys(a)}
+        self.akeys, self.artists = {k for a in artists for k in artist_keys(a)}, artists
 
     @property
     def own(self) -> bool:
-        """Echolot's file (else one of your own library, read-only: library/existing)."""
+        """Echolot's file (else one of your music folder, read-only: library/existing)."""
         return not self.path.startswith(YOURS)
 
     @property
@@ -145,8 +148,13 @@ class Catalog:
         self.by_key: dict[tuple[str, str], list[Entry]] = {}
         self.by_stem: dict[str, Entry] = {}
         self.folders: dict[str, dict[str, int]] = {}  # artist key -> {folder: files} (Echolot's own)
-        self.by_isrc: dict[str, list[Entry]] = {}  # (your own library's files: their tags)
+        self.by_isrc: dict[str, list[Entry]] = {}  # (your music folder's files: their tags)
+        self.picked: dict[str, Entry] = {}  # (your music folder's: the song's key the user said)
         for e in entries:
+            if e.picked:
+                self.picked[e.picked] = max(e, self.picked.get(e.picked, e), key=Entry.rank)
+            if e.apart:
+                continue
             if not unreleased(e.path):  # (named by its song, never found by names)
                 self._index(e)
             if not e.own:
@@ -169,7 +177,7 @@ class Catalog:
 
     @classmethod
     def from_db(cls, con: sqlite3.Connection, theirs: bool = False) -> "Catalog":
-        """Echolot's own files; `theirs`: your own library's too (only to match songs: nothing else may act on
+        """Echolot's own files; `theirs`: your music folder's too (only to match songs: nothing else may act on
         them)."""
         from echolot.library import existing
 
@@ -192,7 +200,7 @@ class Catalog:
         isrc: str = "",
     ) -> list[Entry]:
         """Library files for a wanted song: a review link wins, then the song's artist, then its other artists
-        (a collaboration listed with the artists swapped), then its ISRC in your own library's tags. A link's
+        (a collaboration listed with the artists swapped), then its ISRC in your music folder's tags. A link's
         length tells a close match from the song: "Megator (Original Mix)" 6:59 and "Megator" 5:30 share a
         title key."""
         if link and (hits := self.find(link[0], link[1], link[2] if len(link) > 2 else 0)):
@@ -322,12 +330,19 @@ def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
 def match_songs(con: sqlite3.Connection) -> str:
     """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
     what changed is written (the upkeep matches every few minutes, mostly to the same)."""
+    from echolot.library import existing
+
     cat = Catalog.from_db(con, theirs=True)
     songs = con.execute(f"SELECT {MATCHED} FROM songs").fetchall()
     found: list[tuple[str | None, str]] = []
     changed: list[tuple[str | None, str]] = []
+    yours: dict[str, list[str]] = {}  # a file of your music folder -> the songs it matches, played from it or not
     for song in songs:
-        found.append((path := best(cat, song), song["key"]))
+        hits = copies(cat, song)
+        for e in hits:
+            if not e.own:
+                yours.setdefault(e.path, []).append(song["key"])
+        found.append((path := hits[0].path if hits else None, song["key"]))
         if path != song["file"]:
             changed.append((path, song["key"]))
     tiers = {path: (quality, tier) for path, quality, tier in con.execute("SELECT path, quality, tier FROM files")}
@@ -335,6 +350,7 @@ def match_songs(con: sqlite3.Connection) -> str:
     with con:
         con.executemany("UPDATE files SET quality = ?, tier = ? WHERE path = ?", retiered)
         con.executemany("UPDATE songs SET file = ? WHERE key = ?", changed)
+    existing.pair(con, cat, yours)
     have = sum(1 for path, _ in found if path)
     return f"{have} of {len(songs)} songs in the library"
 
@@ -345,14 +361,23 @@ MATCHED = "key, service, artist, title, length, stem, artists, link, file, isrc"
 
 def best(cat: Catalog, song: Mapping[str, Any]) -> str | None:
     """A song's best library copy (an unreleased song: its own file)."""
+    hits = copies(cat, song)
+    return hits[0].path if hits else None
+
+
+def copies(cat: Catalog, song: Mapping[str, Any]) -> list[Entry]:
+    """A song's library copies, the best first (an unreleased song: its own file)."""
     stem = song["stem"] or ""
     if song["service"] == LOCAL:
-        best = cat.by_stem.get(stem)
-        return best.path if best and unreleased(best.path) else None
+        own = cat.by_stem.get(stem)
+        return [own] if own and unreleased(own.path) else []
     artists, link = json.loads(song["artists"] or "[]"), json.loads(song["link"] or "null")
     hits = cat.song(song["artist"], song["title"], song["length"], artists, link, song["isrc"])
-    best = hits[0] if hits else cat.by_stem.get(stem)  # SoundCloud: its own download
-    return best.path if best and not unreleased(best.path) else None
+    if picked := cat.picked.get(song["key"]):
+        hits = sorted({e.path: e for e in [*hits, picked]}.values(), key=Entry.rank, reverse=True)
+    if not hits and (own := cat.by_stem.get(stem)):  # SoundCloud: its own download
+        hits = [own]
+    return [] if hits and unreleased(hits[0].path) else hits
 
 
 def match_song(con: sqlite3.Connection, key: str) -> None:

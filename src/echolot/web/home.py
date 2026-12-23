@@ -3,7 +3,7 @@ what came in lately, new releases of your artists and what waits for you. Librar
 song you have, the songs you liked and played (web/listening)."""
 
 from datetime import date, datetime, timedelta
-from itertools import takewhile
+from itertools import islice, takewhile
 from sqlite3 import Connection
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -11,7 +11,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
-from echolot.web import cache, listening, player, stats
+from echolot.library import existing
+from echolot.web import cache, folder, listening, player, stats
 from echolot.web.common import DB, page
 
 router = APIRouter(include_in_schema=False)
@@ -45,6 +46,8 @@ def home(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     playlists = _playlists(request, con)
     songs = cache.get(con, stats.library_songs, uid)
+    fresh = (s for s in songs if s["added"] or not s["key"].startswith(stats.FILE))  # (a music folder just set: none)
+    added = list(islice(fresh, SHELF))
     played = listening.rows(request, con, "played", wait=listening.GLANCE) or []
     week = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
     o = cache.get(con, stats.overview, uid)
@@ -53,10 +56,11 @@ def home(request: Request, con: DB) -> HTMLResponse:
         request,
         "home.html",
         nav="home",
+        folder_offer=folder.offer(request, con),
         playlists=playlists[:PLAYLISTS],
         played=[s | {"cover": cover(s)} for s in played[:SHELF]],
         played_key=stats.library_key("played"),
-        added=[s | {"cover": cover(s)} for s in songs[:SHELF]],
+        added=[s | {"cover": cover(s)} for s in added],
         added_week=sum(1 for _ in takewhile(lambda s: s["added"] >= week, songs)),
         newest=stats.library_key("newest"),
         news=[r | {"day": _day(r["released"])} for r in cache.get(con, stats.artist_news, uid)],
@@ -86,4 +90,6 @@ def library(request: Request, con: DB, tab: str = "", sort: str = "", q: str = "
     counts = {"playlists": len(playlists), "songs": len(cache.get(con, stats.library_songs, uid))}
     groups = {g: label for g, label in stats.GROUPS.items() if any(p["grp"] == g for p in playlists)}
     extra = {"tabs": TABS, "counts": counts, "playlists": playlists, "groups": groups, "sorts": stats.SORTS}
+    extra |= {"folder_offer": folder.offer(request, con), "folder_unsure": folder.unsure(request, con)}
+    extra["folder"] = cache.get(con, existing.counts)["files"]
     return page(request, "library.html", nav="library", **found, **extra)

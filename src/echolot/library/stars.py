@@ -39,10 +39,12 @@ ORDER = "liked"  # the hearts' order (meta stars_order:<user id>): when the song
 
 def file_of(path: str, tracks: str, yours: str = "") -> str | None:
     """The library file of a path in Navidrome's library: relative to the library folder, named `tracks`, wherever
-    that is in Navidrome's library; a file of your own library in its folder `yours` as ../<yours>/..."""
+    that is in Navidrome's library; a file of your music folder in its folder `yours` as ../<yours>/..."""
     path = "/" + path
     if (at := path.find(f"/{tracks}/")) >= 0:
         return path[at + len(tracks) + 2 :]
+    if yours == ".":  # (all of the music directory, Navidrome's library)
+        return f"..{path}"
     if yours and (at := path.find(f"/{yours}/")) >= 0:
         return f"../{yours}/{path[at + len(yours) + 2 :]}"
     return None

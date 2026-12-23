@@ -55,7 +55,7 @@ def song(me: navidrome.Listener, file: str, tracks: str) -> dict[str, Any] | Non
     folder's name (Navidrome reads the folder above), or not (it reads the folder itself)."""
     known = _prefix.get(me.url)
     for prefix in [known] if known is not None else [f"{tracks}/", ""]:
-        path = posixpath.normpath(prefix + file)  # (a file of your own library: ../<folder>/...)
+        path = posixpath.normpath(prefix + file)  # (a file of your music folder: ../<folder>/...)
         if path.startswith("../"):
             continue
         for s in me.songs(path=path, _start=0, _end=10):  # (path is a start: the same path, exactly)

@@ -132,7 +132,8 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         f"f.kbps FROM wanted s JOIN files f ON f.path = s.file WHERE {mine} ORDER BY s.key"
     )
     songs, seen, spellings, counts = [], set(), defaultdict(Counter), Counter()
-    for r in con.execute(sql, args):
+    more = [s | {"artist_alias": ""} for s in cache.get(con, library_songs, uid) if s["key"].startswith(FILE)]
+    for r in [*con.execute(sql, args), *more]:
         if r["file"] in seen:
             continue
         seen.add(r["file"])
@@ -244,6 +245,9 @@ LYRICS_STATES = {  # jobs/lyrics' states, as the song panel says them
 FILE = "file:"  # the player's key for a library file itself: one that no song of the user's lists has plays too
 
 
+NO_ARTIST = "Unknown artist"
+
+
 def file_song(con: Connection, key: str) -> str:
     """A song that has the file of a FILE key (for its analysis, picture and panel), else the key as it is."""
     if not key.startswith(FILE):
@@ -254,16 +258,20 @@ def file_song(con: Connection, key: str) -> str:
 
 def _a_file(con: Connection, path: str) -> dict[str, Any] | None:
     """A library file as the player needs it, named as a song that has it names it, else by its place: the
-    library files a song as "Artist/Artist - Title"."""
+    library files a song as "Artist/Artist - Title", one of your music folder says it in its tags."""
     sql = (
-        "SELECT f.path AS file, f.size, f.mtime, f.quality, f.kbps, f.duration, s.artist, s.artists, s.title "
-        "FROM files f LEFT JOIN songs s ON s.key = (SELECT min(key) FROM songs WHERE file = f.path) WHERE f.path = ?"
+        "SELECT f.path AS file, f.size, f.mtime, f.quality, f.kbps, f.duration, s.artist, coalesce(s.artists, e.artists) AS "
+        "artists, coalesce(s.title, e.title) AS title, e.artists IS NOT NULL AS yours, e.album FROM files f LEFT JOIN "
+        "songs s ON s.key = (SELECT min(key) FROM songs WHERE file = f.path) LEFT JOIN existing e ON e.path = f.path "
+        "WHERE f.path = ?"
     )
     row = con.execute(sql, (path,)).fetchone()
     if row is None:
         return None
     folder, _, name = path.rpartition("/")
     artist = folder.rpartition("/")[2]
+    if row["yours"]:  # (its tags name it, not its place)
+        artist = ", ".join(json.loads(row["artists"] or "[]")) or NO_ARTIST
     title = name.rpartition(".")[0].removeprefix(f"{artist} - ")
     names = {"artist": row["artist"] or artist, "title": row["title"] or title, "length": row["duration"]}
     return {**dict(row), "key": FILE + path, **names}
@@ -1228,9 +1236,9 @@ def _arrivals(con: Connection) -> dict[str, str]:
 
 
 def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
-    """The songs of the (user's) lists that have a file, a row per file (a file two songs share once, named as
-    its own song, not a close match, names it), the newest first (_arrivals; '' unknown, last). `album`: its
-    own release's (jobs/covers), else the list's."""
+    """The songs of the (user's) lists that have a file, and your music folder's (_yours), a row per file (a file two
+    songs share once, named as its own song, not a close match, names it), the newest first (_arrivals; '' unknown,
+    last). `album`: its own release's (jobs/covers), else the list's."""
     songs_of, _ = facts.tables(con)
     mine, args = _mine(con, uid, "f.key")
     album = "coalesce(nullif(r.album, ''), s.album) AS album"
@@ -1245,7 +1253,26 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
         if r["file"] not in seen:
             seen.add(r["file"])
             out.append(dict(r) | {"added": arrived.get(r["file"], "")})
+    out += _yours(con, seen)
     out.sort(key=lambda s: s["added"], reverse=True)
+    return out
+
+
+def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:
+    """The files of your music folder (library/existing) as library_songs has them, for everyone, but those `shown`
+    and other copies of a song shown."""
+    sql = (
+        "SELECT e.path AS file, e.artists, e.title, e.album, e.added, f.duration AS length, f.size, f.mtime, f.quality, "
+        "f.tier, f.kbps, s.file AS best FROM existing e JOIN files f USING (path) LEFT JOIN songs s ON s.key = e.song "
+        "WHERE f.duration > 0 ORDER BY e.path"
+    )
+    out = []
+    for r in con.execute(sql):
+        if r["file"] in shown or r["best"] in shown:
+            continue
+        artist = ", ".join(json.loads(r["artists"])) or NO_ARTIST
+        about = {"key": FILE + r["file"], "artist": artist, "album": r["album"] or "", "image": None}
+        out.append(dict(r) | about)
     return out
 
 
@@ -1307,6 +1334,8 @@ def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any
         credited[r["file"]] |= {k for n in names if (k := rules.artist_key(n))}
     out = defaultdict(list)
     for s in cache.get(con, library_songs, uid):
+        if s["key"].startswith(FILE):  # (your music folder's)
+            credited[s["file"]] |= {k for n in json.loads(s["artists"]) if (k := rules.artist_key(n))}
         for key in credited.get(s["file"], ()):
             out[key].append(s)
     for songs in out.values():

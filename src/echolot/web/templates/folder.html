@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import how %}
+{% from "_icons.html" import icon %}
+{# your music folder (web/folder): what its files are, and the word of the user where Echolot is not sure #}
+{% block title %}Your music folder · Echolot{% endblock %}
+{% block content %}
+<a class="crumb" href="/library?tab=songs">Library</a>
+<div class="page-head"><div class="page-title"><h1>Your music folder</h1>
+    <p class="lead">{% if where.folder %}{{ counts.values()|sum|num }} song{{ 's' if counts.values()|sum != 1 }} in {{ ('/music' if where.folder == '.' else '/music/' ~ where.folder)|breakable }}. Echolot only reads the files.{% else %}Music you already have, played from where it is.{% endif %}</p></div>
+  {% if user.admin %}<div class="actions"><a class="button" href="/settings#your-library">{{ icon('tune', 16) }} Settings</a></div>{% endif %}</div>
+{% if not where.folder %}
+<section class="card home-empty"><h2>No folder set</h2>
+  <p class="muted">{{ 'Set it in Server settings. Its songs then play here for everyone.' if user.admin else 'An admin sets it in Server settings. Its songs then play here for everyone.' }}</p></section>
+{% else %}
+<section class="card" id="folder">{% include "_folder.html" %}</section>
+{% set other = state.other.items()|sort(attribute=1, reverse=true) %}
+{% if other or state.unreadable or state.names or state.broken %}
+<section class="card folder-notes"><h2>Left out</h2><ul>
+  {% if other %}<li>{{ other|sum(attribute=1)|num }} in formats Echolot does not play: {% for ext, n in other %}{{ n|num }} {{ ext }}{{ ', ' if not loop.last }}{% endfor %}.</li>{% endif %}
+  {% if state.broken %}<li>{{ state.broken|num }} with no readable audio.</li>{% endif %}
+  {% if state.names %}<li>{{ state.names|num }} with a broken file name. Rename {{ 'it' if state.names == 1 else 'them' }} and they come in.</li>{% endif %}
+  {% if state.unreadable %}<li>{{ state.unreadable|num }} that Echolot may not open. Check the permissions of {{ state.unread[0]|replace('../', '')|breakable }}{{ ' and ' ~ (state.unreadable - 1)|num ~ ' more' if state.unreadable > 1 }}.</li>{% endif %}
+</ul></section>
+{% endif %}
+<script>
+  // Find its song: the search under the row
+  document.getElementById("folder").addEventListener("click", (e) => {
+    const find = e.target.closest("[data-find]") && e.target.closest(".folder-row").querySelector(".folder-find");
+    if (!find) return;
+    find.hidden = !find.hidden;
+    if (!find.hidden) find.querySelector("input").focus();
+  });
+</script>
+{% endif %}
+{% endblock %}

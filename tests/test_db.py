@@ -25,7 +25,11 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V74 = "ALTER TABLE discover_likes DROP COLUMN hearted; "  # schema 74
+V75 = (  # schema 75
+    "DROP TABLE existing; CREATE TABLE existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
+    "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID; "
+)
+V74 = V75 + "ALTER TABLE discover_likes DROP COLUMN hearted; "  # schema 74
 V73 = V74 + "DROP TABLE combined_songs; DROP TABLE combined_lists; DROP TABLE combined; "  # schema 73
 V72 = V73 + "ALTER TABLE song_releases DROP COLUMN listed_image; "  # schema 72
 V71 = V72 + "DROP TABLE named_artists; "  # schema 71
@@ -309,7 +313,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V74} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V75} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -816,4 +820,21 @@ def test_wished_songs_keep_their_hearts_and_leave_the_playlists(tmp_path: Path) 
     con = db.connect(path)
     assert con.execute("SELECT hearted FROM discover_likes").fetchone()[0] == 2
     assert tuple(con.execute("SELECT title, playlist FROM lists").fetchone()) == ("Downloads", 0)
+    con.close()
+
+
+def test_a_music_folder_read_before_is_read_again_for_its_albums(tmp_path: Path) -> None:
+    """Schema 76: a file knows its album and song. One indexed before has neither yet, and is no news."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V75} PRAGMA user_version = 75;")
+    with con:
+        con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES ('../m/a.mp3', 1, 1, 1, 1)")
+        con.execute("INSERT INTO existing (path, artists, title, isrc) VALUES ('../m/a.mp3', '[\"A\"]', 'T', '')")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    row = con.execute("SELECT album, song, near, picked, added FROM existing").fetchone()
+    assert tuple(row) == (None, None, None, None, "")
     con.close()

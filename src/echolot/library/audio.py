@@ -43,7 +43,8 @@ CODECS = {  # extension -> codecs a file with it may hold
 }  # fmt: skip
 
 
-READ_ONLY: set[Path] = set()  # folders Echolot only reads: your own library (library/existing.setup)
+READ_ONLY: set[Path] = set()  # folders Echolot only reads: your music folder (library/existing.setup)
+OURS: set[Path] = set()  # Echolot's own folders inside one of those
 
 
 class ReadOnly(PermissionError):
@@ -53,8 +54,11 @@ class ReadOnly(PermissionError):
 def guard(path: Path) -> None:
     """Refuse to change, move or delete a file in a folder Echolot only reads (the last line: the jobs pass
     such files by, and the folder should be mounted read-only too)."""
-    if READ_ONLY and any(path.resolve().is_relative_to(r) for r in READ_ONLY):
-        raise ReadOnly(f"{path} is in your own library, which Echolot only reads")
+    if not READ_ONLY:
+        return
+    for place in (path.resolve(), Path(os.path.abspath(path))):  # (a link inside the folder may lead out of it)
+        if any(place.is_relative_to(r) for r in READ_ONLY) and not any(place.is_relative_to(o) for o in OURS):
+            raise ReadOnly(f"{path} is in your music folder, which Echolot only reads")
 
 
 class Rejected(Exception):

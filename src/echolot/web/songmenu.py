@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from echolot.library import facts, unreleased
+from echolot.library import existing, facts, unreleased
 from echolot.web import stats
 from echolot.web.common import DB, back
 from echolot.web.format import credit_names
@@ -19,11 +19,14 @@ router = APIRouter(include_in_schema=False)
 NOT_YOURS = "That is not one of your playlists."
 
 
-def _song(request: Request, con: sqlite3.Connection, key: str) -> str:
+def _song(request: Request, con: sqlite3.Connection, key: str, make: bool = False) -> str:
     """The song a key of the pages or the player names (a file's own key: a song that has it), if the user may
     put it on a playlist of theirs: one with a library file, a song of their playlists, any song for an admin.
+    `make`: a file of your music folder that is no song yet becomes one (existing.as_song).
     Never someone else's unreleased song: its owner's playlists decide what happens to it (library/unreleased)."""
     song = stats.file_song(con, key)
+    if make and song.startswith(stats.FILE):
+        song = existing.as_song(con, song.removeprefix(stats.FILE)) or song
     row = con.execute("SELECT file FROM songs WHERE key = ?", (song,)).fetchone()
     user = request.state.user
     if song.startswith(f"{unreleased.LOCAL}:") and not unreleased.in_lists(con, user.id, song):
@@ -51,7 +54,9 @@ def menu(request: Request, con: DB, song: str) -> JSONResponse:
     except HTTPException:
         if (found := stats.playable(con, song)) is None or not song.startswith(stats.FILE):
             raise
-        return JSONResponse({"artists": _artists(con, found), "playlists": None})
+        mine = existing.theirs(song.removeprefix(stats.FILE))  # (it becomes a song once it goes on a playlist)
+        playlists = [{"key": r["key"], "title": r["title"], "has": False} for r in unreleased.lists(con, uid)]
+        return JSONResponse({"artists": _artists(con, found), "playlists": playlists if mine else None})
     row = con.execute("SELECT artist, artists FROM songs WHERE key = ?", (key,)).fetchone()
     has = set(unreleased.in_lists(con, uid, key))
     playlists = [{"key": r["key"], "title": r["title"], "has": r["key"] in has} for r in unreleased.lists(con, uid)]
@@ -70,7 +75,7 @@ def new_playlist(
     """A new playlist of the user's own, with the song in it (the menu's, answered in JSON), or empty (the
     Library's, which goes to its page)."""
     uid, script = request.state.user.id, "application/json" in request.headers.get("accept", "")
-    key = _song(request, con, song) if song else ""
+    key = _song(request, con, song, make=True) if song else ""
     try:
         made = unreleased.create(con, uid, name)
         if key:
@@ -94,7 +99,7 @@ def add(
     uid = request.state.user.id
     if not unreleased.owns(con, uid, key):
         raise HTTPException(403, NOT_YOURS)
-    found, title = _song(request, con, song), _title(con, uid, key)
+    found, title = _song(request, con, song, make=True), _title(con, uid, key)
     if key in unreleased.in_lists(con, uid, found):
         return JSONResponse({"added": False, "said": f"It is in “{title}” already."})
     try:

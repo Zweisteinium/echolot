@@ -12,11 +12,11 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 75
+VERSION = 76
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
-                                    -- file of your own library beside it, read-only (library/existing.py)
+                                    -- file of your music folder beside it, read-only (library/existing.py)
     size INTEGER NOT NULL,
     mtime INTEGER NOT NULL,
     duration REAL NOT NULL,         -- seconds, 0 = unknown
@@ -437,11 +437,20 @@ CREATE TABLE user_songs (           -- the songs on the lists each user follows 
 CREATE TABLE facts_dirty (          -- songs to work out again into song_facts and user_songs (facts.TRIGGERS)
     key TEXT PRIMARY KEY
 ) WITHOUT ROWID;
-CREATE TABLE existing (             -- the names of each file of your own library (library/existing.py)
+CREATE TABLE existing (             -- the names of each file of your music folder (library/existing.py)
     path TEXT PRIMARY KEY,          -- files.path: ../<folder>/...
     artists TEXT NOT NULL,          -- JSON list: its artist tags, else the artist its path names
     title TEXT NOT NULL,            -- its title tag, else the title its file name names
-    isrc TEXT NOT NULL DEFAULT ''   -- upper case, no dashes
+    isrc TEXT NOT NULL DEFAULT '',  -- upper case, no dashes
+    album TEXT,                     -- its album tag ('': none), its album's artist, date and its place on it; NULL:
+    album_artist TEXT,              -- not read yet
+    released TEXT,
+    track INTEGER,
+    disc INTEGER,
+    added TEXT NOT NULL DEFAULT '', -- when a scan first saw it; '': the folder's first
+    song TEXT,                      -- the song it is (catalog.match_songs); NULL: none of the lists' songs
+    near TEXT,                      -- the song it may be, for the user to say (existing.near)
+    picked TEXT                     -- the user's word: that song's key, '': none; NULL: not asked
 ) WITHOUT ROWID;
 CREATE TABLE worker_requests (      -- the web server's asks to the worker (jobs/bus.py)
     id INTEGER PRIMARY KEY,
@@ -977,7 +986,7 @@ MIGRATIONS = {
         "ALTER TABLE snapshots_new RENAME TO snapshots",
         "CREATE INDEX snapshots_metric ON snapshots(metric, ts)",
     ],
-    68: [  # your own library beside Echolot's (library/existing.py)
+    68: [  # your music folder beside Echolot's (library/existing.py)
         "CREATE TABLE IF NOT EXISTS existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
         "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID"
     ],
@@ -1016,6 +1025,12 @@ MIGRATIONS = {
         "UPDATE discover_likes SET hearted = 2",
         "UPDATE sources SET playlist = 0 WHERE service = 'discover'",
         "UPDATE lists SET title = 'Downloads', playlist = 0 WHERE service = 'discover'",
+    ],
+    76: [  # your music folder: albums, and which song each file is (library/existing)
+        *(f"ALTER TABLE existing ADD COLUMN {c} TEXT" for c in ("album", "album_artist", "released")),
+        *(f"ALTER TABLE existing ADD COLUMN {c} INTEGER" for c in ("track", "disc")),
+        "ALTER TABLE existing ADD COLUMN added TEXT NOT NULL DEFAULT ''",
+        *(f"ALTER TABLE existing ADD COLUMN {c} TEXT" for c in ("song", "near", "picked")),
     ],
 }
 

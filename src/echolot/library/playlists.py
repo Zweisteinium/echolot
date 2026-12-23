@@ -48,7 +48,7 @@ def _write(path: Path, text: str) -> bool:
 
 def _m3u(folder: Path, name: str, title: str, files: list[str]) -> bool:
     """Write <name>.m3u in a user's folder (paths relative to it, ../../tracks/..., as the music server
-    expects; a file of your own library ../../<its folder>/...)."""
+    expects; a file of your music folder ../../<its folder>/...)."""
     lines = ["#EXTM3U", f"#PLAYLIST:{title}"]  # the name a newly imported playlist gets
     seen: set[str] = set()
     for f in files:
