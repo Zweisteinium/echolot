@@ -148,7 +148,7 @@ def _ready(url: str, side: sqlite3.Connection) -> dict[str, Any]:
     """The container's state once it can analyse (else SenseError), with the styles' names stored."""
     state = container.health(url)
     if not state.get("ready"):
-        raise container.SenseError("The analysis container has no models yet. Accept their licence in Server settings.")
+        raise container.SenseError("The analysis container has no models yet. Accept their license in Server settings.")
     if not sense.labels(side):
         sense.set_labels(side, container.labels(url))
     return state

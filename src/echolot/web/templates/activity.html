@@ -34,7 +34,7 @@
         {%- if a.note %}<span class="note">{{ a.note|breakable }}</span>{% endif %}</div></td>
     </tr>
     {% else %}
-    <tr><td colspan="4" class="muted">{% if q %}Nothing in the history matches “{{ q }}”.{% else %}Nothing happened yet.{% endif %}</td></tr>
+    <tr><td colspan="4" class="muted">{% if q %}Nothing in the history matches “{{ q }}”.{% else %}Nothing happened yet. Every file that comes in shows here.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -27,7 +27,7 @@ WISH = "wish:"  # a file's song in the dialog that is a release on none of the u
 def _paths(request: Request) -> filing.Paths:
     library = request.app.state.settings.library_dir
     if library is None:
-        raise HTTPException(409, "No library configured.")
+        raise HTTPException(409, "No library is set up (ECHOLOT_LIBRARY_DIR).")
     return filing.Paths(library.parent)
 
 

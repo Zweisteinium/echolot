@@ -49,7 +49,7 @@
       {% if upload %}<td class="row-action">{% if s.service != 'local' %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="Upload a file for this song" aria-label="Upload a file for {{ s.artist }} – {{ s.title }}">{{ use('upload') }}</button>{% endif %}</td>{% endif %}
     </tr>
     {% else %}
-    <tr><td colspan="6" class="muted">{% if show == 'wiped' %}No song seems wiped off the internet.{% elif not lists %}No playlists yet. The songs of those you sync that are not in the library show here.{% else %}Nothing missing. Every song of your playlists is in the library.{% endif %}</td></tr>
+    <tr><td colspan="6" class="muted">{% if show == 'wiped' %}No song seems wiped off the internet.{% elif not lists %}No playlists yet. The songs of those you sync that are not in the library show here.{% else %}Nothing missing. Every song of your playlists is in the library. Caught 'em all.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

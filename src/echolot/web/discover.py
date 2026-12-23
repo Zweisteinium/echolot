@@ -602,7 +602,7 @@ def fresh_preview(con: DB, track: Track) -> RedirectResponse:
     """A song's preview by its id on Deezer, at a fresh address (_listen): the one a search or a wish keeps expires
     (static/player.js asks here once it fails)."""
     if not (url := _listen(con, track)["src"]):
-        raise HTTPException(404, "No preview.")
+        raise HTTPException(404, "This song has no preview.")
     return RedirectResponse(url, 307)
 
 

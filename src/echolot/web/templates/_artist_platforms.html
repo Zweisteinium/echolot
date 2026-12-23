@@ -28,7 +28,7 @@
     <p>{{ s.followers|num }} {{ 'follower' if s.followers == 1 else 'followers' }}</p>
     <p><a href="{{ s.page }}" target="_blank" rel="noopener" title="Their profile: {{ s.name }}">Open on SoundCloud ↗</a></p>
     {% elif s.state == 'none' %}<p>No profile of theirs found by their name.</p>
-    {% elif s.state == 'login' %}<p>SoundCloud needs a login. Connect one under <a href="/accounts">Accounts</a>.</p>
+    {% elif s.state == 'login' %}<p>SoundCloud needs a login. Connect one under <a href="/accounts">Sync</a>.</p>
     {% else %}<p>SoundCloud did not answer. Try again later.</p>{% endif %}
   </div>
   <div class="platform">

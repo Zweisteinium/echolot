@@ -32,7 +32,7 @@
   {% call how('review-look', 'Downloads that failed the automatic check. The search for the song goes on.') %}They are kept 30 days in case one is what you want. FLACs of songs you have lossy wait here too: <em>Perfect match</em> replaces your copy, <em>Close match</em> keeps both.{% endcall %}
   <div class="review-list">
     {% for g in songs.kept %}{% include "_review_group.html" %}
-    {% else %}<p class="muted">All clear, nothing to look at. Downloads that fail the automatic check come here.</p>{% endfor %}
+    {% else %}<p class="muted">All clear. Your ears have the day off. Downloads that fail the automatic check come here.</p>{% endfor %}
   </div>
   {% if hidden %}<p class="muted small">{{ hidden|num }} more download{{ 's' if hidden != 1 }} in <code>inbox/review</code> {{ 'is' if hidden == 1 else 'are' }} no longer up for review: found since, far off in length, or naming another title. Deleted after 30 days.</p>{% endif %}
 </section>

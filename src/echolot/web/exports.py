@@ -147,7 +147,7 @@ def download(request: Request, con: DB, export_id: int, part: int = 1) -> FileRe
 def link(request: Request, con: DB, export_id: int, days: Annotated[int, Form()] = 7) -> Response:
     row = _export(request, con, export_id)
     if not options.get(con, options.Exports).links:
-        raise HTTPException(403, "Links are off in the server settings.")
+        raise HTTPException(403, "Links are off in Server settings.")
     if row["state"] != "ready":
         raise HTTPException(409, "The download is not ready yet.")
     if not LINK_DAYS[0] <= days <= LINK_DAYS[1]:

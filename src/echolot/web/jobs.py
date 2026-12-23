@@ -172,7 +172,7 @@ def stop_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Respo
     """A task's Stop: running jobs end after their songs in progress."""
     stopped = [n for n in names.split(",") if request.app.state.worker.cancel(n)]
     if not stopped:
-        raise HTTPException(404, "Not running.")
+        raise HTTPException(404, "This job isn't running.")
     return answer(request, con, "Stopping.")
 
 
@@ -180,7 +180,7 @@ def stop_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Respo
 def cancel_job(request: Request, con: DB, name: str) -> Response:
     """Stop a running job (songs in progress end as they are)."""
     if not request.app.state.worker.cancel(name):
-        raise HTTPException(404, "Not running.")
+        raise HTTPException(404, "This job isn't running.")
     return answer(request, con, "Stopping.")
 
 

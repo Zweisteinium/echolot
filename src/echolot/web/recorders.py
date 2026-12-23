@@ -352,7 +352,7 @@ def api_file(
         raise HTTPException(409, "This song is not the device's any more (handed out again, or the session ended).")
     library = request.app.state.settings.library_dir
     if library is None:
-        raise HTTPException(409, "No library configured.")
+        raise HTTPException(409, "No library is set up (ECHOLOT_LIBRARY_DIR).")
     paths = filing.Paths(library.parent)
     result, detail, tier, source = _check_and_file(request, con, item, file, paths)
     detail = f"{detail} · {note.strip()}" if note.strip() else detail

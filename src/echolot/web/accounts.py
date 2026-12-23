@@ -410,7 +410,9 @@ def soulseek_account(
     with con:
         options.update(con, options.Soulseek, user=user)
         vault.set(con, "soulseek.password", password)
-    return back("/settings#soulseek-client", ok="Soulseek account saved. The daemon logs in with it in a moment.")
+    return back(
+        "/settings#soulseek-client", ok="Soulseek account saved. The Soulseek client logs in with it in a moment."
+    )
 
 
 @router.post("/accounts/soulseek/backend")

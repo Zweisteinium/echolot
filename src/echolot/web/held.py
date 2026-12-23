@@ -161,5 +161,5 @@ def play(request: Request, con: DB, key: Annotated[str, Query()], song: Annotate
     ).fetchone()
     tracks = request.app.state.settings.library_dir
     if row is None or not row["file"] or tracks is None or not (tracks / row["file"]).is_file():
-        raise HTTPException(404, "No copy.")
+        raise HTTPException(404, "That copy is gone. Reload the page.")
     return FileResponse(tracks / row["file"])

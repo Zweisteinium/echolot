@@ -24,7 +24,7 @@ Field = Annotated[str, Form()]
 def music_dir(request: Request) -> Path:
     library = request.app.state.settings.library_dir
     if not library:
-        raise HTTPException(404, "no library configured (ECHOLOT_LIBRARY_DIR)")
+        raise HTTPException(404, "No library is set up (ECHOLOT_LIBRARY_DIR).")
     return library.parent
 
 
@@ -127,7 +127,7 @@ def review_copy(request: Request, con: DB, event_id: int) -> FileResponse:
     item = review.find(con, music_dir(request), event_id)
     copy = review.partner(con, item.event, music_dir(request)) if item is not None and item.kind == "kept" else None
     if copy is None:
-        raise HTTPException(404, "No copy.")
+        raise HTTPException(404, "That copy is gone. Reload the page.")
     return FileResponse(copy)
 
 
@@ -142,7 +142,7 @@ def review_preview(request: Request, con: DB, event_id: int) -> Response:
     except LookupError:
         clip = None
     if not clip or not preview:
-        raise HTTPException(404, "No preview.")
+        raise HTTPException(404, "This song has no preview.")
     kind = "audio/mp4" if preview.get("clip") else "audio/mpeg"  # (Apple's are AAC)
     return Response(clip, media_type=kind, headers={"Cache-Control": "private, max-age=600"})
 
