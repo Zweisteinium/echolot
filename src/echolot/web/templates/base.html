@@ -10,9 +10,11 @@
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
   {# the player (static/player.js): its line has its room before the page is drawn; a page without the menu (the
-     login) leaves the player's frame for the whole window and forgets the queue, so the next user does not get it #}
+     login) leaves the player's frame for the whole window and forgets the tab's queue, so the next user does not get
+     it. The one kept for a later tab names its user #}
   <script>try {
-    {% if user %}if (sessionStorage.getItem("echolot:player")) document.documentElement.classList.add("has-player");
+    {% if user %}const kept = window.top === window && JSON.parse(localStorage.getItem("echolot:player:kept:at") || "null");
+    if (sessionStorage.getItem("echolot:player") || kept?.user === "{{ user.id }}") document.documentElement.classList.add("has-player");
     {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
     else { sessionStorage.removeItem("echolot:player"); sessionStorage.removeItem("echolot:player:at"); }{% endif %}
   } catch (e) {}</script>

@@ -1,6 +1,7 @@
 """The player: a list's queue, a song's file, picture, waveform and feel, and what its page frame needs of every answer."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -160,6 +161,17 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert "data-player-song" not in missing
     login_page = TestClient(client.app).get("/login").text
     assert 'id="playbar"' not in login_page and "window.top.location.replace(location.href)" in login_page
+
+
+def test_a_kept_queue_knows_its_user(settings: Settings, login: Callable[..., TestClient]) -> None:
+    """The queue kept in the browser names its user: the page tells the player who that is, and the script in the
+    head leaves room for the line only for them."""
+    app = create_app(settings)
+    pages = [login(app).get("/").text, login(app, "timon").get("/").text]
+    users = [re.search(r'id="playbar"[^>]* data-user="(\d+)"', page)[1] for page in pages]
+    assert users[0] != users[1]
+    assert all(f'kept?.user === "{user}"' in page for user, page in zip(users, pages, strict=True))
+    assert "echolot:player:kept" not in TestClient(app).get("/login").text
 
 
 def _asked(dest: str) -> Request:

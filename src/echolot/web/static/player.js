@@ -4,11 +4,12 @@
 // Pages are whole pages, so a song would stop with each click. The first page becomes the engine: it keeps the audio
 // and the queue and opens every next page in a frame over itself, also before a song plays (Back stays in it then). A framed page draws the line from
 // the engine in the window above. A page the frame cannot show goes the old way, and the song resumes from
-// sessionStorage.
+// sessionStorage. The queue is kept in localStorage too, for the next tab, and one tab plays at a time.
 (() => {
   "use strict";
   const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the stage's settings
+  const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -43,6 +44,7 @@
   const RATES = { auto: "", original: "", high: "160", saver: "96" }, STEPS = ["", "160", "96"], DOWN = "echolot:quality:down";
   const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
   const atHome = document.getElementById("playbar")?.dataset.home === "1";  // (the server's word, with the page)
+  const user = document.getElementById("playbar")?.dataset.user;
   const chosen = () => { const q = read(localStorage, SETUP)?.quality; return q in RATES ? q : "auto"; };
   const rate = () => {
     if (!opus) return "";
@@ -154,16 +156,36 @@
     // the queue for a reload (resume). A long one goes as keys with the songs near the song whole, or only those if
     // even the keys do not fit. One that fits in no way is not kept: an older one must not come back
     let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
+    // The same goes to localStorage, for a tab opened later, from the tab that last played or changed its queue
+    // (owner). Not while a song from elsewhere plays: a preview leaves the queue kept before it
+    let owner = false, due = false;  // due: the kept songs are older than these
     const keep = (all, left = false) => {  // (left: the page goes)
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
-      if (all) {
+      const kept = owner && !!song().key;
+      if (all || (kept && due)) {
         const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
         if (songs.length > LONG) songs.forEach((s, i) => { if (near.has(i) || s.queued || !s.key) whole[i] = s; });
         const ways = songs.length <= LONG ? [{ ...base, songs }] : [{ ...base, whole, keys: songs.map((s) => s.key) }, { ...base, whole, keys: songs.map((s, i) => (i in whole ? s.key : 0)) }];
-        if (!ways.some((kept) => write(sessionStorage, SONGS, kept))) write(sessionStorage, SONGS, null);
+        const put = (store, name) => ways.some((way) => write(store, name, way)) || write(store, name, null);
+        put(sessionStorage, SONGS);
+        if (kept) put(localStorage, KEPT);
+        due = !kept;
       }
-      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left });
+      const now = { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left, user };
+      write(sessionStorage, AT, now);
+      if (kept) write(localStorage, KEPT_AT, now);
     };
+    // the other tabs: the one that starts to play pauses them, and the queue kept for later is its own from then on.
+    // So it is with a tab whose queue changes, unless another one plays (that one says "mine")
+    const tabs = "BroadcastChannel" in window ? new BroadcastChannel("echolot:player") : null;
+    const claim = (what) => { const had = owner; owner = true; tabs?.postMessage(what); if (!had) keep(true); };
+    const changed = () => { owner = true; tabs?.postMessage("changed"); keep(true); tell("queue"); };
+    tabs?.addEventListener("message", ({ data }) => {
+      if (data === "out") return player.close();  // (logged out)
+      owner = false;
+      if (data === "playing" && song()) player.pause();
+      else if (data === "changed" && song() && !paused()) claim("mine");
+    });
     const prune = (gone) => {
       const moved = new Map(), left = [];
       songs.forEach((s, i) => { if (!gone(s) || i === order[at]) { moved.set(i, left.length); left.push(s); } });
@@ -468,8 +490,7 @@
       songs.splice(where, 0, ...fresh);
       order = order.map((i) => (i >= where ? i + n : i));
       order.splice(at + step + 1, 0, ...fresh.map((_, i) => where + i));
-      keep(true);
-      tell("queue");
+      changed();
       if (ended) player.forth();
       else ahead();
     };
@@ -696,11 +717,10 @@
         const now = order[at], next = order.slice(at + 1, at + 1 + queuedNext());  // (those put in the queue stay next)
         order = shuffle ? mix(now, next) : songs.map((_, i) => i);
         at = shuffle ? 0 : now;
-        keep(true);
-        tell("queue");
+        changed();
       },
       repeat() { repeat = !repeat; keep(false); tell(); },
-      close() {
+      close(out = false) {  // (out: the user logs out, so no tab plays on)
         if (stage()?.open) stage().close();
         for (const timer of [settle, retry, stall]) clearTimeout(timer);
         pending = false; held = false; lost = null; cut = false;
@@ -710,6 +730,9 @@
         media = audio;
         songs = []; order = []; at = -1;
         keep(false);
+        for (const name of [KEPT, KEPT_AT]) write(localStorage, name, null);
+        owner = false;
+        tabs?.postMessage(out === true ? "out" : "changed");  // (one that plays keeps its queue)
         position();
         tell("song");
       },
@@ -743,6 +766,8 @@
       // a framed page has loaded: from the first one on, the frame is the window
       shown(win) {
         if (!frame || win !== frame.contentWindow) return;
+        const theirs = win.document.getElementById("playbar")?.dataset.user;
+        if (theirs && theirs !== user) return location.replace(win.location.href);  // (another user logged in, in another tab: this queue is not theirs)
         clearTimeout(waiting);
         if (!framed) {
           others.forEach((a) => a.pause());  // (the first page's own player, as Review's, goes with the page)
@@ -762,7 +787,7 @@
     const on = (name, fn) => { for (const m of [...decks, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
     on("ended", () => { if (!quiet()) player.forth(); });
-    on("playing", () => { failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
+    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
@@ -850,17 +875,22 @@
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     loud();
-    const resume = () => {  // what played before this page, on if it just played
-      const kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
+    // what played before this page, on if it just played. A new tab: the queue kept from an earlier one, paused
+    const resume = () => {
+      let kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
+      const here = !!kept && !!was && (was.user ?? user) === user;  // (kept before an update: no user)
+      if (!here) [kept, was] = [read(localStorage, KEPT), read(localStorage, KEPT_AT)];
+      if (!here && (was?.user !== user || Date.now() - was.ts > KEPT_MS)) return;
       const stub = (key) => ({ key, title: "", artist: "", length: 0, quality: "", v: "", stub: true });  // (refill brings it)
       const all = kept?.songs || kept?.keys?.map((key, i) => kept.whole?.[i] || stub(key));
       if (!all?.length || !was) return;
+      if (!here) for (const s of all) delete s.liked;  // (asked again: it may have changed since)
       songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = !!was.repeat;
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
       prune((s) => s.stub && (!s.key || !list));  // (not kept, or no list to ask)
-      load(!!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
-      if (song() && was.count?.name === id(song())) count = { ...count, ...was.count };
+      load(here && !!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
+      if (here && song() && was.count?.name === id(song())) count = { ...count, ...was.count };
       if (songs.some((s) => s.stub)) refill(list);
     };
     resume();
@@ -1434,6 +1464,9 @@
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
+  });
+  document.addEventListener("submit", (e) => {  // (Log out: the queue goes with the user)
+    if (e.target.getAttribute("action") === "/logout") P.close(true);
   });
   document.addEventListener("input", (e) => {
     const range = e.target.closest?.("input[data-player]");

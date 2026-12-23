@@ -45,7 +45,7 @@
 {%- endmacro %}
 {# what streams now (the file's quality, or the smaller copy's), and the choice of it per device (player.js rate) #}
 {% set rates = [('auto', 'Automatic', 'The original at home, High elsewhere'), ('original', 'Original', 'The files as they are'), ('high', 'High', 'Opus 160 kbps'), ('saver', 'Data saver', 'Opus 96 kbps')] %}
-<div class="playbar" id="playbar" role="region" aria-label="Player" data-home="{{ 1 if at_home(request) else 0 }}">
+<div class="playbar" id="playbar" role="region" aria-label="Player" data-home="{{ 1 if at_home(request) else 0 }}" data-user="{{ user.id }}">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
   <div class="playbar-now">
     <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
