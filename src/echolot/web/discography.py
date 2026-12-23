@@ -4,13 +4,13 @@ searched now, held back or not taken, with the choice to take them. An artist no
 lists, a release's songs asked when it is opened. Deezer is only the catalogue behind it."""
 
 import sqlite3
-from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from echolot import db
 from echolot.library import artists, discography, rules, takes
 from echolot.library import named as named_artists
 from echolot.library.discover import Hit, Result
@@ -208,7 +208,7 @@ def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, releas
 
 def _offer(request: Request, con: sqlite3.Connection, release: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     """The songs of an artist nobody follows that the library lacks, each to download as Search's results are."""
-    states, now = discover._states(request, con), datetime.now().isoformat(timespec="seconds")
+    states, now = discover._states(request, con), db.now()
     for r in (r for r in rows if r["own"] is None):
         hit = Hit("deezer", 0, r["artist"], r["title"], r["length"] or 0, release["title"])
         hit.url, hit.preview = f"https://www.deezer.com/track/{r['id']}", f"/discover/preview?track={r['id']}"

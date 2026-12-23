@@ -102,7 +102,6 @@ def test_load(model: Model, tmp_path: Path) -> None:
     assert model.family("hip hop") == "Hip-Hop" and model.family("Nothing") is None and model.family(None) is None
     assert model.bands("Neo Trance") == [(128, 175), (125, 178)]
     assert model.bands("Rock") == model.bands(None) == []
-    assert model.tag_name("Hip-Hop") == "Hip Hop" and model.tag_name("Trance") == "Trance"
     path = write_bundle(tmp_path)
     with np.load(path) as z:
         arrays = dict(z)

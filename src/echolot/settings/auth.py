@@ -17,6 +17,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from echolot import db
 from echolot.settings import options
 
 COOKIE = "echolot_session"
@@ -31,10 +32,6 @@ USER_COLUMNS = "u.id, u.name, u.admin, u.navidrome_admin, u.permissions, u.view"
 
 class AuthError(ValueError):
     """Message for the user."""
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _sha(value: str) -> str:
@@ -101,7 +98,7 @@ def logged_in(con: sqlite3.Connection, name: str, navidrome_id: str, navidrome_a
             con.execute(
                 "INSERT INTO users (name, created, navidrome_id, navidrome_admin, admin, permissions, view, disabled) "
                 "VALUES (?, ?, ?, ?, 0, ?, 'mine', 0)",
-                (name, _now(), navidrome_id, int(navidrome_admin), rights),
+                (name, db.now(), navidrome_id, int(navidrome_admin), rights),
             )
     user = get_user(con, name)
     assert user is not None
@@ -186,10 +183,10 @@ def create_session(con: sqlite3.Connection, user: User, days: int) -> str:
         con.execute("DELETE FROM sessions WHERE expires < ?", (now.isoformat(timespec="seconds"),))
         con.execute(
             "INSERT INTO sessions (id, user_id, csrf, created, expires, last_seen) VALUES (?, ?, ?, ?, ?, ?)",
-            (_sha(token), user.id, secrets.token_urlsafe(24), _now(),
-             (now + timedelta(days=days)).isoformat(timespec="seconds"), _now()),
+            (_sha(token), user.id, secrets.token_urlsafe(24), db.now(),
+             (now + timedelta(days=days)).isoformat(timespec="seconds"), db.now()),
         )  # fmt: skip
-        con.execute("UPDATE users SET last_login = ? WHERE id = ?", (_now(), user.id))
+        con.execute("UPDATE users SET last_login = ? WHERE id = ?", (db.now(), user.id))
     return token
 
 
@@ -206,7 +203,7 @@ def session(con: sqlite3.Connection, token: str) -> Session | None:
         return None
     if row["last_seen"] < (now - timedelta(minutes=5)).isoformat(timespec="seconds"):
         with con:
-            con.execute("UPDATE sessions SET last_seen = ? WHERE id = ?", (_now(), row["sid"]))
+            con.execute("UPDATE sessions SET last_seen = ? WHERE id = ?", (db.now(), row["sid"]))
     return Session(_user(row), row["csrf"])
 
 
@@ -232,7 +229,7 @@ def create_token(con: sqlite3.Connection, user: User, name: str) -> str:
     with con:
         con.execute(
             "INSERT INTO api_tokens (name, token, user_id, created) VALUES (?, ?, ?, ?)",
-            (name, _sha(token), user.id, _now()),
+            (name, _sha(token), user.id, db.now()),
         )
     return token
 
@@ -245,9 +242,9 @@ def token_user(con: sqlite3.Connection, token: str) -> User | None:
     ).fetchone()
     if row is None:
         return None
-    if not row["last_used"] or row["last_used"][:16] != _now()[:16]:  # at most once a minute
+    if not row["last_used"] or row["last_used"][:16] != db.now()[:16]:  # at most once a minute
         with con:
-            con.execute("UPDATE api_tokens SET last_used = ? WHERE id = ?", (_now(), row["tid"]))
+            con.execute("UPDATE api_tokens SET last_used = ? WHERE id = ?", (db.now(), row["tid"]))
     return _user(row)
 
 

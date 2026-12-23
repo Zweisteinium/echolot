@@ -4,7 +4,6 @@ comments as pairs, ID3 frames as their bytes, MP4 atoms by type. The File tags s
 what players show (library/cleaning) only in files whose original is saved; put_back brings back what it took."""
 
 import base64
-import datetime
 import io
 import json
 import sqlite3
@@ -13,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from echolot import db
 from echolot.library import rules
 
 PICTURES = {"metadata_block_picture", "covr"}  # (and ID3's APIC frames)
@@ -173,7 +173,7 @@ def save(con: sqlite3.Connection, rel: str, path: Path, again: bool = False) -> 
         snap, duration = of(m), float(getattr(getattr(m, "info", None), "length", 0) or 0)
     except Exception as e:
         snap, duration = {"kind": "", "error": str(e)[:200]}, None
-    row = (rel, datetime.datetime.now().isoformat(timespec="seconds"), duration, pack(snap), release(snap))
+    row = (rel, db.now(), duration, pack(snap), release(snap))
     sql = "INSERT OR REPLACE INTO tag_originals (path, taken, duration, tags, release) VALUES (?, ?, ?, ?, ?)"
     with con:
         con.execute(sql, row)

@@ -27,10 +27,11 @@ import time
 import zipfile
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from echolot import db
 from echolot.library import audio, catalog, combined, playlists, tagging
 from echolot.library.rules import clean_name
 from echolot.settings import options
@@ -405,10 +406,6 @@ class Pace:
 # the job
 
 
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def folder(music: Path, export_id: int | None = None) -> Path:
     """The exports folder (made, Navidrome told to skip it), or one export's."""
     root = music / FOLDER
@@ -440,11 +437,8 @@ def run(job: "Run") -> str:
     BUSY.set()
     try:
         while not (job.stop.is_set() or job.give_way.is_set()):
-            con = job.connect()
-            try:
+            with contextlib.closing(job.connect()) as con:
                 row = con.execute(WAITING).fetchone()
-            finally:
-                con.close()
             if row is None:
                 break
             if said := make(job, row["id"]):
@@ -458,8 +452,7 @@ def run(job: "Run") -> str:
 
 def make(job: "Run", export_id: int) -> str:
     """One export: plan it (once), take what the one before has, encode the rest, zip it."""
-    con = job.connect()
-    try:
+    with contextlib.closing(job.connect()) as con:
         row = con.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
         if row is None:  # (deleted a moment ago)
             return ""
@@ -471,9 +464,7 @@ def make(job: "Run", export_id: int) -> str:
             return _fail(job, export_id, settings.keep_days, str(e))
         before = _before(con, row)
         with con:
-            con.execute(RUNNING, (_dump(entries), len(entries), _now(), export_id))
-    finally:
-        con.close()
+            con.execute(RUNNING, (_dump(entries), len(entries), db.now(), export_id))
     where = folder(job.paths.music, export_id)
     try:
         parts, kept, missed = _build(job, row, entries, before, settings.cpu, cover_url[0] if cover_url else None)
@@ -487,14 +478,11 @@ def make(job: "Run", export_id: int) -> str:
         return _fail(job, export_id, settings.keep_days, f"It stopped: {e}")
     total = sum(p.stat().st_size for p in parts)
     note = f"{len(missed)} could not be added: {', '.join(missed[:5])}" if missed else ""
-    con = job.connect()
-    try:
+    with contextlib.closing(job.connect()) as con:
         link = con.execute("SELECT link_until FROM exports WHERE id = ?", (export_id,)).fetchone()
-        expires = (datetime.now() + timedelta(days=settings.keep_days)).isoformat(timespec="seconds")
-        done = {"finished": _now(), "expires": max(expires, (link and link[0]) or ""), "size": total}
+        expires = db.now(timedelta(days=settings.keep_days))
+        done = {"finished": db.now(), "expires": max(expires, (link and link[0]) or ""), "size": total}
         done |= {"parts": len(parts), "done": len(kept), "songs": len(kept), "message": note, "plan": _dump(kept)}
-    finally:
-        con.close()
     try:
         _set(job, export_id, state="ready", **done)
     except Stopped:
@@ -544,22 +532,19 @@ def _build(
 
 def _set(job: "Run", export_id: int, **values: Any) -> None:
     """Change an export's fields; Stopped if it is gone (deleted while it ran)."""
-    con = job.connect()
-    try:
+    with contextlib.closing(job.connect()) as con:
         sql = f"UPDATE exports SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?"
         with con:
             changed = con.execute(sql, (*values.values(), export_id)).rowcount
         if not changed:
             raise Stopped
-    finally:
-        con.close()
 
 
 def _fail(job: "Run", export_id: int, keep: int, why: str) -> str:
     shutil.rmtree(folder(job.paths.music, export_id), ignore_errors=True)
-    expires = (datetime.now() + timedelta(days=keep)).isoformat(timespec="seconds")
+    expires = db.now(timedelta(days=keep))
     with contextlib.suppress(Stopped):
-        _set(job, export_id, state="failed", finished=_now(), expires=expires, message=why)
+        _set(job, export_id, state="failed", finished=db.now(), expires=expires, message=why)
     return why
 
 
@@ -744,7 +729,7 @@ def _hash(token: str) -> str:
 def make_link(con: sqlite3.Connection, vault: Vault, export_id: int, days: int) -> str:
     """A new link for an export, valid `days` (the old one stops); the zip stays at least as long."""
     token = secrets.token_urlsafe(24)
-    until = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
+    until = db.now(timedelta(days=days))
     with con:
         vault.set(con, LINK.format(export_id), token)
         con.execute(
@@ -767,7 +752,7 @@ def link_token(con: sqlite3.Connection, vault: Vault, export_id: int) -> str | N
 def by_link(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
     """The finished export a link opens, while it works."""
     row = con.execute("SELECT * FROM exports WHERE link_hash = ?", (_hash(token),)).fetchone()
-    if row is None or row["state"] != "ready" or not row["link_until"] or row["link_until"] < _now():
+    if row is None or row["state"] != "ready" or not row["link_until"] or row["link_until"] < db.now():
         return None
     return row
 
@@ -796,7 +781,7 @@ def delete(con: sqlite3.Connection, vault: Vault, music: Path, export_id: int) -
 
 def purge(con: sqlite3.Connection, vault: Vault, music: Path) -> list[str]:
     """Delete the exports past their time, and folders of none (an export deleted while its job was away)."""
-    gone = con.execute("SELECT id, title FROM exports WHERE expires < ?", (_now(),)).fetchall()
+    gone = con.execute("SELECT id, title FROM exports WHERE expires < ?", (db.now(),)).fetchall()
     for r in gone:
         delete(con, vault, music, r["id"])
     root = music / FOLDER

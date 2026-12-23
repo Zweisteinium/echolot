@@ -189,7 +189,7 @@ def cancel_job(request: Request, con: DB, name: str) -> Response:
 
 @router.post("/jobs/pause", tags=["jobs"])
 def pause_jobs(request: Request, con: DB, paused: Annotated[bool, Form()] = False) -> Response:
-    """Pause (no job starts on its schedule) or resume."""
+    """Pause (no job starts by itself, those running give way) or resume."""
     with con:
         options.update(con, options.Jobs, paused=paused)
     return answer(request, con, "Jobs paused." if paused else "Jobs resumed.")

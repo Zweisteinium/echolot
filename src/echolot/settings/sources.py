@@ -14,7 +14,6 @@ import sqlite3
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 import yaml
@@ -145,10 +144,6 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
 
 class ConfigError(ValueError):
     """The new content is not a valid configuration (message for the user)."""
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- URLs
@@ -336,7 +331,7 @@ def add_wished(con: sqlite3.Connection, user_id: int) -> Source:
     con.execute(
         "INSERT OR IGNORE INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, "
         "added) VALUES (?, ?, ?, 1, '/search', NULL, 0, 1, 1000000, ?)",
-        (user_id, wished_key(user_id), WISHED, _now()),
+        (user_id, wished_key(user_id), WISHED, db.now()),
     )
     return wished(con, user_id)[0]
 
@@ -478,7 +473,7 @@ def _insert(con: sqlite3.Connection, user_id: int | None, row: tuple, position: 
     con.execute(
         "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (user_id, *row, position, _now()),
+        (user_id, *row, position, db.now()),
     )
 
 

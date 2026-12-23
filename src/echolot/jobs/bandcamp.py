@@ -9,6 +9,7 @@ the Buy page) every one again, a stored offer's own page too. Bandcamp's bot che
 ends the run.
 """
 
+import contextlib
 import dataclasses
 import datetime
 import shutil
@@ -57,15 +58,12 @@ def waits(con: sqlite3.Connection) -> bool:
 
 def run(run: "Run") -> str:
     every = run.trigger == "manual"
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         if not every and (refused := _resting(con)):
             return f"Bandcamp refused at {refused[11:16]}: left alone for a day (Refresh asks again)"
         rows = run.todo([r for r in con.execute(SONGS) if every or r["looked"] is None or r["looked_free"] is None])
         token = sc_api.any_token(con, run.vault)
         pasted = dict(con.execute("SELECT url, target FROM short_links").fetchall())
-    finally:
-        con.close()
     if not rows:
         return "nothing new"
     if not token:
@@ -85,10 +83,9 @@ def run(run: "Run") -> str:
         for n, row in enumerate(rows, 1):
             if run.ending(n, len(rows)):
                 break
-            want = acquire._want(row)
+            want = acquire.want_of(row)
             run.say(f"{run.of(n, len(rows))}: {want.artist} – {want.title}", n - 1, len(rows))
-            con = run.connect()
-            try:
+            with contextlib.closing(run.connect()) as con:
                 link = next(iter(others.get(row["key"]) or []), None)
                 if every or row["looked_free"] is None:
                     result = _free_link(run, con, row, link, want)
@@ -97,8 +94,6 @@ def run(run: "Run") -> str:
                     if result in ("new", "upgrade"):
                         run.handled.add(row["key"])
                         continue  # (lossless now: no Bandcamp offer needed)
-            finally:
-                con.close()
             if not (every or row["looked"] is None):
                 run.handled.add(row["key"])
                 continue  # (its Bandcamp page was read before: only by hand again)
@@ -110,26 +105,19 @@ def run(run: "Run") -> str:
                 run.note(f"{want.artist} – {want.title}: Bandcamp's page did not come, kept as it was")
                 run.handled.add(row["key"])
                 continue  # (a page that did not come is no lost offer)
-            con = run.connect()
-            try:
+            with contextlib.closing(run.connect()) as con:
                 result = row["offer_result"] or "" if o and o.url == row["offer_url"] else ""
                 if o and o.free and code(result) in RETRY:
                     result = _download(run, con, o, want)
                     filed += result in ("new", "upgrade")
                     run.note(f"{want.artist} – {want.title}: free on Bandcamp, {result}")
                 _store(con, row["key"], o, UNREAD if unread and not o else result)
-            finally:
-                con.close()
             run.handled.add(row["key"])
             offers += o is not None
             free += bool(o and o.free)
     except bandcamp.Challenged as e:
-        con = run.connect()
-        try:
-            with con:
-                db.set_meta(con, REFUSED, datetime.datetime.now().isoformat(timespec="seconds"))
-        finally:
-            con.close()
+        with contextlib.closing(run.connect()) as con, con:
+            db.set_meta(con, REFUSED, db.now())
         run.note(f"{e}: stopped")
         return f"stopped: {e} ({offers} offers before)"
     finally:
@@ -194,7 +182,7 @@ def _free_link(
     elif link and link.fetch and code(result) in RETRY:
         result = _fetch(run, con, link, want)
         run.note(f"{want.artist} – {want.title}: free on {link.site}, {result}")
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     values = (link.url, link.site, link.label, int(link.fetch)) if link else ("", "", "", 0)
     with con:
         con.execute(
@@ -233,7 +221,7 @@ def _no_track(e: free_links.NoTrack) -> str:
 
 def _store(con: sqlite3.Connection, key: str, o: bandcamp.Offer | None, result: str) -> None:
     """The song's offer, or that it has none (url ''): it is looked at again only by hand (UNREAD: after a day)."""
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     row = (key, o.url, o.artist, o.title, o.seconds, o.price, o.currency, int(o.free)) if o else (key, "", "", "", 0)
     with con:
         if o:
@@ -279,8 +267,8 @@ def _file(
     origin_kind: str = "",
 ) -> str:
     heard = want.heard(con, prepared.path)
-    same = acquire._same_audio(run, con, want, prepared)
-    if origin_kind and not same and (copy := _copy(con, want)):  # the artist's own file: its audio decides
+    same = acquire.same_audio(run, con, want, prepared)
+    if origin_kind and not same and (copy := acquire.copy_of(con, want.key)):  # (the artist's own: its audio decides)
         said = identity.compare(prepared.path, run.paths.tracks / copy)
         if said.startswith("same audio"):  # (lossy against lossy stays under same_master's bar)
             same = (copy, f"{said} as your copy")
@@ -300,11 +288,6 @@ def _file(
         if origin_kind:  # the file is the artist's own (a free download): kept even lossy, off the Buy list
             origin.note(con, want.key, dest.relative_to(run.paths.tracks).as_posix(), origin_kind)
     return action
-
-
-def _copy(con: sqlite3.Connection, want: filing.Want) -> str | None:
-    row = con.execute("SELECT file FROM songs WHERE key = ?", (want.key,)).fetchone()
-    return row[0] if row and row[0] else None
 
 
 GATE_SITE = "Hypeddit"  # the only gate site that does not check the steps it asks for
@@ -331,12 +314,9 @@ def gates(run: "Run") -> str:
     """Get the Hypeddit free downloads of lossy songs and file them as the artist's own (origin free): the same
     audio replaces your copy, a different one waits in Review. On demand from the Buy page; an email gate needs the
     address in Settings, else it waits (needs email)."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         email = options.get(con, options.Files).gate_email
         rows = run.todo([dict(r) for r in con.execute(GATES, (GATE_SITE, *GATE_RETRY))])
-    finally:
-        con.close()
     if not rows:
         return "nothing to get"
     run.queue = [r["key"] for r in rows]
@@ -347,7 +327,7 @@ def gates(run: "Run") -> str:
                 break
             if n > 1:
                 time.sleep(GATE_PACE)
-            want = acquire._want(row)
+            want = acquire.want_of(row)
             run.say(f"{run.of(n, len(rows))}: {want.artist} – {want.title}", n - 1, len(rows))
             con = run.connect()
             try:
@@ -401,7 +381,7 @@ def _gate(run: "Run", con: sqlite3.Connection, row: dict, email: str, want: fili
     except audio.Rejected as e:
         result, note = f"bad file: {e}", str(e)
     run.note(f"{want.artist} – {want.title}: {GATE_SITE}, {note}")
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     with con:
         con.execute("UPDATE free_links SET result = ?, checked = ? WHERE song_key = ?", (result, now, row["key"]))
     return result

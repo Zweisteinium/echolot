@@ -12,6 +12,7 @@ One song, one attempt:
 """
 
 import collections
+import contextlib
 import dataclasses
 import json
 import logging
@@ -27,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from echolot.jobs import covers, lyrics
 from echolot.library import artists as followed
 from echolot.library import audio, catalog, existing, filing, identity, origin, recordings, review, rules, tagging
 from echolot.library.filing import Want
@@ -124,8 +126,7 @@ class Fetcher:
 
     def __init__(self, run: "Run", purpose: str) -> None:
         self.run, self.purpose = run, purpose  # purpose: search or upgrade
-        con = run.connect()
-        try:
+        with contextlib.closing(run.connect()) as con:
             self.opts = options.get(con, options.Soulseek)
             self.keep_hires = options.get(con, options.Files).keep_hires
             # a missing song whose results are all other versions gets one for Review (a remix beats nothing)
@@ -137,8 +138,6 @@ class Fetcher:
                 self.daemon = soulseek.Daemon(self.opts.url)
                 self.local_inbox = run.paths.inbox("soulseek")
                 self.daemon_inbox = self.opts.daemon_music.rstrip("/") + "/inbox/soulseek"
-        finally:
-            con.close()
 
     def local(self, daemon_path: str) -> Path:
         """The backend's path of a downloaded file, as Echolot sees it (slskd's: already Echolot's)."""
@@ -165,12 +164,9 @@ class Fetcher:
         try:
             self.daemon.wait(job, self.run.stop, time.monotonic() + SEARCH_SECONDS)
             found = self.daemon.results(job)
-            con = self.run.connect()
-            try:
+            with contextlib.closing(self.run.connect()) as con:
                 blocked = [r[0] for r in con.execute("SELECT name FROM blocked WHERE song_key = ?", (want.key,))]
                 before = filing.rejected_before(con, want.key, fakes=self.purpose == "upgrade")
-            finally:
-                con.close()
             wanted = 0 if rules.mix_cut(want.title) else want.length
             terms = (wanted, opts.get("strict_artist", True), blocked, loosen)
             judged, rejected = [], collections.Counter()
@@ -215,11 +211,8 @@ class Fetcher:
     def version(self, want: Want, versions: list) -> soulseek.Candidate | None:
         """The other version of a missing song to download for Review, the daemon's best: none while something
         of the song waits there (one at a time; one told No match is blocked, prejudge)."""
-        con = self.run.connect()
-        try:
+        with contextlib.closing(self.run.connect()) as con:
             waits = review.waiting(con, self.run.paths.music, want.key)
-        finally:
-            con.close()
         return None if waits else min(versions, key=lambda v: v[0])[1]
 
     def done(self, search_job: str) -> None:
@@ -247,22 +240,18 @@ class Fetcher:
             try:
                 prepared = audio.prepare(own, self.keep_hires)
             except audio.Damaged as e:  # the next result is tried; this file not again (filing.rejected_before)
-                con = self.run.connect()
-                try:
+                with contextlib.closing(self.run.connect()) as con:
                     info = {"song": rules.norm_key(want.key), "artist": want.artist, "title": want.title}
                     info |= {"source": "soulseek", "file_name": c.name, "peer_bytes": c.size, "reason": str(e)}
                     info |= {"peer": c.user, "peer_path": c.path, "arrived": peer[2]}
                     filing.event(con, self.run.paths, "damaged", own, **info)
-                finally:
-                    con.close()
                 return Outcome("bad file", str(e))
             except audio.Rejected as e:
                 return Outcome("bad file", str(e))
-            con = self.run.connect()
-            try:
+            with contextlib.closing(self.run.connect()) as con:
                 heard = want.heard(con, prepared.path)
                 confirm = self.purpose == "upgrade" and want.key.startswith("soundcloud:")
-                same = _same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
+                same = same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
                 upgrading = self.purpose == "upgrade" and not confirm
                 unlike = upgrading and not same and _unlike_copy(self.run, con, want, prepared, heard)
                 if unlike:  # the names say it is the song, the audio does not agree with the copy: you tell
@@ -276,8 +265,6 @@ class Fetcher:
                 )  # fmt: skip
                 if dest and action in ("new", "upgrade"):
                     filed(self.run, con, dest, want)
-            finally:
-                con.close()
             return Outcome(action, str(dest.relative_to(self.run.paths.tracks)) if dest else "")
         finally:
             shutil.rmtree(local_dir, ignore_errors=True)
@@ -331,8 +318,6 @@ def finish(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover: P
     its cover is of; an empty album: the title, as a single), then the song has its file at once (the pages show it
     in the library, the player plays it) and its lyrics are looked up beside (jobs.lyrics.arrived). Failures only
     cost the tags, the pictures or the lyrics (the lyrics job asks again)."""
-    from echolot.jobs import lyrics
-
     rel = dest.relative_to(run.paths.tracks).as_posix()
     pictures(run, con, dest, want, cover)
     with filing.LOCK:  # (File tags, lyrics and covers write the library's files too)
@@ -356,11 +341,8 @@ def pictures(run: "Run", con: sqlite3.Connection, dest: Path, want: Want, cover:
     Spotify asks to wait, a cover found without it (its own release found before or on Deezer, the picture
     Search showed, the SoundCloud artwork, the video's), not noted done, and no artist picture: the covers job
     and the artist's next song do the rest."""
-    from echolot.jobs import covers
-
     if want.key.startswith(f"{catalog.LOCAL}:"):
         return
-
     finder: covers.Covers | None = None
     resting, rel, done = spotify.resting_until(con) > time.time(), dest.relative_to(run.paths.tracks).as_posix(), False
     try:
@@ -458,7 +440,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     fallback at once."""
     room = [ARTIST_BATCH]  # (new) songs only followed artists have, still taken this run
     yours = _your_library(run) if purpose == "search" else None
-    if yours and (found := [r for r in songs if _in_yours(run, _want(r), yours)]):
+    if yours and (found := [r for r in songs if _in_yours(run, want_of(r), yours)]):
         run.note(f"{len(found)} songs found in your music folder")
         songs = [r for r in songs if r not in found]
     songs = _admit(run.todo(songs), room) if new else run.todo(songs)
@@ -468,11 +450,8 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     state = fetcher.daemon.status()["state"]  # raises if unreachable; it logs in with the first search
     if "Disconnected" in state:  # it tried and failed: the songs wait (the daemon is restarted after 15 min)
         raise soulseek.DaemonError("Soulseek not logged in: the songs wait for it")
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         index = recordings.Index(catalog.Catalog.from_db(con))
-    finally:
-        con.close()
     deadline = time.monotonic() + 20 * 60 + 15 * len(songs)  # a run shares Soulseek with the others
     counts: dict[str, int] = {}
     done, total = 0, len(songs)
@@ -494,7 +473,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
         nonlocal done
         if run.stop.is_set() or run.give_way.is_set() or time.monotonic() > deadline:
             return
-        want = _want(row)
+        want = want_of(row)
         track(run, want.key, "searching")
         try:
             outcome = _in_yours(run, want, yours) or (_in_library(run, want, index) if purpose == "search" else None)
@@ -519,11 +498,8 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
                 run.note("Soulseek not logged in for 20 min: the rest waits for the next run")
                 logged_out.set()
                 run.stop.set()
-        con = run.connect()
-        try:
+        with contextlib.closing(run.connect()) as con:
             _count(con, purpose, want.key, outcome.action, outcome.report)
-        finally:
-            con.close()
         if outcome.action != "interrupted":  # (else a run that goes on from this one searches it again)
             with lock:
                 run.handled.add(row["key"])
@@ -548,11 +524,8 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
             for f in ended:
                 f.result()
             if new and not (run.stop.is_set() or run.give_way.is_set()) and time.monotonic() < deadline:
-                con = run.connect()
-                try:
+                with contextlib.closing(run.connect()) as con:
                     came = _admit([r for r in run.todo(_new(con)) if r["key"] not in seen], room)
-                finally:
-                    con.close()
                 seen |= {r["key"] for r in came}
                 queue = sorted(queue + came, key=lambda r: r["artist_only"])  # (the lists' songs first)
                 total += len(came)
@@ -562,7 +535,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     summary = f"{done} of {total} songs: " + (", ".join(f"{n} {a}" for a, n in sorted(counts.items())) or "none")
     if run.give_way.is_set() and not run.stop.is_set() and done < total:
         run.left = total - done
-        summary += f"; gave way, {run.left} left"
+        summary += run.gave_way()
     if logged_out.is_set():
         raise soulseek.DaemonError(f"Soulseek not logged in for 20 min: the rest waits. {summary}")
     return summary
@@ -583,11 +556,8 @@ def _admit(rows: list[sqlite3.Row], room: list[int]) -> list[sqlite3.Row]:
 
 def _your_library(run: "Run") -> catalog.Catalog | None:
     """The files of your music folder as songs match them (library/existing); None without one."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         found = existing.entries(con)
-    finally:
-        con.close()
     return catalog.Catalog(found) if found else None
 
 
@@ -598,36 +568,34 @@ def _in_yours(run: "Run", want: Want, yours: catalog.Catalog | None) -> Outcome 
         hits = [picked]
     if not hits:
         return None
-    con = run.connect()
-    try:
-        with con:
-            con.execute("UPDATE songs SET file = ? WHERE key = ? AND file IS NULL", (hits[0].path, want.key))
-    finally:
-        con.close()
+    with contextlib.closing(run.connect()) as con, con:
+        con.execute("UPDATE songs SET file = ? WHERE key = ? AND file IS NULL", (hits[0].path, want.key))
     return Outcome("linked", hits[0].path)
 
 
 def _in_library(run: "Run", want: Want, index: recordings.Index) -> Outcome | None:
     """The song is a library file under other names (its release's audio): linked, not searched."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         if e := recordings.in_library(con, run.paths, want, index):
             recordings.link(con, run.paths, want.key, want, e, "the release's audio")
             return Outcome("linked", e.path)
         return None
-    finally:
-        con.close()
 
 
-def _same_audio(run: "Run", con: sqlite3.Connection, want: Want, prepared: audio.Prepared) -> tuple[str, str] | None:
+def copy_of(con: sqlite3.Connection, key: str) -> str | None:
+    """The library file of a song."""
+    row = con.execute("SELECT file FROM songs WHERE key = ?", (key,)).fetchone()
+    return row[0] or None if row else None
+
+
+def same_audio(run: "Run", con: sqlite3.Connection, want: Want, prepared: audio.Prepared) -> tuple[str, str] | None:
     """(library file, detail) when a FLAC upgrade is the audio of the song's lossy file in another codec
     (identity.same_master): your song, so names that differ make it a probable match filed for Review (Please
     confirm), never a reject (Technikal - Wizards Of The Sonic (OM) waited as one)."""
-    row = con.execute("SELECT file FROM songs WHERE key = ?", (want.key,)).fetchone()
-    if prepared.fake or not row or not row[0]:
+    if prepared.fake or not (copy := copy_of(con, want.key)):
         return None
-    share = identity.same_master(prepared.path, run.paths.tracks / row[0])
-    return (row[0], f"the same audio as your copy ({share:.3f})") if share >= identity.SAME_MASTER else None
+    share = identity.same_master(prepared.path, run.paths.tracks / copy)
+    return (copy, f"the same audio as your copy ({share:.3f})") if share >= identity.SAME_MASTER else None
 
 
 def _unlike_copy(
@@ -640,14 +608,13 @@ def _unlike_copy(
     filing rejects it), as it costs two fingerprints."""
     if heard.verdict or prepared.fake:  # (filing discards a fake FLAC anyway)
         return ""
-    row = con.execute("SELECT file FROM songs WHERE key = ?", (want.key,)).fetchone()
-    if not row or not row[0]:
+    if not (copy := copy_of(con, want.key)):
         return ""
-    share = identity.alike(prepared.path, run.paths.tracks / row[0])
+    share = identity.alike(prepared.path, run.paths.tracks / copy)
     return f"{rules.UNLIKE_COPY} ({share:.2f})" if 0 < share < recordings.ALIKE else ""
 
 
-def _want(row: sqlite3.Row) -> Want:
+def want_of(row: sqlite3.Row | dict) -> Want:
     """The song to search for; a SoundCloud title without its release decoration (tagging.clean_title)."""
     want = Want.of(row)
     if row["service"] == "soundcloud":
@@ -704,48 +671,16 @@ def _count(con: sqlite3.Connection, purpose: str, key: str, action: str, report:
                 con.execute("UPDATE attempts SET result = ? WHERE song_key = ?", (json.dumps(report), key))
 
 
-def sync(run: "Run") -> str:
-    """The Spotify lists job (lists.fetch_spotify), then the availability of the songs it brought in
-    (availability.check_new). Only songs never searched start search_new, so the Soulseek jobs give way only for
-    real work; the message names those this run brought in."""
-    from echolot.jobs import availability, lists
-
-    con = run.connect()
-    try:
-        before = unsearched(con)
-    finally:
-        con.close()
-    message = lists.fetch_spotify(run)
-    con = run.connect()
-    try:
-        try:
-            availability.check_new(con, run)
-        except spotify.SpotifyResting:
-            pass  # the lists' message says Spotify asks to wait
-        except spotify.SpotifyError as e:
-            log.warning("availability of new songs: %s", e)
-        after = unsearched(con)
-    finally:
-        con.close()
-    if after:
-        run.after.add("search_new")
-    new = len(after - before)
-    return message + (f"; {new} new songs to search" if new else "")
-
-
 def search_new(run: "Run") -> str:
     """The songs never searched: the library first (the same recording under other names is linked), then
     Soulseek, with the ones that come meanwhile; a miss starts the fallback at once."""
     parts = []
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         catalog.refresh(con, run.paths.tracks)
         if linked := recordings.link_isrc(con, run.paths):
             catalog.match_songs(con)
             parts.append(f"{linked} linked by ISRC")
         songs = _new(con)
-    finally:
-        con.close()
     if not songs:
         return "; ".join(parts) or "no new songs"
     parts.append(_search(run, songs, "search", new=True))
@@ -755,8 +690,7 @@ def search_new(run: "Run") -> str:
 def sweep(run: "Run") -> str:
     """The songs found nowhere, again: each daily, weekly after WEEKLY_AFTER misses; by hand every one. Then YouTube
     and SoundCloud (fallback), for the songs due there."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         catalog.refresh(con, run.paths.tracks)
         if recordings.link_isrc(con, run.paths):
             catalog.match_songs(con)
@@ -765,8 +699,6 @@ def sweep(run: "Run") -> str:
         songs = [r for r in missing if by_hand or now >= next_search(r["tries"], r["last_try"])]
         if songs or fallback_songs(con):  # (also when Soulseek is down)
             run.after.add("fallback")
-    finally:
-        con.close()
     if not songs:
         return f"{len(missing)} missing songs, none due" if missing else "no missing songs"
     return _search(run, songs, "search")
@@ -798,8 +730,7 @@ def _upgrade(run: "Run", everything: bool) -> str:
     song's FLAC waits in Review (Fetcher.attempt), and the song is not searched while it does; one whose
     file a Spotify or YouTube song has is upgraded as that one. Not upgraded: close matches (a FLAC found
     would be the song, not the version taken), the artist's own release (origin.BEST) and unreleased songs."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         catalog.refresh(con, run.paths.tracks)
         rows = _upgradable(con)
         with con:  # songs that are lossless now or left every list
@@ -810,8 +741,6 @@ def _upgrade(run: "Run", everything: bool) -> str:
         rows = run.todo(rows)
         batch = run.budget or (len(rows) if everything else options.get(con, options.Soulseek).upgrade_batch)
         waits = review.waiting(con, run.paths.music)
-    finally:
-        con.close()
     now, seen, songs = time.time(), set(), []
     by_hand = everything or run.trigger == "manual"  # Run now: whatever their wait (the batch still counts)
     for r in rows:
@@ -833,13 +762,10 @@ def fallback(run: "Run") -> str:
     """Songs Soulseek did not find, and SoundCloud songs SoundCloud hands out to nobody: YouTube, then
     SoundCloud (_fallback_song), each song at most once a week (a day after a failing site cut it short), the
     ones never tried first."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         catalog.refresh(con, run.paths.tracks)
         songs = run.todo(_for(run, con, fallback_songs(con, everything=run.trigger == "manual")))
         token = sc_api.any_token(con, run.vault)
-    finally:
-        con.close()
     if not songs:
         return "none due"
     ydl = ytdlp.YtDlp(run.data / "ytdlp", token)

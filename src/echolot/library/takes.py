@@ -11,7 +11,6 @@ A followed artist's list takes the songs they are the main artist of, all their 
 (library/artists.whys).
 """
 
-import datetime
 import json
 import logging
 import re
@@ -20,6 +19,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from echolot import db
 from echolot.library import artists as followed
 from echolot.library import catalog, rules
 from echolot.services import catalogs
@@ -158,7 +158,7 @@ def choose(con: sqlite3.Connection, key: str, songs: Iterable[str], choice: str 
         if choice is None:
             con.executemany("DELETE FROM list_choices WHERE list_key = ? AND song_key = ?", [(key, k) for k in songs])
             return
-        now = datetime.datetime.now().isoformat(timespec="seconds")
+        now = db.now()
         sql = (
             "INSERT INTO list_choices (list_key, song_key, choice, user_id, at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (list_key, song_key) DO UPDATE SET choice = excluded.choice, user_id = excluded.user_id, "

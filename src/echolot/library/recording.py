@@ -25,6 +25,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
+from echolot import db
 from echolot.library import rules, spotify_links
 
 WORST = ["missing", "lossy-low", "lossy-mid", "lossy-high", "fake"]  # the order a session records in
@@ -95,11 +96,6 @@ def _iso(t: datetime) -> str:
     return t.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _stamp(delta: timedelta = timedelta()) -> str:
-    """Local time, as Echolot stores times (and its pages show them)."""
-    return (datetime.now() + delta).isoformat(timespec="seconds")
-
-
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -112,9 +108,9 @@ def approve(con: sqlite3.Connection, user_id: int, name: str, app: str, challeng
     if not 43 <= len(challenge) <= 128:
         raise RecordingError("The app sent no valid challenge.")
     code = secrets.token_urlsafe(24)
-    expires = _stamp(timedelta(minutes=CODE_MINUTES))
+    expires = db.now(timedelta(minutes=CODE_MINUTES))
     with con:
-        con.execute("DELETE FROM recorder_codes WHERE expires < ?", (_stamp(),))
+        con.execute("DELETE FROM recorder_codes WHERE expires < ?", (db.now(),))
         con.execute(
             "INSERT INTO recorder_codes (code, user_id, name, app, challenge, expires) VALUES (?, ?, ?, ?, ?, ?)",
             (_sha(code), user_id, _name(name), app[:80], challenge, expires),
@@ -127,7 +123,7 @@ def exchange(
 ) -> tuple[str, sqlite3.Row]:
     """(token, device) for an approved code (once, within CODE_MINUTES) and its PKCE verifier."""
     row = con.execute("SELECT * FROM recorder_codes WHERE code = ?", (_sha(code),)).fetchone()
-    if row is None or row["expires"] < _stamp():
+    if row is None or row["expires"] < db.now():
         raise RecordingError("Unknown or expired code: connect again.")
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     if not secrets.compare_digest(challenge, row["challenge"]):
@@ -137,7 +133,7 @@ def exchange(
         con.execute("DELETE FROM recorder_codes WHERE code = ?", (row["code"],))
         cur = con.execute(
             "INSERT INTO recorders (user_id, name, token, app, created) VALUES (?, ?, ?, ?, ?)",
-            (row["user_id"], _name(name or row["name"]), _sha(token), (app or row["app"])[:80], _stamp()),
+            (row["user_id"], _name(name or row["name"]), _sha(token), (app or row["app"])[:80], db.now()),
         )
     return token, con.execute("SELECT * FROM recorders WHERE id = ?", (cur.lastrowid,)).fetchone()
 
@@ -155,7 +151,7 @@ def by_token(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
 
 def devices(con: sqlite3.Connection, user_id: int) -> list[dict]:
     """The user's devices, last seen first, each with whether it is online and its session."""
-    since = _stamp(-timedelta(seconds=ONLINE_SECONDS))
+    since = db.now(-timedelta(seconds=ONLINE_SECONDS))
     out = []
     sql = "SELECT * FROM recorders WHERE user_id = ? ORDER BY last_seen IS NULL, last_seen DESC, id DESC"
     for r in con.execute(sql, (user_id,)):
@@ -191,7 +187,7 @@ def seen(con: sqlite3.Connection, recorder_id: int, state: str, detail: str, spo
     """What the device reported (it asks for work): its state, Spotify's, the app's version."""
     sql = "UPDATE recorders SET last_seen = ?, state = ?, detail = ?, spotify = ?, app = coalesce(nullif(?, ''), app) WHERE id = ?"
     with con:
-        con.execute(sql, (_stamp(), state[:20], detail[:200], spotify[:20], app[:80], recorder_id))
+        con.execute(sql, (db.now(), state[:20], detail[:200], spotify[:20], app[:80], recorder_id))
 
 
 def _name(name: str) -> str:
@@ -276,7 +272,7 @@ def _lately(con: sqlite3.Connection, user_id: int) -> dict[str, str]:
         "WHERE r.user_id = ? AND i.result = 'wrong_song' AND NOT i.offered_again AND i.finished >= ? "
         "GROUP BY i.song_key"
     )
-    return dict(con.execute(sql, (user_id, _stamp(-timedelta(days=SKIP_DAYS)))).fetchall())
+    return dict(con.execute(sql, (user_id, db.now(-timedelta(days=SKIP_DAYS)))).fetchall())
 
 
 def marks(con: sqlite3.Connection, user_id: int, rows: list[sqlite3.Row] | list[dict]) -> dict[str, Mark]:
@@ -462,7 +458,7 @@ def block(con: sqlite3.Connection, key: str, uri: str | None, reason: str, detai
     with con:
         con.execute(
             "INSERT OR REPLACE INTO spotify_best (song_key, uri, reason, detail, since) VALUES (?, ?, ?, ?, ?)",
-            (key, uri, reason, detail[:300], _stamp()),
+            (key, uri, reason, detail[:300], db.now()),
         )
 
 
@@ -537,7 +533,7 @@ def start(
         raise RecordingError("Nothing to record: every song is there in that quality.")
     if old := active(con, recorder_id):  # one session per device: the new one replaces it
         control(con, old["id"], "stop")
-    since = _stamp(-timedelta(hours=TROUBLE_HOURS))
+    since = db.now(-timedelta(hours=TROUBLE_HOURS))
     failed = (  # songs whose start failed lately: a try counted, not done
         "SELECT i.song_key FROM recording_items i JOIN recordings r ON r.id = i.recording_id WHERE r.user_id = ? "
         "AND r.created >= ? AND (i.result = 'failed' OR (i.state = 'queued' AND i.tries > 0))"
@@ -548,7 +544,7 @@ def start(
         cur = con.execute(
             "INSERT INTO recordings (user_id, recorder_id, title, list_key, everyone, below, state, created) "
             "VALUES (?, ?, ?, ?, ?, ?, 'running', ?)",
-            (user_id, recorder_id, _title(con, list_key, below, everyone), list_key, int(everyone), below, _stamp()),
+            (user_id, recorder_id, _title(con, list_key, below, everyone), list_key, int(everyone), below, db.now()),
         )
         con.executemany(
             "INSERT INTO recording_items (recording_id, position, song_key, state) VALUES (?, ?, ?, 'queued')",
@@ -585,7 +581,7 @@ def latest(con: sqlite3.Connection, user_id: int, list_key: str | None = None, h
     ).fetchone()
     if row is None or row["state"] in ("running", "paused"):
         return row
-    fresh = (row["ended"] or "") >= _stamp(-timedelta(hours=hours))
+    fresh = (row["ended"] or "") >= db.now(-timedelta(hours=hours))
     return row if fresh and not row["dismissed"] else None
 
 
@@ -605,7 +601,7 @@ def control(con: sqlite3.Connection, session_id: int, action: str, reason: str =
             con.execute("UPDATE recordings SET state = 'running', reason = '' WHERE id = ?", (session_id,))
         elif action == "stop" and s["state"] in ("running", "paused"):
             sql = "UPDATE recordings SET state = 'stopped', reason = '', ended = ? WHERE id = ?"
-            con.execute(sql, (_stamp(), session_id))
+            con.execute(sql, (db.now(), session_id))
         elif action == "dismiss" and s["state"] in ("done", "stopped"):  # (and the user's older ones)
             sql = "UPDATE recordings SET dismissed = 1 WHERE user_id = ? AND id <= ? AND state IN ('done', 'stopped')"
             con.execute(sql, (s["user_id"], session_id))
@@ -821,7 +817,7 @@ def _finish(con: sqlite3.Connection, item_id: int, result: str, detail: str) -> 
     with con:
         con.execute(
             "UPDATE recording_items SET state = 'done', result = ?, detail = ?, lease_until = NULL, finished = ? WHERE id = ?",
-            (result, detail[:300], _stamp(), item_id),
+            (result, detail[:300], db.now(), item_id),
         )
 
 
@@ -841,7 +837,7 @@ def _end_if_done(con: sqlite3.Connection, session_id: int) -> None:
         with con:
             con.execute(
                 "UPDATE recordings SET state = 'done', reason = '', ended = ? WHERE id = ? AND state IN ('running', 'paused')",
-                (_stamp(), session_id),
+                (db.now(), session_id),
             )
 
 

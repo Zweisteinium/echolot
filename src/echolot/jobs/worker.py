@@ -11,13 +11,14 @@ before (a crash) once.
 """
 
 import collections
+import contextlib
 import datetime
 import json
 import logging
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -69,10 +70,6 @@ INTERRUPTED = "interrupted (Echolot stopped)"
 EXPECTED = (soulseek.DaemonError, availability.NothingChecked)  # reported in one line, without a traceback
 
 
-def _now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
 class Run:
     """One run of a job: what the job functions get."""
 
@@ -84,7 +81,7 @@ class Run:
         self.log: collections.deque[tuple[str, str]] = collections.deque(maxlen=bus.LOG_LINES)  # (time, line)
         self.lines = 0  # noted so far (the bus publishes the new ones)
         self._noted = threading.Lock()
-        self.started = _now()
+        self.started = db.now()
         self.after: set[str] = set()  # jobs to start when this one ends
         self.give_way = threading.Event()  # end after the songs in progress: a more urgent job is due, or paused
         self.budget: int | None = None  # songs left by the run that gave way (None: the job's own batch)
@@ -97,7 +94,7 @@ class Run:
         self.while_paused = False  # started by hand while paused: the pause leaves it alone
         self.only: set[int] | None = None  # by hand for these users' songs (None: everyone's)
         self.claim_resource: Callable[[Run], None] = lambda run: None  # Worker._claim
-        self.start_job: Callable[[str], None] = self.after.add  # Worker._follow
+        self.start_job: Callable[[str], None] = self.after.add  # Worker.follow
 
     @property
     def paths(self) -> filing.Paths:
@@ -142,6 +139,14 @@ class Run:
         self.left = 0 if self.stop.is_set() else total - n + 1
         return True
 
+    def each[T](self, todo: Sequence[T], name: Callable[[T], str]) -> Iterator[T]:
+        """The items of a run's loop, each named in the progress line as its turn comes, until the run ends (ending)."""
+        for n, item in enumerate(todo, 1):
+            if self.ending(n, len(todo)):
+                return
+            self.say(f"{self.of(n, len(todo))}: {name(item)}", n - 1, len(todo))
+            yield item
+
     def gave_way(self) -> str:
         """The summary's tail of a run that gave way."""
         return f"; gave way, {self.left} left" if self.left else ""
@@ -160,11 +165,10 @@ class Run:
 
 def upkeep(run: Run) -> str:
     """The library upkeep job: the day's copy of the database (db.daily_backup), users, review decisions, rescan,
-    merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot and the daily
-    purge (and the database's statistics); downloads past their time; then it starts the jobs something waits for
+    merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot, what is due
+    once a day (_daily); downloads past their time; then it starts the jobs something waits for
     (WAITING)."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         parts = []
         if copied := db.daily_backup(con, run.settings.db_path):  # first: before anything of today changes it
             parts.append(copied)
@@ -216,27 +220,33 @@ def upkeep(run: Run) -> str:
                 parts.append(f"hearts not synced: {e}")
         if history.snapshot(con):
             parts.append("snapshot stored")
-        today = datetime.date.today().isoformat()
-        if db.get_meta(con, "purged") != today:
-            if gone := filing.purge(run.paths):
-                parts.append(f"purged {', '.join(gone)}")
-                originals.forget(con, gone)
-            named.forget(con)  # (artists no song credits any more)
-            if shown := covers.fill_shown(con, run):
-                parts.append(f"{shown} covers of list releases noted")
-            if not options.get(con, options.Existing).folder:  # (offered on the settings page and Home)
-                found = json.dumps(existing_library.suggest(run.paths.music))
-                with con:
-                    db.set_meta(con, existing_library.OFFER, found)
-            con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
-            with con:
-                db.set_meta(con, "purged", today)
+        parts += _daily(run, con)
         if gone := exports.purge(con, run.vault, run.paths.music):
             parts.append(f"downloads past their time deleted: {', '.join(gone)}")
         run.after |= {name for name, waits in WAITING.items() if _rested(con, name) and waits(con, run)}
         return "; ".join(parts)
-    finally:
-        con.close()
+
+
+def _daily(run: Run, con: sqlite3.Connection) -> list[str]:
+    """Upkeep's work once a day (meta "purged"): the purge, what Home and the lists' pages offer and show, and the
+    database's statistics. What it did."""
+    today, parts = datetime.date.today().isoformat(), []
+    if db.get_meta(con, "purged") == today:
+        return parts
+    if gone := filing.purge(run.paths):
+        parts.append(f"purged {', '.join(gone)}")
+        originals.forget(con, gone)
+    named.forget(con)  # (artists no song credits any more)
+    if shown := covers.fill_shown(con, run):
+        parts.append(f"{shown} covers of list releases noted")
+    if not options.get(con, options.Existing).folder:  # (offered on the settings page and Home)
+        found = json.dumps(existing_library.suggest(run.paths.music))
+        with con:
+            db.set_meta(con, existing_library.OFFER, found)
+    con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
+    with con:
+        db.set_meta(con, "purged", today)
+    return parts
 
 
 # job -> whether something waits for it. New songs are searched, and a new file gets its lyrics, cover, tags and genre
@@ -288,7 +298,7 @@ def _reshare(run: Run, con: sqlite3.Connection) -> str:
 
 
 FUNCTIONS: dict[str, Callable[[Run], str]] = {
-    "sync": acquire.sync,
+    "sync": lists.sync,
     "search_new": acquire.search_new,
     "sweep": acquire.sweep,
     "upgrade": acquire.upgrade,
@@ -334,12 +344,9 @@ class Worker:
         self.new_files = genres.NewFiles(settings, vault)  # (Genres and BPM: new files heard outside the jobs)
 
     def start(self) -> None:
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             self._load_resume(con)
             self._interrupted(con)
-        finally:
-            con.close()
         self._thread = threading.Thread(target=self._loop, name="worker", daemon=True)
         self._thread.start()
         self.new_files.start()
@@ -362,7 +369,7 @@ class Worker:
                         self.resume_for[name] = set(was["only"])
                 message = f"{INTERRUPTED}, goes on" if again else "interrupted twice in a row: waits for its next time"
                 sql = "UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = fails + ? WHERE name = ?"
-                con.execute(sql, (_now(), None if again else 0, message, int(not again), name))
+                con.execute(sql, (db.now(), None if again else 0, message, int(not again), name))
             db.set_meta(con, CRASHED, json.dumps(sorted(crashed)))
         self._save_resume()
 
@@ -370,7 +377,7 @@ class Worker:
         self._stop.set()
         self._wake.set()
         with self._lock:
-            cancelled = [(_now(), name) for name, run in self.runs.items() if run.stop.is_set()]
+            cancelled = [(db.now(), name) for name, run in self.runs.items() if run.stop.is_set()]
             for name, run in self.runs.items():
                 if not run.stop.is_set():
                     run.cut_off = True
@@ -395,8 +402,13 @@ class Worker:
         return True
 
     def follow(self, name: str) -> None:
-        """Start a job as if another one asked for it: for what waits, not while paused (a link pasted on Buy)."""
-        self._follow(name)
+        """Start a job as if another one asked for it (Run.start, a link pasted on Buy): for everyone, for what
+        waits, not while paused."""
+        if name not in FUNCTIONS:
+            return
+        with self._lock:
+            self._request_after(name)
+        self._wake.set()
 
     def state(self) -> tuple[dict[str, Run], set[str]]:
         """The runs in progress and the jobs asked for, at one moment."""
@@ -448,14 +460,11 @@ class Worker:
             con.close()
 
     def _start_due(self) -> None:
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             paused = options.get(con, options.Jobs).paused
             idle = schedule.idle(con)
             rules = {n: None if n in idle else rule for n, rule in schedule.rules(con).items()}
             last = {r["name"]: r["started"] for r in con.execute("SELECT name, started FROM jobs")}
-        finally:
-            con.close()
         now = datetime.datetime.now()
         with self._lock:
             if self._stop.is_set():  # (stop has handed its runs on)
@@ -506,7 +515,7 @@ class Worker:
                 run = Run(job, self.settings, self.vault, "manual" if by_hand or how == "manual" else trigger)
                 run.budget, run.only, run.skip = budget, only, skip
                 run.while_paused = paused
-                run.claim_resource, run.start_job = self._claim, self._follow
+                run.claim_resource, run.start_job = self._claim, self.follow
                 self.runs[job.name] = running[job.resource] = run
                 threading.Thread(target=self._run, args=(run,), name=job.name, daemon=True).start()
                 self.changed.set()
@@ -517,14 +526,6 @@ class Worker:
             for r in self.runs.values():
                 if r is not run and r.job.resource == run.job.resource and r.job.priority < run.job.priority:
                     r.give_way.set()
-
-    def _follow(self, name: str) -> None:
-        """Run.start."""
-        if name not in FUNCTIONS:
-            return
-        with self._lock:
-            self._request_after(name)
-        self._wake.set()
 
     def _request_after(self, name: str) -> None:
         """A job another one asked for, for everyone, as scheduled; with the lock held."""
@@ -556,7 +557,7 @@ class Worker:
             with con:
                 con.execute("UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = CASE ? WHEN 1 THEN 0 WHEN 0 "
                             "THEN fails + 1 ELSE fails END WHERE name = ?",
-                            (_now(), ok, message[:2000], ok, name))  # fmt: skip
+                            (db.now(), ok, message[:2000], ok, name))  # fmt: skip
                 crashed = set(json.loads(db.get_meta(con, CRASHED) or "[]"))
                 if name in crashed:
                     db.set_meta(con, CRASHED, json.dumps(sorted(crashed - {name})))
@@ -590,12 +591,8 @@ class Worker:
         the lock held."""
         saved = json.dumps({n: [left, how, sorted(skip)] for n, (left, how, skip) in self.resume.items()})
         theirs = json.dumps({n: sorted(users) for n, users in self.resume_for.items()})
-        con = db.connect(self.settings.db_path)
-        try:
-            with con:
-                db.set_meta(con, RESUME, saved)
-                db.set_meta(con, RESUME_FOR, theirs)
-                sql = "UPDATE jobs SET finished = ?, ok = 0, message = 'cancelled' WHERE name = ? AND finished IS NULL"
-                con.executemany(sql, cancelled)
-        finally:
-            con.close()
+        with contextlib.closing(db.connect(self.settings.db_path)) as con, con:
+            db.set_meta(con, RESUME, saved)
+            db.set_meta(con, RESUME_FOR, theirs)
+            sql = "UPDATE jobs SET finished = ?, ok = 0, message = 'cancelled' WHERE name = ? AND finished IS NULL"
+            con.executemany(sql, cancelled)

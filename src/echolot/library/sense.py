@@ -6,7 +6,7 @@ backups. judge() turns it into each song's genre and tempo (song_genres): in the
 top style, in `full` Echolot's pipeline (library/genres) with the model file genres.npz beside the database, your
 own word (genre_labels) and the catalogues' (genre_refs)."""
 
-import datetime
+import contextlib
 import json
 import re
 import shutil
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from echolot import db
 from echolot.library import genres, originals, tempo
 from echolot.services import sense as container
 from echolot.settings import options
@@ -50,10 +51,6 @@ BPM_TAGS = {"vorbis": ("bpm", "tbpm"), "id3": ("TBPM",), "mp4": ("tmpo",)}
 SHOP_TAGS = {"vorbis": ("encoder", "comment", "encoded_by", "encodedby"), "id3": ("TENC", "TSSE", "COMM")}
 SHOP_TAGS |= {"mp4": ("\xa9too", "\xa9cmt")}
 _models: dict[Path, tuple[float, genres.Model]] = {}
-
-
-def now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
 
 
 def connect(data_dir: Path) -> sqlite3.Connection:
@@ -154,7 +151,7 @@ def store(side: sqlite3.Connection, w: Waiting, answer: dict[str, Any], tag: tup
         "key": answer.get("key"),
         "key_strength": answer.get("key_strength"),
         "feel": json.dumps(feel) if feel else None,
-        "at": now(),
+        "at": db.now(),
     }
     kept = PARTS if not w.fresh else ()
     sets = (f"{c} = coalesce(excluded.{c}, {c})" if c in kept else f"{c} = excluded.{c}" for c in row if c != "path")
@@ -174,7 +171,7 @@ def fail(side: sqlite3.Connection, rel: str, error: str, asked: float | None = N
     """A file the container can't analyse: noted, and not asked again until another audio is at its place, or an
     admin has them tried again (retry)."""
     with side:
-        side.execute(FAILED, (rel, container.VERSION, error[:300], asked, now()))
+        side.execute(FAILED, (rel, container.VERSION, error[:300], asked, db.now()))
 
 
 def retry(side: sqlite3.Connection) -> int:
@@ -346,7 +343,7 @@ def judge(
         return 0
     full = opts.mode == "full" and mdl is not None
     others = genres.Artists(mdl, (_song(r, None) for r in con.execute(LABELLED))) if full else None
-    names, changed, stamp = labels(side), 0, now()
+    names, changed, stamp = labels(side), 0, db.now()
     for r in todo:
         h = side.execute("SELECT * FROM heard WHERE path = ?", (r["file"],)).fetchone()
         heard = _heard(h) if h is not None else None
@@ -403,7 +400,7 @@ def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int
     """Take over what was made elsewhere, from the files of `folder` that are there: the pipeline's model
     (genres.npz), your own word on songs (labels.json), the catalogues' (refs.json) and what was heard already
     (sense.db: only files not heard here yet). How many of each."""
-    done, stamp = {"model": 0, "labels": 0, "refs": 0, "heard": 0}, now()
+    done, stamp = {"model": 0, "labels": 0, "refs": 0, "heard": 0}, db.now()
     if (folder / MODEL).is_file():
         shutil.copyfile(folder / MODEL, data_dir / f"{MODEL}.new")
         (data_dir / f"{MODEL}.new").replace(data_dir / MODEL)
@@ -428,8 +425,7 @@ def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int
                     con.execute(REF, (key, *found, stamp))
                     done["refs"] += 1
     if (folder / FILE).is_file():
-        side = connect(data_dir)
-        try:
+        with contextlib.closing(connect(data_dir)) as side:
             side.execute("ATTACH DATABASE ? AS other", (str((folder / FILE).resolve()),))
             theirs = {r[1] for r in side.execute("PRAGMA other.table_info(heard)")}
             columns = ", ".join(r[1] for r in side.execute("PRAGMA table_info(heard)") if r[1] in theirs)
@@ -437,8 +433,6 @@ def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int
             with side:
                 done["heard"] = side.execute(new).rowcount
                 side.execute("INSERT OR IGNORE INTO meta (key, value) SELECT key, value FROM other.meta")
-        finally:
-            side.close()
     return done
 
 

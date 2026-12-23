@@ -1,5 +1,6 @@
 """Server settings page and /api/config (admins only)."""
 
+import contextlib
 import hmac
 import os
 import re
@@ -104,8 +105,8 @@ def _settings_page(
 def _pace(job: schedule.JobInfo, text: str, last: dict[str, float]) -> tuple[str, str]:
     """(tone, words) under a job's schedule field: 'bad' what can't be saved, else a warning or nothing."""
     try:
-        rule = schedule.parse_when(text, job)
-        schedule.check(job, rule, last.get(job.name))
+        rule = schedule.parse_when(text)
+        schedule.check(rule, last.get(job.name))
     except ConfigError as err:
         return "bad", str(err)
     return "warn", schedule.advice(job, rule, last.get(job.name))
@@ -135,7 +136,7 @@ async def settings_save(request: Request, con: DB) -> Response:
         for j in schedule.JOBS:
             if j.name in form and j.name in schedule.SCHEDULED:
                 bad = j.name
-                values[j.name] = schedule.parse_when(typed[j.name], j)
+                values[j.name] = schedule.parse_when(typed[j.name])
                 if values[j.name] != rules[j.name]:  # (a third of its last run: schedule.least)
                     schedule.changed(j, values[j.name], last.get(j.name))
         bad = ""
@@ -351,11 +352,8 @@ def _genres_state(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
     except container.SenseError:
         out["pill"] = "Does not answer"
     try:
-        side = sense.connect(data)
-        try:
+        with contextlib.closing(sense.connect(data)) as side:
             n = sense.counts(con, side)
-        finally:
-            side.close()
     except sqlite3.Error:
         return out
     out["counts"] = f"{n['heard']:,} of {n['files']:,} files heard · {n['judged']:,} songs judged"
@@ -399,11 +397,8 @@ def settings_genres_models(con: DB) -> RedirectResponse:
 @router.post("/settings/genres/retry", include_in_schema=False)
 def settings_genres_retry(request: Request, con: DB) -> RedirectResponse:
     """Ask again about the files the container could not analyse."""
-    side = sense.connect(request.app.state.settings.data_dir)
-    try:
+    with contextlib.closing(sense.connect(request.app.state.settings.data_dir)) as side:
         n = sense.retry(side)
-    finally:
-        side.close()
     request.app.state.worker.trigger("genres")
     return back("/settings#genres", ok=f"{n} files are tried again, under Jobs.")
 

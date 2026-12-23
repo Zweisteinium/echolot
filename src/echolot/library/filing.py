@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from echolot import locks
+from echolot import db, locks
 from echolot.library import audio, catalog, identity, originals, rules, tagging
 from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
@@ -108,7 +108,7 @@ def event(con: sqlite3.Connection, paths: Paths, action: str, p: Path, **info: o
     st = p.stat() if p.exists() else None
     dur, kbps = audio.probe(p) if st else (0.0, 0)
     row = {
-        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+        "ts": db.now(),
         "action": action,
         "path": event_path(paths, p),
         "ext": p.suffix.lstrip(".").lower(),
@@ -347,7 +347,7 @@ def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> l
     KEEP_DAYS: they would fail again (after that a changed rule gets its chance). Plus bad Soulseek files of
     any song, told by name and exact size (peer bytes; 0 for the others, told by name and length): damaged
     FLACs, and with `fakes` (the FLAC upgrade) fake FLACs, for good."""
-    since = (datetime.datetime.now() - datetime.timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
+    since = db.now(-datetime.timedelta(days=KEEP_DAYS))
     which = "action IN ('wrong-song', 'mismatch', 'confirm')"
     sql = f"SELECT file_name, seconds FROM events WHERE song = ? AND ts >= ? AND {which}"
     out = [(n.strip(), s or 0, 0) for n, s in con.execute(sql, (norm_key(key), since)) if n]

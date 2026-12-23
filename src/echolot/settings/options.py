@@ -6,10 +6,11 @@ is a section too (jobs/schedule); the lists are in the sources table.
 import json
 import re
 import sqlite3
-from datetime import datetime
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from echolot import db
 
 Right = Literal["review", "upload", "run"]  # auth.PERMISSIONS, for non-admins
 
@@ -200,7 +201,7 @@ def put_raw(con: sqlite3.Connection, section: str, value: Any) -> None:
     con.execute(
         "INSERT INTO settings (section, value, updated) VALUES (?, ?, ?) ON CONFLICT (section) "
         "DO UPDATE SET value = excluded.value, updated = excluded.updated",
-        (section, json.dumps(value, sort_keys=True), datetime.now().isoformat(timespec="seconds")),
+        (section, json.dumps(value, sort_keys=True), db.now()),
     )
 
 

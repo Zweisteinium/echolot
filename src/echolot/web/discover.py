@@ -21,6 +21,7 @@ from typing import Annotated, Any, NamedTuple
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from echolot import db
 from echolot.jobs import acquire
 from echolot.library import artists as followed
 from echolot.library import catalog, discover, existing, filing, review, rules, tagging
@@ -295,7 +296,7 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
         results = discover.steady(results, discover.rank(first, q, library, keys)[:SHOWN])
     mine = {s["file"]: _own_row(s, q) for s in own}
     theirs, filed = [], []
-    cat, now = catalog.Catalog.from_db(con, theirs=True), datetime.now().isoformat(timespec="seconds")
+    cat, now = catalog.Catalog.from_db(con, theirs=True), db.now()
     for r in results[:SHOWN]:
         wished = states.get(wishes.sid_of(r))  # (its state until its file plays: just filed)
         names = [h.artist for h in r.sources]

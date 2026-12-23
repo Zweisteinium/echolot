@@ -5,12 +5,14 @@ lossy_checks. Once per audio (the STREAMINFO MD5): neither a retag nor a downloa
 doubtful unmark. ECHOLOT_LOSSPRINT off: nothing.
 """
 
+import contextlib
 import datetime
 import json
 import sqlite3
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from echolot import db
 from echolot.library import audio, catalog, filing
 
 if TYPE_CHECKING:
@@ -20,8 +22,7 @@ if TYPE_CHECKING:
 def run(run: "Run") -> str:
     if not audio.lossprint_on():
         return "off (ECHOLOT_LOSSPRINT)"
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         checks = {r["path"]: r for r in con.execute("SELECT * FROM lossy_checks")}
         flacs = (  # (an unreleased song's file was checked once, when it was uploaded: library/unreleased; of your
             # own library only the songs' copies: library/existing)
@@ -32,10 +33,7 @@ def run(run: "Run") -> str:
         todo = run.todo(stale, lambda r: r["path"])
         arrived = audio.arrivals() if todo else {}
         counts: Counter[str] = Counter()
-        for n, row in enumerate(todo, 1):
-            if run.ending(n, len(todo)):
-                break
-            run.say(f"{run.of(n, len(todo))}: {row['path']}", n - 1, len(todo))
+        for row in run.each(todo, lambda r: r["path"]):
             outcome = _one(run, con, row, checks.get(row["path"]), arrived)
             counts[outcome] += 1
             if outcome == "lossy":
@@ -44,8 +42,6 @@ def run(run: "Run") -> str:
         with con:
             con.execute("DELETE FROM lossy_checks WHERE path NOT IN (SELECT path FROM files)")
         marked, unmarked = apply(con)
-    finally:
-        con.close()
     order = ["lossy", "doubtful", "ok"]
     found = ", ".join(f"{counts[k]} {k}" for k in sorted(counts, key=lambda k: order.index(k) if k in order else 3))
     parts = [found] if found else []
@@ -68,7 +64,7 @@ def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row
     if not path.is_file():
         return "gone"
     md5 = audio.streaminfo_md5(path)
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     if old is not None and md5 and old["md5"] == md5:
         moved = "UPDATE lossy_checks SET size = ?, mtime = ? WHERE path = ?"
         with con:

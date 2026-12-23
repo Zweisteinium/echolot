@@ -1,5 +1,6 @@
 """Shared web helpers: a DB connection per request, page rendering, static assets, redirects."""
 
+import contextlib
 import hashlib
 import urllib.parse
 from collections.abc import Callable, Iterator
@@ -61,8 +62,7 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
     from echolot.web import jobs, pages, stats
 
     library = request.app.state.settings.library_dir
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         uid = stats.scope(user)
         counts: dict[str, int | None] = dict(cache.get(con, pages.library_tabs, uid))
         counts["asks"] = cache.get(con, takes.asks, user.id)  # (their lists' songs waiting for their choice)
@@ -71,8 +71,6 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
             waiting = cache.get(con, review.waiting_count, library.parent, uid)
             counts["review"] = waiting
         now = jobs.status(request, con)
-    finally:
-        con.close()
     jobs_now = {"tasks": now["tasks"], "paused": now["paused"], "health": now["health"]}
     services = request.app.state.service_lines.get(user.id)
     return {"nav_counts": counts, "jobs_now": jobs_now, "services_line": services}
@@ -162,11 +160,8 @@ def _page_of(request: Request, path: str, href: str) -> Back | None:
     from echolot.web import stats
 
     key = artists.key_of(aid) if aid else urllib.parse.unquote(path.removeprefix("/lists/"))
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         lst = stats.get_list(con, key, None if aid else stats.scope(user))
-    finally:
-        con.close()
     if aid:
         return Back(lst["title"] if lst and lst["title"] else "Artist", href, "artists")
     return Back(lst["title"] or "Playlist", href, "artists" if artists.artist_of(key) else "library") if lst else None

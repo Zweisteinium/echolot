@@ -49,6 +49,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from echolot import db
 from echolot.library import recordings, rules
 
 SERVICE = "artist"  # sources.service and lists.service of a followed artist
@@ -441,7 +442,7 @@ def choose_picture(con: sqlite3.Connection, aid: str, found: Mapping[str, Any] |
         if found is None:
             con.execute("DELETE FROM artist_pictures WHERE artist = ?", (aid,))
             return
-        now = datetime.now().isoformat(timespec="seconds")
+        now = db.now()
         sql = "INSERT OR REPLACE INTO artist_pictures VALUES (?, ?, ?, ?, ?)"
         con.execute(sql, (aid, found["source"], found["picture"], found["full"], now))
 
@@ -707,7 +708,7 @@ def remember_follows(
                 found[a["id"]] = find(a)
             except LookupError:
                 continue
-    now = datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     for a in followed:
         if a["id"] not in found:
             continue

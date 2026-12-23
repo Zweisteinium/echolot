@@ -2,13 +2,13 @@
 downloads of the list with their progress, and links that work without login for a time (/share/...)."""
 
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
+from echolot import db
 from echolot.library import exports
 from echolot.settings import options
 from echolot.web import stats
@@ -45,10 +45,6 @@ def _preset(name: str, quality: str) -> str:
     return f"{name}:{quality if quality in dict(fmt.qualities) else fmt.default}"
 
 
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _music(request: Request) -> Path:
     """The music folder (the zips are in its exports folder)."""
     library = request.app.state.settings.library_dir
@@ -66,7 +62,7 @@ def _row(request: Request, con: sqlite3.Connection, r: sqlite3.Row) -> dict[str,
     out = dict(r) | {"label": exports.label(r["preset"]), "size_text": exports.gb(r["size"]) if r["size"] else ""}
     out["pct"] = round(100 * r["done"] / r["songs"]) if r["songs"] else 0
     out["link"] = ""
-    if r["link_hash"] and r["link_until"] and r["link_until"] > _now():
+    if r["link_hash"] and r["link_until"] and r["link_until"] > db.now():
         token = exports.link_token(con, request.app.state.vault, r["id"])
         out["link"] = _link(request, token) if token else ""
     return out
@@ -123,7 +119,7 @@ def create(
         con.execute(
             "INSERT INTO exports (user_id, list_key, title, preset, split, state, created) "
             "VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
-            (request.state.user.id, lst["key"], lst["title"], preset, int(split), _now()),
+            (request.state.user.id, lst["key"], lst["title"], preset, int(split), db.now()),
         )
     request.app.state.worker.trigger("export")
     return _answer(request, con, lst["key"], "The download is being made. It shows here when it's ready.")

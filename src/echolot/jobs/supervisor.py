@@ -69,20 +69,13 @@ def run(settings: Settings) -> int:
 def _fold(settings: Settings, stop: threading.Event) -> None:
     """Fold the songs noted as changed into the figures kept ready (library/facts.py), a batch at a time with a
     breath between for the other writers."""
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         while not stop.wait(FOLD_SECONDS):
             try:
                 while facts.fold(con) and not stop.wait(0.05):
                     pass
             except sqlite3.Error as e:  # (busy with a long write: the next round)
                 log.warning("facts: %s", e)
-    finally:
-        con.close()
-
-
-def _now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
 
 
 class Supervisor:
@@ -113,7 +106,7 @@ class Supervisor:
                 log.warning("the worker did not stop within %d s: killed", wait)
         if proc is not None:
             _end_group(proc)
-            self._account({"exit": proc.returncode, "exited": _now()})
+            self._account({"exit": proc.returncode, "exited": db.now()})
         if self._thread:
             self._thread.join(timeout=2)
 
@@ -142,7 +135,7 @@ class Supervisor:
             self.restarts += 1
             again = datetime.datetime.now() + datetime.timedelta(seconds=delay)
             log.warning("the worker stopped (exit %s) after %d s: started again in %d s", code, ran, delay)
-            self._account({"exit": code, "exited": _now(), "again": again.isoformat(timespec="seconds")})
+            self._account({"exit": code, "exited": db.now(), "again": again.isoformat(timespec="seconds")})
             self._stop.wait(delay)
 
     def _env(self) -> dict[str, str]:
@@ -154,12 +147,8 @@ class Supervisor:
         from echolot.jobs import bus
 
         try:
-            con = db.connect(self.settings.db_path)
-            try:
-                with con:
-                    db.set_meta(con, bus.SUPERVISOR, json.dumps(told | {"restarts": self.restarts}))
-            finally:
-                con.close()
+            with contextlib.closing(db.connect(self.settings.db_path)) as con, con:
+                db.set_meta(con, bus.SUPERVISOR, json.dumps(told | {"restarts": self.restarts}))
         except Exception as e:  # (the account is a courtesy: the worker starts again anyway)
             log.warning("the worker's state not stored: %s", e)
 

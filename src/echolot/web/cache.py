@@ -6,6 +6,7 @@ thread computes those a page asked for in the last RECENT seconds again, so that
 in a process of their own: a value that took less than QUICK is computed anew once the database's files changed, so
 a new song shows at once. A slower one answers once more while a thread computes it anew."""
 
+import contextlib
 import logging
 import os
 import threading
@@ -93,11 +94,8 @@ def _compute(con: Connection, key: tuple, compute: Compute) -> Any:
 
 def _renew(key: tuple, compute: Compute, lock: threading.Lock) -> None:
     try:
-        con = db.connect(key[0])
-        try:
+        with contextlib.closing(db.connect(key[0])) as con:
             _compute(con, key, compute)
-        finally:
-            con.close()
     except Exception:  # the page keeps the value it has, or computes it
         log.exception("computing %s", key[1])
     finally:

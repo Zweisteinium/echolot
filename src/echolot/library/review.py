@@ -552,7 +552,7 @@ def find(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item | None
 def confirm_all(con: sqlite3.Connection, music_dir: Path, uid: int | None, user_id: int | None) -> int:
     """Perfect match for every probable match without a decision (Please confirm) of `uid`'s songs (None:
     everyone's), applied as decide's are; how many."""
-    todo = [(i.id, i.event["id"], _now(), user_id) for i in items(con, music_dir, uid)["filed"] if not i.decision]
+    todo = [(i.id, i.event["id"], db.now(), user_id) for i in items(con, music_dir, uid)["filed"] if not i.decision]
     sql = "INSERT OR IGNORE INTO review_decisions (id, event_id, decision, decided, user_id) VALUES (?, ?, 'ok', ?, ?)"
     with con:
         con.executemany(sql, todo)
@@ -579,7 +579,7 @@ def decide(
         raise ConfigError("Another download of this song is taken already: revert that one first.")
     if decision == "close":
         name = "{} - {}".format(*close_target(con, music_dir, name, item.event["artist"], item.file))
-    given = (item.id, event_id, decision, name if decision == "close" else None, _now(), user_id)
+    given = (item.id, event_id, decision, name if decision == "close" else None, db.now(), user_id)
     with con:  # (the library job may have claimed the one before since: then that one is being applied)
         sql = (
             "INSERT INTO review_decisions (id, event_id, decision, name, decided, user_id) VALUES (?, ?, ?, ?, ?, ?) "
@@ -613,10 +613,6 @@ def _name_taken(con: sqlite3.Connection, music_dir: Path, artist: str, title: st
     return next((p.name for p in taken if p.resolve() != own.resolve()), "")
 
 
-def _now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
 def revert(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item:
     """Take back a decision that is not applied yet."""
     item = find(con, music_dir, event_id)
@@ -638,7 +634,7 @@ OVERRIDE_DAYS = 30  # as long as replaced/ keeps a file (filing.KEEP_DAYS): an o
 def by_others(con: sqlite3.Connection) -> list[sqlite3.Row]:
     """Non-admins' decisions of the last OVERRIDE_DAYS, newest first: for an admin to look at (a song is often
     on several users' lists) and take back (override)."""
-    since = (datetime.datetime.now() - datetime.timedelta(days=OVERRIDE_DAYS)).isoformat(timespec="seconds")
+    since = db.now(-datetime.timedelta(days=OVERRIDE_DAYS))
     return con.execute(
         "SELECT r.*, u.name AS user, e.artist, e.title, e.song, e.path FROM review_decisions r "
         "JOIN users u ON u.id = r.user_id JOIN events e ON e.id = r.event_id "
@@ -658,7 +654,7 @@ def override(con: sqlite3.Connection, paths: filing.Paths, event_id: int, admin:
     ).fetchone()
     if d is None:
         raise ConfigError("No decision to take back for this download (or it was taken back already).")
-    key, note = rules.norm_key(d["song"]), f"{admin} {_now()}"
+    key, note = rules.norm_key(d["song"]), f"{admin} {db.now()}"
     if d["applied"] is None:
         result = "dropped before it was applied"
         with con:
@@ -720,7 +716,7 @@ def _restore(con: sqlite3.Connection, paths: filing.Paths, d: sqlite3.Row) -> st
 
 def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
     """Apply the decisions older than UNDO_SECONDS; returns what happened."""
-    cutoff = (datetime.datetime.now() - datetime.timedelta(seconds=UNDO_SECONDS)).isoformat(timespec="seconds")
+    cutoff = db.now(-datetime.timedelta(seconds=UNDO_SECONDS))
     done = []
     for d in con.execute(
         "SELECT r.id AS decision_id, r.decision, r.name AS close_name, r.decided, e.* FROM review_decisions r "
@@ -732,7 +728,7 @@ def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
         # (revert then finds it gone; a changed one is applied as it is now, by a later run)
         claim = "UPDATE review_decisions SET applied = ? WHERE id = ? AND applied IS NULL AND decided = ?"
         with con:
-            claimed = con.execute(claim, (_now(), d["decision_id"], d["decided"])).rowcount
+            claimed = con.execute(claim, (db.now(), d["decision_id"], d["decided"])).rowcount
         if not claimed:
             continue
         try:

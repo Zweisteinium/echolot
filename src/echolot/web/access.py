@@ -9,6 +9,7 @@ Rights (allowed): admins everything; others the routes in USER (pages scoped to 
 PERMITTED with that permission. A route listed nowhere is admin-only, so a new page starts closed.
 """
 
+import contextlib
 import hmac
 import json
 import logging
@@ -185,8 +186,7 @@ NO_NAVIDROME = "Echolot does not know Navidrome's address yet: set ECHOLOT_NAVID
 
 def _identify(request: Request) -> tuple[auth.User | None, str, str, bool]:
     """(user, via: 'session' | 'token' | '', CSRF token, public path)."""
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         path = request.url.path
         public = path in PUBLIC or path.startswith(("/static/", "/rest/", "/share/"))
         public = public or (path.startswith("/api/recorder/") and path != "/api/recorder/export")
@@ -200,8 +200,6 @@ def _identify(request: Request) -> tuple[auth.User | None, str, str, bool]:
         if s:
             return s.user, "session", s.csrf, public
         return None, "", "", public
-    finally:
-        con.close()
 
 
 # every answer: no type sniffing, in no other site's frame (the player frames Echolot's own pages), no address to

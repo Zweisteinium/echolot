@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import availability
+from echolot.jobs import availability, lists
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import identity, recording
@@ -303,7 +303,6 @@ def test_a_relink_is_told_apart_before_it_is_recorded(run: Run, monkeypatch: pyt
 def test_a_new_song_is_checked_when_its_list_brings_it_in(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """The Spotify sync checks the songs it brought in at once (availability.check_new): the recorder knows a
     relink and what it plays as before the daily check; a song checked once is not asked again."""
-    from echolot.jobs import acquire
 
     def fetch(run: Run) -> str:
         con = run.connect()
@@ -319,14 +318,14 @@ def test_a_new_song_is_checked_when_its_list_brings_it_in(run: Run, monkeypatch:
         return "1 playlist, 1 changed"
 
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", fetch)
-    acquire.sync(run)
+    lists.sync(run)
     con = run.connect()
     row = con.execute("SELECT state, detail, plays FROM availability WHERE song_key = 'spotify:s7'").fetchone()
     assert (row["state"], row["detail"], json.loads(row["plays"])["title"]) == ("replaced", "spotify:s7b", "B2")
     con.close()
     asked = len(FakeSpotify.asked)
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "1 playlist, 0 changed")
-    acquire.sync(run)
+    lists.sync(run)
     assert len(FakeSpotify.asked) == asked  # checked: left to the daily check
 
 

@@ -9,10 +9,11 @@ reads the secrets but leaves a login that works once (SoundCloud's refresh token
 
 import os
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
+
+from echolot import db
 
 # name -> what it is for (listing)
 KNOWN = {
@@ -69,7 +70,7 @@ class Vault:
         con.execute(
             "INSERT INTO secrets (name, value, updated) VALUES (?, ?, ?) ON CONFLICT (name) "
             "DO UPDATE SET value = excluded.value, updated = excluded.updated",
-            (name, self._fernet.encrypt(value.encode()), datetime.now().isoformat(timespec="seconds")),
+            (name, self._fernet.encrypt(value.encode()), db.now()),
         )
 
     def get(self, con: sqlite3.Connection, name: str) -> str | None:

@@ -10,9 +10,10 @@ import json
 import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
+from echolot import db
 from echolot.library import artists, rules
 from echolot.services import deezer
 
@@ -21,16 +22,11 @@ ASKED = 5  # recordings of theirs Deezer is asked about at most
 MOST = 300  # library artists the job (jobs/faces) identifies, those with the most songs
 
 
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 _FRESH = "checked >= CASE WHEN deezer_id IS NULL THEN ? ELSE ? END"  # with _since()
 
 
 def _since() -> tuple[str, str]:
-    now = datetime.now()
-    return tuple((now - timedelta(days=days)).isoformat(timespec="seconds") for days in (MISSED, AGAIN))
+    return db.now(-timedelta(days=MISSED)), db.now(-timedelta(days=AGAIN))
 
 
 def fresh(con: sqlite3.Connection, key: str) -> sqlite3.Row | None:
@@ -76,7 +72,7 @@ def remember(con: sqlite3.Connection, key: str, found: Mapping[str, Any] | None)
     """Store what identify found for a name (None: no proof)."""
     aid, picture = (found["id"], found.get("picture")) if found else (None, None)
     with con:
-        con.execute("INSERT OR REPLACE INTO named_artists VALUES (?, ?, ?, ?)", (key, aid, picture, _now()))
+        con.execute("INSERT OR REPLACE INTO named_artists VALUES (?, ?, ?, ?)", (key, aid, picture, db.now()))
 
 
 def look_up(

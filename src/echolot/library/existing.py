@@ -23,7 +23,6 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -267,7 +266,7 @@ def scan(
         found = f"only {there} of the last scan's {len(mine)} files under {root}"
         raise RuntimeError(f"{found}, keeping the last scan. Gone for good: echolot library rescan --accept-missing")
     changed = [(path, *f) for path, f in seen.files.items() if old.get(path) != f[2:]]
-    now = datetime.now().isoformat(timespec="seconds") if db.get_meta(con, FIRST) == folder else ""
+    now = db.now() if db.get_meta(con, FIRST) == folder else ""
     for start in range(0, len(changed), BATCH):
         if stop():
             return f"{start} of {len(changed)} new or changed files read, the rest next time"

@@ -8,7 +8,6 @@ as Worker answers in its own process: a run is a RunView of what was published, 
 laid over it."""
 
 import contextlib
-import datetime
 import json
 import logging
 import os
@@ -255,16 +254,12 @@ def _loads(text: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
 class Bus:
     """The worker's side, a thread of its process: takes the web's asks and publishes the runs."""
 
     def __init__(self, worker: "Worker", settings: Settings) -> None:
         self.worker, self.settings = worker, settings
-        self.started = _now()
+        self.started = db.now()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._sent: dict[str, tuple[Run, str, int]] = {}  # job -> (the run, its state, its lines sent)
@@ -274,14 +269,11 @@ class Bus:
         self._taken = 0  # the last ask handed over, until a publish took it off the table
 
     def start(self) -> None:
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             with con:
                 con.execute("DELETE FROM worker_runs")  # (a run's log: since the worker started)
                 con.execute("DELETE FROM worker_log")
             self._publish(con)
-        finally:
-            con.close()
         self._thread = threading.Thread(target=self._loop, name="bus", daemon=True)
         self._thread.start()
 
@@ -292,8 +284,7 @@ class Bus:
         self.worker.changed.set()
         if self._thread:
             self._thread.join(timeout=wait)
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             self._publish(con)
             _, requested, followups = self.worker.published()
             asks = [(n, user) for n, users in requested.items() for user in (sorted(users) if users else [None])]
@@ -301,12 +292,9 @@ class Bus:
             with con:
                 con.execute("DELETE FROM meta WHERE key = ?", (BEAT,))
                 con.executemany("INSERT INTO worker_requests (action, job, user_id, at) VALUES (?, ?, ?, ?)", again)
-        finally:
-            con.close()
 
     def _loop(self) -> None:
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             while not self._stop.is_set():
                 taken = 0
                 try:
@@ -316,8 +304,6 @@ class Bus:
                     log.warning("bus: %s", e)
                 self.worker.changed.wait(0.2 if taken else LOOK_SECONDS)
                 self.worker.changed.clear()
-        finally:
-            con.close()
 
     def _take(self, con: sqlite3.Connection) -> int:
         """The web's asks, handed to the worker (the id of the last; 0: none); a pause noticed at once."""

@@ -2,6 +2,7 @@
 `echolot version`."""
 
 import argparse
+import contextlib
 import getpass
 import sys
 from pathlib import Path
@@ -81,8 +82,7 @@ def _tags(args: argparse.Namespace, settings: Settings) -> int:
 
     if not settings.library_dir:
         raise SystemExit("No library configured (ECHOLOT_LIBRARY_DIR).")
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         running = [r[0] for r in con.execute("SELECT name FROM jobs WHERE finished IS NULL")]
         if not args.dry_run and (not options.get(con, options.Jobs).paused or running):
             raise SystemExit(f"Pause the jobs first and let them finish (running: {', '.join(running) or 'none'}).")
@@ -101,8 +101,6 @@ def _tags(args: argparse.Namespace, settings: Settings) -> int:
             filing.event(con, paths, "retagged", settings.library_dir, reason=f"{report['changed']} files: {fields}")
         name = f"normalize-{stamp}{'-dry-run' if args.dry_run else ''}.json"
         (folder / name).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
-    finally:
-        con.close()
     summary = {k: v for k, v in report.items() if k not in ("conflicts", "errors", "examples")}
     print(json.dumps(summary, ensure_ascii=False))
     print(f"{len(report['conflicts'])} conflicts, {len(report['errors'])} errors; report: {folder / name}")
@@ -113,8 +111,7 @@ def _config(args: argparse.Namespace, settings: Settings) -> int:
     from echolot import db
     from echolot.settings import configfile
 
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         if args.action == "export":
             text = configfile.export_text(con)
             if args.file:
@@ -133,8 +130,6 @@ def _config(args: argparse.Namespace, settings: Settings) -> int:
             raise SystemExit(f"Not imported: {err}") from err
         sys.stdout.write(diff)
         print("Imported.")
-    finally:
-        con.close()
     return 0
 
 
@@ -142,8 +137,7 @@ def _secret(args: argparse.Namespace, settings: Settings) -> int:
     from echolot import db
     from echolot.settings import vault
 
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         if args.action == "list":
             for s in vault.listing(con):
                 print(f"{s['name']}\t{'set ' + s['updated'] if s['updated'] else 'not set'}\t{s['help']}")
@@ -160,8 +154,6 @@ def _secret(args: argparse.Namespace, settings: Settings) -> int:
                 raise SystemExit(f"No secret {args.name}.")
             else:
                 print(f"{args.name} deleted.")
-    finally:
-        con.close()
     return 0
 
 
@@ -174,8 +166,7 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
     from echolot.jobs import bus
     from echolot.settings import options
 
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         if args.action != "status":
             with con:
                 options.update(con, options.Jobs, paused=args.action == "pause")
@@ -197,8 +188,6 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
                 print(f"Waiting for {', '.join(running)} to end after the songs in progress...", flush=True)
                 said = running
             time.sleep(5)
-    finally:
-        con.close()
 
 
 def _genres(args: argparse.Namespace, settings: Settings) -> int:
@@ -208,8 +197,7 @@ def _genres(args: argparse.Namespace, settings: Settings) -> int:
     from echolot.library import sense
     from echolot.settings import options
 
-    con = db.connect(settings.db_path)
-    try:
+    with contextlib.closing(db.connect(settings.db_path)) as con:
         if args.action == "load":
             folder = Path(args.folder)
             if not folder.is_dir():
@@ -228,8 +216,6 @@ def _genres(args: argparse.Namespace, settings: Settings) -> int:
             side.close()
         print(f"Genres {opts.mode}, BPM {'on' if opts.bpm else 'off'}, container {opts.url}")
         print(f"{n['heard']} of {n['files']} files heard, {n['failed']} can't be read, {n['judged']} songs judged")
-    finally:
-        con.close()
     return 0
 
 

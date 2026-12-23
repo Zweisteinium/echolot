@@ -12,7 +12,7 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, lyrics
+from echolot.jobs import acquire, lists, lyrics
 from echolot.jobs.schedule import BY_NAME
 from echolot.jobs.worker import Run
 from echolot.library import audio, catalog, filing, identity, review, rules, tagging
@@ -746,17 +746,17 @@ def test_the_sync_searches_new_songs_and_hands_a_miss_to_the_fallback(
     """sync queues search_new only for a new song and names only those its run brought in (the rest wait in
     search_new's run); search_new takes never-searched songs and queues the fallback only for a miss."""
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "3 playlists, 0 changed")
-    assert acquire.sync(run) == "3 playlists, 0 changed" and "search_new" not in run.after
+    assert lists.sync(run) == "3 playlists, 0 changed" and "search_new" not in run.after
 
     def fetch(run: Run) -> str:
         add_missing(run, "spotify:new", "New Song")
         return "3 playlists, 1 changed"
 
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", fetch)
-    assert acquire.sync(run) == "3 playlists, 1 changed; 1 new songs to search" and "search_new" in run.after
+    assert lists.sync(run) == "3 playlists, 1 changed; 1 new songs to search" and "search_new" in run.after
     run.after.clear()
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "3 playlists, 0 changed")
-    assert acquire.sync(run) == "3 playlists, 0 changed" and "search_new" in run.after  # still waiting: unnamed
+    assert lists.sync(run) == "3 playlists, 0 changed" and "search_new" in run.after  # still waiting: unnamed
     run.after.clear()
     acquire.search_new(run)
     assert [s[1] for s in FakeDaemon.searches] == ["New Song"] and "fallback" in run.after
@@ -790,7 +790,7 @@ def test_a_recording_listed_twice_is_searched_and_shown_once(run: Run, monkeypat
     assert [s[1] for s in FakeDaemon.searches].count("Rebirth") == 1
     monkeypatch.setattr("echolot.jobs.lists.fetch_spotify", lambda run: "3 playlists, 0 changed")
     run.after.clear()
-    assert acquire.sync(run) == "3 playlists, 0 changed" and "search_new" not in run.after  # the twin is not new
+    assert lists.sync(run) == "3 playlists, 0 changed" and "search_new" not in run.after  # the twin is not new
     worker.upkeep(run)
     con = run.connect()
     files = {r[0] for r in con.execute("SELECT file FROM songs WHERE key IN ('spotify:a', 'spotify:b')")}

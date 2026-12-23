@@ -517,7 +517,7 @@ def overview(con: Connection, uid: int | None = None) -> dict[str, Any]:
     on_file = f"path IN (SELECT path FROM files) AND {files_of}"  # (rows of gone files go at the next Lyrics run)
     looked, lyrics, synced = con.execute(f"SELECT {found} FROM lyrics WHERE {on_file}", args).fetchone()
     by_tier, file_fakes = {r[0]: r[1] for r in tiered}, sum(r[2] or 0 for r in tiered)
-    since = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
+    since = db.now(-timedelta(hours=24))
     mine_events, events_args = _mine(con, uid, "song")
     sql = f"SELECT action, count(*), sum(bytes) FROM events WHERE ts >= ? AND {mine_events} GROUP BY action"
     day = {action: (n, b or 0) for action, n, b in con.execute(sql, (since, *events_args))}

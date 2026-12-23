@@ -45,7 +45,7 @@ def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
     and drop (a big drop within DROP_SHOWN: songs before, after, when)."""
     counts = {r["key"]: r for r in cache.get(con, stats.lists, None)}
     asks = dict(con.execute(f"SELECT list_key, count(*) FROM list_held WHERE why IN {takes.ASKED} GROUP BY list_key"))
-    since = (datetime.datetime.now() - DROP_SHOWN).isoformat(timespec="seconds")
+    since = db.now(-DROP_SHOWN)
     drops = {k.removeprefix(lists.DROP): json.loads(v) for k, v in con.execute(DROPS, (lists.DROP + "%",))}
     out = {}
     for s in sources.user_lists(con, uid):
@@ -102,11 +102,8 @@ def _renew(app: FastAPI, service: str, uid: int, lock: threading.Lock) -> None:
 
 
 def _fetch(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
-    con = db.connect(app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(app.state.settings.db_path)) as con:
         cards = CARDS[service](app, con, uid)
-    finally:
-        con.close()
     _found[(service, uid)] = (time.time(), cards)
     return cards
 

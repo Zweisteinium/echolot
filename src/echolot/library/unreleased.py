@@ -21,6 +21,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
+from echolot import db
 from echolot.library import audio, catalog, filing, identity, recordings, rules, tagging, upload
 from echolot.library.filing import Paths
 from echolot.library.upload import File
@@ -36,10 +37,6 @@ class Refused(ValueError):
 
 
 NOT_YOURS = "That is not one of your playlists any more."
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def lists(con: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
@@ -85,11 +82,11 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
         con.execute(
             "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
             "VALUES (?, ?, ?, 0, ?, ?, 1, 1, ?, ?)",
-            (user_id, key, LOCAL, f"/lists/{key}", name, position, _now()),
+            (user_id, key, LOCAL, f"/lists/{key}", name, position, db.now()),
         )
     _sync(con)
     with con:  # (no source to fetch it from: listed from the start)
-        con.execute("UPDATE lists SET fetched = 1, fetched_at = ? WHERE key = ?", (_now(), key))
+        con.execute("UPDATE lists SET fetched = 1, fetched_at = ? WHERE key = ?", (db.now(), key))
     return key
 
 

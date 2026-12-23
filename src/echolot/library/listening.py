@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from echolot import db
 from echolot.library import stars
 from echolot.services import navidrome
 
@@ -294,7 +295,7 @@ def send_due() -> int:
 
 def list_played(con: sqlite3.Connection, uid: int, key: str) -> None:
     """The user played a song from this playlist now (Home's order)."""
-    now = datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     upsert = "ON CONFLICT (user_id, list_key) DO UPDATE SET played = excluded.played"
     with con:
         con.execute(f"INSERT INTO list_plays VALUES (?, ?, ?) {upsert}", (uid, key, now))

@@ -24,6 +24,11 @@ def figures(con) -> list:
     return out
 
 
+def fold_all(con) -> int:
+    """Fold until nothing waits: how many songs."""
+    return sum(iter(lambda: facts.fold(con), 0))
+
+
 def live(con) -> list:
     """The figures as worked out without the stored rows (as before check())."""
     kept = db.get_meta(con, facts.FACTS)
@@ -49,7 +54,7 @@ def test_the_stored_rows_count_as_the_live_figures(con) -> None:
     assert con.execute("SELECT count(*) FROM facts_dirty").fetchone()[0] > 0  # (check noted every song)
     assert facts.tables(con)[0].startswith("(SELECT * FROM song_facts")  # (laid over)
     overlaid = figures(con)
-    assert facts.fold_all(con) > 0 and facts.tables(con) == ("song_facts", "user_songs")
+    assert fold_all(con) > 0 and facts.tables(con) == ("song_facts", "user_songs")
     stored = figures(con)
     assert stored == overlaid == live(con)
     assert stats.overview(con, None)["have"] > 0 and stats.overview(con, OWNER)["wanted"] > 0  # (not all zero)
@@ -104,24 +109,24 @@ def stored(con) -> list:
 
 @pytest.mark.parametrize(("what", "sql"), CHANGES, ids=[c[0] for c in CHANGES])
 def test_each_input_notes_its_songs(con, what: str, sql: str) -> None:
-    facts.fold_all(con)
+    fold_all(con)
     before = stored(con)
     if what == "a song is gone":  # (one on no list: the small collection has none)
         with con:
             con.execute("INSERT INTO songs (key, service, artist, title) VALUES ('spotify:lone', 'spotify', 'A', 'B')")
-        facts.fold_all(con)
+        fold_all(con)
         before = stored(con)
     with con:
         con.executescript(f"BEGIN; {sql}; COMMIT;")
     assert con.execute("SELECT count(*) FROM facts_dirty").fetchone()[0] > 0, what
     overlaid = figures(con)
-    facts.fold_all(con)
+    fold_all(con)
     assert figures(con) == overlaid == live(con)
     assert stored(con) != before
 
 
 def test_a_change_of_the_code_or_a_lost_trigger_works_everything_out_again(con) -> None:
-    facts.fold_all(con)
+    fold_all(con)
     con.execute("DROP TRIGGER facts_files_update")  # (as a migration that builds a table anew)
     facts.check(con)
     assert (
@@ -137,7 +142,7 @@ def test_a_change_of_the_code_or_a_lost_trigger_works_everything_out_again(con) 
         >= con.execute("SELECT count(*) FROM songs").fetchone()[0]
     )
     assert con.execute("SELECT count(*) FROM song_facts").fetchone()[0] == 0
-    facts.fold_all(con)
+    fold_all(con)
     with con:
         db.set_meta(con, facts.FACTS, "older")
     facts.check(con)

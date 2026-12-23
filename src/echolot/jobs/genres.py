@@ -11,6 +11,7 @@ genre and tempo from them. In the full mode a Spotify song's artists' genres are
 Both claim a file before they ask about it (_take), so no file is heard twice."""
 
 import concurrent.futures
+import contextlib
 import json
 import logging
 import sqlite3
@@ -90,15 +91,12 @@ def due(con: sqlite3.Connection, run: "Run") -> bool:
         mdl = sense.model(run.data) if opts.mode == "full" else None
         if opts.mode == "full" and mdl is None:
             return False
-        side = sense.connect(run.data)
-        try:
+        with contextlib.closing(sense.connect(run.data)) as side:
             theirs = _arriving(con)
             if any(w.path not in theirs for w in sense.waiting(con, side, opts, len(theirs) + 1)):
                 return True
             stale = "SELECT 1 FROM song_genres WHERE model != ? LIMIT 1"
             return con.execute(stale, (sense.signature(opts, mdl),)).fetchone() is not None
-        finally:
-            side.close()
     except Exception:  # (a broken store or model file must not stop upkeep: the job itself says what is wrong)
         log.exception("genres: due")
         return False
@@ -258,7 +256,7 @@ def artist_genres(
             with con:
                 for key in part:
                     theirs = [said.get(a, []) for a in artists.get(key.partition(":")[2], [])]
-                    con.execute(REF, (key, json.dumps(theirs), sense.now()))
+                    con.execute(REF, (key, json.dumps(theirs), db.now()))
             found += len(part)
             say(f"Asking Spotify for the artists' genres: {found} of {len(keys)}")
     except spotify.SpotifyError as e:
@@ -299,8 +297,7 @@ class NewFiles:
 
     def tick(self) -> int:
         """One look: hears the files filed since the last. How many were heard."""
-        con = db.connect(self.settings.db_path)
-        try:
+        with contextlib.closing(db.connect(self.settings.db_path)) as con:
             top = con.execute("SELECT coalesce(max(rowid), 0) FROM files").fetchone()[0]
             if self.mark is None or top < self.mark:  # (the first look, or the table was made anew)
                 self._looked(top)
@@ -313,8 +310,6 @@ class NewFiles:
             heard = self._hear(con, opts, top) if opts.on and time.time() >= _down["until"] else 0
             self._looked(top)
             return heard
-        finally:
-            con.close()
 
     def _looked(self, top: int) -> None:
         self.mark = _new["mark"] = top

@@ -164,16 +164,16 @@ def test_schedule(con: sqlite3.Connection) -> None:
     """Any job may run every minute. One whose last run took 3 h comes no closer than an hour (fixed times: their
     closest two), and only once its rule changes."""
     assert schedule.rules(con)["library"] == 5
-    schedule.save(con, {"soundcloud": 1})
+    schedule.store(con, {"soundcloud": 1})
     with con:
         con.execute(
             "INSERT INTO jobs (name, started, finished, ok, message) VALUES ('sweep', '2026-12-09T20:00:00', '2026-12-09T23:00:00', 1, '')"
         )
     with pytest.raises(sources.ConfigError, match="Missing songs: its last run took 3 h, so runs at least 1 h apart"):
-        schedule.save(con, {"sweep": 30})
+        schedule.store(con, {"sweep": 30})
     with pytest.raises(sources.ConfigError, match="at least 1 h apart"):
-        schedule.save(con, {"sweep": ["20:00", "20:30"]})
-    schedule.save(con, {"sync": 45, "sweep": ["sat,sun 15:00", "20:00"]})
+        schedule.store(con, {"sweep": ["20:00", "20:30"]})
+    schedule.store(con, {"sync": 45, "sweep": ["sat,sun 15:00", "20:00"]})
     rules = schedule.rules(con)
     assert (rules["sync"], rules["sweep"], rules["fallback"]) == (45, ["sat,sun 15:00", "20:00"], None)
 
@@ -202,14 +202,13 @@ def test_advice() -> None:
     ],
 )
 def test_parse_when(text: str, expected: object) -> None:
-    job = schedule.BY_NAME["upgrade"] if not text.isdigit() else schedule.BY_NAME["sync"]
-    assert schedule.parse_when(text, job) == expected
+    assert schedule.parse_when(text) == expected
 
 
 @pytest.mark.parametrize("text", ["00", "25:00", "someday 10:00", "noon"])
 def test_parse_when_rejects(text: str) -> None:
     with pytest.raises(sources.ConfigError):
-        schedule.parse_when(text, schedule.BY_NAME["youtube"])  # ("00": at least every minute, or off)
+        schedule.parse_when(text)  # ("00": at least every minute, or off)
 
 
 def test_parse_rules() -> None:

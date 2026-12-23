@@ -9,11 +9,12 @@ import hashlib
 import json
 import logging
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from fastapi import Request
 
+from echolot import db
 from echolot.jobs import lists
 from echolot.library import credits, discover
 from echolot.services import catalogs, deezer
@@ -22,10 +23,6 @@ from echolot.settings import auth
 log = logging.getLogger(__name__)
 PREFIX = "ex-"
 KEEP_DAYS = 30  # a result shown and not wished is forgotten after this
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def record(r: discover.Result) -> dict[str, Any]:
@@ -101,7 +98,7 @@ def like(
     mine = "user_id = ? AND song_id = ?"
     if liked:
         both = "ON CONFLICT DO UPDATE SET hearted = 2 WHERE (hearted = 1) != excluded.hearted"
-        row = (user.id, sid, _now(), int(heart))
+        row = (user.id, sid, db.now(), int(heart))
         con.execute(f"INSERT INTO discover_likes (user_id, song_id, liked, hearted) VALUES (?, ?, ?, ?) {both}", row)
     else:
         kept = "AND hearted = 1" if heart else ""
@@ -168,5 +165,5 @@ def of_release(con: sqlite3.Connection, sid: str, release: dict[str, Any], song:
 
 def forget_old(con: sqlite3.Connection) -> None:
     """Drop results not shown for KEEP_DAYS and not wished (no commit)."""
-    old = (datetime.now() - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
+    old = db.now(-timedelta(days=KEEP_DAYS))
     con.execute("DELETE FROM discover_songs WHERE seen < ? AND id NOT IN (SELECT song_id FROM discover_likes)", (old,))

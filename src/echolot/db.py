@@ -6,6 +6,7 @@ import re
 import shutil
 import sqlite3
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1218,6 +1219,11 @@ def last_backup(con: sqlite3.Connection, path: Path) -> dict[str, Any]:
     with contextlib.suppress(OSError):  # (a folder that cannot be read must not take the page down)
         made = int(copies[-1].stat().st_mtime) if (copies := _dailies(folder)) else None
     return {"folder": folder, "made": made, "error": get_meta(con, DAILY_ERROR).partition(" ")[2]}
+
+
+def now(shift: timedelta = timedelta()) -> str:
+    """The local time as the tables hold it (2026-12-23T21:05:00), or the one `shift` from now."""
+    return (datetime.now() + shift).isoformat(timespec="seconds")
 
 
 def get_meta(con: sqlite3.Connection, key: str, default: str = "") -> str:

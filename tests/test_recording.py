@@ -599,12 +599,12 @@ def test_best_marks_and_the_record_dialog_agree(app: FastAPI, login: Callable[..
         con.execute(
             "INSERT INTO recordings (id, user_id, recorder_id, title, below, state, created) "
             "VALUES (1, 1, 1, 'Liked Songs', 'lossless', 'done', ?)",
-            (recording._stamp(),),
+            (db.now(),),
         )
         con.execute(
             "INSERT INTO recording_items (recording_id, position, song_key, state, result, finished) "
             "VALUES (1, 0, 'spotify:s1', 'done', 'wrong_song', ?)",
-            (recording._stamp(),),
+            (db.now(),),
         )
     best, marks, tracks, left = state()
     assert best == (1, 2) and marks["spotify:s1"] == "lately" and tracks == []
@@ -1046,12 +1046,12 @@ def test_songs_played_as_another_song_are_offered_again(app: FastAPI, login: Cal
             con.execute(
                 "INSERT INTO recordings (id, user_id, recorder_id, title, below, state, created) "
                 "VALUES (?, 1, 1, 'Liked Songs', 'lossless', 'done', ?)",
-                (session, recording._stamp()),
+                (session, db.now()),
             )
             con.execute(
                 "INSERT INTO recording_items (recording_id, position, song_key, state, result, finished) "
                 "VALUES (?, 0, 'spotify:s1', 'done', 'wrong_song', ?)",
-                (session, recording._stamp()),
+                (session, db.now()),
             )
 
     def recordable() -> list[str]:

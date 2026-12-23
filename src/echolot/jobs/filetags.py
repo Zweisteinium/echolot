@@ -5,6 +5,7 @@ came or went: originals.agrees). Upkeep starts it while files wait (due). Files 
 songs', files no song has) are not cleaned, nor are those whose tags name another song (tagging.conflict): they
 get back what cleaning took before."""
 
+import contextlib
 import errno
 import logging
 import sqlite3
@@ -40,8 +41,7 @@ def due(con: sqlite3.Connection) -> bool:
 
 
 def run(run: "Run") -> str:
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         counts: Counter[str] = Counter()
         saving = run.todo(originals.missing(con), str)
         for n, rel in enumerate(saving, 1):
@@ -68,8 +68,6 @@ def run(run: "Run") -> str:
                 outcome = "failed"
                 _done(con, rel)
             counts[outcome] += 1
-    finally:
-        con.close()
     return _summary(counts, run)
 
 

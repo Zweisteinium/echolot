@@ -5,7 +5,7 @@ streaming-only release) is read for the suggestion: label, catalogue number, UPC
 `discogs` for the Discogs page. Only with Discogs on (settings section discogs, a token in the vault); the
 page's Check asks for one list's releases never looked at, or all again. Nothing is submitted."""
 
-import datetime
+import contextlib
 import functools
 import json
 import logging
@@ -158,8 +158,7 @@ def genres(con: sqlite3.Connection, run: "Run") -> dict[str, str]:
 
 
 def run(run: "Run") -> str:
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         if not options.get(con, options.Discogs).enabled:
             return "Discogs is off"
         token = run.vault.get(con, discogs.TOKEN)
@@ -168,8 +167,6 @@ def run(run: "Run") -> str:
         todo = [a for a in albums(con, ask.get("list")).values() if ask.get("again") or a.key not in known]
         todo = run.todo(todo, key=lambda a: a.key)
         genre_of = genres(con, run) if todo and token else {}
-    finally:
-        con.close()
     if not token:
         return "no Discogs token"
     if not todo:
@@ -177,10 +174,7 @@ def run(run: "Run") -> str:
     counts: Counter[str] = Counter()
     failed: list[str] = []
     store_ok = True
-    for n, a in enumerate(todo, 1):
-        if run.ending(n, len(todo)):
-            break
-        run.say(f"{run.of(n, len(todo))}: {a.artist} – {a.title}", n - 1, len(todo))
+    for a in run.each(todo, lambda a: f"{a.artist} – {a.title}"):
         try:
             state, found = match(a, discogs.search(token, a.artist, a.title))
         except discogs.Refused as e:
@@ -200,11 +194,8 @@ def run(run: "Run") -> str:
             except beatport.BeatportError as e:
                 run.note(f"{a.artist} – {a.title}: {e}")
         top = Counter(g for f in a.files if (g := genre_of.get(f))).most_common(1)
-        con = run.connect()
-        try:
+        with contextlib.closing(run.connect()) as con:
             _store(con, a, state, found, store, top[0][0] if top else "")
-        finally:
-            con.close()
         run.handled.add(a.key)
         counts[state] += 1
     done = f"{sum(counts.values())} releases: {counts['listed']} on Discogs, "
@@ -214,7 +205,7 @@ def run(run: "Run") -> str:
 
 
 def _store(con: sqlite3.Connection, a: Album, state: str, found: dict | None, store: dict | None, genre: str) -> None:
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     store_json = json.dumps(store) if store is not None else None
     with con:
         con.execute(

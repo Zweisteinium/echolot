@@ -1135,7 +1135,7 @@ def test_a_decision_being_applied_is_not_dropped_by_an_admin(env, monkeypatch: p
             con.execute("UPDATE review_decisions SET applied = '2026-01-01T00:00:00'")
         return "2026-01-01T00:00:00"
 
-    monkeypatch.setattr(review, "_now", claimed)
+    monkeypatch.setattr(db, "now", claimed)
     with pytest.raises(ConfigError):
         review.override(con, paths, asked, "admin")
     assert con.execute("SELECT count(*) FROM review_decisions").fetchone()[0] == 1

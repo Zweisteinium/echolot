@@ -6,13 +6,13 @@ user sees."""
 import contextlib
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from echolot import db
 from echolot.library import filing, origin, recording, recordings, review, rules, upload
 from echolot.services import catalogs
 from echolot.settings import options
@@ -97,7 +97,7 @@ def find_release(
         return out
     if out.release is not None:
         out.isrc = _isrc(out.release) if out.release.verdict == "released" else None
-        now = datetime.now().isoformat(timespec="seconds")
+        now = db.now()
         out.sid = wishes.keep(con, out.release.result, now, out.isrc)[0]
         con.commit()
     return out

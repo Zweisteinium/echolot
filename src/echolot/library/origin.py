@@ -5,9 +5,10 @@ the Buy list and the FLAC upgrade skips it, unless Bandcamp sells the song (loss
 file it came with: another file of the song ends it; Try again (the lists' mark) forgets it. Files carry no
 sign of their origin, so the upload dialog asks, prefilled from the song's links."""
 
-import datetime
 import sqlite3
 from dataclasses import dataclass
+
+from echolot import db
 
 KINDS = ("free", "bought", "elsewhere")
 _OFFER = "SELECT 1 FROM bandcamp b WHERE b.song_key = o.song_key AND b.url > '' AND (b.price IS NOT NULL OR b.free)"
@@ -57,7 +58,7 @@ def note(con: sqlite3.Connection, key: str, file: str, kind: str) -> None:
     with con:
         con.execute(
             "INSERT OR REPLACE INTO origins (song_key, file, kind, site, url, since) VALUES (?, ?, ?, ?, ?, ?)",
-            (key, file, kind, site, url, datetime.datetime.now().isoformat(timespec="seconds")),
+            (key, file, kind, site, url, db.now()),
         )
 
 

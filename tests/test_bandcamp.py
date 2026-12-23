@@ -169,7 +169,7 @@ def test_a_free_download_is_filed_from_bandcamp(run, settings, monkeypatch: pyte
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 900))  # as long as the song (no ffprobe on CI)
     copy = "Uploader/Uploader - Trance Tune.m4a"
-    monkeypatch.setattr(acquire, "_same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
+    monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
     monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
     r = run("after")
     assert job.run(r).endswith("1 free, 1 filed") and "library" in r.after  # (it matches the song to the FLAC)
@@ -309,7 +309,7 @@ def test_a_free_flac_under_the_artists_name_waits_in_review(run, settings, monke
     monkeypatch.setattr(bandcamp, "free_flac", free_flac)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 900))
-    monkeypatch.setattr(acquire, "_same_audio", lambda *a: None)  # not the audio of your copy: you decide
+    monkeypatch.setattr(acquire, "same_audio", lambda *a: None)  # not the audio of your copy: you decide
     job.run(run("after"))
     assert offers(settings)["soundcloud:1001"]["result"] == "confirm"
 
@@ -444,7 +444,7 @@ def test_a_linked_dropbox_file_is_filed(run, settings, monkeypatch: pytest.Monke
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 900))
     copy = "Uploader/Uploader - Trance Tune.m4a"
-    monkeypatch.setattr(acquire, "_same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
+    monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
     monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
     r = run("after")
     assert job.run(r).endswith("1 filed") and "library" in r.after
@@ -633,7 +633,7 @@ def test_a_hypeddit_gate_is_got_and_recorded_as_a_free_download(
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
     monkeypatch.setattr(audio, "probe", lambda p: (seconds, 900))  # (no ffprobe on CI)
     copy = "Uploader/Uploader - Trance Tune.m4a"
-    monkeypatch.setattr(acquire, "_same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
+    monkeypatch.setattr(acquire, "same_audio", lambda *a: (copy, "the same audio as your copy (0.999)"))
     monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
     r = _gates_run(settings)
     assert "1 filed" in job.gates(r) and "library" in r.after
@@ -800,8 +800,8 @@ def test_a_gates_audio_decides_not_its_names(
     monkeypatch.setattr(job.hypeddit, "fetch", fetch)
     monkeypatch.setattr(audio, "prepare", lambda p, keep_hires=False: audio.Prepared(p, False, None))
     monkeypatch.setattr(audio, "probe", lambda p: (400.0, 320 if p.suffix == ".mp3" else 160))  # (no ffprobe on CI)
-    monkeypatch.setattr(acquire, "_same_audio", lambda *a: None)  # (lossy against lossy: under its bar)
-    monkeypatch.setattr(job, "_copy", lambda con, want: "Uploader/Uploader - Trance Tune.m4a")
+    monkeypatch.setattr(acquire, "same_audio", lambda *a: None)  # (lossy against lossy: under its bar)
+    monkeypatch.setattr(acquire, "copy_of", lambda con, want: "Uploader/Uploader - Trance Tune.m4a")
     monkeypatch.setattr(job.identity, "compare", lambda a, b: said)
     monkeypatch.setattr(acquire, "finish", lambda *a, **k: None)
     job.gates(_gates_run(settings))

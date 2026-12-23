@@ -16,7 +16,6 @@ prepare(), which every download goes through:
 
 import base64
 import contextlib
-import datetime
 import errno
 import hashlib
 import json
@@ -31,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
+from echolot import db
 from echolot.library import frames
 
 log = logging.getLogger(__name__)
@@ -440,7 +440,7 @@ def _log_checks(path: Path, spec: dict, lp: dict | None, label: str) -> None:
     """One line per checked FLAC in CHECKS. The STREAMINFO MD5 finds the file later (filing
     renames it)."""
     md5 = streaminfo_md5(path)
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = db.now()
     size = path.stat().st_size if path.exists() else 0
     line = {
         "ts": now,

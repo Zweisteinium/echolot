@@ -162,7 +162,6 @@ class Model:
         self.known, self.regional, self.hard = set(meta["known"]), set(meta["regional"]), set(meta["hard"])
         self.w, self.best = meta["w"], meta["best"]
         self.tempo_bands: dict[str, list[float]] = meta["bands"]
-        self.rename: dict[str, str] = meta["rename"]
         self.det_mean, self.det_scale = arrays["det_mean"], arrays["det_scale"]
         self.det_coef = arrays["det_coef"].astype(np.float64)
         self.det_intercept = arrays["det_intercept"].astype(np.float64)
@@ -207,10 +206,6 @@ class Model:
         """The genre's tempo bands up the tree, most specific first."""
         c = self.canon(genre) if genre else None
         return [tuple(self.tempo_bands[x]) for x in self.up(c) if x in self.tempo_bands]
-
-    def tag_name(self, genre: str) -> str:
-        """The name written into the files."""
-        return self.rename.get(genre, genre)
 
     def names(self, text: str) -> set[str]:
         """The genres a piece of text names (longest names first, never two on the same letters)."""

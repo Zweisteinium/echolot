@@ -1,6 +1,7 @@
 """The Your music folder job: reads your music folder (library/existing.scan), matches the songs to it, and in Copy
 mode files a copy of each song found there in Echolot's folder (take_in)."""
 
+import contextlib
 import json
 import shutil
 import sqlite3
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot import db
+from echolot.jobs.acquire import finish
 from echolot.jobs.filetags import DISK
 from echolot.library import audio, catalog, existing, filing
 from echolot.library.filing import Want
@@ -21,8 +23,7 @@ FAILED = "existing_failed"  # meta: {path: size} of your files a copy failed for
 
 
 def run(run: "Run") -> str:
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         opts = options.get(con, options.Existing)
         existing.setup(con, run.paths.music)
         scanned = existing.scan(con, run.paths.music, opts.folder, say=run.say, stop=run.stop.is_set)
@@ -36,8 +37,6 @@ def run(run: "Run") -> str:
         if opts.mode == "copy":
             parts.append(take_in(run, con))
         return "; ".join(parts)
-    finally:
-        con.close()
 
 
 def take_in(run: "Run", con: sqlite3.Connection) -> str:
@@ -88,8 +87,6 @@ def take_in(run: "Run", con: sqlite3.Connection) -> str:
 def _copy_in(run: "Run", con: sqlite3.Connection, song: sqlite3.Row, tmp: Path, keep_hires: bool) -> str:
     """A song's file of yours copied to `tmp`, checked and filed: file_into's action, or 'failed' ('not copied': it
     could not be read, tried again). A full or read-only disk raises OSError."""
-    from echolot.jobs.acquire import finish
-
     try:
         shutil.copy2(run.paths.tracks / song["file"], tmp)
         prepared = audio.prepare(tmp, keep_hires)

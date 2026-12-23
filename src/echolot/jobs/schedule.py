@@ -405,7 +405,7 @@ def minutes(m: float) -> str:
     return f"{m / 60:.1f}".removesuffix(".0") + " h" if m < 1440 else f"{m / 1440:.1f}".removesuffix(".0") + " d"
 
 
-def check(job: JobInfo, rule: Rule, last: float | None) -> None:
+def check(rule: Rule, last: float | None) -> None:
     """ConfigError when the runs of `rule` come less than least() apart."""
     span, floor = gaps(rule), least(last)
     if span and span[0] < floor:
@@ -416,7 +416,7 @@ def check(job: JobInfo, rule: Rule, last: float | None) -> None:
 def changed(job: JobInfo, rule: Rule, last: float | None) -> None:
     """check() for a rule being saved: ConfigError naming the job."""
     try:
-        check(job, rule, last)
+        check(rule, last)
     except ConfigError as err:
         raise ConfigError(f"{job.label}: {str(err)[0].lower()}{str(err)[1:]}") from err
 
@@ -436,7 +436,7 @@ def advice(job: JobInfo, rule: Rule, last: float | None) -> str:
     return ""
 
 
-def parse_when(text: str, job: JobInfo) -> Rule:
+def parse_when(text: str) -> Rule:
     """Settings form value: '30' (minutes), '20:00; sat,sun 15:00' (times) or 'off' / '' / '0'."""
     text = text.strip().lower()
     if text in ("", "off", "0"):
@@ -518,7 +518,7 @@ def parse_rules(data: object) -> dict[str, Rule]:
         if value is False or value is None or value == "off":
             out[name] = None
         elif isinstance(value, int) and not isinstance(value, bool):
-            out[name] = parse_when(str(value), job)
+            out[name] = parse_when(str(value))
         elif isinstance(value, dict) and set(value) == {"at"} and isinstance(value["at"], list):
             out[name] = [normalise(str(t)) for t in value["at"]] or None
         else:
@@ -547,11 +547,6 @@ def store(con: sqlite3.Connection, values: dict[str, Rule]) -> None:
             changed(j, v, last.get(j.name))
     new = {name: values.get(name, now[name]) for name in SCHEDULED}
     options.put_raw(con, SECTION, new)
-
-
-def save(con: sqlite3.Connection, values: dict[str, Rule]) -> None:
-    with con:
-        store(con, values)
 
 
 def last_point(times: list[str], now: datetime) -> datetime | None:

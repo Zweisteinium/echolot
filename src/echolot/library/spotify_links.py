@@ -5,9 +5,10 @@ Mitschnitt can record it (library/recording). A link is found by the song's name
 import json
 import sqlite3
 import threading
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
+from echolot import db
 from echolot.library import artists as followed
 from echolot.services import spotify
 
@@ -19,10 +20,6 @@ ISRC = "coalesce(nullif(s.isrc, ''), json_extract(k.plays, '$.isrc'), '')"  # th
 # a song only followed artists have is looked for once Soulseek did not find it (they bring hundreds at once)
 _TRIED = "s.key IN (SELECT song_key FROM attempts WHERE tries > 0)"
 SEARCHED_FIRST = f"(NOT {followed.only_artists()} OR (s.file IS NULL AND {_TRIED}))"
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def names(track: dict[str, Any]) -> dict[str, Any]:
@@ -39,7 +36,7 @@ def keep(con: sqlite3.Connection, key: str, track: dict[str, Any] | None, how: s
     market (else refresh asks)."""
     old = con.execute("SELECT plays FROM spotify_links WHERE song_key = ?", (key,)).fetchone()
     plays = json.dumps(names(track)) if track else (old["plays"] if old else None)
-    row = (key, track["id"] if track else None, plays, how, _now(), _now() if checked else None)
+    row = (key, track["id"] if track else None, plays, how, db.now(), db.now() if checked else None)
     with con:
         con.execute(f"INSERT OR REPLACE INTO spotify_links ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)", row)
 
@@ -80,7 +77,7 @@ def refresh(
                 t = sp.by_isrc(isrc, market) if isrc else None
             keep(con, r["song_key"], t, r["how"], checked=t is not None)  # (a relink: its own id and names)
             gained += t is not None and r["checked"] is None
-    due = (datetime.now() - AGAIN).isoformat(timespec="seconds")
+    due = db.now(-AGAIN)
     sql = (
         f"SELECT s.key, {ISRC} AS isrc, k.how FROM wanted s LEFT JOIN spotify_links k ON k.song_key = s.key "
         f"WHERE s.key NOT LIKE 'spotify:%' AND {ISRC} != '' AND {SEARCHED_FIRST} "

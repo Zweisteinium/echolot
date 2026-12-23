@@ -28,6 +28,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from echolot import db
 from echolot.library import catalog, rules
 
 SERVICE = "combined"  # as the pages name its kind (lists.service of the others)
@@ -45,10 +46,6 @@ class Refused(ValueError):
 
 def is_one(key: str) -> bool:
     return key.startswith(KEY)
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- reading
@@ -261,7 +258,7 @@ def save(
             row = (new, user_id, name, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
             con.execute("INSERT INTO combined (key, user_id, title, added) VALUES (?, ?, ?, ?)", row)
         sql = f"UPDATE combined SET title = ?, arrange = ?, copied = {copied} WHERE key = ?"
-        con.execute(sql, (name, arrange, int(copy), _now(), new))
+        con.execute(sql, (name, arrange, int(copy), db.now(), new))
         con.execute(f"DELETE FROM combined_lists WHERE combined = ? AND list_key NOT IN ({marks})", (new, *lists))
         con.executemany(
             "INSERT INTO combined_lists (combined, list_key, position, title, service) VALUES (?, ?, ?, ?, ?) "
@@ -312,4 +309,4 @@ def settle(con: sqlite3.Connection) -> None:
         )
         title = "coalesce((SELECT title FROM lists WHERE key = list_key), title)"
         sql = f"UPDATE combined_lists SET kept = ?, title = {title} WHERE combined = ? AND list_key = ?"
-        con.execute(sql, (_now(), *ours))
+        con.execute(sql, (db.now(), *ours))

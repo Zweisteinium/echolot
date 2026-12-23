@@ -9,6 +9,7 @@ A file just filed is looked up right away (arrived, from acquire.finish), by a t
 wait: one at a time, each question to LRCLIB given QUICK seconds. One LRCLIB fails on then, and one that waits in
 Review (it may be another song), is left to the job."""
 
+import contextlib
 import datetime
 import logging
 import queue
@@ -47,13 +48,16 @@ def waits(con: sqlite3.Connection, run: "Run") -> bool:
 def _todo(con: sqlite3.Connection, run: "Run") -> list[sqlite3.Row]:
     """The files due, but for those in Review: they may be another song."""
     rows = due(con)
-    confirm = {i.event["path"] for i in review.items(con, run.paths.music)["filed"]} if rows else set()
+    confirm = _in_review(con, run.paths) if rows else set()
     return [r for r in rows if r["path"] not in confirm]
 
 
+def _in_review(con: sqlite3.Connection, paths: filing.Paths) -> set[str]:
+    return {i.event["path"] for i in review.items(con, paths.music)["filed"]}
+
+
 def run(run: "Run") -> str:
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         if not options.get(con, options.Files).lyrics:
             return "off (Server settings, Files)"
         with con:
@@ -61,10 +65,7 @@ def run(run: "Run") -> str:
         todo = run.todo(_todo(con, run), lambda r: r["path"])[:PER_RUN]
         counts: Counter[str] = Counter()
         failed, stopped = 0, ""
-        for n, row in enumerate(todo, 1):
-            if run.ending(n, len(todo)):
-                break
-            run.say(f"{run.of(n, len(todo))}: {row['path']}", n - 1, len(todo))
+        for row in run.each(todo, lambda r: r["path"]):
             try:
                 outcome = _one(run.paths.tracks, con, row)
             except OSError as e:  # (audio.write_lyrics: a full or read-only disk)
@@ -83,8 +84,6 @@ def run(run: "Run") -> str:
                 break
             if outcome != "failed":
                 run.handled.add(row["path"])
-    finally:
-        con.close()
     message = _message(counts, run.left)
     return f"{message}. {stopped}" if stopped and counts else stopped or message
 
@@ -180,11 +179,8 @@ def _look_ups() -> None:
     while True:
         database, paths, rel = _arrivals.get()
         try:
-            con = db.connect(database)
-            try:
+            with contextlib.closing(db.connect(database)) as con:
                 outcome = look_up(con, paths, rel)
-            finally:
-                con.close()
             log.info("lyrics of %s: %s", rel, outcome)
         except Exception:
             log.exception("lyrics of %s", rel)
@@ -195,7 +191,7 @@ def look_up(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> str:
     row = next(iter(due(con, rel)), None)
     if row is None:
         return "nothing to do"  # no file for lyrics, a close match, or one looked at already
-    if rel in {i.event["path"] for i in review.items(con, paths.music)["filed"]}:
+    if rel in _in_review(con, paths):
         return "waits in Review"
     with lrclib.quick(QUICK):
         return _one(paths.tracks, con, row, arrived=True)

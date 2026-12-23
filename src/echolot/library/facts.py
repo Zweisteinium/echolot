@@ -124,14 +124,6 @@ def fold(con: sqlite3.Connection, limit: int = FOLD) -> int:
     return len(keys)
 
 
-def fold_all(con: sqlite3.Connection) -> int:
-    """Fold until nothing waits: how many songs."""
-    n = 0
-    while folded := fold(con):
-        n += folded
-    return n
-
-
 def tables(con: sqlite3.Connection) -> tuple[str, str]:
     """FROM sources (song facts, user songs) that are exact now: the stored tables while no song waits to be
     folded; else those with the waiting songs worked out live laid over them; everything live where check() has

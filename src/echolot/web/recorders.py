@@ -6,6 +6,7 @@ upload dialog's checks, filed if better), or reports why it could not (result).
 """
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 import urllib.parse
@@ -296,21 +297,15 @@ async def api_poll(request: Request, device: Device, body: Poll, wait: float = 2
     path, rid = request.app.state.settings.db_path, device["id"]
     wait = min(max(wait, 0), MAX_WAIT)
     if body.fresh:
-        con = db.connect(path)
-        try:
+        with contextlib.closing(db.connect(path)) as con:
             recording.fresh(con, rid)
-        finally:
-            con.close()
 
     def look() -> tuple[dict | None, dict | None]:
-        con = db.connect(path)
-        try:
+        with contextlib.closing(db.connect(path)) as con:
             recording.seen(con, rid, body.state, body.detail, body.spotify, body.app)
             item = recording.hand_out(con, rid) if body.state == "idle" else None
             s = recording.active(con, rid) or recording.latest(con, device["user_id"])
             return item, (recording.summary(con, s["id"]) if s and s["recorder_id"] == rid else None)
-        finally:
-            con.close()
 
     loop = asyncio.get_running_loop()
     end = loop.time() + wait

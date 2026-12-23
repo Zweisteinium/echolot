@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from echolot import db
 from echolot.library import catalog, filing, history, recording, review, rules
 from echolot.services import bandcamp, short_links
 from echolot.settings import options
@@ -276,7 +277,7 @@ def buy_link(request: Request, con: DB, song: Annotated[str, Form()], url: Annot
     target = next(iter(short_links.targets(url.strip())), None)
     if target is None:
         return back("/buy", error=UNUSABLE_LINK)
-    pasted = (row["link"], target, datetime.now().isoformat(timespec="seconds"))
+    pasted = (row["link"], target, db.now())
     with con:
         con.execute("INSERT OR REPLACE INTO short_links (url, target, added) VALUES (?, ?, ?)", pasted)
         con.execute("DELETE FROM free_links WHERE song_key = ?", (song,))  # (read again: jobs/bandcamp)

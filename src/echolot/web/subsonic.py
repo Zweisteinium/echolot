@@ -13,6 +13,7 @@ Navidrome checks the player's login (u with t and s, or p); Echolot keeps no pas
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -23,7 +24,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator
-from datetime import datetime
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
@@ -52,10 +52,6 @@ API_VERSION = "1.16.1"
 Params = list[tuple[str, str]]
 _checked: dict[str, float] = {}
 _lock = threading.Lock()
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _trusted(key: str) -> bool:
@@ -218,7 +214,7 @@ def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> d
         "size": 0,
         "discNumber": 1,
         "path": f"Discover/{song['artist']} - {song['title']}.mp3",
-        "created": _now(),
+        "created": db.now(),
     }
     out["coverArt"] = f"{sid}~{state}"
     if song["year"].isdigit():
@@ -234,7 +230,7 @@ def _found(request: Request, con: sqlite3.Connection, query: str, user: auth.Use
     failed = found.failed | dict.fromkeys(found.coming, "no answer in time")
     if failed:
         log.info("player search %r: %s", query, "; ".join(f"{k}: {v}" for k, v in failed.items()))
-    cat, liked, now, out = catalog.Catalog.from_db(con), wishes.likes(con, user), _now(), []
+    cat, liked, now, out = catalog.Catalog.from_db(con), wishes.likes(con, user), db.now(), []
     for r in discover.merge(found.hits):
         if len(out) >= EXTRA:
             break
@@ -251,8 +247,7 @@ def _found(request: Request, con: sqlite3.Connection, query: str, user: auth.Use
 
 
 def _search3(request: Request, params: Params) -> Response:
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         status, kind, body = _navidrome(con, "search3.view", params)
         query = _one(params, "query").strip().strip('"*').strip()
         wanted = _one(params, "songOffset", "0") == "0" and _one(params, "songCount", "20") != "0"
@@ -265,14 +260,11 @@ def _search3(request: Request, params: Params) -> Response:
         found = result.setdefault("searchResult3", {})
         found["song"] = list(found.get("song") or []) + _found(request, con, query, user)
         return JSONResponse(answer)
-    finally:
-        con.close()
 
 
 def _calls(request: Request, method: str, params: Params) -> Response | tuple[str, dict[str, Any], str]:
     """Every call but search3: an answer, or ('stream', song, its library file or '') for a stream."""
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         ids = [_base(v) for k, v in params if k in ("id", "mediaId") and v.startswith(PREFIX)]
         if not ids:
             return _pass_on(con, f"{method}.view", params)
@@ -308,8 +300,6 @@ def _calls(request: Request, method: str, params: Params) -> Response | tuple[st
             row = con.execute("SELECT file FROM songs WHERE key = ?", (wishes.song_key(ids[0]),)).fetchone()
             return "stream", song, row[0] if row and row[0] else ""
         return _answer(params, error=(0, "Echolot has not got this song yet."))
-    finally:
-        con.close()
 
 
 @router.get("/rest/navidrome/song/{sid}")
@@ -432,11 +422,8 @@ async def _stream(request: Request, params: Params, song: dict[str, Any], file: 
 
 def _soundcloud_stream(request: Request, page: str) -> str:
     """The track's stream URL: through SoundCloud's API with any login (quick), else yt-dlp."""
-    con = db.connect(request.app.state.settings.db_path)
-    try:
+    with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         token = sc_api.any_token(con, request.app.state.vault)
-    finally:
-        con.close()
     if token:
         return sc_api.stream(token, page)
     r = ytdlp.YtDlp(request.app.state.settings.data_dir / "ytdlp").run(

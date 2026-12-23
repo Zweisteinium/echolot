@@ -44,10 +44,6 @@ NAMED = 10  # tracks a search by a lost song's names looks at
 RENAMED_LENGTH = 2  # s: a release of the recording under other names is as long
 
 
-def _now() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
 # ---------------------------------------------------------------- the lists' changes, as they are read
 
 
@@ -64,7 +60,7 @@ def record_list(con: sqlite3.Connection, list_key: str, before: list[str], after
         return
     marks = ", ".join("?" * len(gone + new))
     songs = {r["key"]: r for r in con.execute(f"SELECT * FROM songs WHERE key IN ({marks})", gone + new)}
-    now, rows = _now(), []
+    now, rows = db.now(), []
     for key in gone:
         twin = next((n for n in new if rules.same_recording(songs.get(key), songs.get(n))), None)
         if twin:
@@ -92,13 +88,13 @@ def list_readable(con: sqlite3.Connection, list_key: str, readable: bool, why: s
         if readable:
             con.execute("DELETE FROM meta WHERE key = ?", (failing,))
         elif not db.get_meta(con, failing):
-            db.set_meta(con, failing, _now())
+            db.set_meta(con, failing, db.now())
         since = db.get_meta(con, failing)
         long = bool(since) and datetime.datetime.fromisoformat(since) <= datetime.datetime.now() - UNREADABLE_AFTER
         if (readable and was != "readable") or (not readable and was == "readable" and long):
             con.execute(
                 "INSERT INTO changes (ts, song_key, list_key, change, detail) VALUES (?, '', ?, ?, ?)",
-                (_now(), list_key, "readable" if readable else "unreadable", why[:300] or None),
+                (db.now(), list_key, "readable" if readable else "unreadable", why[:300] or None),
             )
 
 
@@ -184,6 +180,12 @@ def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, 
     market = options.get(con, options.Spotify).market
     out: dict[str, tuple[str, str | None]] = {}
     facts = []  # each song's place on its release (spotify.release_facts), for the tags
+
+    def note_facts(sid: str, t: dict | None) -> None:
+        if t and t.get("id") == sid:
+            f = spotify.release_facts(t)
+            facts.append((f["released"], f["track"], f["tracks"], f["disc"], f"spotify:{sid}"))
+
     lost: dict[str, str | None] = {}  # song key -> ISRC, of the ones that do not play here
     for n in range(0, len(keys), BATCH):
         if run.stop.is_set():
@@ -193,9 +195,7 @@ def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, 
         tracks = sp.get(f"/tracks?ids={','.join(ids)}&market={market}").get("tracks") or []
         unplayable, relinked = [], []
         for sid, t in zip(ids, tracks, strict=False):
-            if t and t.get("id") == sid:  # (a relinked one is another release: asked for again below)
-                f = spotify.release_facts(t)
-                facts.append((f["released"], f["track"], f["tracks"], f["disc"], f"spotify:{sid}"))
+            note_facts(sid, t)  # (a relinked one is another release: asked for again below)
             if t is None:
                 out[f"spotify:{sid}"] = ("gone", None)
             elif t.get("is_playable") is False and _restriction(t) not in ("explicit", "product"):
@@ -213,9 +213,7 @@ def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, 
                 lost[f"spotify:{sid}"] = ((t or {}).get("external_ids") or {}).get("isrc")
         if relinked:  # asked without a market: the release in the list, for its facts
             for sid, t in zip(relinked, sp.get(f"/tracks?ids={','.join(relinked)}").get("tracks") or [], strict=False):
-                if t and t.get("id") == sid:
-                    f = spotify.release_facts(t)
-                    facts.append((f["released"], f["track"], f["tracks"], f["disc"], f"spotify:{sid}"))
+                note_facts(sid, t)
     with con:
         sql = "UPDATE songs SET released = ?, track = ?, tracks = ?, disc = ? WHERE key = ?"
         con.executemany(sql, facts)
@@ -248,7 +246,7 @@ def _other_release(
         for key, t in zip(keys[n : n + BATCH], tracks, strict=False):
             if t and t.get("is_playable") is not False:
                 found[key] = ("replaced", f"spotify:{t['id']}")
-    due = (datetime.datetime.now() - SEARCH_AGAIN).isoformat(timespec="seconds")
+    due = db.now(-SEARCH_AGAIN)
     ask = [k for k in lost if k not in found]
     ask = [k for k in ask if k in before or not (k in known and (known[k]["searched"] or "") > due)][:SEARCHES]
     marks = ", ".join("?" * len(ask))
@@ -264,7 +262,7 @@ def _other_release(
         if t:
             found[key] = ("replaced", f"spotify:{t['id']}")
         searched.append(key)
-    now, state = _now(), {k: found.get(k) or states[k] for k in searched}
+    now, state = db.now(), {k: found.get(k) or states[k] for k in searched}
     with con:  # (a song checked the first time gets its row here; apply sees no change then)
         con.executemany(
             "INSERT INTO availability (song_key, state, since, checked, detail, searched) VALUES (?, ?, '', ?, ?, ?) "
@@ -422,7 +420,7 @@ def apply(con: sqlite3.Connection, states: dict[str, tuple[str, str | None]]) ->
     """Store the states and Spotify's greyed-out flag; returns the number of changes (a song seen the first
     time is none, and since when its state holds is unknown)."""
     known = {r["song_key"]: r for r in con.execute("SELECT * FROM availability")}
-    now, today, changes = _now(), datetime.date.today().isoformat(), 0
+    now, today, changes = db.now(), datetime.date.today().isoformat(), 0
     with con:
         for key, (state, detail) in states.items():
             old = known.get(key)

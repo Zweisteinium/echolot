@@ -76,8 +76,7 @@ def _after(request: Request, con: sqlite3.Connection, key: str, taken: set[str],
 
 def _of_list(con: sqlite3.Connection, key: str, songs: list[str]) -> list[str]:
     """The given songs that are on the list (taken or held)."""
-    sql = f"SELECT song_key, 0, 0 FROM list_songs WHERE list_key = ? UNION ALL {lists.HELD}"
-    on = {r[0] for r in con.execute(sql, (key, key))}
+    on = {r[0] for r in lists.last_read(con, key)}
     return [k for k in dict.fromkeys(songs) if k in on]
 
 

@@ -21,6 +21,7 @@ come as uploaded where the site keeps that (largest), and a file's picture that 
 (keeps).
 """
 
+import contextlib
 import datetime
 import http.client
 import json
@@ -429,7 +430,7 @@ def listed_kind(album: dict, song: sqlite3.Row | dict, own: dict) -> str:
     by = {rules.fold(a.get("name")) for a in album.get("artists") or []}
     if album.get("album_type") not in ("single", "album") or not artists & by:
         return "other"
-    image = ((album.get("images") or [{}])[0] or {}).get("url") or ""
+    image = _image(album)
     named = rules.title_key(album.get("name")) == rules.title_key(own["name"])
     return "same" if named and image and own["image"] and same_picture(image, own["image"]) else "own"
 
@@ -474,7 +475,7 @@ def _missed(con: sqlite3.Connection, data: Path) -> list[str]:
     """The files filed LATELY whose cover did not come then (Spotify resting, the network down)."""
     lately = "SELECT path FROM events WHERE action IN ('new', 'upgrade') AND ts >= ?"
     sql = f"SELECT path FROM files WHERE {existing.OWN} AND path IN ({lately}) AND path NOT LIKE ? AND mtime < ? ORDER BY path"
-    since = (datetime.datetime.now() - LATELY).isoformat(timespec="seconds")
+    since = db.now(-LATELY)
     rows = con.execute(sql, (since, f"{catalog.UNRELEASED}/%", time.time() - SETTLED)).fetchall()
     done = _done(data) if rows else set()
     return [r[0] for r in rows if r[0] not in done]
@@ -488,12 +489,9 @@ def waits(con: sqlite3.Connection, run: "Run") -> bool:
 def run(run: "Run") -> str:
     """Covers: first what the Covers switch changed (resync), then the files that missed theirs (_missed). By hand
     every library file never done."""
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         switch = db.get_meta(con, MODE) != _mode(con)
         only = None if run.trigger == "manual" else _missed(con, run.data)
-    finally:
-        con.close()
     parts = [resync(run)] if switch else []
     if not (run.left or run.stop.is_set() or (parts and only == [])):
         parts.append(_cover(run, only))
@@ -505,8 +503,7 @@ def _cover(run: "Run", only: list[str] | None = None) -> str:
     backups = run.data / "cover-backups"
     backups.mkdir(parents=True, exist_ok=True)
     done_list, done = journal(run.data), _done(run.data)
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         covers = Covers(con, run)
         own = f"SELECT path FROM files WHERE {existing.OWN} ORDER BY path"
         files = [r[0] for r in con.execute(own)] if only is None else only
@@ -514,20 +511,13 @@ def _cover(run: "Run", only: list[str] | None = None) -> str:
         counts = {"replaced": 0, "right already": 0, "no cover found": 0, "failed": 0, "retagged": 0}
         resting = ""
         with done_list.open("a", encoding="utf-8") as log_done:
-            for n, rel in enumerate(todo, 1):
-                if run.ending(n, len(todo)):
-                    break
-                run.say(f"{run.of(n, len(todo))}: {rel}", n - 1, len(todo))
+            for rel in run.each(todo, str):
                 try:
-                    outcome = _one(run, con, covers, rel, backups)
-                    if outcome not in ("failed", "just changed") and _retag(run, con, rel, backups):
-                        counts["retagged"] += 1
+                    outcome, retagged = _dress(run, con, covers, rel, backups)
                 except spotify.SpotifyResting as e:  # (every file after it would wait too)
                     resting = f"Spotify asked to wait until {e.when}: the rest waits"
                     break
-                except Exception:  # one file's trouble (a cut-off download, a tag mutagen can't read) ends no run
-                    log.exception("cover of %s", rel)
-                    outcome = "failed"
+                counts["retagged"] += retagged
                 if outcome in ("replaced", "failed"):
                     run.note(f"{rel}: {outcome}")
                 counts[outcome] = counts.get(outcome, 0) + 1
@@ -535,8 +525,6 @@ def _cover(run: "Run", only: list[str] | None = None) -> str:
                 if outcome not in ("failed", "just changed"):
                     log_done.write(rel + "\n")
                     log_done.flush()
-    finally:
-        con.close()
     said = [f"{v} {k}" for k, v in counts.items() if v] + ([resting] if resting else [])
     left = f"; {run.left} left" if run.left else ""
     return ", ".join(said) + left if said else NOTHING
@@ -625,8 +613,7 @@ def resync(run: "Run") -> str:
     it again: JobInfo.waits); MODE is set once all are done. Spotify failing FAILURES times in a row ends the run."""
     backups = run.data / "cover-backups"
     backups.mkdir(parents=True, exist_ok=True)
-    con = run.connect()
-    try:
+    with contextlib.closing(run.connect()) as con:
         mode = _mode(con)
         if db.get_meta(con, MODE) == mode:
             return NOTHING
@@ -652,14 +639,10 @@ def resync(run: "Run") -> str:
                     break
                 run.say(f"{run.of(n, len(todo))}: {rel}", n - 1, len(todo))
                 try:
-                    outcome = _one(run, con, covers, rel, backups)
-                    retagged = outcome not in ("failed", "just changed") and _retag(run, con, rel, backups)
+                    outcome, retagged = _dress(run, con, covers, rel, backups)
                 except spotify.SpotifyResting as e:
                     resting = f"Spotify asked to wait until {e.when}: the rest waits"
                     break
-                except Exception:  # one file's trouble ends no run
-                    log.exception("cover of %s", rel)
-                    outcome, retagged = "failed", False
                 counts[outcome] += 1
                 counts["retagged"] += retagged
                 failed = failed + 1 if outcome == "failed" else 0
@@ -677,12 +660,23 @@ def resync(run: "Run") -> str:
         if through and not counts["failed"] and not counts["just changed"]:
             with con:
                 db.set_meta(con, MODE, mode)
-    finally:
-        con.close()
     looked = [f"{asked} songs' playlist releases looked up"] if asked else []
     after = looked + ([resting] if resting else []) + ([f"{run.left} left"] if run.left else [])
     parts = [f"{v} {k}" for k, v in counts.items() if v] + after
     return ", ".join(parts) or NOTHING
+
+
+def _dress(run: "Run", con: sqlite3.Connection, covers: Covers, rel: str, backups: Path) -> tuple[str, bool]:
+    """A file's cover (_one), then the tags of its release (_retag): what came of the cover, whether it was
+    retagged. One file's trouble (a cut-off download, a tag mutagen can't read) ends no run; SpotifyResting does."""
+    try:
+        outcome = _one(run, con, covers, rel, backups)
+        return outcome, outcome not in ("failed", "just changed") and _retag(run, con, rel, backups)
+    except spotify.SpotifyResting:
+        raise
+    except Exception:
+        log.exception("cover of %s", rel)
+        return "failed", False
 
 
 def _retag(run: "Run", con: sqlite3.Connection, rel: str, backups: Path) -> bool:

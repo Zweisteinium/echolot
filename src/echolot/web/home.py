@@ -2,7 +2,7 @@
 what came in lately, new releases of your artists and what waits for you. Library: every playlist you follow, every
 song you have, the songs you liked and played (web/listening)."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from itertools import islice, takewhile
 from sqlite3 import Connection
 from typing import Annotated, Any
@@ -11,6 +11,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
+from echolot import db
 from echolot.library import existing
 from echolot.web import cache, folder, listening, player, setup, stats
 from echolot.web.common import DB, page
@@ -55,7 +56,7 @@ def home(request: Request, con: DB) -> HTMLResponse:
     fresh = (s for s in songs if s["added"] or not s["key"].startswith(stats.FILE))  # (a music folder just set: none)
     added = list(islice(fresh, SHELF))
     played = listening.rows(request, con, "played", wait=listening.GLANCE) or []
-    week = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
+    week = db.now(-timedelta(days=7))
     o = cache.get(con, stats.overview, uid)
     flac, total = o["song_tiers"][0][2], sum(n for _, _, n in o["song_tiers"])
     return page(
