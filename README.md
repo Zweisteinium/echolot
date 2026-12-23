@@ -117,7 +117,8 @@ The **[setup guide](docs/setup.md)** has the rest:
   recording replaces the lossy copy.
 - **Keeps what disappears.** Songs taken down at their source stay in your library.
 - **Plays in the browser.** Home, the Library and every playlist play right in Echolot, and the music goes on
-  while you browse. Away from home it streams Opus at 160 kbps, less on a slow line.
+  while you browse, with synced lyrics and a visualizer that moves with the song. Away from home it streams Opus at
+  160 kbps, less on a slow line.
 - **Plays everywhere.** Every playlist also becomes a [Navidrome](https://www.navidrome.org) playlist for its user.
   Likes show as hearts, and the lyrics come along. Any Subsonic app plays them on your phone or computer.
 
@@ -126,6 +127,8 @@ The **[setup guide](docs/setup.md)** has the rest:
 | Feature | What it does |
 |---|---|
 | Review | Doubtful downloads with a player and the reason, decided with a click or a key. A FLAC that would replace your copy can be played next to it. |
+| Artists | Follow an artist and their songs come in by themselves: their own, guest songs too, or remixes as well. Their page lists every release, and what you have plays right there. |
+| Combined playlists | Several playlists as one, each song once, kept in sync or copied as they are now. |
 | Missing | The songs not found yet. Upload a file for one and see how it checks out before you import it. |
 | Unreleased music | A friend's songs or an edit deleted everywhere else, kept with the audio untouched in playlists of their own. |
 | Buy | Lossy SoundCloud songs with their Bandcamp price and their free downloads. |

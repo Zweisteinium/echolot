@@ -220,7 +220,7 @@ docker compose exec echolot echolot user admin <name>
 
 Optional and off by default. An extra container hears each file with audio models and Echolot stores what it
 heard: the genre, the tempo, and how the song feels second by second, which the player's visualizer draws from. It runs
-on 64-bit Intel and AMD machines only.
+on 64-bit Intel and AMD machines only. The visualizer works without it too, by listening while the song plays.
 
 1. Set `COMPOSE_FILE=compose.yaml:sense.yaml` in `.env`.
 2. Run `mkdir -p data/sense`, then `docker compose up -d`. The first start builds the container.
