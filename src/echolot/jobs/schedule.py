@@ -445,7 +445,7 @@ def parse_when(text: str, job: JobInfo) -> Rule:
         if int(text) < FLOOR:
             raise ConfigError(f"At least {FLOOR} minute between runs, or off.")
         return int(text)
-    return [normalise(t) for t in text.split(";") if t.strip()]
+    return [normalise(t) for t in text.split(";") if t.strip()] or None
 
 
 def describe(rule: Rule) -> str:
@@ -582,7 +582,7 @@ def due(rule: Rule, last: datetime | None, now: datetime) -> bool:
     if rule is None:
         return False
     if isinstance(rule, int):
-        return last is None or now - last >= timedelta(minutes=rule)
+        return last is None or now < last or now - last >= timedelta(minutes=rule)  # (<: the clock went back)
     point = last_point(rule, now)
     return point is not None and (last is None or last < point) and now - point <= LATE
 

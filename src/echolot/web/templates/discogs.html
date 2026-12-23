@@ -15,7 +15,7 @@
 {% else %}
 <div class="page-head">
   <div class="page-title"><h1>Discogs <span class="count">{{ entries|length|num }}</span></h1>
-    {% call how('discogs', 'Releases of your songs that Discogs does not list as a download.') %}Discogs takes only releases sold or given away as downloads, not streaming-only ones. So the suggestion comes from the release on Beatport. Click a release for what to enter in Discogs' form. Genres are your songs' genres in Navidrome.{% if last and last.finished %} Last check {{ last.finished|ago }}: <span class="{{ 'bad-text' if not last.ok or (last.message or '').startswith('stopped') }}">{{ last.message or 'done' }}</span>.{% endif %}{% endcall %}</div>
+    {% call how('discogs', 'Releases of your songs that Discogs does not list as a download.') %}Discogs takes only releases sold or given away as downloads, not streaming-only ones. So the suggestion comes from the release on Beatport. Click a release for what to enter in Discogs' form. Genres are your songs' genres in Navidrome.{% if last and last.finished %} Last check {{ last.finished|ago }}: <span class="{{ 'bad-text' if last.ok == 0 or (last.message or '').startswith('stopped') }}">{{ last.message or 'done' }}</span>.{% endif %}{% endcall %}</div>
   <div class="actions">
     <form method="get" action="/discogs" class="discogs-filters">
       <select name="list" onchange="this.form.requestSubmit()" aria-label="Playlist">

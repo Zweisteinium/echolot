@@ -271,6 +271,7 @@ class Bus:
         self._beat_at = 0.0
         self._asked = ""  # the asks in the last heartbeat
         self._paused: bool | None = None
+        self._taken = 0  # the last ask handed over, until a publish took it off the table
 
     def start(self) -> None:
         con = db.connect(self.settings.db_path)
@@ -285,7 +286,8 @@ class Bus:
         self._thread.start()
 
     def stop(self, wait: float = 5) -> None:
-        """The last runs published, the heartbeat taken back: the web knows at once that no worker runs."""
+        """The last runs published, the heartbeat taken back: the web knows at once that no worker runs. The jobs
+        asked for and not started are asked again, of the next worker (a deploy)."""
         self._stop.set()
         self.worker.changed.set()
         if self._thread:
@@ -293,8 +295,12 @@ class Bus:
         con = db.connect(self.settings.db_path)
         try:
             self._publish(con)
+            _, requested, followups = self.worker.published()
+            asks = [(n, user) for n, users in requested.items() for user in (sorted(users) if users else [None])]
+            again = [("follow" if name in followups else "start", name, user, time.time()) for name, user in asks]
             with con:
                 con.execute("DELETE FROM meta WHERE key = ?", (BEAT,))
+                con.executemany("INSERT INTO worker_requests (action, job, user_id, at) VALUES (?, ?, ?, ?)", again)
         finally:
             con.close()
 
@@ -321,7 +327,7 @@ class Bus:
                 self.worker.wake()  # (the runs give way now, not at the next tick)
             self._paused = paused
         rows = con.execute("SELECT id, action, job, user_id, at FROM worker_requests ORDER BY id").fetchall()
-        for r in rows:
+        for r in (r for r in rows if r["id"] > self._taken):
             if time.time() - r["at"] > STALE_SECONDS:
                 log.info("bus: an old ask dropped: %s %s", r["action"], r["job"])
             elif r["action"] == "start":
@@ -330,7 +336,8 @@ class Bus:
                 self.worker.follow(r["job"])
             elif r["action"] == "stop":
                 self.worker.cancel(r["job"])
-        return rows[-1]["id"] if rows else 0
+        self._taken = rows[-1]["id"] if rows else 0
+        return self._taken
 
     def _publish(self, con: sqlite3.Connection, taken: int = 0) -> None:
         """The runs that changed, their new lines, the heartbeat when due or when the asks changed, and the
@@ -351,6 +358,7 @@ class Bus:
                 c.write(con)
             db.set_meta(con, BEAT, json.dumps(beat | json.loads(asked)))
             con.execute("DELETE FROM worker_requests WHERE id <= ?", (taken,))
+        self._taken = 0  # (ids start again in an empty table)
         for c in changes:
             self._sent[c.job] = (c.run, c.state, c.lines)
         self._beat_at, self._asked = now, asked

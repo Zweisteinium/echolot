@@ -70,6 +70,25 @@ def test_a_job_asked_for_runs_and_shows_live(pair) -> None:
     assert "library" not in client.state()[0] and client.finished()["library"].log[-1][1] == "library line 3"
 
 
+def test_what_waits_for_its_turn_outlives_a_restart(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deploy stops the worker while jobs wait for their resource or for the pause to end: the next worker has them
+    as they were asked, by hand for a user or by another job."""
+    monkeypatch.setattr(worker, "FUNCTIONS", {n: lambda r: "done" for n in worker.FUNCTIONS})
+    vault = Vault.from_env(settings.data_dir, {})
+    wk = worker.Worker(settings, vault)
+    hub = bus.Bus(wk, settings)
+    hub.start()
+    wk.trigger("sweep", only=2)
+    wk.trigger("upgrade")
+    wk.follow("fallback")
+    hub.stop()
+    again = worker.Worker(settings, vault)
+    con = db.connect(settings.db_path)
+    bus.Bus(again, settings)._take(con)
+    con.close()
+    assert again.requested == {"sweep": {2}, "upgrade": None, "fallback": None} and again.followups == {"fallback"}
+
+
 def test_a_stop_shows_at_once_and_reaches_the_run(pair) -> None:
     wk, client, _ = pair
     client.trigger("library")
@@ -120,6 +139,29 @@ def test_old_asks_are_dropped(settings: Settings) -> None:
     assert started == ["library"] and con.execute("SELECT count(*) FROM worker_requests").fetchone()[0] == 2
     hub._publish(con, taken)
     assert not con.execute("SELECT 1 FROM worker_requests").fetchone()
+    con.close()
+
+
+def test_an_ask_is_handed_over_once_though_the_database_is_busy(settings: Settings) -> None:
+    """The publish that takes the asks off fails (a long write of a job): the next look does not start the job again,
+    but takes a new ask."""
+    started: list[str] = []
+
+    class Fake:
+        def trigger(self, name: str, only: int | None = None) -> None:
+            started.append(name)
+
+        def wake(self) -> None:
+            pass
+
+    hub = bus.Bus(Fake(), settings)  # type: ignore[arg-type]
+    client = bus.WorkerClient(settings)
+    con = db.connect(settings.db_path)
+    client.trigger("sync")
+    assert hub._take(con) and hub._take(con)
+    client.trigger("library")
+    hub._take(con)
+    assert started == ["sync", "library"]
     con.close()
 
 

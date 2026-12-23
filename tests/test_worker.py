@@ -2,7 +2,7 @@
 
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -97,16 +97,93 @@ def test_one_job_per_resource_and_failures_recorded(w) -> None:
     assert artists["ok"] == 0 and artists["message"] == "RuntimeError: no network"
 
 
-def test_interrupted_runs_are_marked(w) -> None:
-    wk, _, _, settings = w
+def none_due(settings: Settings) -> None:
+    """Unpaused, with nothing due by the schedule."""
     con = db.connect(settings.db_path)
+    now = datetime.now().isoformat(timespec="seconds")
+    sql = "INSERT OR IGNORE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')"
     with con:
-        con.execute("INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) "
-                    "VALUES ('sync', '2026-09-29T10:00:00', NULL, NULL, '')")  # fmt: skip
+        options.update(con, options.Jobs, paused=False)
+        con.executemany(sql, [(n, now, now) for n in worker.FUNCTIONS])
     con.close()
-    wk.start()
-    row = last(settings, "sync")
-    assert row["ok"] == 0 and "interrupted" in row["message"]
+
+
+def test_a_run_cut_off_by_a_stop_goes_on_after_the_restart(w) -> None:
+    """A restart without a pause: the run goes on as it was started, without the songs it did, whether it ended in
+    time or was killed. One somebody cancelled does not. None of it is a failure of the job."""
+    wk, _, _, settings = w
+    none_due(settings)
+    killed = threading.Event()
+
+    def upgrade(r: worker.Run) -> str:
+        r.handled.add("spotify:a")
+        r.say("1 of 5 songs", 1, 5)
+        r.stop.wait(5)
+        r.handled.add("spotify:b")
+        return "2 of 5 songs"
+
+    def slow(r: worker.Run) -> str:
+        r.stop.wait(5)
+        killed.wait(5)
+        return ""
+
+    worker.FUNCTIONS.update(upgrade=upgrade, covers=slow, library=slow)
+    for name in ("upgrade", "covers", "library"):
+        wk.trigger(name, only=2 if name == "upgrade" else None)
+    wk._start_due()
+    wait_for(lambda: len(wk.runs) == 3 and wk.runs["upgrade"].total == 5)
+    wk.cancel("library")
+    wk.stop()
+    wait_for(lambda: "upgrade" not in wk.runs)
+    row = last(settings, "upgrade")
+    assert row["ok"] is None and row["fails"] == 0 and row["message"] == "interrupted (Echolot stopped): 2 of 5 songs"
+
+    again = worker.Worker(settings, Vault.from_env(settings.data_dir, {}))
+    con = db.connect(settings.db_path)
+    again._load_resume(con)
+    again._interrupted(con)
+    con.close()
+    assert again.resume == {
+        "upgrade": (4, "manual", frozenset({"spotify:a", "spotify:b"})),
+        "covers": (0, "manual", frozenset()),
+    }
+    assert again.resume_for == {"upgrade": {2}}
+    assert last(settings, "covers")["ok"] is None and last(settings, "library")["ok"] == 0
+    killed.set()
+
+
+def test_a_run_cut_off_by_a_crash_goes_on_once(w) -> None:
+    """No stop came first (out of memory, a power cut): it goes on once, as the job itself may be what kills the
+    worker. After a run that ended it may again."""
+    _, started, release, settings = w
+    none_due(settings)
+    release.set()
+    con = db.connect(settings.db_path)
+
+    def crash() -> worker.Worker:
+        with con:
+            con.execute(
+                "UPDATE jobs SET started = ?, finished = NULL WHERE name = 'sweep'", (datetime.now().isoformat(),)
+            )
+        after = worker.Worker(settings, Vault.from_env(settings.data_dir, {}))
+        after._load_resume(con)
+        after._interrupted(con)
+        return after
+
+    with con:
+        state = '{"trigger": "manual", "only": [2]}'
+        con.execute("INSERT INTO worker_runs (job, running, state) VALUES ('sweep', 1, ?)", (state,))
+    assert crash().resume == {"sweep": (0, "manual", frozenset())} and last(settings, "sweep")["ok"] is None
+    with con:  # (taken up)
+        db.set_meta(con, worker.RESUME, "{}")
+    again = crash()
+    row = last(settings, "sweep")
+    assert again.resume == {} and (row["ok"], row["fails"]) == (0, 1) and "twice" in row["message"]
+    again.trigger("sweep")
+    again._start_due()
+    wait_for(lambda: not again.runs)
+    assert started == ["sweep"] and "sweep" in crash().resume
+    con.close()
 
 
 def test_cancel(w) -> None:
@@ -458,6 +535,63 @@ def test_upkeep_starts_what_something_waits_for(settings: Settings, monkeypatch:
         con.executemany(
             "INSERT OR REPLACE INTO jobs (name, started, message) VALUES (?, ?, '')", [(n, now) for n in waiting]
         )
-    con.close()
     assert after() == {"loudness"}  # (what lyrics could not do waits an hour)
+    with con:
+        con.execute(
+            "UPDATE jobs SET started = ? WHERE name = 'lyrics'", ((datetime.now() + timedelta(hours=1)).isoformat(),)
+        )
+    assert after() == {"lyrics", "loudness"}  # (the clock went back)
+    con.close()
     assert all(schedule.BY_NAME[n].waits is not None for n in worker.WAITING)
+
+
+def test_upkeep_says_what_navidrome_left_undone(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Down:
+        def users(self) -> list:
+            raise worker.navidrome.NavidromeError("Navidrome not reachable: timed out")
+
+    def down(*a) -> str:
+        raise worker.navidrome.NavidromeError("Navidrome not reachable: timed out")
+
+    monkeypatch.setattr(worker.navidrome, "service", lambda con, vault: Down())
+    monkeypatch.setattr(worker.playlists, "sync_owners", down)
+    monkeypatch.setattr(worker.stars, "sync", down)
+    monkeypatch.setattr(worker, "WAITING", {})
+    run = worker.Run(schedule.BY_NAME["library"], settings, Vault.from_env(settings.data_dir, {}), "schedule")
+    message = worker.upkeep(run)
+    for part in ("Navidrome's users not read: ", "Navidrome's playlists not updated: ", "hearts not synced: "):
+        assert f"{part}Navidrome not reachable: timed out" in message
+
+
+def test_a_users_run_that_gave_way_goes_on_for_their_songs(w) -> None:
+    """Asked for one user's songs, it is not resumed for everyone's (by hand: whatever the waits), also after a
+    restart. The schedule's own run, due by then, still follows for everyone."""
+    wk, _, _, settings = w
+    con = db.connect(settings.db_path)
+    now = datetime.now().isoformat(timespec="seconds")
+    with con:  # nothing due by the schedule
+        rows = [(n, now, now) for n in worker.FUNCTIONS]
+        con.executemany(
+            "INSERT OR REPLACE INTO jobs (name, started, finished, ok, message) VALUES (?, ?, ?, 1, '')", rows
+        )
+    ran: list[tuple[str, set[int] | None]] = []
+
+    def fallback(r: worker.Run) -> str:
+        ran.append((r.trigger, r.only))
+        r.left = 3 if len(ran) == 1 else 0
+        return "searched"
+
+    worker.FUNCTIONS["fallback"] = fallback
+    wk.trigger("fallback", only=2)
+    wk._start_due()
+    wait_for(lambda: not wk.runs)
+    again = worker.Worker(settings, Vault.from_env(settings.data_dir, {}))
+    again._load_resume(con)
+    with con:
+        options.update(con, options.Jobs, paused=False)
+    con.close()
+    again.follow("fallback")
+    for _ in range(3):
+        again._start_due()
+        wait_for(lambda: not again.runs)
+    assert ran == [("manual", {2}), ("manual", {2}), ("after", None)]

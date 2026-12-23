@@ -6,7 +6,8 @@ one that gave way goes on later as it was started, without the songs it did (Run
 restart (meta "resume"): a deploy pauses the jobs, so they give way and go on when Echolot is back.
 Pausing stops new starts and makes runs give way. A Run now while paused runs anyway; the jobs it starts
 (Run.after) wait for the resume and run as scheduled (trigger "after": the songs' waits count).
-A run still open in the jobs table at start was interrupted.
+A run that Echolot's stop cut off goes on after the restart; one still open in the jobs table without a stop
+before (a crash) once.
 """
 
 import collections
@@ -16,7 +17,7 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -62,7 +63,10 @@ from echolot.settings.vault import Vault
 log = logging.getLogger(__name__)
 TICK = 20  # seconds between looks at the schedule
 RESUME = "resume"  # meta key of Worker.resume
-EXPECTED = (soulseek.DaemonError,)  # reported in one line, without a traceback
+RESUME_FOR = "resume_for"  # meta key of Worker.resume_for
+CRASHED = "crashed"  # meta key: the jobs that go on after a crash and have not ended a run since
+INTERRUPTED = "interrupted (Echolot stopped)"
+EXPECTED = (soulseek.DaemonError, availability.NothingChecked)  # reported in one line, without a traceback
 
 
 def _now() -> str:
@@ -85,6 +89,7 @@ class Run:
         self.give_way = threading.Event()  # end after the songs in progress: a more urgent job is due, or paused
         self.budget: int | None = None  # songs left by the run that gave way (None: the job's own batch)
         self.left = 0  # songs left when it gave way
+        self.cut_off = False  # Echolot stops: it goes on after the restart
         self.skip: frozenset[str] = frozenset()  # songs (or files) the runs it goes on from did
         self.handled: set[str] = set()  # songs this run did: handed on when it gives way
         self.fetching: dict[str, dict[str, Any]] = {}  # song key -> acquire.track's state
@@ -169,6 +174,7 @@ def upkeep(run: Run) -> str:
                     parts.append("users: " + "; ".join(changed))
             except navidrome.NavidromeError as e:
                 log.info("Navidrome's users: %s", e)
+                parts.append(f"Navidrome's users not read: {e}")
         if adopted := sources.adopt(con):
             parts.append(f"adopted: {adopted}")
         scanned = catalog.scan(con, run.paths.tracks)  # first: a library half gone stops here, before decisions act
@@ -200,12 +206,14 @@ def upkeep(run: Run) -> str:
                     parts.append(owners)
             except navidrome.NavidromeError as e:
                 log.info("Navidrome's playlists: %s", e)
+                parts.append(f"Navidrome's playlists not updated: {e}")
             try:
                 yours = options.get(con, options.Existing).folder
                 if hearts := stars.sync(con, svc, run.paths.tracks.name, yours):
                     parts.append(hearts)
             except navidrome.NavidromeError as e:
                 log.info("Navidrome's hearts: %s", e)
+                parts.append(f"hearts not synced: {e}")
         if history.snapshot(con):
             parts.append("snapshot stored")
         today = datetime.date.today().isoformat()
@@ -250,7 +258,8 @@ def _rested(con: sqlite3.Connection, name: str) -> bool:
     """Whether a job of WAITING last started long enough ago (JobInfo.waits): what it could not do waits on."""
     last = con.execute("SELECT started FROM jobs WHERE name = ?", (name,)).fetchone()
     then = datetime.datetime.fromisoformat(last[0]) if last and last[0] else datetime.datetime.min
-    return datetime.datetime.now() - then >= datetime.timedelta(minutes=schedule.BY_NAME[name].waits or 0)
+    now = datetime.datetime.now()  # (before `then`: the clock went back)
+    return now < then or now - then >= datetime.timedelta(minutes=schedule.BY_NAME[name].waits or 0)
 
 
 RESHARE_SECONDS = 3600
@@ -271,7 +280,7 @@ def _reshare(run: Run, con: sqlite3.Connection) -> str:
             return ""
     except soulseek.DaemonError as e:  # the next upkeep asks again
         log.info("slskd's share: %s", e)
-        return ""
+        return f"slskd's share not scanned again: {e}"
     with con:
         db.set_meta(con, "shares_state", state)
         db.set_meta(con, "shares_scanned", str(time.time()))
@@ -314,6 +323,7 @@ class Worker:
         self.requested: dict[str, set[int] | None] = {}  # job -> for these users' songs (None: all)
         self.followups: set[str] = set()  # requested by another job (Run.after), not by hand
         self.resume: dict[str, tuple[int, str, frozenset[str]]] = {}  # gave way: songs left, trigger, done
+        self.resume_for: dict[str, set[int]] = {}  # those of resume that were for these users' songs only
         self.last: dict[str, Run] = {}  # each job's last finished run (its log stays on the jobs page)
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -326,23 +336,50 @@ class Worker:
     def start(self) -> None:
         con = db.connect(self.settings.db_path)
         try:
-            saved = json.loads(db.get_meta(con, RESUME) or "{}")
-            self.resume = {n: (left, how, frozenset(skip)) for n, (left, how, skip) in saved.items() if n in FUNCTIONS}
-            with con:
-                con.execute("UPDATE jobs SET finished = ?, ok = 0, message = 'interrupted (Echolot stopped)' "
-                            "WHERE finished IS NULL", (_now(),))  # fmt: skip
+            self._load_resume(con)
+            self._interrupted(con)
         finally:
             con.close()
         self._thread = threading.Thread(target=self._loop, name="worker", daemon=True)
         self._thread.start()
         self.new_files.start()
 
+    def _interrupted(self, con: sqlite3.Connection) -> None:
+        """The runs still open: those stop() handed on, and after a crash the others too, but no job twice in a row
+        (it may be what kills the worker). A run that goes on is no failure (ok NULL)."""
+        crashed = set(json.loads(db.get_meta(con, CRASHED) or "[]"))
+        rows = con.execute("SELECT name FROM jobs WHERE started IS NOT NULL AND finished IS NULL").fetchall()
+        names = [r["name"] for r in rows if r["name"] in FUNCTIONS]
+        with con:
+            for name in names:
+                again = name in self.resume or name not in crashed
+                if name not in self.resume and again:
+                    crashed.add(name)
+                    row = con.execute("SELECT state FROM worker_runs WHERE job = ? AND running", (name,)).fetchone()
+                    was = json.loads(row["state"]) if row else {}
+                    self.resume[name] = (0, was.get("trigger") or "schedule", frozenset())
+                    if was.get("only") is not None:
+                        self.resume_for[name] = set(was["only"])
+                message = f"{INTERRUPTED}, goes on" if again else "interrupted twice in a row: waits for its next time"
+                sql = "UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = fails + ? WHERE name = ?"
+                con.execute(sql, (_now(), None if again else 0, message, int(not again), name))
+            db.set_meta(con, CRASHED, json.dumps(sorted(crashed)))
+        self._save_resume()
+
     def stop(self, wait: float = 30) -> None:
         self._stop.set()
         self._wake.set()
         with self._lock:
-            for run in self.runs.values():
+            cancelled = [(_now(), name) for name, run in self.runs.items() if run.stop.is_set()]
+            for name, run in self.runs.items():
+                if not run.stop.is_set():
+                    run.cut_off = True
+                    self._goes_on(name, run, max(run.total - run.done, 0))
                 run.stop.set()
+            try:
+                self._save_resume(cancelled)
+            except sqlite3.Error as e:  # (busy: they go on as after a crash)
+                log.warning("the runs to go on with not stored: %s", e)
         if self._thread:
             self._thread.join(timeout=wait)
         self.new_files.close()
@@ -421,6 +458,8 @@ class Worker:
             con.close()
         now = datetime.datetime.now()
         with self._lock:
+            if self._stop.is_set():  # (stop has handed its runs on)
+                return
             for r in self.runs.values():
                 if paused and not r.while_paused:
                     r.give_way.set()
@@ -448,15 +487,24 @@ class Worker:
                     continue
                 if other and not job.beside:
                     other.give_way.set()
-                only = self.requested.pop(job.name, None)
-                self.followups.discard(job.name)
+                only = self.requested.pop(job.name, None) if by_hand else None
                 budget, how, skip = self.resume.pop(job.name, (None, "schedule", frozenset()))
+                theirs = self.resume_for.pop(job.name, None)
                 if budget is not None:
                     self._save_resume()
+                if by_hand and how == "manual":  # one run for both
+                    only = only | theirs if only is not None and theirs is not None else None
+                elif not by_hand:
+                    only = theirs
+                    due = not paused and schedule.due(rules[job.name], started, now)
+                    self.requested.pop(job.name, None)
+                    self.followups.discard(job.name)
+                    if theirs is not None and (followup or due):
+                        self._request_after(job.name)  # (everyone's come after this run)
                 # manual: whatever the songs' waits; after: started by another job, with their waits
                 trigger = "after" if followup else "resume" if resume else "schedule"
                 run = Run(job, self.settings, self.vault, "manual" if by_hand or how == "manual" else trigger)
-                run.budget, run.only, run.skip = budget, only if by_hand else None, skip
+                run.budget, run.only, run.skip = budget, only, skip
                 run.while_paused = paused
                 run.claim_resource, run.start_job = self._claim, self._follow
                 self.runs[job.name] = running[job.resource] = run
@@ -503,9 +551,15 @@ class Worker:
             except Exception as e:
                 message, ok = f"{type(e).__name__}: {e}", False
                 log.exception("%s failed", name)
+            if run.cut_off:  # neither done nor failed
+                message, ok = f"{INTERRUPTED}: {message}", None
             with con:
-                con.execute("UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = iif(?, 0, fails + 1) "
-                            "WHERE name = ?", (_now(), int(ok), message[:2000], ok, name))  # fmt: skip
+                con.execute("UPDATE jobs SET finished = ?, ok = ?, message = ?, fails = CASE ? WHEN 1 THEN 0 WHEN 0 "
+                            "THEN fails + 1 ELSE fails END WHERE name = ?",
+                            (_now(), ok, message[:2000], ok, name))  # fmt: skip
+                crashed = set(json.loads(db.get_meta(con, CRASHED) or "[]"))
+                if name in crashed:
+                    db.set_meta(con, CRASHED, json.dumps(sorted(crashed - {name})))
         finally:
             con.close()
             with self._lock:
@@ -513,18 +567,35 @@ class Worker:
                 self.last[name] = run
                 for after in run.after - {name}:
                     self._request_after(after)
-                if run.left:
-                    self.resume[name] = (run.left, run.trigger, run.skip | run.handled)
+                if run.left or run.cut_off:
+                    self._goes_on(name, run, run.left or max(run.total - run.done, 0))
                 self._save_resume()
             self._wake.set()
             self.changed.set()
 
-    def _save_resume(self) -> None:
-        """Store self.resume for a restart; with the lock held."""
+    def _goes_on(self, name: str, run: Run, left: int) -> None:
+        """The run is resumed later, with `left` songs (0: unknown, the job's own batch); with the lock held."""
+        self.resume[name] = (left, run.trigger, run.skip | run.handled)
+        if run.only is not None:
+            self.resume_for[name] = run.only
+
+    def _load_resume(self, con: sqlite3.Connection) -> None:
+        saved = json.loads(db.get_meta(con, RESUME) or "{}")
+        self.resume = {n: (left, how, frozenset(skip)) for n, (left, how, skip) in saved.items() if n in FUNCTIONS}
+        theirs = json.loads(db.get_meta(con, RESUME_FOR) or "{}")
+        self.resume_for = {n: set(users) for n, users in theirs.items() if n in self.resume}
+
+    def _save_resume(self, cancelled: Sequence[tuple[str, str]] = ()) -> None:
+        """Store self.resume (and resume_for) for a restart, and that the runs `cancelled` (when, job) are over; with
+        the lock held."""
         saved = json.dumps({n: [left, how, sorted(skip)] for n, (left, how, skip) in self.resume.items()})
+        theirs = json.dumps({n: sorted(users) for n, users in self.resume_for.items()})
         con = db.connect(self.settings.db_path)
         try:
             with con:
                 db.set_meta(con, RESUME, saved)
+                db.set_meta(con, RESUME_FOR, theirs)
+                sql = "UPDATE jobs SET finished = ?, ok = 0, message = 'cancelled' WHERE name = ? AND finished IS NULL"
+                con.executemany(sql, cancelled)
         finally:
             con.close()
