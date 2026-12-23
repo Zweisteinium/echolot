@@ -1,9 +1,11 @@
 """Upload by hand (library/upload.py, web/upload.py): the dialog's checks, song guesses and the import."""
 
+import io
 import json
 import re
 import shutil
 import subprocess
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from echolot import db
 from echolot.config import Settings
 from echolot.library import audio, filing, identity, upload
 from echolot.library.filing import Paths
+from echolot.settings import vault
 from echolot.web import create_app, stats
 
 AUDIO = Path(__file__).parent / "fixtures" / "audio"
@@ -603,10 +606,6 @@ def test_an_uploaded_json_is_no_record_of_the_batch(settings: Settings) -> None:
 
 def test_each_file_of_a_batch_keeps_its_own_close_match(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A close match chosen for a later file of the batch stays one, after a song covered by a close match too."""
-    import io
-
-    from echolot.settings import vault
-
     monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
     paths = Paths(tmp_path / "music")
     paths.create()
@@ -630,3 +629,44 @@ def test_each_file_of_a_batch_keeps_its_own_close_match(tmp_path: Path, monkeypa
     row = con.execute("SELECT file, close_match FROM songs WHERE key = 'spotify:two'").fetchone()
     assert tuple(row) == ("Artist B/Artist B - Two (Live Version).flac", 1)
     con.close()
+
+
+def test_an_upload_is_not_another_versions_file_of_the_same_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The song is the short one, the library has the long "(Original Mix)": the upload is filed, not a duplicate."""
+    monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
+    monkeypatch.setattr(audio, "prepare", lambda p, keep=False: audio.Prepared(p, False, {"verdict": "ok"}))
+    paths = Paths(tmp_path / "music")
+    paths.create()
+    db.init(tmp_path / "data" / "echolot.db")
+    con = db.connect(tmp_path / "data" / "echolot.db")
+    songs = {"spotify:long": ("Megator (Original Mix)", 419), "spotify:short": ("Megator", 330)}
+    sql = "INSERT INTO songs (key, service, artist, title, length) VALUES (?, 'spotify', 'Yahel', ?, ?)"
+    with con:
+        con.executemany(sql, [(key, *names) for key, names in songs.items()])
+    for key, (title, seconds) in songs.items():
+        batch = upload.start(paths)
+        upload.add(paths, batch, f"Yahel - {title}.wav", io.BytesIO(silence(seconds)))
+        upload.import_files(con, paths, vault.Vault.from_env(tmp_path / "data", {}), batch, {1: key})
+    held = "SELECT s.key, f.duration FROM songs s JOIN files f ON f.path = s.file"
+    assert {k: round(d) for k, d in con.execute(held)} == {"spotify:long": 419, "spotify:short": 330}
+    con.close()
+
+
+def silence(seconds: int) -> bytes:
+    """A silent WAV (100 frames per second)."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(1)
+        w.setframerate(100)
+        w.writeframes(b"\x80" * 100 * seconds)
+    return out.getvalue()
+
+
+def test_a_long_name_beyond_latin_letters_is_uploaded(tmp_path: Path) -> None:
+    paths = Paths(tmp_path)
+    batch = upload.start(paths)
+    upload.add(paths, batch, "\u6f22" * 100 + ".wav", io.BytesIO(silence(1)))
+    assert len([p for p in upload.folder(paths, batch).iterdir() if p.suffix == ".wav"]) == 1

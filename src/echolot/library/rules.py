@@ -10,6 +10,7 @@ itself, at any length.
 """
 
 import functools
+import hashlib
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -53,6 +54,23 @@ def first_artist(a: str | None) -> str:
 @functools.lru_cache(maxsize=1 << 18)  # (the library's names come by again and again: catalog, matching, merges)
 def artist_key(a: str | None) -> str:
     return re.sub(r"[\W_]+", "", fold(a).replace("&", "and"))
+
+
+PART_BYTES = 105  # of an artist's or a title's file name: two, a suffix and a temporary name fit into 255 bytes
+_CUT_AT = re.compile(r"\s*[(\[{•]|\s+(?:feat|ft|featuring)\b", re.I)  # (title_key may drop what follows, mark and all)
+
+
+@functools.lru_cache(maxsize=1 << 18)
+def file_part(s: str | None) -> str:
+    """clean_name for an artist or a title in a library file's name. One longer than PART_BYTES is cut, and with one
+    of forbidden signs alone ("?": Unknown) marked by a digest of the whole name: two of them stay two."""
+    name, whole = clean_name(s), tidy_name(s)
+    nameless = name == "Unknown" and whole.casefold() not in ("", "unknown")
+    if len(data := name.encode()) <= PART_BYTES and not nameless:
+        return name
+    mark = hashlib.sha256((artist_key(whole) or whole).encode()).hexdigest()[:6]
+    text = data[: PART_BYTES - 8].decode("utf-8", "ignore")
+    return f"{_CUT_AT.split(text)[0].rstrip()} ~{mark}".strip()
 
 
 def artist_keys(a: str | None) -> set[str]:

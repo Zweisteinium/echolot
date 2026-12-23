@@ -486,7 +486,7 @@ def make(job: "Run", export_id: int) -> str:
         log.exception("export %s", export_id)
         return _fail(job, export_id, settings.keep_days, f"It stopped: {e}")
     total = sum(p.stat().st_size for p in parts)
-    note = f"{len(missed)} could not be converted: {', '.join(missed[:5])}" if missed else ""
+    note = f"{len(missed)} could not be added: {', '.join(missed[:5])}" if missed else ""
     con = job.connect()
     try:
         link = con.execute("SELECT link_until FROM exports WHERE id = ?", (export_id,)).fetchone()
@@ -530,6 +530,8 @@ def _build(
     if job.stop.is_set() or job.give_way.is_set():
         _set(job, row["id"], state="waiting", message="")
         raise Unfinished("")
+    # (a copy's file may be gone since the plan: replaced by a FLAC, retired)
+    failed |= {e.name for e in entries if e.how == "copy" and not (job.paths.tracks / e.file).is_file()}
     kept = [e for e in entries if e.name not in failed]
     if not kept:
         raise Unfinished("None of its songs could be converted.")
@@ -690,7 +692,7 @@ def _zip(
     """The zips (part1.zip, ...): a folder named after the list with its songs, the .m3u8 and the cover; in
     parts of at most PART bytes if split, each with the .m3u8 and the cover. The songs are stored as they are
     (audio does not compress)."""
-    top = clean_name(title)
+    top = _cut(clean_name(title))
     extras = [(f"{top}/{top}.m3u8", _m3u8(title, entries).encode())]
     extras += [(f"{top}/{cover[0]}", cover[1])] if cover else []
     parts: list[Path] = []
@@ -780,7 +782,7 @@ def zip_path(music: Path, row: sqlite3.Row, part: int) -> Path | None:
 
 def file_name(row: sqlite3.Row, part: int) -> str:
     """The name a zip downloads as: "The Usual Playlist (Opus 256k).zip", "... part 2 of 3.zip"."""
-    base = f"{clean_name(row['title'])} ({label(row['preset'])})"
+    base = f"{_cut(clean_name(row['title']))} ({label(row['preset'])})"
     return f"{base} part {part} of {row['parts']}.zip" if row["parts"] > 1 else f"{base}.zip"
 
 

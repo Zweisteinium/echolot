@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"  # Echolot's own covers (/static/...)
 OURS = re.compile(
-    r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|youtube-[\w-]+|deezer-[0-9]+|Spotify Liked Songs|"
+    r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|youtube-[\w-]+|deezer-[0-9]+|artist-[0-9]+|Spotify Liked Songs|"
     r"SoundCloud Likes|YouTube Likes|echolot-wished|echolot-unreleased-[0-9a-f]+|echolot-combined-[0-9a-f]+)"
     r"\.(?:m3u|jpg|png)$"
 )

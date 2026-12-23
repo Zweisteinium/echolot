@@ -97,7 +97,8 @@ def add(paths: Paths, batch: str, name: str, fileobj: Any, keep_hires: bool = Fa
         taken = (re.match(r"\d+", p.name) for p in d.iterdir())
         n = 1 + max((int(m.group()) for m in taken if m), default=0)
         base = Path(name or "file").name
-        stem, ext = re.sub(r"[^\w\-. ()&',!]+", "_", Path(base).stem)[:120] or "file", Path(base).suffix.lower()
+        stem, ext = re.sub(r"[^\w\-. ()&',!]+", "_", Path(base).stem), Path(base).suffix.lower()
+        stem = stem.encode()[:120].decode("utf-8", "ignore") or "file"
         dest = d / f"{n:02d} {stem}{ext}"
         dest.touch()  # (the number is taken)
     with dest.open("wb") as out:
@@ -654,7 +655,7 @@ def import_files(
         covered = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
         want, fake, have = Want.of(song), f.tier == "fake", None if covered else song["file"]
         if not have:
-            _link(con, key, want, f.seconds if covered else 0)  # this file whatever its length
+            _link(con, key, want, f.seconds)  # this file whatever its length, not another version's of the same name
         kind = (origins or {}).get(n, "")
         what, why = (review or {}).get(n, ("", ""))
         info = {
@@ -673,7 +674,7 @@ def import_files(
             if kind:
                 origin.note(con, key, dest.relative_to(paths.tracks).as_posix(), kind)
         if not have and action in ("new", "upgrade", "duplicate"):
-            _link(con, key, want, f.seconds if covered else 0)
+            _link(con, key, want, f.seconds)
         elif have and dest and action == "upgrade":  # linked to its new copy, whatever that copy's length
             e = next((x for x in catalog.Catalog.from_db(con).entries if paths.tracks / x.path == dest), None)
             if e is not None:

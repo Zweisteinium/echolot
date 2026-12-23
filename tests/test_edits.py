@@ -73,6 +73,19 @@ def test_merge_links_a_sure_edit_and_retires_the_copy(env, monkeypatch: pytest.M
     assert recordings.merge_edits(con, paths) == [] and len(calls) == 1  # each pair compared once
 
 
+def test_merge_retires_a_copy_two_songs_share(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    con, paths = env
+    with con:
+        con.execute(
+            "INSERT INTO songs (key, service, artist, title, length, file) "
+            "VALUES ('youtube:w', 'youtube', 'JJD', 'Adventure', 279, 'JJD/JJD - Adventure (4m39s).opus')"
+        )
+        con.execute("INSERT INTO list_songs (list_key, position, song_key) VALUES ('L', 1, 'youtube:w')")
+    monkeypatch.setattr(identity, "alike", lambda a, b: 0.93)
+    assert len(recordings.merge_edits(con, paths)) == 2
+    assert not (paths.tracks / "JJD/JJD - Adventure (4m39s).opus").exists()
+
+
 def test_merge_puts_a_probable_edit_up_for_review(env, monkeypatch: pytest.MonkeyPatch) -> None:
     con, paths = env
     monkeypatch.setattr(identity, "alike", lambda a, b: 0.87)

@@ -1,6 +1,7 @@
 """Filing into the library (filing.py) and applying review decisions (review.py), on real files."""
 
 import datetime
+import os
 import random
 import shutil
 import sqlite3
@@ -16,6 +17,7 @@ from echolot.library import audio, catalog, filing, review, rules, tagging
 from echolot.library.filing import Paths, Want
 from echolot.library.identity import Evidence
 from echolot.settings import vault
+from echolot.settings.sources import ConfigError
 
 CAPO = Want("CAPO", "Run Run Run (feat. Yung Kafa & Kücük Efendi) - Remix", 200, "spotify:capo")
 CAPO_FILE = "CAPO - RUN RUN RUN feat. YUNG KAFA & KÜCÜK EFENDI (prod. von Jurijgold & Falconi) [Extended Remix]"
@@ -347,7 +349,8 @@ def test_accept_links_the_same_recording_under_another_artist(env, monkeypatch) 
     result = decide(con, run, events(con)[-1]["id"], "accept")
     assert result.endswith("linked Pbb Yea/Pbb Yea - Chilln.wav")
     assert not kept.exists() and not (paths.tracks / "TheDoDo").exists()
-    assert con.execute("SELECT link FROM songs WHERE key = 'spotify:dodo'").fetchone()[0] == '["Pbb Yea", "Chilln"]'
+    link = con.execute("SELECT link FROM songs WHERE key = 'spotify:dodo'").fetchone()[0]
+    assert link == '["Pbb Yea", "Chilln", 227]'
 
 
 def search_hit(con, paths: Paths, src: Path, want: Want, name: str, source: str = "youtube", **kw) -> tuple:
@@ -1004,3 +1007,169 @@ def test_the_same_audio_ending_early_is_no_upgrade(env, monkeypatch) -> None:
     monkeypatch.setattr("echolot.jobs.acquire.finish", lambda *a, **k: None)
     assert review.file_same_audio(run, con) == [] and lossy.exists()
     assert len(review.items(con, paths.music)["kept"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("artist", "title"),
+    [
+        ("DJ A", "burner wave | WHICH ONE"),  # (the file name loses the bar, the title's key ends at it)
+        ("\u6f22" * 100, "\u5b57" * 100),  # (300 bytes each: a file name has 255)
+        ("B" * 150, "t" * 150),
+        ("Artist", "\u2605"),
+        ("!!!", "Must Be the Moon"),
+        ("Artist", "?"),
+    ],
+)
+def test_a_song_of_an_odd_name_finds_its_file(env, artist: str, title: str) -> None:
+    con, paths, _ = env
+    want = add_song(con, "spotify:odd", artist, title, 200)
+    assert filing.file_into(con, paths, download(paths, "a.wav"), want, "soulseek")[0] == "new"
+    catalog.match_songs(con)
+    assert con.execute("SELECT file FROM songs WHERE key = 'spotify:odd'").fetchone()[0]
+    kept = filing.keep(paths, download(paths, "b.wav"), artist, title, "soulseek")
+    assert kept.is_file() and filing.in_review(paths, artist, title)
+
+
+def test_long_titles_with_the_same_start_stay_two_songs(env) -> None:
+    con, paths, _ = env
+    for n, title in enumerate(("t" * 150 + " one", "t" * 150 + " two")):
+        want = add_song(con, f"spotify:{n}", "A", title, 200)
+        assert filing.file_into(con, paths, download(paths, f"{n}.wav"), want, "soulseek")[0] == "new"
+    catalog.match_songs(con)
+    assert len({r[0] for r in con.execute("SELECT file FROM songs WHERE file IS NOT NULL")}) == 2
+
+
+def test_a_genuine_file_does_not_inherit_a_deleted_fakes_mark(env) -> None:
+    con, paths, _ = env
+    want = add_song(con, "spotify:a", "A", "One", 200)
+    fake = filing.file_into(con, paths, download(paths, "a.wav"), want, "soulseek", fake=True, fake_source="128")[1]
+    fake.unlink()  # (by hand)
+    with con:
+        con.execute("DELETE FROM files")
+    filing.file_into(con, paths, download(paths, "b.wav"), want, "soulseek")
+    assert con.execute("SELECT count(*) FROM lossy_sourced").fetchone()[0] == 0
+
+
+def test_a_file_name_that_is_not_utf8_does_not_stop_the_scan(env) -> None:
+    con, paths, _ = env
+    filing.file_into(con, paths, download(paths, "a.wav"), add_song(con, "spotify:a", "A", "One", 200), "soulseek")
+    odd = os.fsencode(paths.tracks / "A") + b"/caf\xe9.wav"
+    try:
+        os.rename(os.fsencode(download(paths, "b.wav")), odd)
+    except OSError:
+        pytest.skip("the file system takes UTF-8 names only")
+    assert "1 files" in (said := catalog.scan(con, paths.tracks)) and "1 left out" in said
+
+
+def due(con: sqlite3.Connection, run: FakeRun) -> list[str]:
+    """Apply the decisions given, as if a while had passed."""
+    with con:
+        con.execute("UPDATE review_decisions SET decided = '2026-01-01T00:00:00' WHERE applied IS NULL")
+    return review.apply_due(run, con)
+
+
+def test_a_no_match_taken_back_gives_the_song_its_linked_file_again(env) -> None:
+    """The file is of another length: only the link of a Perfect match makes it the song's, which No match undid."""
+    con, paths, run = env
+    with con:
+        con.execute("INSERT INTO users (id, name, created) VALUES (5, 'bob', 'x')")
+    want = add_song(con, "spotify:a", "A", "One", 200)
+    filing.file_into(con, paths, download(paths, "k.wav", 260), want, "youtube", strict=True, file_name="A - One")
+    review.decide(con, paths.music, events(con)[-1]["id"], "accept")
+    due(con, run)
+    catalog.match_songs(con)
+    held = "SELECT file FROM songs WHERE key = 'spotify:a'"
+    file = con.execute(held).fetchone()[0]
+    assert file and review.recheck(con, paths, "spotify:a", "look")
+    asked = events(con)[-1]["id"]
+    review.decide(con, paths.music, asked, "wrong", user_id=5)
+    due(con, run)
+    catalog.match_songs(con)
+    assert con.execute(held).fetchone()[0] is None
+    review.override(con, paths, asked, "admin")
+    assert con.execute(held).fetchone()[0] == file
+
+
+def test_taking_one_download_discards_those_that_ask_to_confirm(env) -> None:
+    con, paths, run = env
+    want = add_song(con, "soundcloud:1", "Up", "One", 200)
+    for n in (200, 201):
+        args = {"strict": True, "file_name": "Up - One", "confirm": True}
+        filing.file_into(con, paths, download(paths, f"{n}.wav", n), want, "soulseek", **args)
+    review.decide(con, paths.music, events(con)[0]["id"], "accept")
+    due(con, run)
+    assert not list(paths.inbox("review").rglob("*.wav"))
+
+
+def test_a_decision_being_applied_is_not_replaced(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    con, paths, run = env
+    want = add_song(con, "spotify:a", "A", "One", 200)
+    filing.file_into(con, paths, download(paths, "k.wav", 260), want, "youtube", strict=True, file_name="A - One")
+    asked = events(con)[-1]["id"]
+    review.decide(con, paths.music, asked, "accept")
+    find = review.find_group
+
+    def meanwhile(*args):
+        """The worker applies the first decision while the second is being given."""
+        group = find(*args)
+        due(con, run)
+        return group
+
+    monkeypatch.setattr(review, "find_group", meanwhile)
+    with pytest.raises(ConfigError):
+        review.decide(con, paths.music, asked, "discard")
+    row = con.execute("SELECT decision, applied FROM review_decisions").fetchone()
+    assert row["decision"] == "accept" and row["applied"]
+
+
+def test_a_decision_being_applied_is_not_dropped_by_an_admin(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    con, paths, _ = env
+    want = add_song(con, "spotify:a", "A", "One", 200)
+    filing.file_into(con, paths, download(paths, "k.wav", 260), want, "youtube", strict=True, file_name="A - One")
+    asked = events(con)[-1]["id"]
+    review.decide(con, paths.music, asked, "accept")
+
+    def claimed() -> str:
+        """The worker claims the decision after the override has read it."""
+        with con:
+            con.execute("UPDATE review_decisions SET applied = '2026-01-01T00:00:00'")
+        return "2026-01-01T00:00:00"
+
+    monkeypatch.setattr(review, "_now", claimed)
+    with pytest.raises(ConfigError):
+        review.override(con, paths, asked, "admin")
+    assert con.execute("SELECT count(*) FROM review_decisions").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("answer", ["wrong", "close"])
+def test_an_answer_about_a_linked_song_leaves_the_other_songs_file(env, answer: str) -> None:
+    """A song linked to another song's file (taken for the same recording), looked at again: not it, or another
+    version. The file is right for the song it was filed for."""
+    con, paths, run = env
+    filing.file_into(con, paths, download(paths, "a.wav"), add_song(con, "spotify:a", "A", "One", 200), "soulseek")
+    add_song(con, "spotify:b", "B", "Uno", 200)
+    file = "A/A - One.wav"
+    assert catalog.link_file(con, "spotify:b", file)
+    catalog.match_songs(con)
+    assert review.recheck(con, paths, "spotify:b", "look")
+    review.decide(con, paths.music, events(con)[-1]["id"], answer, "B - Uno (Live)" if answer == "close" else None)
+    due(con, run)
+    catalog.match_songs(con)
+    held = {r[0]: tuple(r)[1:] for r in con.execute("SELECT key, file, close_match FROM songs")}
+    assert held == {"spotify:a": (file, 0), "spotify:b": (None, 0) if answer == "wrong" else (file, 1)}
+
+
+def test_a_song_under_two_names_is_linked_to_the_file_of_its_length(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The download names another artist whose song the library has in two lengths: the song is the one as long."""
+    con, paths, run = env
+    for n, seconds in enumerate((200, 400)):
+        want = add_song(con, f"spotify:x{n}", "Other", "One", seconds)
+        filing.file_into(con, paths, download(paths, f"{n}.wav", seconds), want, "soulseek")
+    want, name = add_song(con, "spotify:a", "Artist", "One", 200), {"file_name": "Artist - One", "confirm": True}
+    filing.file_into(con, paths, download(paths, "k.wav", 200), want, "youtube", strict=True, **name)
+    monkeypatch.setattr(audio, "read_tags", lambda p: (["Other"], "One"))
+    review.decide(con, paths.music, events(con)[-1]["id"], "accept")
+    due(con, run)
+    catalog.match_songs(con)
+    sql = "SELECT f.duration FROM songs s JOIN files f ON f.path = s.file WHERE s.key = 'spotify:a'"
+    assert round(con.execute(sql).fetchone()[0]) == 200

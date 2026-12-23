@@ -212,7 +212,31 @@ def test_a_song_that_fails_is_left_out_and_said(settings: Settings, fast: None) 
     exports.run(_job(settings))
     row = con.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
     assert row["state"] == "ready" and row["songs"] == 1
-    assert row["message"] == "1 could not be converted: Artist B - Second Song (Original Mix)"
+    assert row["message"] == "1 could not be added: Artist B - Second Song (Original Mix)"
+
+
+@needs_ffmpeg
+def test_a_file_gone_since_the_plan_is_left_out_not_the_whole_download(
+    settings: Settings, fast: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The MP3 is taken as it is; an upgrade retires it while the other song encodes. The list's name is long."""
+    con = _library(settings)
+    encode = exports.encode
+
+    def meanwhile(*args: object) -> object:
+        (settings.library_dir / "Artist A/Artist A - First Song.mp3").unlink(missing_ok=True)
+        return encode(*args)
+
+    monkeypatch.setattr(exports, "encode", meanwhile)
+    export_id = _ask(con, "mp3:320")
+    with con:
+        con.execute("UPDATE exports SET title = ?", ("\u6f22" * 100,))
+    exports.run(_job(settings))
+    row = con.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
+    assert (row["state"], row["songs"]) == ("ready", 1), row["message"]
+    assert row["message"] == "1 could not be added: Artist A - First Song"
+    with zipfile.ZipFile(_zips(settings, export_id)[0]) as zf:
+        assert all(len(part.encode()) <= 255 for name in zf.namelist() for part in name.split("/"))
 
 
 def test_it_goes_on_after_a_pause_and_stops_when_deleted(

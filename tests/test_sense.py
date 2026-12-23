@@ -254,6 +254,8 @@ def test_files_wait_until_heard_and_for_what_the_settings_ask(settings: Settings
         keep(side, FIRST, answer(maest=True))
         still = set(sense.waiting(con, side, full))  # (MAEST is there now, the tempo still waits)
         assert still == {sense.Waiting(FIRST, False, True), sense.Waiting(SECOND, True, True)}
+        with con:  # (a file of your music folder is not heard: it does not count as one to come)
+            con.execute("INSERT INTO files (path, size, mtime, duration, kbps) VALUES ('../mine/x.mp3', 1, 1, 9, 320)")
         assert sense.counts(con, side) == {"files": 3, "heard": 1, "failed": 1, "judged": 0}
         with con:
             con.execute("UPDATE files SET duration = 260 WHERE path = ?", (FIRST,))  # (another audio at its place)

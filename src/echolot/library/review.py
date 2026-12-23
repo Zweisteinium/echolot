@@ -579,12 +579,16 @@ def decide(
         raise ConfigError("Another download of this song is taken already: revert that one first.")
     if decision == "close":
         name = "{} - {}".format(*close_target(con, music_dir, name, item.event["artist"], item.file))
-    with con:
-        con.execute(
-            "INSERT OR REPLACE INTO review_decisions (id, event_id, decision, name, decided, user_id) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (item.id, event_id, decision, name if decision == "close" else None, _now(), user_id),
+    given = (item.id, event_id, decision, name if decision == "close" else None, _now(), user_id)
+    with con:  # (the library job may have claimed the one before since: then that one is being applied)
+        sql = (
+            "INSERT INTO review_decisions (id, event_id, decision, name, decided, user_id) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET decision = excluded.decision, name = excluded.name, "
+            "decided = excluded.decided, user_id = excluded.user_id WHERE applied IS NULL"
         )
+        stored = con.execute(sql, given).rowcount
+    if not stored:
+        raise ConfigError("This decision is being applied already.")
     return item
 
 
@@ -604,7 +608,7 @@ def _name_taken(con: sqlite3.Connection, music_dir: Path, artist: str, title: st
     and the name is to be the one given."""
     paths = filing.Paths(music_dir)
     folder = filing.artist_dir(paths, catalog.Catalog.from_db(con), artist)
-    stem = f"{folder.name} - {rules.clean_name(title)}"
+    stem = f"{folder.name} - {rules.file_part(title)}"
     taken = [folder / f"{stem}.{ext}" for ext in audio.AUDIO if (folder / f"{stem}.{ext}").exists()]
     return next((p.name for p in taken if p.resolve() != own.resolve()), "")
 
@@ -658,7 +662,9 @@ def override(con: sqlite3.Connection, paths: filing.Paths, event_id: int, admin:
     if d["applied"] is None:
         result = "dropped before it was applied"
         with con:
-            con.execute("DELETE FROM review_decisions WHERE id = ?", (d["id"],))
+            sql = "DELETE FROM review_decisions WHERE id = ? AND applied IS NULL"
+            if not con.execute(sql, (d["id"],)).rowcount:
+                raise ConfigError("This decision is being applied right now: take it back in a minute.")
         return result
     if d["decision"] in TAKE:
         again = bool(key) and recheck(con, paths, key, f"taken by a user, {admin} looks again")
@@ -701,6 +707,11 @@ def _restore(con: sqlite3.Connection, paths: filing.Paths, d: sqlite3.Row) -> st
     who = {"artist": names[0], "title": names[1]} if names else {}  # (Activity names the song)
     filing.event(con, paths, "restored", dest, song=song, reason="No match taken back by an admin", **who)
     catalog.match_songs(con)
+    has = con.execute("SELECT file FROM songs WHERE key = ?", (song,)).fetchone() if song else None
+    if names and has and not has[0]:  # No match undid its link: of another length, it is the song's by hand again
+        named = catalog.Catalog.from_db(con).find(names[0], names[1])  # (not a close match: named otherwise)
+        if any(e.path == d["path"] for e in named) and catalog.link_file(con, song, d["path"]):
+            catalog.match_song(con, song)
     return "file back"
 
 
@@ -801,7 +812,9 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         with filing.LOCK:
             entry = catalog.entry(con, d["path"])
             result = "already gone"
-            if entry and (paths.tracks / entry.path).is_file():
+            if entry and _another_songs(con, key, entry.path):
+                result = "no longer linked, the file stays: it is another song's"
+            elif entry and (paths.tracks / entry.path).is_file():
                 filing.retire(con, paths, entry, "no match in review")
                 result = "retired"
         if key:
@@ -823,6 +836,17 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
     if gone := _discard_rest(run, con, d, key):
         taken += f"; {gone} other download{'s' if gone != 1 else ''} of the song discarded"
     return taken
+
+
+def _another_songs(con: sqlite3.Connection, key: str, path: str) -> bool:
+    """Whether a library file is named as another song that has it, and is this song's by its link alone: an answer
+    about this song says nothing about that one's file."""
+    cat, has = catalog.Catalog.from_db(con, theirs=True), "SELECT * FROM songs WHERE file = ? OR key = ?"
+    named = set()
+    for song in con.execute(has, (path, key)):
+        if any(e.path == path for e in catalog.copies(cat, {**dict(song), "link": None, "length": 0})):
+            named.add(song["key"])
+    return bool(key and named) and key not in named
 
 
 def _confirm(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
@@ -863,7 +887,7 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
             continue
         if hits := cat.find(other, want.title, dur):
             if key:
-                _link(con, key, other, want.title, close=False)
+                catalog.link_file(con, key, hits[0].path)  # (by its length: the library may have two of that name)
             p.unlink()
             credit = {"song": key or None, "artist": want.artist, "title": want.title, "source": d["source"]}
             reason = f"same recording as {hits[0].path} ({other})"
@@ -887,7 +911,7 @@ def _discard_rest(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str)
     """The song took one of its kept downloads: the others without a decision of their own go (No match)."""
     decided = {r[0] for r in con.execute("SELECT event_id FROM review_decisions")}
     rows = con.execute(
-        "SELECT * FROM events WHERE song = ? AND id != ? AND action IN ('wrong-song', 'mismatch') AND path LIKE ?",
+        "SELECT * FROM events WHERE song = ? AND id != ? AND action IN ('wrong-song', 'mismatch', 'confirm') AND path LIKE ?",
         (d["song"], d["id"], KEPT + "%"),
     ).fetchall()
     gone = 0
@@ -927,6 +951,10 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
         entry = next((e for e in cat.entries if e.path == d["path"]), None)
         if entry is None or not (paths.tracks / entry.path).is_file():
             return "file gone"
+        if _another_songs(con, key, entry.path):  # (it keeps the name of its own song)
+            folder = entry.path.partition("/")[0]
+            _link(con, key, folder, entry.title, close=True, seconds=entry.duration)
+            return f"linked {entry.path}"
         dest = None
         if other := [e for e in cat.find(artist, title, entry.duration) if e.path != entry.path]:
             filing.retire(con, paths, entry, f"close match {artist} - {title} is in the library")

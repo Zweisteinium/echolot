@@ -444,3 +444,11 @@ def test_another_version_is_named_by_its_tags_too() -> None:
 )
 def test_alike_names(a: str, b: str, alike: bool) -> None:
     assert rules.alike_names(a, b) is alike and rules.alike_names(b, a) is alike
+
+
+def test_file_part_fits_and_keeps_names_apart() -> None:
+    assert rules.file_part("Song (Live)") == rules.clean_name("Song (Live)")
+    long = [rules.file_part("\u6f22" * 100 + end) for end in ("a", "b")]
+    assert all(len(p.encode()) <= rules.PART_BYTES for p in long) and title_key(long[0]) != title_key(long[1])
+    assert title_key(rules.file_part("t" * 90 + " (" + "x" * 90 + ")")) != title_key("t" * 90)
+    assert rules.file_part("?") != rules.file_part("Unknown") == "Unknown"

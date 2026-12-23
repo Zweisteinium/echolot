@@ -61,10 +61,10 @@ class Index:
 def link(con: sqlite3.Connection, paths: Paths, key: str, want: Want, e: catalog.Entry, why: str) -> None:
     """The song is file `e` from now on, found by its name and length as a review link (the length tells
     "I Remember" 3:21 from "I Remember (9m54s)")."""
-    named_as = (e.path.partition("/")[0], e.title, round(e.duration), key)
+    named_as = (e.path.partition("/")[0], e.title, round(e.duration), e.path, key)
     with con:
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-        con.execute("UPDATE songs SET link = json_array(?, ?, ?), close_match = 0 WHERE key = ?", named_as)
+        con.execute("UPDATE songs SET link = json_array(?, ?, ?), close_match = 0, file = ? WHERE key = ?", named_as)
     reason, file = f"same recording as {e.path} ({why})", paths.tracks / e.path
     filing.event(con, paths, "linked", file, song=key, artist=want.artist, title=want.title, reason=reason)
 

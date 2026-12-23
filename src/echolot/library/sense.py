@@ -242,8 +242,8 @@ def waiting(
 
 
 def counts(con: sqlite3.Connection, side: sqlite3.Connection) -> dict[str, int]:
-    """For the settings: the library's files, those heard, those that can't be, and the songs judged."""
-    files = {r[0] for r in con.execute("SELECT path FROM files")}
+    """For the settings: the library's own files, those heard, those that can't be, and the songs judged."""
+    files = {r[0] for r in con.execute("SELECT path FROM files WHERE path NOT LIKE '../%'")}  # (as waiting)
     rows = side.execute("SELECT path, error IS NOT NULL FROM heard").fetchall()
     heard, failed = (sum(1 for p, bad in rows if p in files and bad == which) for which in (0, 1))
     judged = con.execute("SELECT count(*) FROM song_genres").fetchone()[0]

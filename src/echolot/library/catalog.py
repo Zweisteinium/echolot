@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from echolot.library import rules
 from echolot.library.audio import AUDIO, LOSSLESS, LOSSPRINT_FAKE, probe
 from echolot.library.rules import artist_keys, mix_cut, same_feat, same_length, title_key, version_words
 
@@ -66,6 +67,16 @@ def unreleased(path: str) -> bool:
 LENGTH_SUFFIX = re.compile(r"\s\(\d+m\d{2}s\)(?:\s\(\d+\))?$")
 
 
+def _akeys(artist: str) -> set[str]:
+    """rules.artist_keys; a name of signs alone ("!!!") is its own key."""
+    return artist_keys(artist) or {rules.fold(artist).strip()} - {""}
+
+
+def _tkey(title: str) -> str:
+    """rules.title_key; a title of signs alone ("★") is its own key."""
+    return title_key(title) or rules.fold(title).strip()
+
+
 def title_part(stem: str, artist_dir: str) -> str:
     """Title from '<Artist> - <Title>[ (3m43s)]'."""
     stem = LENGTH_SUFFIX.sub("", stem)
@@ -100,18 +111,18 @@ class Entry:
         self.fake = self.fake and self.ext in LOSSLESS  # (a lossy file under a fake FLAC's name is what it is)
         self.stem = f"{folder}/{base}"
         self.title = title_part(base, folder)
-        self.akeys = artist_keys(folder)
-        self.tkey = title_key(self.title)
+        self.akeys = _akeys(folder)
+        self.tkey = _tkey(self.title)
         self.tkeys, self.vwords = {self.tkey}, None
 
     def name(self, artists: list[str], titles: list[str], isrc: str = "") -> None:
         """Match it by these names, not by its path (a file of your music folder, library/existing: its tags and
         its file name). A song must have the version words of both (a remix tagged with the original's title,
         "Despacito - Remix.flac" titled "Despacito", is no file of the original)."""
-        self.title, self.tkey, self.isrc = titles[0], title_key(titles[0]), isrc
-        self.tkeys = {k for t in titles if (k := title_key(t))}
+        self.title, self.tkey, self.isrc = titles[0], _tkey(titles[0]), isrc
+        self.tkeys = {k for t in titles if (k := _tkey(t))}
         self.vwords = {w for t in titles for w in version_words(t)}
-        self.akeys, self.artists = {k for a in artists for k in artist_keys(a)}, artists
+        self.akeys, self.artists = {k for a in artists for k in _akeys(a)}, artists
 
     @property
     def own(self) -> bool:
@@ -214,16 +225,15 @@ class Catalog:
         return sorted(same, key=Entry.rank, reverse=True)
 
     def find(self, artist: str, title: str, length: float = 0) -> list[Entry]:
-        """Library files that are the same song, best quality first (any length for a DJ-mix cut)."""
-        tk = title_key(title)
-        if not tk:
-            return []
+        """Library files that are the same song, best quality first (any length for a DJ-mix cut). By the names its
+        own file gets too (rules.file_part): "Song | Series" is filed as "Song Series"."""
         if mix_cut(title):
             length = 0
         versions = version_words(title)
         hits = {
             e.path: e
-            for k in artist_keys(artist)
+            for k in _akeys(artist) | _akeys(rules.file_part(artist))
+            for tk in {_tkey(title), _tkey(rules.file_part(title))}
             for e in self.by_key.get((k, tk), [])
             if same_length(e.duration, length) and same_feat(e.title, title) and e.vwords in (None, versions)
         }
@@ -278,6 +288,7 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
     known = known or {}
     seen: set[str] = set()
     changed: list[tuple[str, int, int, float, int]] = []
+    unnamed = 0  # files whose name is no text (another encoding): the database can't hold it
     for folder in sorted(root.iterdir()):
         if not folder.is_dir() or folder.name.startswith("."):
             continue
@@ -285,6 +296,11 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
             if p.suffix.lower().lstrip(".") not in AUDIO or not p.is_file():
                 continue
             rel = f"{folder.name}/{p.name}"
+            try:
+                rel.encode()
+            except UnicodeEncodeError:
+                unnamed += 1
+                continue
             st = p.stat()
             size, mtime = st.st_size, int(st.st_mtime)
             seen.add(rel)
@@ -311,7 +327,8 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
         )
         con.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in gone])
         con.executemany("DELETE FROM tag_originals WHERE path = ?", [(p,) for p in gone])  # (library/originals)
-    return f"{len(seen)} files, {len(changed)} new or changed, {len(gone)} gone"
+    out = f"{len(seen)} files, {len(changed)} new or changed, {len(gone)} gone"
+    return out + (f", {unnamed} left out: their names are not UTF-8" if unnamed else "")
 
 
 def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:

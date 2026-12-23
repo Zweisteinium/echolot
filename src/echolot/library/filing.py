@@ -177,6 +177,8 @@ def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source
                 "INSERT OR REPLACE INTO lossy_sourced (stem, source, detected) VALUES (?, ?, ?)",
                 (entry.stem, source, datetime.date.today().isoformat()),
             )
+        elif entry.ext in audio.LOSSLESS:  # (the mark of a fake that was there before, deleted by hand)
+            con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
     originals.save(con, rel, p, again=new)  # (a new one: never the tags of a file there before)
 
 
@@ -276,7 +278,7 @@ def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: 
     with LOCK:
         cat = catalog.Catalog.from_db(con)
         folder = artist_dir(paths, cat, artist)
-        stem = f"{folder.name} - {clean_name(title)}"
+        stem = f"{folder.name} - {rules.file_part(title)}"
         dest = src
         if (src.parent, src.stem) != (folder, stem):
             dest = _free_name(folder, stem, entry.ext, entry.duration)
@@ -305,7 +307,7 @@ def keep(paths: Paths, src: Path, artist: str, title: str, source: str) -> Path:
         if other.stat().st_size == size and filecmp.cmp(other, src, shallow=False):
             return drop(src)
     folder = paths.inbox("review") / datetime.date.today().isoformat()
-    base = f"{clean_name(artist)} - {clean_name(title)} [{clean_name(source or 'download')}]"
+    base = f"{rules.file_part(artist)} - {rules.file_part(title)} [{clean_name(source or 'download')}]"
     for n in range(1, 1000):
         dest = folder / (f"{base}{src.suffix.lower()}" if n == 1 else f"{base} ({n}){src.suffix.lower()}")
         if dest.exists():
@@ -332,7 +334,7 @@ def drop(src: Path) -> Path:
 
 def _kept(paths: Paths, artist: str, title: str) -> Iterator[Path]:
     """The song's downloads in inbox/review/, named as keep() names them."""
-    return paths.inbox("review").glob(f"*/{glob.escape(f'{clean_name(artist)} - {clean_name(title)} [')}*")
+    return paths.inbox("review").glob(f"*/{glob.escape(f'{rules.file_part(artist)} - {rules.file_part(title)} [')}*")
 
 
 def in_review(paths: Paths, artist: str, title: str) -> bool:
@@ -389,7 +391,7 @@ def artist_dir(paths: Paths, cat: catalog.Catalog, artist: str) -> Path:
     for d in paths.tracks.iterdir():  # a folder without audio (only artist.jpg left); never the unreleased one
         if d.is_dir() and artist_key(d.name) in keys and d.name != catalog.UNRELEASED:
             return d
-    name = clean_name(artist)
+    name = rules.file_part(artist)
     return paths.tracks / (f"{name} (artist)" if artist_key(name) == artist_key(catalog.UNRELEASED) else name)
 
 
@@ -550,7 +552,7 @@ def file_into(
             return "upgrade", dest
         folder = artist_dir(paths, cat, want.artist)
         label = "SoundCloud" if source == "soundcloud" else ""  # a SoundCloud like next to its Spotify version
-        dest = _free_name(folder, f"{folder.name} - {clean_name(want.title)}", ext, length, label)
+        dest = _free_name(folder, f"{folder.name} - {rules.file_part(want.title)}", ext, length, label)
         _place(src, dest)
         _add_file(con, paths, dest, fake, fake_source)
         event(con, paths, "new", dest, **{"fake": int(fake), **info})
