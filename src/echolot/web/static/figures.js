@@ -173,13 +173,13 @@ const MACA_SWAY = [1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];  // (t
 const RIDE = [1, -1, 1, 1, -1, 1, -1, -1];  // (the horse's hops: the foot that lands on each beat, 1 the right one)
 const MOVES = {
   house(T, b, e) {  // step and touch: out to one side, close, out to the other, close
-    T.frx = keyed(b, [0.27, 0.27, 0.27, -0.05]);
-    T.flx = keyed(b, [-0.27, 0.05, -0.27, -0.27]);
-    const lifted = (0.11 + 0.03 * e) * Math.sin(Math.PI * arrive(b)) ** 0.7, left = ((Math.floor(b) % 4) + 4) % 4 < 2, w = Math.sin((Math.PI * (b + 0.15)) / 2), sw = swing(b);
+    T.frx = keyed(b, [0.25, 0.25, 0.25, -0.02]);
+    T.flx = keyed(b, [-0.25, 0.02, -0.25, -0.25]);
+    const lifted = (0.11 + 0.03 * e) * Math.sin(Math.PI * arrive(b)) ** 0.5, left = ((Math.floor(b) % 4) + 4) % 4 < 2, c = Math.sin((Math.PI * (b - 0.05)) / 2), w = c * (1.3 - 0.3 * c * c), sw = swing(b);
     if (left) T.fly = lifted; else T.fry = lifted;  // (the foot that moves leaves the floor)
     const close = 0.045 * keyed(b, [0, 1, 0, 1], 0.4);
     if (left) T.fly += close; else T.fry += close;  // (the foot that closes only touches, its heel up)
-    T.hx = 0.17 * w;  // (over the foot that stands)
+    T.hx = 0.19 * w;  // (over the foot that stands, until the other one is on its way back)
     T.hy = 0.82 - (0.045 + 0.04 * e) * on(b);
     T.tilt = -0.1 * w; T.twist = 0.32 * w; T.nod = 0.1 * struck(b, 4);
     hands(T, -0.23 + 0.05 * w, -0.27 - 0.08 * sw, 0.2 + 0.1 * w, 0.23 + 0.05 * w, -0.27 - 0.08 * sw, 0.2 - 0.1 * w);  // (the arms against the hips)
@@ -202,7 +202,7 @@ const MOVES = {
     const sw = swing(b), late = swing(b - 0.12);  // (the hands a little after the body)
     T.hy = 0.83 - (0.05 + 0.05 * e) * on(b);
     T.hx = 0.09 * sw; T.tilt = 0.11 * sw; T.twist = 0.1 * sw;
-    T.fly = 0.07 * Math.max(sw, 0) ** 2; T.fry = 0.07 * Math.max(-sw, 0) ** 2;
+    T.fly = 0.05 * Math.max(sw, 0) ** 2; T.fry = 0.05 * Math.max(-sw, 0) ** 2;
     hands(T, -0.23 + 0.17 * late, 0.44 - 0.06 * late, 0.04, 0.23 + 0.17 * late, 0.44 + 0.06 * late, 0.04);
     T.ell = T.elr = 0.4;
   },
@@ -227,13 +227,13 @@ const MOVES = {
     if (last) { const f = (frac(b / 4) - 0.5) * 2; T.yaw = TAU * ease(f); T.fly += 0.05 * lift(f, 0.1, 0.5); T.fry += 0.05 * lift(f, 0.5, 0.95); }  // (a turn on the spot as eight bars end)
   },
   hakken(T, b, e) {  // a kick forward with each beat, one foot and then the other, hopping over from the one to the other
-    const left = Math.floor(b + 0.5) & 1, k = on(b), sw = swing(b);
+    const left = Math.floor(b + 0.5) & 1, k = on(b), up = 0.2 * k ** 0.6, sw = swing(b);
     T.flx = -0.1; T.frx = 0.1;
-    if (left) { T.flz = 0.38 * k; T.fly = 0.2 * k; } else { T.frz = 0.38 * k; T.fry = 0.2 * k; }
+    if (left) { T.flz = 0.38 * k; T.fly = up; } else { T.frz = 0.38 * k; T.fry = up; }
     const hop = 0.05 * (1 - k) ** 2;
     T.up = hop; T.fly += hop; T.fry += hop;
     T.hy = 0.81; T.hx = -0.05 * sw; T.hz = -0.05;
-    T.lean = -0.1; T.twist = 0.25 * sw; T.nod = 0.1 * k;
+    T.lean = -0.1 + 0.06 * k; T.tilt = 0.05 * sw; T.twist = 0.25 * sw; T.nod = 0.14 * k;
     const pump = sw * (0.12 + 0.05 * e);
     hands(T, -0.22, -0.2 - 0.3 * pump, 0.2 + pump, 0.22, -0.2 + 0.3 * pump, 0.2 - pump);  // (each arm with the other side's leg)
   },
@@ -270,7 +270,7 @@ const MOVES = {
   windmill(T, b, e) {  // the strumming arm in great circles, through the strings on every second beat
     MOVES.rock(T, b, e);
     const a = Math.PI * (b + 0.85);
-    T.hrx = 0.2 + 0.4 * Math.sin(a); T.hry = -0.02 + 0.46 * Math.cos(a); T.hrz = 0.17 - 0.08 * Math.cos(a);
+    T.hrx = 0.17 + 0.47 * Math.sin(a); T.hry = 0.01 + 0.47 * Math.cos(a); T.hrz = 0.15 - 0.06 * Math.cos(a); T.elr = -0.6;  // (nearly straight, round its shoulder)
     T.tilt += 0.08 * Math.cos(a); T.hy -= 0.02 * (0.5 - 0.5 * Math.cos(a));
   },
   metal(T, b, e) {  // the head banging, horns in the air
@@ -293,13 +293,13 @@ const MOVES = {
     const sw = Math.sin((TAU * b) / 4), late = Math.sin((TAU * (b - 0.25)) / 4);
     T.flx = -0.15; T.frx = 0.15;
     T.hx = 0.1 * sw; T.tilt = -0.08 * sw + 0.03 * late; T.twist = 0.12 * late;
-    T.hy = 0.86 - 0.02 * Math.abs(sw);
+    T.hy = 0.86 - 0.02 * Math.abs(sw); T.nod = 0.07 * on(b / 2);
     T.fly = 0.04 * Math.max(sw, 0) ** 2; T.fry = 0.04 * Math.max(-sw, 0) ** 2;
     hands(T, -0.23 - 0.05 * late, -0.42, 0.1 + 0.05 * late, 0.23 - 0.05 * late, -0.42, 0.1 - 0.05 * late);
   },
   lighter(T, b) {  // and a light held up
     MOVES.sway(T, b);
-    T.hrx = 0.2 + 0.14 * Math.sin((TAU * (b - 0.15)) / 4); T.hry = 0.5; T.hrz = 0.06;
+    T.hrx = 0.2 + 0.14 * Math.sin((TAU * (b - 0.04)) / 4); T.hry = 0.5; T.hrz = 0.06;
   },
   crouch(T, b, e, much) {  // down and tense, as a drop builds, bobbing on the beat
     T.flx = -0.22; T.frx = 0.22;
@@ -341,18 +341,18 @@ const MOVES = {
   // Gangnam Style, as PSY dances it (the plan below says which part of the song gets which; g is the plan's step, to
   // where the next one begins, in beats)
   gallop(T, b, e, g) {  // the horse: wrists crossed as on the reins, a hop on every beat, right, left, right, right, then left, right, left, left
-    const c = (((b - 4 * (g ? g.bar : 0)) % 8) + 8) % 8, k = Math.floor(c), x = c - k, now = RIDE[k], then = RIDE[(k + 1) % 8], over = ease((x - 0.3) / 0.7), w = mix(now, then, over), bump = on(b - 0.04);
+    const c = (((b - 4 * (g ? g.bar : 0)) % 8) + 8) % 8, k = Math.floor(c), x = c - k, now = RIDE[k], then = RIDE[(k + 1) % 8], over = ease((x - 0.3) / 0.7), w = mix(now, then, over), bump = on(b - 0.02);
     const foot = (side) => {  // (a foot's place: 0 standing, 1 up behind. Off the floor after the beat, down on the next one)
       const up = mix(now === side ? 0 : 1, then === side ? 0 : 1, now === side ? ease((x - 0.25) / 0.6) : clamp((x - 0.3) / 0.7) ** 2);  // (it falls onto the beat, and stops there)
       return [up, up * (0.2 + 0.05 * e) + (now === side && then === side ? 0.07 * lift(x, 0.35, 1) : 0)];
     };
     const [l, ly] = foot(-1), [r, ry] = foot(1);
     T.fly = ly; T.fry = ry; T.flz = 0.06 - 0.14 * l * l; T.frz = 0.06 - 0.14 * r * r;
-    T.flx = -0.19; T.frx = 0.19;
+    T.flx = -0.15; T.frx = 0.15;
     T.up = (0.05 + 0.03 * e) * flight(x, 0.4, 0.98);
     T.hy = 0.77 - (0.05 + 0.02 * e) * bump; T.hz = -0.03;
-    T.hx = 0.09 * w; T.twist = 0.2 * w; T.tilt = -0.09 * w; T.lean = 0.02 + 0.07 * bump; T.nod = 0.16 * on(b - 0.1) - 0.06;
-    const d = 0.1 * on(b - 0.08);  // (the reins give with each landing, a little after the body)
+    T.hx = 0.125 * w; T.twist = 0.2 * w; T.tilt = -0.07 * w; T.lean = 0.02 + 0.07 * bump; T.nod = 0.16 * on(b - 0.1) - 0.06;
+    const d = 0.1 * on(b - 0.03);  // (the reins give with each landing, a little after the body)
     hands(T, 0.05, -0.13 - d, 0.33, -0.05, -0.1 - d, 0.36);  // (the right wrist over the left)
   },
   lasso(T, b, e, g) {  // the horse on, the left hand on the reins, the right spinning a lasso over the head, once a beat
@@ -367,9 +367,9 @@ const MOVES = {
     akimbo(T);
     // (out to the side as it begins, lifted on the way; "Eh-" a swing of the hips a beat, "sexy
     // lady" a flick a beat, the hip lifting it; the last one drawn back in along the floor)
-    const swung = keyed(k, [-0.02, 0.08, -0.07, 0.08], 0.2), kicked = -0.06 - 0.04 * f;
-    T.flx = -0.2; T.frx = mix(mix(0.22, 0.38, ease(k / 0.7)), mix(0.36 + 0.1 * f, 0.22, back), then); T.frz = 0.1 * f * then * (1 - back);
-    T.fry = 0.1 * lift(k, 0, 0.75) + (0.02 + 0.17 * f) * then * (1 - back) + 0.05 * lift(back, 0, 1);
+    const swung = keyed(k, [-0.02, 0.08, -0.07, 0.08], 0.2), kicked = -0.15 - 0.02 * f;
+    T.flx = -0.2; T.frx = mix(mix(0.22, 0.38, ease(k)), mix(0.36 + 0.1 * f, 0.22, back), then); T.frz = 0.1 * f * then * (1 - back);
+    T.fry = 0.11 * lift(k, 0, 1.02) + (0.02 + 0.17 * f) * then * (1 - back) + 0.05 * lift(back, 0, 1);
     T.hx = mix(swung, kicked * (1 - back), then); T.tilt = mix(-1.2 * swung, (-0.04 - 0.09 * f) * (1 - back), then); T.twist = mix(0.6 * swung - 0.1, 0.1 * f, then);
     T.nod = mix(0.1 * struck(k, 4), 0.14 * f, then); T.hy = 0.81 - 0.03 * on(k);
     T.hlx += 0.6 * T.hx; T.hrx += 0.6 * T.hx;
@@ -402,28 +402,28 @@ const MOVES = {
   },
   hey(T, b, e) {  // "Geurae neo hey": swaying on, a hand on the hip, a finger shot at the one watching on each hey (the second half of beat two)
     MOVES.lovely(T, b, e);
-    const c = ((b % 4) + 4) % 4, pt = ease((c - 1.1) / 0.4) * (1 - ease((c - 2.4) / 1.1)), jab = pulse(c - 1.5, 5);
-    hands(T, -0.14, -0.44, 0.05, mix(0.12, 0.2, pt), mix(-0.12, 0.08 + 0.03 * jab, pt), mix(0.26, 0.5, pt));
+    const c = ((b % 4) + 4) % 4, pt = ease((c - 1.1) / 0.4) * (1 - ease((c - 2.2) / 0.8)), jab = pulse(c - 1.5, 5);
+    hands(T, -0.14, -0.44, 0.05, mix(0.12, 0.34, pt), mix(-0.12, 0.17 + 0.05 * jab, pt), mix(0.26, 0.4, pt));
     T.ell = 0.75; T.elr = mix(-0.4, 0, pt);
     T.lean += 0.12 * pt + 0.05 * jab; T.nod += 0.15 * jab; T.hy -= 0.03 * jab; T.tilt *= 1 - 0.7 * pt;
   },
   build(T, b, e, g, to) {  // "Jigeumbuteo gal dekkaji gabolkka": marching on the spot, fists pumping, lower and lower; still as the music stops
     const stop = to - 2.25, k = Math.min(b, stop), much = clamp((k - 4 * g.bar) / (stop - 4 * g.bar)), still = ease((b - stop) / 0.3);
     const left = Math.floor(k) & 1, s = Math.sin(Math.PI * frac(k)) * (1 - still), l = left ? s : 0, r = s - l;
-    T.flx = -0.2; T.frx = 0.2; T.fly = 0.16 * l; T.fry = 0.16 * r; T.hx = 0.05 * (l - r); T.twist = 0.2 * (l - r);
+    T.flx = -0.13; T.frx = 0.13; T.fly = 0.16 * l; T.fry = 0.16 * r; T.hx = 0.09 * (l - r); T.tilt = -0.06 * (l - r); T.twist = 0.2 * (l - r);
     T.hy = 0.83 - 0.1 * much - 0.03 * on(k) * (1 - still) - 0.05 * still;
     T.lean = 0.1 + 0.2 * much + 0.12 * still; T.nod = mix(0.1, 0.45, still);
     hands(T, -0.22, -0.32 + 0.2 * r, 0.16 + 0.16 * r, 0.22, -0.32 + 0.2 * l, 0.16 + 0.16 * l);
     hands(T, mix(T.hlx, -0.14, still), mix(T.hly, -0.55, still), mix(T.hlz, 0.2, still), mix(T.hrx, 0.14, still), mix(T.hry, -0.55, still), mix(T.hrz, 0.2, still));  // (then the hands on the thighs, the head down)
   },
-  shout(T, b, e, g) {  // "Oppan Gangnam style!": a step towards the one watching, pointing, a nod on each syllable
-    const c = g ? b - 4 * g.bar : ((b % 4) + 4) % 4, arm = ease(c / 0.6);
+  shout(T, b, e, g) {  // "Oppan Gangnam style!": a step towards the one watching, pointing, a nod on each syllable (from beat two on)
+    const c = g ? b - 4 * g.bar : ((b % 4) + 4) % 4, arm = ease((c - 0.2) / 0.8);
     let jab = 0;
-    for (const at of [0.75, 1.25, 1.75, 2.25, 3, 3.75]) jab = Math.max(jab, pulse(c - at, 6));
+    for (const at of [1, 1.5, 2, 2.5, 3, 3.5]) jab = Math.max(jab, pulse(c - at, 6));
     T.flx = -0.2; T.frx = 0.2;
-    T.frz = 0.12 * ease((c - 0.1) / 0.5) * (1 - ease((c - 3.3) / 0.5)); T.fry = 0.06 * (lift(c, 0.05, 0.65) + lift(c, 3.25, 3.85));  // (and back)
+    T.frz = 0.12 * ease((c - 0.4) / 0.6) * (1 - ease((c - 3.45) / 0.5)); T.fry = 0.09 * (lift(c, 0.35, 1.02) + lift(c, 3.4, 4));  // (and back)
     T.hz = 0.5 * T.frz; T.lean = 0.1 * arm + 0.05 * jab; T.nod = 0.2 * jab; T.hy = 0.83 - 0.03 * jab;
-    hands(T, -0.14, -0.44, 0.05, mix(0.2, 0.22, arm), mix(-0.3, 0.1 + 0.04 * jab, arm), mix(0.1, 0.5, arm));
+    hands(T, -0.14, -0.44, 0.05, mix(0.2, 0.34, arm), mix(-0.3, 0.16 + 0.07 * jab, arm), mix(0.1, 0.4, arm));
     T.ell = 0.75;
   },
   elevator(T, b) {  // the elevator: the legs wide, the hands behind the head, the hips thrust on each beat
@@ -445,31 +445,31 @@ const MOVES = {
     const k = b - 4 * g.bar, held = ease((k - 3.4) / 0.6);  // (there on the last beat)
     MOVES.shout(T, 4 * g.bar + Math.min(k, 3.4), e, g);
     if (k < 3.4) return;
-    T.frx = mix(0.2, 0.42, held); T.frz *= 1 - held; T.fry = T.fry * (1 - held) + 0.14 * lift(k, 3.4, 4.1); T.hz *= 1 - held;
+    T.frx = mix(0.2, 0.42, held); T.frz *= 1 - held; T.fry = T.fry * (1 - held) + 0.14 * lift(k, 3.4, 4.02); T.hz *= 1 - held;
     T.tilt = 0.22 * held; T.hx = -0.04 * held; T.lean = mix(T.lean, -0.05, held); T.nod = mix(T.nod, -0.1, held);
     hands(T, -0.14, -0.44, 0.05, mix(T.hrx, 0.4, held), mix(T.hry, 0.42, held), mix(T.hrz, 0.12, held));
   },
   // the Macarena: a round of sixteen counts (g.r: how many rounds turned before it)
   maca(T, b, e, g) {
-    const k = b - 4 * g.bar, i = Math.floor(k), f = arrive(k, 0.4), v = Math.sin(Math.PI * f);
-    const A = MACA[((i % 16) + 16) % 16], Z = MACA[(((i + 1) % 16) + 16) % 16], at = (j) => mix(A[j], Z[j], f) + (j < 6 ? v * Z[10 + j] : 0);
+    const k = b - 4 * g.bar, i = Math.floor(k), n = ((i % 16) + 16) % 16, f = ease((k - i - 0.4) / (n === 14 ? 0.5 : 0.6)), v = Math.sin(Math.PI * f);  // (the clap is there as they land)
+    const A = MACA[n], Z = MACA[(n + 1) % 16], at = (j) => mix(A[j], Z[j], f) + (j < 6 ? v * Z[10 + j] : 0);
     hands(T, at(3), at(4), at(5), at(0), at(1), at(2));
     T.elr = at(6); T.ell = at(7); T.pr = at(8); T.pl = at(9);
-    const side = keyed(k, MACA_SWAY, 0.3), late = keyed(k - 0.12, MACA_SWAY, 0.3);  // (a bounce each beat, the weight towards the arm that moves, the other knee giving, the chest after the hips)
+    const side = keyed(k, MACA_SWAY, 0.3), late = keyed(k - 0.04, MACA_SWAY, 0.36);  // (a bounce each beat, the weight towards the arm that moves, the other knee giving, the chest after the hips)
     T.flx = -0.16; T.frx = 0.16;
     T.hy = 0.84 - (0.03 + 0.02 * e) * on(k);
     T.hx = 0.06 * side; T.tilt = -0.05 * side; T.twist = 0.16 * late;
     T.fly = 0.05 * Math.max(side, 0) ** 2; T.fry = 0.05 * Math.max(-side, 0) ** 2;
     T.nod = 0.06 * struck(k, 4) + 0.12 * (ease((k - 5.4) / 0.6) - ease((k - 7.4) / 0.6));  // (the head bowed under the hands)
     // "Eeeh, Macarena": the hips swung round, to the side on each count, the hands on them going with them, the chest
-    // steady; "Aay!": a jump, a quarter turn to the left, a clap as they land
+    // steady; "Aay!": a jump, a quarter turn to the left, a clap as they land (the hands stay up as the knees give)
     const roll = ease((k - 11.3) / 0.7) * (1 - ease((k - 14) / 0.4)), a = Math.PI * (k - 12), rx = 0.09 * roll * Math.cos(a), rz = 0.04 * roll * Math.sin(a);
     T.hx += rx; T.hz += rz; T.tilt -= 1.4 * rx; T.lean -= 1.2 * rz; T.hy -= 0.02 * roll;
     T.hrx += 0.8 * rx; T.hlx += 0.8 * rx; T.hrz += 0.8 * rz; T.hlz += 0.8 * rz;
-    const air = flight(k, 14.36, 15), crouch = lift(k, 13.95, 14.45), land = lift(k, 14.9, 15.65);
+    const air = flight(k, 14.3, 14.94), crouch = lift(k, 13.9, 14.4), land = lift(k, 14.84, 15.6);
     T.up = (0.12 + 0.05 * e) * air; T.fly += 1.2 * T.up; T.fry += 1.2 * T.up;
-    T.hy -= 0.08 * crouch + 0.08 * land; T.lean += 0.12 * (crouch + land); T.nod += 0.12 * pulse(k - 15, 5);
-    T.yaw = FACING[(g.r || 0) & 3] - (Math.PI / 2) * ease((k - 14.36) / 0.62);
+    T.hy -= 0.08 * crouch + 0.08 * land; T.hly += 0.07 * land; T.hry += 0.07 * land; T.lean += 0.12 * (crouch + land); T.nod += 0.12 * pulse(k - 15, 5);
+    T.yaw = FACING[(g.r || 0) & 3] - (Math.PI / 2) * ease((k - 14.28) / 0.6);
   },
   hips(T, b, e, g) {  // between the rounds: the hands on the hips, swinging them from side to side, facing where the last round left off
     const sw = swing(b);
@@ -484,10 +484,10 @@ const MOVES = {
   gangnam(T, b, e) { perform(T, b, e); },
   macarena(T, b, e) { perform(T, b, e); },
   walk(T, b) {  // walking, a foot down on each beat, the arms stiff
-    const stride = (x) => { x = frac(x); return x < 0.5 ? [0.22 - 0.88 * x, 0] : [-0.22 + 0.44 * ease(2 * x - 1), 0.1 * Math.sin(TAU * (x - 0.5)) ** 0.8]; };  // (down in front on the beat, back under the body, up and forward)
+    const stride = (x) => { x = frac(x); return x < 0.5 ? [0.22 - 0.88 * x, 0] : [-0.22 + 0.44 * ease((2 * x - 1.12) / 0.88), 0.11 * Math.sin(Math.PI * (2 * x - 1)) ** 0.5]; };  // (down in front on the beat, back under the body, up and forward)
     const [lz, ly] = stride(b / 2), [rz, ry] = stride(b / 2 + 0.5), sw = swing(b);
     T.flx = -0.09; T.frx = 0.09; T.flz = lz; T.fly = ly; T.frz = rz; T.fry = ry;
-    T.hy = 0.855 - 0.02 * on(b); T.hx = -0.025 * Math.sin(Math.PI * b); T.twist = 0.2 * sw;
+    T.hy = 0.855 - 0.02 * on(b); T.hx = -0.05 * Math.sin(Math.PI * b); T.tilt = 0.05 * Math.sin(Math.PI * b); T.twist = 0.2 * sw; T.lean = 0.04; T.nod = 0.07 * on(b);
     hands(T, -0.22, -0.3, 0.2 - 0.17 * sw, 0.22, -0.3, 0.2 + 0.17 * sw);
   },
   lean(T) {  // the whole body leaning forward, the feet where they are
@@ -614,7 +614,7 @@ const bend = (out, ax, ay, az, tx, ty, tz, l1, l2, px, py, pz, elbow = false) =>
   const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), off = Math.sqrt(Math.max(l1 * l1 - along * along, 0));
   const dot = px * dx + py * dy + pz * dz;
   let qx = px - dot * dx, qy = py - dot * dy, qz = pz - dot * dz;
-  const weak = elbow && dot > 0 ? 1 - clamp(Math.hypot(qx, qy, qz) / (0.45 * Math.hypot(px, py, pz))) : 0;
+  const weak = elbow ? 1 - clamp(Math.hypot(qx, qy, qz) / (0.45 * Math.hypot(px, py, pz))) : 0;
   if (weak > 0) { const fd = -dy - 0.3 * dz; qx -= weak * fd * dx; qy += weak * (-1 - fd * dy); qz += weak * (-0.3 - fd * dz); }
   const ql = Math.hypot(qx, qy, qz) || 1;
   out[0] = ax + dx * along + (qx / ql) * off; out[1] = ay + dy * along + (qy / ql) * off; out[2] = az + dz * along + (qz / ql) * off;
@@ -622,10 +622,24 @@ const bend = (out, ax, ay, az, tx, ty, tz, l1, l2, px, py, pz, elbow = false) =>
 };
 
 function dancers() {
-  const one = () => ({ P: { ...STAND }, T: { ...STAND }, C: { ...STAND }, was: [0, 0], hat: 0, facing: 0, move: "", prev: "", blend: 1, soft: 0 });
+  const one = () => ({ P: { ...STAND }, T: { ...STAND }, C: { ...STAND }, was: [0, 0], hat: 0, facing: 0, move: "", prev: "", blend: 1, soft: 0, stood: [0, 1].map(() => ({ x: NaN, z: 0, dx: 0, dz: 0, step: 1, long: 1, ox: 0, oz: 0 })) });
   const two = [one(), one()], joint = new Float32Array(6), wrist = new Float32Array(3), ripples = [], zs = [];
   const beats = steady(), AHEAD = 0.035, SOFT = 0.018;  // (seconds: a pose is there as its beat sounds, not as the ear has made it out (feel.js: LAG); how softly a dancer follows the pose)
-  let paused = 0, waved = 0, waving = 0, listening = 0, second = 0, sinceZ = 0, locked = false, level = 1, leveled = null, shift = 0, said = 0, meant = 0, heldFrom = 0, offs = 0, egged = false;
+  let paused = 0, waved = 0, waving = 0, listening = 0, second = 0, sinceZ = 0, locked = false, level = 1, leveled = null, shift = 0, said = 0, meant = 0, heldFrom = 0, offs = 0, phase = 0, begun = false;
+  // a foot that carries weight stays where it stands, however the body turns or moves on above it: how far it is from
+  // where the pose has it now (in the picture's space). In the air it gets there, and where the pose leaves it standing
+  // too far off, it takes a small step of its own, down on the beat
+  const stands = (d, i, x, z, fy, dt, period) => {
+    const f = d.stood[i], other = d.stood[1 - i];
+    if (!(Math.hypot(f.x - x, f.z - z) < 0.9)) { Object.assign(f, { x, z, dx: 0, dz: 0, step: 1 }); }  // (new, or somewhere else at once)
+    const air = clamp((fy - 0.05) / 0.02), gone = air * Math.exp(-dt / 0.04);
+    let ox = mix(f.x - x, 0, air) + gone * f.dx, oz = mix(f.z - z, 0, air) + gone * f.dz, up = 0;
+    const far = Math.hypot(ox, oz), due = locked ? phase > 0.45 && phase < 0.6 : true;
+    if (f.step >= 1 && fy < 0.05 && other.step >= 1 && d.was[1 - i] < 0.05 && ((far > 0.055 && due) || far > 0.26)) Object.assign(f, { step: 0, long: locked && due ? (1 - phase) * period : 0.24, ox, oz });
+    if (f.step < 1) { f.step = Math.min(f.step + dt / f.long, 1); const k = 1 - ease(f.step); ox = f.ox * k; oz = f.oz * k; up = 0.08 * Math.sin(Math.PI * f.step ** 1.5); }
+    Object.assign(f, { x: x + ox, z: z + oz, dx: ox, dz: oz });
+    return [ox, oz, up];
+  };
   const figure = (pen, s, d, X, Z, facing, size, colour, bright) => {
     const P = d.P, view = s.view, c = Math.cos(facing + P.yaw), sn = Math.sin(facing + P.yaw);
     const W = (x, y, z) => { W.x = X + (x * c + z * sn) * size; W.y = (y + P.up) * size; W.z = Z + (-x * sn + z * c) * size; };  // the figure's own space into the picture's
@@ -639,7 +653,10 @@ function dancers() {
     at(P.hx, P.hy, P.hz); to(P.hx + dx * 0.26 - 0.35 * P.hx, P.hy + dy * 0.26, P.hz + dz * 0.26 - 0.03); to(cx, cy, cz);  // (the back gives where the hips go)
     const slope = SIDE * Math.sin(P.tilt), drop = 0.35 * (P.fly - P.fry), hipZ = 0.5 * HIP * ts;  // (the shoulders tip with the chest, the hips towards the free leg and against the shoulders)
     for (const side of [-1, 1]) {
-      const fx = side < 0 ? P.flx : P.frx, fy = side < 0 ? P.fly : P.fry, fz = side < 0 ? P.flz : P.frz;
+      let fx = side < 0 ? P.flx : P.frx, fy = side < 0 ? P.fly : P.fry, fz = side < 0 ? P.flz : P.frz;
+      W(fx, 0, fz);
+      const [gx, gz, gy] = stands(d, side < 0 ? 0 : 1, W.x, W.z, fy, s.dt, s.now.beat.period);
+      fx += (gx * c - gz * sn) / size; fz += (gx * sn + gz * c) / size; fy += gy;
       const heel = clamp(fy - P.up, 0, 0.05), toe = Math.sqrt(0.0153 - (0.03 + heel) ** 2), px = P.hx + side * HIP, py = P.hy + side * clamp(drop, -0.03, 0.03), pz = P.hz + side * hipZ;  // (a heel comes up first, the toes stay)
       bend(joint, px, py, pz, fx, fy + 0.035 - P.up, fz + 0.12 - toe, 0.45, 0.45, side * 0.4, 0, 1);  // (a foot's height counts from the floor, not from a jump's)
       at(P.hx, P.hy, P.hz); to(px, py, pz); to(joint[0], joint[1], joint[2]); to(joint[3], joint[4], joint[5]);
@@ -648,7 +665,7 @@ function dancers() {
       const ox = cx + side * tw * SIDE, oy = cy - 0.02 - side * slope, oz = cz - side * ts * SIDE;
       const up = P.out, el = side < 0 ? P.ell : P.elr, wide = clamp(el), fore = clamp(-el);  // (out: the elbows up and out, for an M; el: out and back, or forward)
       const ex = mix(mix(mix(0.7, 1, up), 0.85, wide), 0.25, fore), ey = mix(mix(mix(-0.6, 0.5, up), 0.35, wide), -0.4, fore), ez = mix(mix(mix(-0.45, 0, up), -0.4, wide), 0.85, fore);
-      bend(joint, ox, oy, oz, cx + hx, cy + hy, cz + hz, 0.29, 0.28, side * ex, ey, ez, egged);  // (the eggs' arms go where the others' never do)
+      bend(joint, ox, oy, oz, cx + hx, cy + hy, cz + hz, 0.29, 0.28, side * ex, ey, ez, true);
       at(cx, cy, cz); to(ox, oy, oz); to(joint[0], joint[1], joint[2]); to(joint[3], joint[4], joint[5]);
       d[side < 0 ? "handL" : "handR"] = [W.x, W.y, W.z];
       if (side < 0) wrist.set(joint.subarray(3, 6));
@@ -707,7 +724,7 @@ function dancers() {
     }
   };
   return {
-    reset() { paused = 0; ripples.length = 0; zs.length = 0; level = 1; leveled = null; },
+    reset() { begun = false; paused = 0; ripples.length = 0; zs.length = 0; level = 1; leveled = null; },
     poke() { waved = 1.8; },
     draw(pen, s) {
       const { now, dt, heard, clock, view, felt } = s, beat = now.beat, p = now.palette, eggs = now.eggs, { swing, lag } = now.temper;
@@ -716,7 +733,8 @@ function dancers() {
       locked = beat.lock > (beat.known ? (locked ? 0.08 : 0.18) : locked ? 0.3 : 0.55);  // (no steady beat: the dancer keeps a slow time of its own. Where the analysis knows the tempo, the ear finds the beat long before it is sure of it)
       const b = beats(beat, locked, 0.6 + 1.6 * felt.loud, dt) + (locked ? (AHEAD + SOFT) / beat.period : 0), strong = now.intensity;
       const e = clamp((0.2 * now.traits.energy + 0.35 * felt.loud + 0.45 * strong + 0.3 * felt.drop) * swing, 0, 1.3);  // (a calm style dances smaller)
-      second = follow(second, now.pair || eggs.walk ? 1 : 0, dt, 0.6);
+      const both = now.pair || eggs.walk ? 1 : 0;
+      second = begun ? follow(second, both, dt, 0.8) : both; begun = true;
       const style = now.style === "rave" && (beat.bpm >= 156 || now.traits.hard > 0.5) ? "hard" : now.style, set = SETS[style] || SETS.house;
       const bar = Math.floor((b + 0.8) / 4), phrase = Math.floor(bar / 8);  // (the next bar's move begins before the bar does: its first pose is there on the one)
       // how hard they dance: quietly, as usual or all out, decided as a bar begins (a drop: all out at once). Never all
@@ -741,7 +759,7 @@ function dancers() {
         if (at !== act.bar || act.song !== now.song || act.egg !== egg) act.plan = planned(egg, parts, now.barOf, info ? now.barOf(info.length) + 1 : 400);
         Object.assign(act, { bar: at, song: now.song, egg });
       }
-      act.locked = !!egg && locked; egged = !!egg;
+      act.locked = !!egg && locked; phase = frac(b);
       act.soft = Math.max(act.soft - dt / 0.5, 0);
       let move = level === 2 ? peaks[pick(now.seed + bar * 3, peaks.length)] : level === 0 ? QUIET[style] || "groove" : set[pick(now.seed + phrase * 7 + now.part * 13, set.length)];
       if (eggs.ymca && ((bar % 4) + 4) % 4 >= 2) move = "ymca";
@@ -780,7 +798,7 @@ function dancers() {
         for (const k in T) d.P[k] = k === "yaw" ? (d.P.yaw + bearing(d.P.yaw, T.yaw) * (1 - Math.exp(-dt / quick))) % TAU : follow(d.P[k], T[k], dt, quick);
         const off = side * 0.74 * second, lit = (0.55 + 0.35 * felt.loud + 0.3 * strong + 0.5 * felt.hit) * show;
         let X = off * Math.cos(view.around), Z = -off * Math.sin(view.around), facing = view.around - side * (egg ? 0.25 : 0.4) * second + 0.15 * Math.sin(s.time * 0.4 + n);  // side by side, towards the view and a little towards each other
-        if (eggs.walk) { const a = (b * TAU) / 16 + n * Math.PI; X = Math.sin(a) * 1.15; Z = Math.cos(a) * 1.15; facing = a + Math.PI / 2; }  // (or around the middle, one behind the other)
+        if (eggs.walk) { const a = (b * TAU) / 12 + n * Math.PI; X = Math.sin(a) * 1.15; Z = Math.cos(a) * 1.15; facing = a + Math.PI / 2; }  // (or around the middle, one behind the other, as fast as the feet go)
         figure(pen, s, d, X, Z, facing, 1.35, n ? p.b : p.hot, lit);
         if (move === "lighter" && d.handR) {  // the light in the hand
           const [x, y, z] = d.handR, f = 0.07 + 0.03 * Math.sin(s.time * 23 + n);

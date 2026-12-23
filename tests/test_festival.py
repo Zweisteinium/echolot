@@ -29,10 +29,12 @@ for (const [name, dance] of Object.entries(DANCES)) {
   const gone = (f, j) => Math.hypot(...[0, 1, 2].map((k) => poses[f][j][k] - poses[f - 1][j][k]));
   leaps[name] = Math.max(...poses.slice(1).flatMap((pose, f) => pose.map((_, j) => gone(f + 1, j))));
 }
+const HIPS = 0, STANDS = [14, 11];  // (the ankle that stands while the other foot is up)
+const weight = Object.fromEntries(["goa", "shuffle", "stomp", "hakken", "kicks", "skank"].map((name) => [name, [0.5, 1.5].map((b, k) => { const p = posed(DANCES[name](b)); return Math.abs(p[HIPS][0] - p[STANDS[k]][0]); })]));
 const limit = (name) => Number(code.match(new RegExp(name + " = ([0-9.]+)"))[1]);
 const calm = suits({}, { relaxed: 1, party: 0, dance: 0 }), hard = suits({ hard: 1 }, { relaxed: 0, party: 1, dance: 1 });
 const steps = [...Object.values(STEPS), ...Object.values(TOYS).map(([, list]) => list)].flat();
-console.log(JSON.stringify({ figures, leaps, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
+console.log(JSON.stringify({ figures, leaps, weight, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
 """
 
 
@@ -71,3 +73,7 @@ def test_every_dance_is_known_and_no_limb_jumps(festival: dict) -> None:
 def test_large_flashes_stay_within_three_a_second_and_below_white(festival: dict) -> None:
     assert 1 / festival["gap"] <= 3
     assert festival["most"] < 1
+
+
+def test_the_weight_is_over_the_foot_that_stands(festival: dict) -> None:
+    assert {name: far for name, far in festival["weight"].items() if max(far) > 0.08} == {}

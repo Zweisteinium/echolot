@@ -24,6 +24,7 @@ const gone = (P, Q) => Math.max(...LIMBS.map((limb) => Math.hypot(...limb.map((k
 const leap = (name, beats) => { let most = 0, was = pose(name, 0); for (let b = STEP; b <= beats; b += STEP) { const is = pose(name, b); most = Math.max(most, gone(is, was)); was = is; } return most; };
 for (const name of ["house", "clap", "pump", "armsup", "jump", "disco", "hakken", "hiphop", "bounce", "rock", "windmill", "metal", "groove", "leap", "ymca", "rick", "walk", "hips"]) leaps[name] = leap(name, 32);
 for (const egg of ["gangnam", "macarena"]) { act.plan = ORIGINALS[egg].plan.map(([bar, move]) => ({ bar, move, r: 0 })); leaps[egg] = leap(egg, 470); }
+const ride = [1, -1, 1, 1, -1, 1, -1, -1].map((side, b) => { const T = pose("gallop", b); return Math.abs(T.hx - (side > 0 ? T.frx : T.flx)); });
 for (let count = 0; count < 12; count++) moving.push(gone(pose("maca", count + 0.02), pose("maca", count - 0.02)));
 const lists = Object.fromEntries(["raw", "struck", "bands", "levels"].map((name) => [name, new Float32Array(64)])), feel = create(lists, { getPropertyValue: () => "" });
 globalThis.window = {};
@@ -31,7 +32,7 @@ const sung = { moods: { party: 1, happy: 1 }, curves: { energy: "" }, parts: [],
 feel.song({ key: "m", title: "Macarena", saved: sung });
 await new Promise((done) => setTimeout(done, 5));
 const bars = SCORES.macarena.beats.map(([beat, second]) => [beat / 4, feel.now.barOf(second + LAG)]);
-console.log(JSON.stringify({ leaps, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
+console.log(JSON.stringify({ leaps, ride, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
 """
 
 
@@ -58,3 +59,7 @@ def test_a_hit_is_there_on_the_beat(dancers: dict) -> None:
 def test_the_macarena_is_counted_by_its_recording(dancers: dict) -> None:
     for bar, heard in dancers["bars"]:
         assert heard == pytest.approx(bar, abs=0.01)
+
+
+def test_the_horse_lands_with_its_weight_over_the_foot(dancers: dict) -> None:
+    assert max(dancers["ride"]) < 0.05
