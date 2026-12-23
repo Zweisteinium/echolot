@@ -160,7 +160,7 @@ def parse_url(url: str) -> tuple[str, str]:
     if m := re.search(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?playlist/|spotify:playlist:)(\w+)", url):
         return "spotify", f"https://open.spotify.com/playlist/{m.group(1)}"
     if re.search(r"open\.spotify\.com/collection/tracks", url):
-        raise ConfigError("That is your Liked Songs. Sync them under Playlists, Spotify.")
+        raise ConfigError("That is your Liked Songs. Sync them on the Sync page, under Spotify.")
     parsed = urllib.parse.urlparse(url if "://" in url else "https://" + url)
     if parsed.hostname in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"):
         parts = [p for p in parsed.path.split("/") if p]
@@ -174,7 +174,7 @@ def parse_url(url: str) -> tuple[str, str]:
         if not re.fullmatch(r"[A-Za-z0-9_-]{2,64}", pid):
             raise ConfigError("Paste a YouTube playlist link.")
         if pid == youtube.LIKED_MUSIC:
-            raise ConfigError("That is your Liked Music. Sync it under Playlists, YouTube Music.")
+            raise ConfigError("That is your Liked Music. Sync it on the Sync page, under YouTube Music.")
         if account_list := youtube.ACCOUNT_LISTS.get(pid):
             raise ConfigError(f"{account_list} is private to your YouTube account and can't be read.")
         if pid.startswith("RD"):
@@ -185,7 +185,7 @@ def parse_url(url: str) -> tuple[str, str]:
             return "deezer", f"https://www.deezer.com/playlist/{pid}"
         if aid := deezer_api.artist_id(url):
             return artists.SERVICE, deezer_api.artist_url(aid)
-        raise ConfigError("Paste a Deezer playlist link. Your Loved Tracks are under Playlists, Deezer.")
+        raise ConfigError("Paste a Deezer playlist link. Your Loved Tracks are on the Sync page, under Deezer.")
     if parsed.hostname in deezer_api.SHORT_HOSTS:
         raise ConfigError("Short Deezer links can't be read here. Open it and copy the full address.")
     raise ConfigError(
@@ -359,7 +359,7 @@ def soundcloud_user(con: sqlite3.Connection, user_id: int | None) -> str:
 
 
 def deezer_profile(con: sqlite3.Connection, user_id: int) -> dict[str, str] | None:
-    """The Deezer profile a user connected (id, name): its public playlists show under Playlists."""
+    """The Deezer profile a user connected (id, name): its public playlists show on the Sync page."""
     value = db.get_meta(con, f"{DEEZER_PROFILE}{user_id}")
     return json.loads(value) if value else None
 

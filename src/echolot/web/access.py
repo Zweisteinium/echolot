@@ -278,7 +278,8 @@ def login_page(request: Request, con: DB, next: str = "/") -> Response:
 def _login_page(request: Request, con: sqlite3.Connection, status_code: int, **extra: object) -> Response:
     ready = bool(navidrome.address(con))
     notice = "" if ready else NO_NAVIDROME  # (a state, shown on the card; what a login said is a toast)
-    return page(request, "login.html", status_code, ready=ready, notice=notice, **extra)
+    first = ready and not con.execute("SELECT 1 FROM users").fetchone()  # nobody logged in yet: a new install
+    return page(request, "login.html", status_code, ready=ready, first=first, notice=notice, **extra)
 
 
 @router.post("/login", response_class=HTMLResponse, response_model=None)

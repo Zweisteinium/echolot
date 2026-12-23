@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
+from echolot.jobs import lists
 from echolot.settings import auth, sources
 from echolot.web import create_app, home, stats
 
@@ -56,11 +57,23 @@ def test_home_shows_your_playlists_what_came_in_and_what_waits(client: TestClien
 def test_home_for_someone_new(app, login: Callable[..., TestClient]) -> None:
     """No playlist yet: what fills it, and nothing waits for them."""
     page = login(app, "newbie", admin=False).get("/").text
-    assert "Nothing here yet" in page and 'href="/sync"' in page
+    assert "Nothing here yet" in page and 'href="/sync"' in page and 'href="/search">' in page
     assert "Recently added" not in page and "Needs you" not in page
     library = login(app, "newbie", admin=False).get("/library").text
     assert "No playlists yet" in library and "0 playlists · 0 songs" in library
     assert "No songs yet" in login(app, "newbie", admin=False).get("/library?tab=songs").text
+
+
+def test_home_before_the_first_song(app, bare_settings: Settings, login: Callable[..., TestClient]) -> None:
+    """A playlist synced and nothing in yet: songs are on their way, not "all done"."""
+    me = login(app, "newbie", admin=False)
+    con = db.connect(bare_settings.db_path)
+    uid = con.execute("SELECT id FROM users WHERE name = 'newbie'").fetchone()[0]
+    sources.add_list(con, uid, "https://www.deezer.com/playlist/1", "New")
+    lists.sync_table(con)
+    con.close()
+    page = me.get("/").text
+    assert "The first songs are on their way" in page and "nothing waits for you" not in page
 
 
 def test_new_from_your_artists(client: TestClient, settings: Settings) -> None:

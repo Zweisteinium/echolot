@@ -31,8 +31,8 @@
 {% else %}
 <section class="card home-empty">
   <h2>Nothing here yet</h2>
-  <p class="muted">Sync a playlist from Spotify, SoundCloud or YouTube. Its songs come into your library and play here.</p>
-  <p><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a></p>
+  <p class="muted">Sync a playlist from Spotify, SoundCloud, YouTube or Deezer. Its songs come into your library and play here. Or start with a single song.</p>
+  <p class="row-form"><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a> <a class="button" href="/search">{{ icon('search', 16) }} Find a song</a></p>
 </section>
 {% endif %}
 
@@ -78,7 +78,8 @@
     {% if songs_total %}<a class="kpi" href="/quality"><div class="label">FLAC</div><div class="value">{{ percent(flac, songs_total) }} %</div><div class="sub">of your songs</div></a>{% endif %}
   </div>
   {% endif %}
-  {% if not (review or missing or buy) %}<p class="muted all-done">All done · nothing waits for you.</p>{% endif %}
+  {% if not (added or missing or review) %}<p class="muted all-done">The first songs are on their way. <a href="/activity">History</a> shows each one as it comes in.</p>
+  {% elif not (review or missing or buy) %}<p class="muted all-done">All done · nothing waits for you.</p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}
