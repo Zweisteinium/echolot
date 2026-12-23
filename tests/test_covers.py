@@ -89,6 +89,8 @@ def test_the_covers_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> 
     assert covers.run_all(run_all) == "2 right already" and len(asked) == 2  # Replace all: every file again
     asked.clear()
     assert covers.run(run) == "nothing to do" and asked == []  # and noted done again
+    run_all.budget = 0  # (goes on after a crash, which left no list of the songs handled)
+    assert covers.run_all(run_all) == "nothing to do" and asked == []
 
 
 def test_a_spotify_wait_ends_the_run(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

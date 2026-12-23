@@ -812,7 +812,7 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         with filing.LOCK:
             entry = catalog.entry(con, d["path"])
             result = "already gone"
-            if entry and _another_songs(con, key, entry.path):
+            if entry and _another_songs(con, key, d):
                 result = "no longer linked, the file stays: it is another song's"
             elif entry and (paths.tracks / entry.path).is_file():
                 filing.retire(con, paths, entry, "no match in review")
@@ -838,9 +838,12 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
     return taken
 
 
-def _another_songs(con: sqlite3.Connection, key: str, path: str) -> bool:
+def _another_songs(con: sqlite3.Connection, key: str, d: sqlite3.Row) -> bool:
     """Whether a library file is named as another song that has it, and is this song's by its link alone: an answer
-    about this song says nothing about that one's file."""
+    about this song says nothing about that one's file (but an upgrade is this song's download: it took its place)."""
+    if d["action"] == "upgrade":
+        return False
+    path = d["path"]
     cat, has = catalog.Catalog.from_db(con, theirs=True), "SELECT * FROM songs WHERE file = ? OR key = ?"
     named = set()
     for song in con.execute(has, (path, key)):
@@ -951,7 +954,7 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
         entry = next((e for e in cat.entries if e.path == d["path"]), None)
         if entry is None or not (paths.tracks / entry.path).is_file():
             return "file gone"
-        if _another_songs(con, key, entry.path):  # (it keeps the name of its own song)
+        if _another_songs(con, key, d):  # (it keeps the name of its own song)
             folder = entry.path.partition("/")[0]
             _link(con, key, folder, entry.title, close=True, seconds=entry.duration)
             return f"linked {entry.path}"

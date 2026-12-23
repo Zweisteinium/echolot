@@ -1173,3 +1173,21 @@ def test_a_song_under_two_names_is_linked_to_the_file_of_its_length(env, monkeyp
     catalog.match_songs(con)
     sql = "SELECT f.duration FROM songs s JOIN files f ON f.path = s.file WHERE s.key = 'spotify:a'"
     assert round(con.execute(sql).fetchone()[0]) == 200
+
+
+@pytest.mark.parametrize("answer", ["wrong", "close"])
+def test_an_answer_about_an_upgrade_is_about_the_file_even_under_another_songs_name(env, answer: str) -> None:
+    """The upgrade was searched for the linked song and took over the other song's file: not it, so neither's."""
+    con, paths, run = env
+    copy = download(paths, "a.wav")
+    filing.file_into(con, paths, copy, add_song(con, "spotify:a", "A", "One", 200), "soulseek", fake=True)
+    file, linked = "A/A - One.wav", add_song(con, "spotify:b", "B", "Uno", 200)
+    assert catalog.link_file(con, "spotify:b", file)
+    found = {"file_name": "B - Uno (Live)", "match": "probable", "replaces": file}
+    assert filing.file_into(con, paths, download(paths, "b.wav", 201), linked, "soulseek", **found)[0] == "upgrade"
+    catalog.match_songs(con)
+    review.decide(con, paths.music, events(con)[-1]["id"], answer, "B - Uno (Live)" if answer == "close" else None)
+    due(con, run)
+    catalog.match_songs(con)
+    held = {r[0]: r[1] for r in con.execute("SELECT key, file FROM songs")}
+    assert held == {"spotify:a": None, "spotify:b": None if answer == "wrong" else "B/B - Uno (Live).wav"}

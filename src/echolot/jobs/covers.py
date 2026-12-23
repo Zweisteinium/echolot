@@ -544,8 +544,8 @@ def _cover(run: "Run", only: list[str] | None = None) -> str:
 
 def run_all(job: "Run") -> str:
     """Replace all covers: every library file its song's cover again, done before or not (the list of the files done
-    starts anew, so Covers by hand goes on from a stopped run; one that goes on after giving way keeps it)."""
-    if not job.skip:
+    starts anew, so Covers by hand goes on from a stopped run; one that goes on, also after a crash, keeps it)."""
+    if job.budget is None:
         journal(job.data).unlink(missing_ok=True)
     return _cover(job)
 
