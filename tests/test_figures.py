@@ -35,7 +35,14 @@ const bars = SCORES.macarena.beats.map(([beat, second]) => [beat / 4, feel.now.b
 feel.song({ key: "n", title: "Macarena", length: 224, saved: {} });  // (a server that has not heard it)
 await new Promise((done) => setTimeout(done, 5));
 const unheard = SCORES.macarena.beats.map(([beat, second]) => [beat / 4, feel.now.barOf(second + LAG)]);
-console.log(JSON.stringify({ unheard, leaps, ride, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
+const { bpm, ...slow } = sung, both = [];  // (one whose tempo was not found, and no party either)
+for (const [key, title] of [["o", "Macarena"], ["p", "Gangnam Style"]]) {
+  feel.song({ key, title, saved: { ...slow, moods: { party: 0.5 } } });
+  const at_once = feel.now.pair;
+  await new Promise((done) => setTimeout(done, 5));
+  both.push([at_once, feel.now.pair, feel.now.scored]);
+}
+console.log(JSON.stringify({ both, unheard, leaps, ride, moving, bars, hit: [struck(3, 4), struck(3.5, 4), swing(2), swing(3)] }));
 """
 
 
@@ -62,6 +69,11 @@ def test_a_hit_is_there_on_the_beat(dancers: dict) -> None:
 def test_the_macarena_is_counted_by_its_recording(dancers: dict) -> None:
     for bar, heard in dancers["bars"] + dancers["unheard"]:
         assert heard == pytest.approx(bar, abs=0.01)
+
+
+def test_a_song_with_its_own_dance_is_danced_by_two(dancers: dict) -> None:
+    """At once and with its analysis, however much of a party that says; the Macarena keeps its counts without a tempo."""
+    assert dancers["both"] == [[True, True, True], [True, True, False]]
 
 
 def test_the_horse_lands_with_its_weight_over_the_foot(dancers: dict) -> None:

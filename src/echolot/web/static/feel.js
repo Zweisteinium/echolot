@@ -294,6 +294,7 @@ export function create(heard, style) {
     looks = plan(saved, lean()).looks;
     if (asked) looks = looks.map((l) => ({ ...l, look: asked }));
   };
+  const paired = () => !!(now.eggs.gallop || now.eggs.macarena);  // (a dance of its own is danced by two)
   // a dance counted by hand, if this is its recording (told by the length; the ear need not find its beat then)
   const counted = (length) => {
     score = Object.entries(SCORES).find(([name, x]) => now.eggs[name] && Math.abs(length - x.length) < 1.5)?.[1].beats || null;
@@ -316,14 +317,14 @@ export function create(heard, style) {
       Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
       base = beat.period;
       if (saved.beat != null) Object.assign(beat, { anchor: saved.beat + LAG, fixed: true, lock: 1, down: saved.down != null ? saved.down + LAG : null });
-      else counted(saved.length);
     }
+    if (saved.beat == null) counted(saved.length);
     // its quiet and its loud: how strong a moment is, is measured between them (a calm song has loud parts too)
     const sorted = Array.from(curves.energy).sort((x, y) => x - y);
     calmest = sorted.length ? sorted[Math.floor(0.12 * (sorted.length - 1))] / 255 : 0;
     loudest = sorted.length ? sorted[Math.floor(0.92 * (sorted.length - 1))] / 255 : 1;
     now.style = manner(now.kinds, now.genre, now.eggs);
-    now.pair = saved.moods.party >= 0.85 && (saved.moods.happy >= 0.3 || (now.kinds.disco || 0) >= 0.6);
+    now.pair = paired() || saved.moods.party >= 0.85 && (saved.moods.happy >= 0.3 || (now.kinds.disco || 0) >= 0.6);
   };
 
   const at = (curve, t) => {  // a curve's value at this second (0-1)
@@ -360,7 +361,8 @@ export function create(heard, style) {
     const fit = (period) => { let sum = 0, n = 0; for (let m = 1; m <= 4 && m * period <= FAR; m++) { sum += at(m * period); n += 1; } return sum / n; };
     let best = 0, top = 0;
     for (let period = from; period <= to; period += 0.25) {
-      const value = fit(period) * (1 - (0.1 * (period - from)) / (to - from));  // (of two that fit alike the faster one)
+      // (of two that fit alike the faster one; the one it has keeps a lead, else a song goes to and fro between a tempo and its half)
+      const mine = beat.bpm && Math.abs(period / RATE / beat.period - 1) < 0.04, value = fit(period) * (1 - (0.1 * (period - from)) / (to - from)) * (mine ? 1.3 : 1);
       if (value > top) { top = value; best = period; }
     }
     if (top < (0.1 * spread) / SPAN) return 0;
@@ -408,7 +410,7 @@ export function create(heard, style) {
           const other = !beat.bpm || Math.abs(period / beat.period - 1) > 0.04;
           agreed = other && Math.abs(period / (wanted || 1) - 1) < 0.03 ? agreed + 1 : 0;
           wanted = period;
-          if (!other || agreed >= 2) retime(t, other ? period : beat.period + (period - beat.period) * 0.2, other);  // (another tempo only when it says so three times)
+          if (!other || agreed >= (beat.bpm ? 7 : 2)) retime(t, other ? period : beat.period + (period - beat.period) * 0.2, other);  // (the first one once it says so three times, another after 4 s of it: on 44 songs right for 89 % of the time instead of 76, with 8 changes instead of 81)
         }
       }
     }
@@ -755,7 +757,7 @@ export function create(heard, style) {
         if (here !== now.look) { now.look = here; decided = 0; }
         now.lasers = follow(now.lasers, clamp((scores.lasers + (lean().lasers || 0) - 0.45) * 4) * strong(), dt, 3);
         now.style = manner(k, "", now.eggs);
-        now.pair = aimed.party > 0.85;
+        now.pair = paired() || aimed.party > 0.85;
       }
     }
     const pull = 1 - Math.exp(-dt / (age < 1.5 ? 0.1 : 2));
@@ -833,7 +835,7 @@ export function create(heard, style) {
     asked = eggs.cubes ? "cubes" : DANCED.some((name) => eggs[name]) ? "dancers" : "";  // (a title that asks for a piece gets it)
     now.look = asked || "gyro";
     now.style = manner({}, "", eggs);
-    now.pair = !!(eggs.gangnam || eggs.macarena);
+    now.pair = paired();
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
     // the picture's pixels, made small by player.js off the main thread (a big cover drawn whole on a canvas took
     // some 25 ms of a frame), else here. A preview's picture from elsewhere gives them where its site allows
