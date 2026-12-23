@@ -1174,3 +1174,10 @@ def test_reviews_reasons_in_plain_words() -> None:
     adds = "probable: 'A (Live at X)' has the core title, but adds 'Live at X'; length within 3 s"
     assert plainly(adds) == "it adds “Live at X”"
     assert plainly("this download was marked wrong in review") == "you answered No match to it before"
+
+
+def test_a_schedule_reads_as_words() -> None:
+    from echolot.web import format
+
+    said = [format.minutes(rule) for rule in (30, ["13:00", "16:00"], ["20:00", "sat,sun 15:00"], ["mon 04:00"], None)]
+    assert said == ["every 30 min", "at 13:00, 16:00", "at 20:00, Sat and Sun at 15:00", "Mon at 04:00", "off"]

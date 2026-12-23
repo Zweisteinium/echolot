@@ -61,12 +61,22 @@ def until(value: str | int | None) -> str:
 
 
 def minutes(rule: int | list[str] | None) -> str:
-    """'every 30 min', 'every 2 h', 'at 20:00, sat,sun 15:00' or 'off'."""
+    """'every 30 min', 'every 2 h', 'at 20:00, Sat and Sun at 15:00' or 'off'."""
     if rule is None:
         return "off"
     if isinstance(rule, list):
-        return "at " + ", ".join(rule)
+        return _times(rule)
     return f"every {_span(rule * 60)}"
+
+
+def _times(rule: list[str]) -> str:
+    """Fixed times in words: those of every day behind one "at", the others behind their days."""
+    daily = [entry for entry in rule if " " not in entry]
+    out = ["at " + ", ".join(daily)] if daily else []
+    for days, _, at in (entry.partition(" ") for entry in rule if " " in entry):
+        names = [day.capitalize() for day in days.split(",")]
+        out.append(" and ".join(filter(None, (", ".join(names[:-1]), names[-1]))) + f" at {at}")
+    return ", ".join(out)
 
 
 def mmss(seconds: float | None) -> str:
