@@ -13,6 +13,10 @@
 const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"];
 const DANCED = ["walk", "ymca", "rick", "gallop", "macarena", "lean", "point", "windmill"];  // (title words that are danced)
 const LAG = 0.055;  // (seconds from a beat in the file to the listener hearing it: its window of sound, and a frame)
+// a song with a dance of its own whose tempo moves, so that the analysis gives it no beats: its recording (known by its
+// length) as [beat from the first downbeat, second], steady in between. The Macarena (Bayside Boys Mix) has two joints
+// and a held breath before the last verse
+const SCORES = { macarena: { length: 223.8, beats: [[0, 2.25], [194, 115.07], [196, 116.19], [276, 162.68], [280, 165.755], [380, 223.91]] } };
 const KINDS = ["hard", "rave", "psy", "techno", "dance", "disco", "hiphop", "rock", "metal", "bass", "calm", "chip"];
 // a hue (OKLCH, degrees) for what a song can be: red for aggressive, gold for happy, pink for a happy party,
 // teal for relaxed, indigo for sad, and one per family
@@ -239,7 +243,7 @@ export function create(heard, style) {
   // (cover: the song's picture, nudged by the mood, mood: the mood alone, own: their own colours, one or more as a
   // gradient)
   const wish = { style: "", colour: "cover", own: [] };
-  let asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
+  let score = null, slip = 0, asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
   let calmest = 0, loudest = 1, along = 0;  // (the song's quiet and loud energy, and where its own colours' gradient is)
   const loudness = { low: 0.3, high: 0.6 };
   const SLOTS = 24, slots = new Float32Array(SLOTS), RATE = 100, SPAN = 8 * RATE, SHORT = Math.round(RATE / 3), LONG = Math.round(0.75 * RATE), FAR = 4 * LONG;
@@ -294,7 +298,7 @@ export function create(heard, style) {
   const take = (feel) => {
     saved = feel && feel.moods && feel.curves ? feel : null;
     now.saved = !!saved;
-    curves = null; parts = []; looks = [];
+    curves = null; parts = []; looks = []; score = null; slip = 0; zero = NaN;
     now.info = saved; now.curves = null;  // (for a theme that shows the song: static/themes.js)
     now.kinds = saved ? saved.kinds || {} : {};
     now.genre = saved ? saved.genre || "" : "";
@@ -306,6 +310,8 @@ export function create(heard, style) {
       Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
       base = beat.period;
       if (saved.beat != null) Object.assign(beat, { anchor: saved.beat + LAG, fixed: true, lock: 1, down: saved.down != null ? saved.down + LAG : null });
+      else score = Object.entries(SCORES).find(([name, x]) => now.eggs[name] && Math.abs(saved.length - x.length) < 1.5)?.[1].beats || null;
+      if (score) Object.assign(beat, { fixed: true, lock: 1, bar: 4 });
     }
     // its quiet and its loud: how strong a moment is, is measured between them (a calm song has loud parts too)
     const sorted = Array.from(curves.energy).sort((x, y) => x - y);
@@ -357,7 +363,29 @@ export function create(heard, style) {
     for (let period = Math.max(best - 1.5, from); period <= Math.min(best + 1.5, to); period += 0.25) { const w = Math.max(fit(period) - 0.7 * fit(best), 0); sum += w * period; weight += w; }
     return sum / weight / RATE;
   };
+  // the piece of the score that plays at this time (its first beat, that one's second, a beat's length)
+  const piece = (t) => {
+    let i = 0;
+    while (i + 2 < score.length && score[i + 1][1] <= t) i += 1;
+    const [n, at] = score[i], [m, to] = score[i + 1];
+    return [n, at, (to - at) / (m - n)];
+  };
+  const read = (t) => {  // (its beats are the clock's, `slip` later as the ear hears them)
+    const [n, at, period] = piece(t - LAG - slip);
+    if (period !== beat.period) { const bpm = beat.bpm; retime(t, period); beat.bpm = bpm; }
+    beat.anchor = beat.down = at - n * period + LAG + slip;
+  };
+  // how many bars a time is after the song's first downbeat (that one stays where it was when the bar's length or place shifts a little)
+  let zero = NaN;
+  now.barOf = (t) => {
+    if (score) { const [n, at, period] = piece(t - LAG - slip); return (n + (t - LAG - slip - at) / period) / 4; }
+    const span = beat.bar * beat.period, down = beat.down ?? beat.anchor;
+    zero = down + span * Math.round((zero - down) / span);
+    if (!(zero < 0.95 * span && zero > -0.2 * span)) zero = down - span * Math.floor(down / span + 0.05);
+    return (t - zero) / span;
+  };
   const tick = (t, dt, playing) => {
+    if (score) read(t);
     if (playing && !beat.fixed) {
       const i = Math.floor(t * RATE);
       if (i < fluxAt || i - fluxAt > SPAN) { flux.fill(0); fluxAt = i; filled = 0; }  // (another place in the song)
@@ -396,7 +424,8 @@ export function create(heard, style) {
             // a saved beat is only nudged. Where the kicks keep falling well beside it, it is another file's, and the ear takes over
             const off = wrap(middle(top) - spot), late = Math.abs(off) * beat.period;
             astray = late > 0.08 && best > 0.6 && share < 0.2 ? astray + 1 : 0;
-            if (astray > 16) Object.assign(beat, { fixed: false, down: null, lock: 0 });
+            if (astray > 16) { Object.assign(beat, { fixed: false, down: null, lock: 0 }); score = null; }
+            else if (late < 0.06 && best > 0.3 && score) slip += 0.06 * off * beat.period;
             else if (late < 0.06 && best > 0.3) { beat.anchor += 0.06 * off * beat.period; if (beat.down != null) beat.down += 0.06 * off * beat.period; }
           } else {
             if (!found || near(top) > 1.35 * near(mine)) { spot = middle(top); mine = top; found = true; }  // (not to and fro between a kick and a bass off the beat)
@@ -430,7 +459,7 @@ export function create(heard, style) {
   // less: many songs clap on every beat). Each place in the bar gathers its beats' scores (each cue against its last
   // 64 beats), forgetting over some 24 bars. A saved downbeat stays. Weighed on 25 songs of all kinds against a
   // downbeat tracker (madmom)
-  const trusted = () => beat.fixed && saved && saved.down != null;
+  const trusted = () => beat.fixed && saved && (score || saved.down != null);
   const first = () => (beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0);
   const ofBar = (count) => ((count % beat.bar) + beat.bar) % beat.bar;
   const decide = () => {  // (to another first beat only when its votes are clearly ahead)
