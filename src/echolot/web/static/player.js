@@ -584,7 +584,8 @@
       themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
-      import(name === "festival" ? stage().dataset.festival : stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => console.error(e));
+      view.theme(name);
+      import(name === "festival" ? stage().dataset.festival : stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();

@@ -553,17 +553,22 @@ export function create(canvas, ears, parts) {
     x: 0, y: 0, z: 0,
   };
 
-  const program = (vertex, light) => {  // a shader program, and where its uniforms are
-    const p = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]]) {
+  const begin = (vertex, light) => {  // a shader program on its way (asking how it went waits for it)
+    const p = gl.createProgram(), shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]].map(([type, text]) => {
       const s = gl.createShader(type);
       gl.shaderSource(s, text);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
       gl.attachShader(p, s);
-    }
+      return s;
+    });
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return { p, shaders };
+  };
+  const begun = new Map();  // the programs of a theme that is about to come (ready)
+  const program = (vertex, light) => {  // a shader program, and where its uniforms are
+    const { p, shaders } = begun.get(vertex + light) || begin(vertex, light);
+    begun.delete(vertex + light);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(shaders.map((s) => gl.getShaderInfoLog(s)).join("") || gl.getProgramInfoLog(p));
     const at = {};
     for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const name = gl.getActiveUniform(p, i).name.replace("[0]", ""); at[name] = gl.getUniformLocation(p, name); }
     return { p, at };
@@ -690,13 +695,18 @@ export function create(canvas, ears, parts) {
     const ms = last ? at - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
     last = at;
     time += dt;
+    if (next !== theme) {
+      if (ready(next)) { made[theme]?.hide?.(); theme = next; }
+      else if (!drawn) return;  // (just opened: dark until its own picture is there)
+    }
+    drawn = true;
     if (ms < 250) pace(ms);  // (a longer gap is a hidden tab or a stall, not a slow drawing)
     fit();
     heard.listen(dt);
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
     feel.step(dt, clock);
     if (theme && !made[theme]) {  // (a theme's drawing is made the first time it is shown)
-      try { made[theme] = themes.THEMES[theme](kit); } catch (e) { console.error(e); theme = ""; }
+      try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) { console.error(e); theme = next = ""; }
     }
     if (theme) {  // a theme draws instead of the fountain, into the same sheet, with the same glow
       strokes = 0;
@@ -883,18 +893,29 @@ export function create(canvas, ears, parts) {
     gl, canvas, heard, now, pen, program, flush, COLS, perspective, lookAt, multiply, wide: () => wide,
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
-  let theme = "", themes = null, made = {};
+  let theme = "", next = "", made = {}, drawn = false;  // (next: the theme wanted, shown as soon as it is ready)
+  const homes = {};  // theme -> its module
+  // whether a theme can be shown without a halt: one of many programs (its module's SHADERS) has them built beside the
+  // picture before it, where the browser can do that. One more each frame: some drivers stop for each
+  const ready = (name) => {
+    if (name && !homes[name]) return false;  // (its module is on the way)
+    const all = homes[name]?.SHADERS, beside = all && !made[name] && gl.getExtension("KHR_parallel_shader_compile");
+    if (!beside) return true;
+    const more = all.find(([vertex, light]) => !begun.has(vertex + light));
+    if (more) begun.set(more[0] + more[1], begin(...more));
+    return !more && all.every(([vertex, light]) => gl.getProgramParameter(begun.get(vertex + light).p, beside.COMPLETION_STATUS_KHR));
+  };
 
   let wanted = false;  // (the stage is open: a lost drawing comes back by itself, but only then)
   const start = () => {
     wanted = true;
     if (frame || gl.isContextLost()) return;
     try { if (!draws) build(); } catch (e) { console.error(e); draws = null; return; }
-    last = 0;
+    last = 0; drawn = false;
     frame = requestAnimationFrame(draw);
   };
   const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; Object.values(made).forEach((m) => m.hide?.()); made = {}; });
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; begun.clear(); Object.values(made).forEach((m) => m.hide?.()); made = {}; });
   canvas.addEventListener("webglcontextrestored", () => { if (wanted) start(); });
   return {
     start, stop,
@@ -907,12 +928,10 @@ export function create(canvas, ears, parts) {
       spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
       feel.want(choice);
     },
-    theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain ("")
-      if (module) themes = module;
-      const was = theme;
-      theme = themes && name in themes.THEMES ? name : "";
-      if (was && was !== theme) made[was]?.hide?.();
-      return theme;
+    theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain (""). Named first without its module while that loads
+      if (module) homes[name] = module;
+      next = name && (!homes[name] || name in homes[name].THEMES) ? name : "";
+      return next;
     },
     poke: (what) => figures.poke(what),                     // a click on the picture, a word typed
     stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),

@@ -2,6 +2,7 @@
 and the limits its flashes keep."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -77,3 +78,10 @@ def test_large_flashes_stay_within_three_a_second_and_below_white(festival: dict
 
 def test_the_weight_is_over_the_foot_that_stands(festival: dict) -> None:
     assert {name: far for name, far in festival["weight"].items() if max(far) > 0.08} == {}
+
+
+def test_every_program_is_named_for_building_it_early() -> None:
+    code = FESTIVAL.read_text()
+    used = set(re.findall(r"(?:program|mesh)\(([A-Z_]+), ([A-Z_]+)", code))
+    named = set(re.findall(r"\[([A-Z_]+), ([A-Z_]+)\]", code.partition("export const SHADERS")[2]))
+    assert used and used == named

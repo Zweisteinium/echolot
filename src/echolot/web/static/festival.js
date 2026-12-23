@@ -2103,3 +2103,8 @@ const smoke = () => {
 };
 
 export const THEMES = { festival };
+// its programs, for visualizer.js to have them built before it opens
+export const SHADERS = [
+  [FULL, HAZE], [FULL, COPY], [FULL, SKY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
+  [SHEET, SHEET_LIGHT], [AURORA, AURORA_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT],
+];
