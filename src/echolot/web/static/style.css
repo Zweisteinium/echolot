@@ -53,7 +53,7 @@
   --pad: var(--pad-y) var(--pad-x);  /* a panel's padding: cards, jobs, the key figures, the graph and the ring */
   --side: 14rem;             /* the sidebar; a rail of icons is --rail */
   --rail: 4rem;
-  --page: 1480px;
+  --page: 2200px;            /* the page fills the window up to here: a 2560 px screen beside the sidebar, almost */
   color-scheme: light dark;
 }
 
@@ -88,7 +88,7 @@
 
 /* ------------------------------------------------------------------ base */
 * { box-sizing: border-box; }
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
 [hidden]:not(.quality-split) { display: none !important; }  /* hidden hides, whatever display an element has (the ring's views keep their place) */
 
 body {
@@ -2404,6 +2404,9 @@ main > .quick { justify-self: start; }
 @container shelf (min-width: 56rem) { .tiles { --n: 5; } }
 @container shelf (min-width: 72rem) { .tiles { --n: 6; } }
 @container shelf (min-width: 86rem) { .tiles { --n: 7; } }
+@container shelf (min-width: 100rem) { .tiles { --n: 8; } }
+@container shelf (min-width: 114rem) { .tiles { --n: 9; } }
+@container shelf (min-width: 128rem) { .tiles { --n: 10; } }
 .song-tile { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.15rem; height: auto; min-width: 0;
   padding: 0; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; white-space: normal;
   scroll-snap-align: start; }
