@@ -201,13 +201,13 @@
       songs.length = left.length;
       at = Math.max(order.indexOf(now), 0);
     };
-    const refill = (key) => {
+    const refill = (key, wait = KNOCK_MS) => {
       const mine = songs;
       fetch(`/player/queue?${new URLSearchParams({ list: key })}`, { headers: { Accept: "application/json" } })
         .then((r) => (r.status === 404 ? { songs: [] } : r.ok ? r.json() : null)).catch(() => null)  // (404: the list is gone)
         .then((found) => {
           if (songs !== mine) return;  // (another queue plays since)
-          if (!found) return void setTimeout(() => songs === mine && refill(key), KNOCK_MS);  // (no answer: the rest of the queue is not lost)
+          if (!found) return void setTimeout(() => songs === mine && refill(key, Math.min(2 * wait, 60000)), wait);  // (no answer: the rest of the queue is not lost)
           const by = new Map(found.songs.map((e) => [e.key, e]));
           songs.forEach((s, i) => { if (s.stub && by.has(s.key)) songs[i] = by.get(s.key); });
           prune((s) => s.stub);
