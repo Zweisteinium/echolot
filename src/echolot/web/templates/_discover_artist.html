@@ -1,6 +1,6 @@
-{# Search and the Artists page: an artist, with Follow and the choice of their own songs or all (_macros.sync_form: the answer
+{# Search and the Artists page: an artist, with Follow and which of their songs come in (_macros.sync_form: the answer
    is this card again); its icons come from the results' sprite #}
-{% from "_icons.html" import icon %}{% from "_macros.html" import sync_form %}
+{% from "_icons.html" import icon %}{% from "_macros.html" import card_steps, sync_form %}
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] %}
 <article class="link-card artist-card{{ ' on' if on }}">
@@ -12,8 +12,7 @@
     {% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
     {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}
     <div class="muted small">{% if on and c.in_library %}<a href="/lists/{{ c.key }}">{{ c.have|num }} of {{ c.in_library|num }} in the library</a>{% elif on and not c.fetched %}Fetching their songs{% elif on %}No songs of theirs yet{% else %}{{ facts|join(' · ') }}{% endif %}</div>
-    {% if on %}{% set action = artist_page ~ '/settings' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="closest article" hx-swap="outerHTML" class="takes-toggle">{{ csrf_input }}<input type="hidden" name="set" value="remixes"><input type="hidden" name="at" value="artist">
-      <label class="switch" title="Others' remixes and live versions too. Shared by everyone who follows them."><input type="checkbox" role="switch" name="on" value="1"{% if c.takes == 'all' %} checked{% endif %}><span class="switch-track" aria-hidden="true"></span>Remixes too</label><noscript><button>Save</button></noscript></form>{% endif %}
+    {% if on %}{{ card_steps(c, csrf_input, 'artist') }}{% endif %}
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>
   {{ sync_form(c, csrf_input, fresh, 'artist', choose=true) }}

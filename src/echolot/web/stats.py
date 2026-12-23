@@ -1293,7 +1293,8 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
     return library_find(con, uid, sort, query)
 
 
-BY = "by:"  # the player's key of an artist's songs (by_artist): by:<their name>
+BY = "by:"  # the player's key of an artist's songs (artist_songs): by:<their name>
+RELEASE = "release:"  # of a release's (web/discography): release:<the artist's id on Deezer>:<the release's>
 
 
 def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
@@ -1316,6 +1317,19 @@ def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any
 def by_artist(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
     """The (user's) library songs of an artist by their name (_by_artist), by title."""
     return cache.get(con, _by_artist, uid).get(rules.artist_key(name), [])
+
+
+def artist_songs(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
+    """The songs of an artist as their page shows them and plays them: a followed one's in their list's order (the
+    newest first), then those the list lacks (by_artist)."""
+    songs = by_artist(con, uid, name)
+    if not songs or not (aid := cache.get(con, artist_ids).get(rules.artist_key(name))):
+        return songs
+    sql = (
+        "SELECT s.file, min(ls.position) FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE ls.list_key = ? "
+    )
+    places = dict(con.execute(f"{sql} AND s.file IS NOT NULL GROUP BY s.file", (followed.key_of(aid),)).fetchall())
+    return sorted(songs, key=lambda s: places.get(s["file"], len(places) + 10**6))
 
 
 def artist_lists(con: Connection, uid: int | None, files: list[str]) -> list[dict[str, Any]]:

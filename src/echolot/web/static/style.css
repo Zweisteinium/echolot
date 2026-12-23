@@ -969,9 +969,6 @@ ol.steps form { margin-top: 0.5rem; }
   background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
 .pl-actions .as-playlist, .pl-actions .dismiss { width: var(--h-sm); padding: 0; color: var(--muted); }
 .pl-actions .dismiss:is(:hover, :focus-visible) { color: var(--bad); }
-/* an artist not followed yet: their own songs, or all (Remixes too), over Follow */
-.pl-actions .takes-choice { display: inline-flex; flex: 1 1 100%; align-items: center; gap: 0.4rem; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
-.pl-actions .takes-choice input { margin: 0; }
 /* the artists' section: those followed, then those followed on Spotify, offered */
 .artist-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
 .artist-cards > p { margin: 0; }
@@ -1500,17 +1497,86 @@ a.get-box:hover { text-decoration: none; filter: brightness(1.12); }
 .artist-card .link-cover { border-radius: 50%; }
 .artist-card.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .artist-card .pl-actions { min-width: 11rem; }
-/* an artist's name and picture lead to their page; a followed one's card has the Remixes too switch */
+/* an artist's name and picture lead to their page */
 .pl-name a, .discover-title a { color: inherit; }
 .pl-name a:hover, .discover-title a:hover { color: var(--accent); text-decoration: none; }
-.takes-toggle { margin: 0.35rem 0 0; }
-.takes-toggle .switch { font-weight: 400; color: var(--muted); }
+/* which of an artist's songs come in (_macros.takes_steps): each step has the songs of the one before, so all up to
+   the chosen one are filled. On a card its words take the card's width */
+.steps { max-width: 100%; }
+.steps label:has(input:checked), .steps label:has(~ label input:checked) { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  box-shadow: none; }
+.steps label:has(input:checked) { color: var(--accent); }
+.steps label:has(~ label input:checked) { margin-right: -2px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.steps label:has(~ label input:checked) + label:not(:has(~ :first-child)) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.steps label:has(input:disabled) { cursor: default; }
+.steps label:has(input:disabled):not(:has(input:checked), :has(~ label input:checked)):hover { color: var(--muted); }
+.steps .n { font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.pl-actions .steps, .card-steps .steps { display: flex; flex: 1 1 100%; height: var(--h-sm); }
+.pl-actions .steps label, .card-steps .steps label { flex: 1 1 auto; padding: 0 0.3rem; font-size: var(--fs-xs); }
+:is(.pl-actions, .card-steps) .plus { display: none; }  /* (no room on a card: the filled steps say it) */
+.card-steps { margin: 0.4rem 0 0; }
 
-/* an artist's page: their picture beside what the library has of them; the platforms side by side, as wide
-   as their facts need (13rem: "123 albums · 45 EPs" on one line); their newest releases as covers */
-.artist-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
-.artist-photo { flex: none; display: grid; place-items: center; width: 7.5rem; aspect-ratio: 1; overflow: hidden;
+/* an artist's page (artist.html): their round picture and what the library has of them as a playlist's head, then
+   their songs, their releases as covers, and folded: the platforms side by side, as wide as their facts need (13rem:
+   "123 albums · 45 EPs" on one line) */
+.artist-photo { flex: none; display: grid; place-items: center; width: 11.5rem; aspect-ratio: 1; overflow: hidden;
   border-radius: 50%; background: var(--track); color: var(--muted); }
+@container hero (max-width: 37rem) { .artist-photo { width: 8rem; } }
+.lp-actions .pl-actions { margin: 0; padding: 0; }
+.lp-actions .pl-actions button { height: var(--h); padding: 0 0.9rem; font-size: inherit; }
+@container hero (max-width: 19rem) { .lp-actions .pl-actions .follow { padding: 0 0.6rem; } .lp-actions .follow .icon { display: none; } }  /* (the four in a row at 320 px) */
+.artist-steps, .artist-named { display: grid; gap: 0.35rem; justify-items: start; max-width: 100%; margin: 0.35rem 0 0; }
+.artist-steps .hint, .artist-named .hint { margin: 0; }
+@container hero (max-width: 19rem) { .artist-steps .steps label { padding: 0 0.4rem; font-size: var(--fs-xs); white-space: nowrap; } .artist-steps .plus { display: none; } }
+.artist-steps:has(input[value="main"]:checked) :is(.for-own, .for-all), .artist-steps:has(input[value="own"]:checked) :is(.for-main, .for-all),
+.artist-steps:has(input[value="all"]:checked) :is(.for-main, .for-own) { display: none; }
+.named-follow { display: grid; gap: 0.3rem; }
+.named-follow .pl-actions { margin: 0; padding: 0; }
+.named-follow .steps { flex: 0 1 auto; }
+.disco { scroll-margin-top: 1rem; }
+.disco-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; min-width: 0; }
+.disco-group[hidden] { display: none; }
+.disco-group + .disco-group { margin-top: 0.6rem; }
+.disco-group h3 { margin: 0; font-size: var(--fs-md); }
+.disco-grid { --n: 2; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 1.2rem 1rem; }
+.disco-group .link, .disco-more { font-size: var(--fs-sm); }
+.disco-all, .disco:not([data-show=""]) .disco-all { display: none; }
+/* two rows of each group until it is asked for whole (data-show); as many covers in a row as fit at 9.5rem */
+@container shelf (max-width: 30.49rem) { .disco[data-show=""] .disco-grid:not(.whole) > :nth-child(n + 5) { display: none; }
+  .disco[data-show=""] .disco-group:has(.disco-tile:nth-child(5)) .disco-all { display: inline; } }
+@container shelf (min-width: 30.5rem) and (max-width: 51.49rem) { .disco-grid { --n: 4; }
+  .disco[data-show=""] .disco-grid:not(.whole) > :nth-child(n + 9) { display: none; }
+  .disco[data-show=""] .disco-group:has(.disco-tile:nth-child(9)) .disco-all { display: inline; } }
+@container shelf (min-width: 51.5rem) and (max-width: 71.99rem) { .disco-grid { --n: 6; }
+  .disco[data-show=""] .disco-grid:not(.whole) > :nth-child(n + 13) { display: none; }
+  .disco[data-show=""] .disco-group:has(.disco-tile:nth-child(13)) .disco-all { display: inline; } }
+@container shelf (min-width: 72rem) { .disco-grid { --n: 7; }
+  .disco[data-show=""] .disco-grid:not(.whole) > :nth-child(n + 15) { display: none; }
+  .disco[data-show=""] .disco-group:has(.disco-tile:nth-child(15)) .disco-all { display: inline; } }
+.artist-head .lp-hero-in { align-items: center; }
+@container hero (max-width: 37rem) { .artist-head .lp-hero-in { align-items: flex-start; } .artist-head .lp-body { width: 100%; } }
+/* a release none of whose songs are in the library: dimmed until pointed at */
+.disco-tile.absent .lib-cover img { opacity: 0.4; filter: saturate(0.5); transition: opacity 0.15s, filter 0.15s; }
+.disco-tile.absent:is(:hover, :focus-within) .lib-cover img { opacity: 1; filter: none; }
+.disco-tile.absent .lib-cover:has(img) .cover-note { visibility: hidden; }
+.disco-tile.absent .lib-name { color: var(--muted); }
+.disco-tile .lib-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a release's songs: those not in the library dimmed, their choice quiet until the row is pointed at */
+table.list-songs.release-table tr.missing { background: none; }
+.release-table td.song-cell { width: 100%; }  /* (its head is for screen readers only: the columns' widths are here) */
+.release-table td.quality-cell .get-box { min-width: 7rem; }
+.release-songs tr.missing .row-title { color: var(--muted); font-weight: 400; }
+.release-songs .row-action button { height: var(--h-sm); padding: 0 0.65rem; font-size: var(--fs-sm); }
+.release-left { margin: 0.75rem 0 0; }
+.release-left button { font-size: var(--fs-sm); }
+.artist-platforms > summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.artist-platforms > summary:hover { color: var(--text); }
+.artist-platforms[open] > summary { margin-bottom: 0.85rem; }
+dialog.artist-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.artist-dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem; }
+.artist-dialog .dialog-head h2 { margin: 0; font-size: var(--fs-xl); }
+.artist-settings .setting:first-of-type { border-top: 0; }
+.artist-settings > p.muted { margin: 0.4rem 0 0; }
 .artist-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* one who may choose the picture: it is a button, and says so on hover and focus */
 button.artist-photo { position: relative; height: auto; padding: 0; border: 0; cursor: pointer; }
@@ -1534,12 +1600,6 @@ button.picture-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, 
 .picture-pick.none { color: var(--muted); }
 .picture-grid.skeleton .picture-frame { height: auto; }
 .picture-grid.skeleton .line.short { width: 60%; }
-.artist-about { flex: 1 1 15rem; min-width: 0; display: grid; gap: 0.35rem; }
-.artist-about p { margin: 0; }
-.artist-follow .pl-actions { max-width: 22rem; margin: 0; padding-top: 0.3rem; }
-.artist-follow .pl-actions .follow { flex: 0 1 auto; min-width: 9.5rem; }  /* (as on Search's card, not across the panel) */
-.named-follow p { margin: 0; }
-.named-follow + .named-follow { margin-top: 0.5rem; }
 .artist-settings .setting { display: grid; gap: 0.1rem; padding: 0.65rem 0; border-top: 1px solid var(--rule); }
 .artist-settings .setting .hint { margin: 0 0 0 2.8rem; }  /* (under the label, past the switch) */
 .artist-settings .setting-name { display: inline-flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); font-weight: 500; }
@@ -1548,7 +1608,6 @@ button.picture-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, 
 .artist-settings .setting-more form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 .artist-settings .setting-more form p { margin: 0; }
 .artist-settings .setting-more input[type="url"] { flex: 1 1 14rem; min-width: 0; }
-.artist-settings > p.muted { margin: 0.4rem 0 0; }
 .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 1.5rem; }
 .platform { display: grid; align-content: start; gap: 0.2rem; min-width: 0; }
 .platform h3 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.15rem; font-size: var(--fs-md); }
@@ -1556,14 +1615,6 @@ button.picture-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, 
 .platform .platform-main { color: var(--text); font-weight: 500; }
 .platforms.skeleton .line { width: 80%; }  /* (drawn as the lists' skeleton) */
 .platforms.skeleton .line.short { width: 55%; }
-.release-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1rem 0.9rem; }
-.release { display: grid; align-content: start; gap: 0.1rem; min-width: 0; color: inherit; }
-.release:hover { text-decoration: none; }
-.release:hover .release-title { color: var(--accent); }
-.release-cover { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 0.35rem; overflow: hidden;
-  border-radius: var(--radius-sm); background: var(--track); color: var(--muted); }
-.release-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.release-title { font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-artists { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
 .discover-artists .link-card { margin: 0; }
 .discover-from { margin: 0 0 0.35rem; }

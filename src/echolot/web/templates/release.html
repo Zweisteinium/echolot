@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, sprite, use %}
+{# a release of an artist (web/discography.release_page): its cover and facts, Play for its songs in the library, and
+   every song of theirs on it #}
+{% set r = release %}
+{% set sc = rid == 'soundcloud' %}
+{% block title %}{{ r.title }} · Echolot{% endblock %}
+{% block content %}
+{{ sprite(['songs']) }}
+<a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
+<header class="lp-hero">
+  <div class="lp-hero-in">
+    <div class="lp-cover" aria-hidden="true">{{ icon('soundcloud' if sc else 'songs', 56) }}{% if cover %}<img src="{{ cover }}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</div>
+    <div class="lp-body">
+      <p class="lp-kind"><span>{{ 'Uploads' if sc else kind }}</span></p>
+      <h1>{{ r.title|breakable }}</h1>
+      {% set facts = [] %}
+      {% set artist %}<a href="/artists/{{ aid }}">{{ about.name }}</a>{% endset %}{% set _ = facts.append(r.by if r.by else artist) %}
+      {% if r.released %}{% set _ = facts.append(r.released[:4]) %}{% endif %}
+      {% set _ = facts.append((have|num ~ ' of ' ~ total|num if 0 < have < total else total|num) ~ (' song' if total == 1 else ' songs') ~ (' in the library' if have else '')) %}
+      {% if seconds %}{% set _ = facts.append(seconds|playtime) %}{% endif %}
+      {% if not sc %}{% set link %}<a href="https://www.deezer.com/album/{{ rid }}" target="_blank" rel="noopener">Deezer ↗</a>{% endset %}{% set _ = facts.append(link) %}{% endif %}
+      <p class="lp-facts">{% for f in facts %}<span>{{ f }}{{ ' ·' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</p>
+      {% if have %}<div class="actions lp-actions">
+        <button type="button" class="primary" data-player-list="{{ queue }}" title="Play the songs that are in the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
+        {% if have > 1 %}<button type="button" data-shuffle="{{ queue }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>{% endif %}
+      </div>{% elif not follows %}<p class="hint">Download a song, or follow {{ about.name }} to get all of them.</p>{% endif %}
+    </div>
+  </div>
+</header>
+<section class="card lp-songs">{% include "_release_songs.html" %}</section>
+{% endblock %}

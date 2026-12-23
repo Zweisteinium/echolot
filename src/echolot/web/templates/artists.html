@@ -12,7 +12,7 @@
     <p class="lead">Everyone whose songs you have, the most songs first.</p></div>
   {% else %}
   <div class="page-title"><h1>Artists <span class="count" id="artist-count">{{ cards|length|num }}</span></h1>
-    {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Follow</b> takes their own releases and their songs on releases of others. Echolot checks each song before it comes in. <b>Remixes too</b> adds others' remixes and live versions. {{ use('playlist', 13) }} also makes them a playlist in the music server. Everyone who follows an artist shares their settings. Echolot lists the releases with Deezer, which needs no account. Deezer files artists of one name together, so a release comes in only when Spotify lists it for the same artist. MusicBrainz checks that it is the same where it knows them. The rest waits for you. Stopping deletes nothing.{% endcall %}</div>
+    {% call how('artists', 'Their songs come into the library, new ones as they come out.') %}<b>Main</b> takes the songs where they are the main artist. <b>Guest</b> adds songs where they are a guest and their own remixes. <b>Remixes</b> adds remixes by others and live versions. Everyone who follows an artist shares that choice, and changing it deletes nothing. Echolot lists the releases with Deezer, which needs no account. Deezer files artists of one name together, so Spotify confirms each release or song first. MusicBrainz checks that it is the same artist where it knows them. What Spotify cannot confirm waits for you. Stopping deletes nothing.{% endcall %}</div>
   {% endif %}
 </div>
 <nav class="tabs artist-tabs" aria-label="Artists">

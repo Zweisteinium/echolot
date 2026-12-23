@@ -60,7 +60,7 @@ def test_an_artists_page_by_name(client: TestClient, settings: Settings) -> None
     their name; none of theirs yet; no name, no page."""
     credited(settings, FIRST, "Artist A", '["Artist A", "Guest & Co"]')
     page = client.get("/artists/named", params={"name": "guest  &  co"}, headers={"Referer": "http://testserver/"}).text
-    assert "<h1>Guest &amp; Co</h1>" in page and "1 song in your library · on 2 playlists" in page
+    assert "<h1>Guest &amp; Co</h1>" in page and "1 song in your library" in page
     assert 'data-player-list="by:Guest &amp; Co" data-player-song="spotify:s1"' in page
     assert 'href="/lists/spotify:likes:1"' in page and 'href="/lists/spotify:playlist:AAA111"' in page
     assert '<a class="crumb" href="/" data-back>Home</a>' in page and "/artists/named/follow?name=Guest+%26+Co" in page
@@ -68,7 +68,7 @@ def test_an_artists_page_by_name(client: TestClient, settings: Settings) -> None
     assert queue["title"] == "Guest & Co" and [s["key"] for s in queue["songs"]] == [FIRST]
     assert client.get("/player/queue", params={"list": "by:Nobody"}).status_code == 404
     page = client.get("/artists/named", params={"name": "Nobody/Else"}).text
-    assert "<h1>Nobody/Else</h1>" in page and "No songs of theirs in your library yet." in page
+    assert "<h1>Nobody/Else</h1>" in page and "No songs in your library yet" in page
     assert 'href="/artists?view=library" data-back>Artists</a>' in page  # (opened from elsewhere)
     assert client.get("/artists/named", params={"name": " - "}).status_code == 404
 

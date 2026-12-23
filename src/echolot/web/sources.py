@@ -54,7 +54,8 @@ def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
         out[s.key] = {"mode": "playlist" if s.playlist else "songs", "songs": 0, "have": 0} | figures
         out[s.key] |= {"fetched": bool(c and c["fetched"]), "asks": asks.get(s.key, 0)}
         out[s.key]["drop"] = drop if drop and drop[2] >= since else None
-    out[RULES] = dict(con.execute("SELECT list_key, takes FROM list_rules WHERE list_key LIKE ?", (artists.KEY + "%",)))
+    shared = "SELECT list_key, takes FROM list_rules WHERE list_key LIKE ? AND list_key IN (SELECT key FROM sources)"
+    out[RULES] = dict(con.execute(shared, (artists.KEY + "%",)))
     return out
 
 
@@ -67,7 +68,7 @@ DROP_SHOWN = datetime.timedelta(days=14)  # how long a list's card tells of its 
 
 def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, Any]:
     s = state.get(card["key"])
-    if card["service"] == artists.SERVICE:  # (their rule: own songs or all; None before anyone followed them)
+    if card["service"] == artists.SERVICE:  # (artists.TAKES; None: nobody follows them)
         card = card | {"takes": state.get(RULES, {}).get(card["key"])}
     if s is None:
         return card | {"mode": "off", "have": None, "in_library": None, "fetched": False, "asks": 0, "drop": None}
@@ -273,8 +274,8 @@ def follow(
     spotify_id: Annotated[str, Form()] = "",
 ) -> Response:
     """Sync a list (songs or playlist) or stop (off: nothing is deleted). at=link: Search's link card; at=artist:
-    Search's artist. An artist followed takes `takes` (own, all) unless another follower chose already, and is
-    checked against `spotify_id` (the artist followed there, or a link's) unless they have one."""
+    Search's artist. An artist followed gets no Navidrome playlist, takes `takes` (artists.TAKES) unless another
+    follower chose already, and is checked against `spotify_id` (the artist followed there, or a link's) unless they have one."""
     uid = request.state.user.id
     account_card = _account_card(key, uid)
     card = account_card or _db_card(con, key, service, url)
@@ -293,9 +294,10 @@ def follow(
             if con.execute(mine, (uid, key)).fetchone():
                 sources.remove_list(con, uid, key)
         elif con.execute(mine, (uid, key)).fetchone():
-            sources.set_playlist(con, uid, key, mode == "playlist")
+            if service != artists.SERVICE:  # (an artist's own playlist only goes: web/artists.settings)
+                sources.set_playlist(con, uid, key, mode == "playlist")
         else:
-            sources.add_list(con, uid, url, "", mode == "playlist")
+            sources.add_list(con, uid, url, "", mode == "playlist" and service != artists.SERVICE)
             added = True
     except ConfigError as e:
         return _card_answer(request, con, card, str(e), at)
@@ -315,11 +317,12 @@ def follow(
 
 
 def _followed(con: sqlite3.Connection, uid: int, key: str, which: str, spotify_id: str) -> None:
-    """An artist just followed: their rule, if they are new here (`which`, else the default), their artist on
+    """An artist just followed: their rule, if nobody else follows them (`which`, else as it was), their artist on
     Spotify if they have none (`spotify_id`: the one the user follows there, or a link's), and the user's
     suggestion of them decided."""
-    if not con.execute("SELECT 1 FROM list_rules WHERE list_key = ?", (key,)).fetchone():
-        takes.set_rule(con, key, which if which in artists.TAKES else artists.DEFAULT, None)
+    others = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id <> ?", (key, uid)).fetchone()
+    if not others:
+        takes.set_rule(con, key, which if which in artists.TAKES else takes.rule_of(con, key).takes, None)
     aid = artists.artist_of(key) or ""
     sql = "SELECT name FROM artist_suggestions WHERE user_id = ? AND deezer_id = ? AND spotify_id = ?"
     offered = con.execute(sql, (uid, aid, spotify_id)).fetchone()
@@ -375,7 +378,7 @@ def add(
     try:
         service, canonical = sources.parse_url(deezer.full_link(url))
         name, image = _preview(con, request, service, canonical)
-        playlist = mode != "songs" and service != artists.SERVICE  # (an artist: no playlist unless asked)
+        playlist = mode != "songs" and service != artists.SERVICE
         key = sources.add_list(con, request.state.user.id, canonical, "", playlist)
     except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field, the field in view
         return back("/sync#follow", error=str(e), url=url)
@@ -384,6 +387,6 @@ def add(
         con.execute("UPDATE lists SET title = ?, cover_url = ? WHERE key = ? AND NOT fetched", (name, image, key))
     request.app.state.worker.trigger(JOB[service])
     if service == artists.SERVICE:
-        _followed(con, request.state.user.id, key, artists.DEFAULT, "")
+        _followed(con, request.state.user.id, key, "", "")
         return back("/artists", ok=f"Following {name}. Their songs are fetched now.")
     return back("/sync", ok=f"Syncing {name}. Its songs are fetched now.")

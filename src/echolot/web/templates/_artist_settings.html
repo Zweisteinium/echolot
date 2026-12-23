@@ -1,22 +1,11 @@
-{# a followed artist's list: where its songs come from, and what it takes (web/artists.settings): remixes too,
-   their songs only on SoundCloud, their artist on Spotify. Shared by everyone who follows them; a follower or an
-   admin changes them #}
+{# a followed artist's settings, in the page's dialog (web/artists.settings): their songs only on SoundCloud, their
+   artist on Spotify, both shared by everyone who follows them, and the user's own Navidrome playlist of them while
+   they still have one (following makes none) #}
 {% from "_icons.html" import icon %}
 {% set sc = settings.soundcloud %}
-<section class="card artist-settings" id="artist-settings" aria-labelledby="settings-title">
-  <h2 id="settings-title">Their songs</h2>
-  {% set found = [counts.own|num ~ (' song' if counts.own == 1 else ' songs') ~ ' from their releases'] %}
-  {% if counts.appears %}{% set found = found + [counts.appears|num ~ ' from releases of others'] %}{% endif %}
-  {% if sc and counts.only_sc %}{% set found = found + [counts.only_sc|num ~ ' only on SoundCloud'] %}{% endif %}
-  <p class="lead">{% if c.fetched or counts.own %}{{ found|join(' · ') }}{% if counts.doubt %} · <a href="/lists/{{ c.key }}#held">{{ counts.doubt|num }} {{ 'waits' if counts.doubt == 1 else 'wait' }} for you</a>{% endif %}{% else %}Their songs are being fetched.{% endif %}</p>
+{% set action = '/artists/' ~ aid ~ '/settings' %}
+<section class="artist-settings" id="artist-settings">
   {% if error %}<p class="bad-text">{{ error }}</p>{% endif %}
-  {% set action = '/artists/' ~ aid ~ '/settings' %}
-  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
-    <input type="hidden" name="set" value="remixes">
-    <label class="switch"><input type="checkbox" role="switch" name="on" value="1"{% if takes == 'all' %} checked{% endif %}{% if not may %} disabled{% endif %}><span class="switch-track" aria-hidden="true"></span>Remixes too</label>
-    <span class="hint">{% if takes == 'all' %}Every version comes in. Others' remixes and live versions too.{% else %}One of each song: their original, else their own remix or edit.{% endif %}</span>
-    {% if may %}<noscript><button>Save</button></noscript>{% endif %}
-  </form>
   <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
     <input type="hidden" name="set" value="soundcloud">
     <label class="switch"><input type="checkbox" role="switch" name="on" value="1"{% if sc %} checked{% endif %}{% if not may %} disabled{% endif %}><span class="switch-track" aria-hidden="true"></span>SoundCloud-only songs</label>
@@ -41,7 +30,7 @@
   <div class="setting">
     <span class="setting-name"><span class="setting-icon" aria-hidden="true">{{ icon('spotify', 18) }}</span>Checked on Spotify</span>
     <span class="hint">{% if settings.sp_id and disputed %}{{ brainz }} knows {{ theirs }} on Spotify as another artist, so each release waits for you.
-      {%- elif settings.sp_id %}Only releases that Spotify lists for {{ theirs }} come in{{ {'follow': ', the artist followed there', 'link': ', as pasted', 'musicbrainz': ', as MusicBrainz links them'}.get(sp, '') }}.
+      {%- elif settings.sp_id %}Releases and songs that Spotify lists for {{ theirs }} come in{{ {'follow': ', the artist followed there', 'link': ', as pasted', 'musicbrainz': ', as MusicBrainz links them'}.get(sp, '') }}.
       {%- if mb == 'same' %} {{ brainz }} confirms it.{% elif mb == 'apart' %} {{ brainz }} knows them as another artist.{% elif mb == 'several' %} {{ brainz }} says Deezer files namesakes with them.{% endif %} The rest waits for you.
       {%- elif sp == 'none' %}No Spotify artist of their name shares their releases, so each one waits for you.
       {%- elif sp == 'off' %}Echolot takes their releases as Deezer lists them. A Spotify app under Accounts lets it check them.
@@ -62,4 +51,10 @@
     {% if sp in ('link', 'musicbrainz') %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="spotify"><button class="link-button">Look for it by their name again</button></form>{% endif %}
   </details>{% endif %}
   <p class="muted small">{% if may %}Everyone who follows {{ about.name }} shares these settings.{% else %}Those who follow {{ about.name }} change these settings.{% endif %}</p>
+  {% if c.mode == 'playlist' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
+    <input type="hidden" name="set" value="playlist">
+    <label class="switch"><input type="checkbox" role="switch" name="on" value="1" checked><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label>
+    <span class="hint">Your playlist of them in the music server. New ones are no longer made, so once off it stays off.</span>
+    <noscript><button>Save</button></noscript>
+  </form>{% endif %}
 </section>
