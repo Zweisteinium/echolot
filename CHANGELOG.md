@@ -12,7 +12,7 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
   while you browse. With synced lyrics, a queue you can reorder, hearts, keyboard shortcuts and media keys. Away from
   home it streams smaller copies in Opus.
 - **A visualizer.** Four looks that hear the beat, the build-up and the drop: Fountain, Pulse, Festival and Lab.
-  The festival's crowd dances, meets, and opens a moshpit for a very hard drop. To goa it brings out its poi and hoops.
+  Pulse lets a drop of ink open on every beat. The festival's crowd dances, meets, and opens a moshpit for a very hard drop. To goa it brings out its poi and hoops.
 - **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search field on
   every page finds everything you have, and any song on Deezer, Apple Music or SoundCloud.
 - **Artists.** Follow one and their songs come in by themselves. Every artist has a page with all their releases.

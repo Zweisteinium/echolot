@@ -1,54 +1,17 @@
 // Themes for the stage (static/visualizer.js): each a whole other scene instead of the fountain, chosen on the
 // stage's picture settings. They hear the same sound and feel the same song (static/feel.js), and their light
 // gets the same glow.
-// - pulse: ink in water, pushed and coloured by each part of the music, the way it feels
+// - pulse: ink dropped on still water, a drop a beat, whose rings are the song's last bars
 // - lab: the song as a desk of instruments: its spectrum, drums, moods, key and curves, in lines and type
 
 const TAU = 2 * Math.PI;
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 const mix = (a, b, f) => a + (b - a) * f;
 const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau));
-// a kick: on the beat clock once it is sure (the onsets alone miss some), unless the song has gone quiet
-const kicked = (heard, now) => (now.beat.lock > 0.5 ? now.beat.hit && (now.hush < 0.3 || heard.kick > 0.5) : heard.beat);
-// a snare: the mids jumping more than they have lately (at most one each 0.12 s). Each frame: how hard (0: none)
-const snares = (heard) => {
-  let was = 0, lately = 0, since = 1;
-  return (dt) => {
-    const mid = 0.5 * (heard.bands[4] + heard.bands[5]), jump = Math.max(mid - was, 0), hit = jump > 0.1 + 1.5 * lately && since > 0.12 && heard.loud > 0.03;
-    since = hit ? 0 : since + dt;
-    lately = follow(lately, jump, dt, 1.2);
-    was = follow(was, mid, dt, 0.05);
-    return hit ? clamp(jump * 4) : 0;
-  };
-};
 
 const FULL = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
-// the window's size in device pixels, at most `most` on the short side: for sheets that must keep their content while
-// the drawing's own size follows the frame rate (visualizer.js, pace)
-const windowed = (kit, most) => {
-  const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.max(kit.canvas.clientWidth, 1) * dpr, h = Math.max(kit.canvas.clientHeight, 1) * dpr, by = Math.min(1, most / Math.min(w, h));
-  return [Math.round(w * by), Math.round(h * by)];
-};
-// a sheet to draw into and read from (light past full where the card can hold it)
-function sheet(kit, filter) {
-  const { gl } = kit, s = { texture: gl.createTexture(), buffer: gl.createFramebuffer(), w: 0, h: 0 };
-  s.size = (w, h) => {
-    if (s.w === w && s.h === h) return s;
-    Object.assign(s, { w, h });
-    gl.activeTexture(gl.TEXTURE5);
-    gl.bindTexture(gl.TEXTURE_2D, s.texture);
-    if (kit.wide()) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, s.buffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, s.texture, 0);
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    return s;
-  };
-  return s;
-}
+
 // a page of text and figures over the drawing (crisp type: the canvas's own 2D drawing), shown with its theme
 function overlay(kit) {
   let layer = kit.canvas.parentNode.querySelector(".stage-layer");  // (one made before the drawing was lost and made again)
@@ -72,284 +35,120 @@ function overlay(kit) {
   };
 }
 
-// ---- pulse: ink in water that moves the way the music does. Every kick throws jets of the song's colour out of
-// the middle (two on a beat, four on the bar's first), every snare spins a ring, the hi-hats fleck the edge. The
-// voice and melody are two currents that wander, left and right as loud as the song's two sides. The bass turns the
-// water, a build draws everything in and turns it faster, and the drop bursts it open. A quiet stretch stills it
-const SIM = 128, MOST = 16;
-const SPLAT = `#version 300 es
+// ---- pulse: ink dropped on still water, as in marbled paper. Every beat lets a drop fall that opens on the beat and
+// pushes all the ink before it outwards: a bar's first beat a wide one, the third a finer one in the same place, the
+// beats between them small ones beside it. So the rings are the song's last bars, the oldest far out, and the water's
+// slow currents bend them more and more. The voice draws waves into them. A build lets finer and finer rings gather,
+// the drop opens one wide drop over the whole picture, a quiet stretch lets hardly any ink fall
+const RINGS = 32, EARLY = 0.035, RISE = 0.08, TOP = 0.03;  // (early: a beat's clock runs behind the sound by the ears' window, seconds. rise: how long before its beat a drop begins to open. top: how long after it the swell is highest)
+const MARBLE = `#version 300 es
 precision highp float;
-uniform sampler2D u_src;
-uniform vec2 u_size, u_scale;   // (scale: from the sheet's parts to the short side's)
+uniform vec2 u_size;
+uniform vec3 u_view;            // the short side in pixels, how far the view is, the time
 uniform int u_n;
-uniform vec4 u_at[${MOST}];     // x, y (0 to 1), size²
-uniform vec3 u_add[${MOST}];    // a push (x, y, in sim cells a second) or a colour
-out vec4 o;
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_size;
-  vec3 c = texture(u_src, uv).rgb;
-  for (int i = 0; i < ${MOST}; i++) {
-    if (i >= u_n) break;
-    vec2 d = (uv - u_at[i].xy) * u_scale;
-    c += u_add[i] * exp(-dot(d, d) / u_at[i].z);
-  }
-  o = vec4(c, 1.0);
-}`;
-const STIR = `#version 300 es
-precision highp float;
-uniform sampler2D u_vel;
-uniform vec2 u_size, u_scale;
-uniform vec4 u_field;           // turn, pull in, and the middle (x, y)
-uniform float u_dt;
-out vec4 o;
-void main() {  // the whole water turned (the bass) and drawn to the middle (a build)
-  vec2 uv = gl_FragCoord.xy / u_size, p = (uv - u_field.zw) * u_scale;
-  float r = length(p) + 1e-3, near = exp(-r * r * 3.0);
-  vec2 v = texture(u_vel, uv).xy + u_dt * near * (u_field.x * vec2(-p.y, p.x) / r - u_field.y * p / r) * ${SIM}.0;
-  o = vec4(v, 0.0, 1.0);
-}`;
-const CURL = `#version 300 es
-precision highp float;
-uniform sampler2D u_vel;
-uniform vec2 u_size;
-out vec4 o;
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  float l = texture(u_vel, uv - vec2(e.x, 0)).y, r = texture(u_vel, uv + vec2(e.x, 0)).y;
-  float b = texture(u_vel, uv - vec2(0, e.y)).x, t = texture(u_vel, uv + vec2(0, e.y)).x;
-  o = vec4(0.5 * (r - l - t + b), 0.0, 0.0, 1.0);
-}`;
-const SWIRL = `#version 300 es
-precision highp float;
-uniform sampler2D u_vel, u_curl;
-uniform vec2 u_size;
-uniform float u_curlBy, u_dt;
-out vec4 o;
-void main() {  // the eddies kept turning (vorticity confinement)
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  float l = texture(u_curl, uv - vec2(e.x, 0)).x, r = texture(u_curl, uv + vec2(e.x, 0)).x;
-  float b = texture(u_curl, uv - vec2(0, e.y)).x, t = texture(u_curl, uv + vec2(0, e.y)).x, c = texture(u_curl, uv).x;
-  vec2 f = 0.5 * vec2(abs(t) - abs(b), abs(r) - abs(l));
-  f = f / (length(f) + 1e-4) * u_curlBy * c;
-  f.y = -f.y;
-  vec2 v = texture(u_vel, uv).xy + f * u_dt;
-  o = vec4(clamp(v, -1000.0, 1000.0), 0.0, 1.0);
-}`;
-const SPREAD = `#version 300 es
-precision highp float;
-uniform sampler2D u_vel;
-uniform vec2 u_size;
-out vec4 o;
-void main() {  // how much flows out of each cell (the walls give it back)
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  vec2 c = texture(u_vel, uv).xy;
-  float l = texture(u_vel, uv - vec2(e.x, 0)).x, r = texture(u_vel, uv + vec2(e.x, 0)).x;
-  float b = texture(u_vel, uv - vec2(0, e.y)).y, t = texture(u_vel, uv + vec2(0, e.y)).y;
-  if (uv.x - e.x < 0.0) l = -c.x;
-  if (uv.x + e.x > 1.0) r = -c.x;
-  if (uv.y - e.y < 0.0) b = -c.y;
-  if (uv.y + e.y > 1.0) t = -c.y;
-  o = vec4(0.5 * (r - l + t - b), 0.0, 0.0, 1.0);
-}`;
-const PRESS = `#version 300 es
-precision highp float;
-uniform sampler2D u_p, u_div;
-uniform vec2 u_size;
-uniform float u_keep;
-out vec4 o;
-void main() {  // one turn of the pressure's solving (Jacobi). With u_keep below 1: last frame's, faded
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  if (u_keep < 1.0) { o = vec4(u_keep * texture(u_p, uv).x, 0.0, 0.0, 1.0); return; }
-  float l = texture(u_p, uv - vec2(e.x, 0)).x, r = texture(u_p, uv + vec2(e.x, 0)).x;
-  float b = texture(u_p, uv - vec2(0, e.y)).x, t = texture(u_p, uv + vec2(0, e.y)).x;
-  o = vec4(0.25 * (l + r + b + t - texture(u_div, uv).x), 0.0, 0.0, 1.0);
-}`;
-const SETTLE = `#version 300 es
-precision highp float;
-uniform sampler2D u_p, u_vel;
-uniform vec2 u_size;
-out vec4 o;
-void main() {  // the pressure taken away: water that neither gathers nor thins
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  float l = texture(u_p, uv - vec2(e.x, 0)).x, r = texture(u_p, uv + vec2(e.x, 0)).x;
-  float b = texture(u_p, uv - vec2(0, e.y)).x, t = texture(u_p, uv + vec2(0, e.y)).x;
-  o = vec4(texture(u_vel, uv).xy - 0.5 * vec2(r - l, t - b), 0.0, 1.0);
-}`;
-const CARRY = `#version 300 es
-precision highp float;
-uniform sampler2D u_vel, u_src;
-uniform vec2 u_size, u_cell;    // (cell: one sim cell, 0 to 1)
-uniform float u_dt, u_fade;
-out vec4 o;
-void main() {  // what the water carries, moved along by it and fading
-  vec2 uv = gl_FragCoord.xy / u_size;
-  vec2 from = uv - u_dt * texture(u_vel, uv).xy * u_cell;
-  o = vec4(texture(u_src, from).rgb / (1.0 + u_fade * u_dt), 1.0);
-}`;
-const INK = `#version 300 es
-precision highp float;
-uniform sampler2D u_dye;
-uniform vec2 u_size, u_cell;
+uniform vec4 u_drop[${RINGS}];  // the newest first: where it fell (x, y in short sides from the middle), its size², its seed
+uniform vec4 u_ink[${RINGS}];   // its colour, and how much of its lines are fine ones
+uniform vec4 u_flow[${RINGS}];  // the current since it fell: how far, how fine its waves (below 0: up and down, not across), where they are, and its turn
 uniform vec3 u_below, u_above;
-uniform float u_flash;
 out vec4 o;
-void main() {  // the ink, lit from above as if it had depth, on the song's dark
-  vec2 uv = gl_FragCoord.xy / u_size;
-  vec3 c = texture(u_dye, uv).rgb;
-  float l = length(texture(u_dye, uv - vec2(u_cell.x, 0)).rgb), r = length(texture(u_dye, uv + vec2(u_cell.x, 0)).rgb);
-  float b = length(texture(u_dye, uv - vec2(0, u_cell.y)).rgb), t = length(texture(u_dye, uv + vec2(0, u_cell.y)).rgb);
-  vec3 n = normalize(vec3(r - l, t - b, length(u_cell) * 40.0));
-  c *= clamp(dot(n, normalize(vec3(-0.3, 0.5, 1.0))) + 0.35, 0.55, 1.15);
-  c = 1.15 * c / (1.0 + 0.45 * max(max(c.r, c.g), c.b));
-  float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  o = vec4(mix(u_below, u_above, uv.y) * 1.4 + c * (1.0 + u_flash) + grain / 255.0, 1.0);
+float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = p - i;
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y);
+}
+void main() {  // from the newest drop back to the oldest: where was this water before it fell, and in which drop's ink does that lie
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_size) / u_view.x * u_view.y, a = p, dx = vec2(u_view.y / u_view.x, 0.0), dy = dx.yx;  // (dx, dy: the next pixels', for smooth edges)
+  vec3 c = mix(u_below, u_above, gl_FragCoord.y / u_size.y);
+  p += 0.028 * sin(a.yx * vec2(4.1, 3.7) + u_view.z * vec2(0.21, -0.17)) + 0.011 * sin(a.yx * vec2(9.0, 8.0) + u_view.z * vec2(-0.13, 0.19));
+  for (int i = 0; i < ${RINGS}; i++) {
+    if (i >= u_n) break;
+    vec4 d = u_drop[i], f = u_flow[i];
+    vec2 v = p - d.xy;
+    float q = dot(v, v);
+    if (q < d.z) {
+      float s = q / d.z, w = 2.0 * length(vec2(dot(v, dx), dot(v, dy))) / d.z;  // (s: 0 in its middle to 1 at its edge, w: a pixel of it)
+      vec2 at = v / sqrt(d.z);
+      float cloud = 0.65 * noise(at * 2.1 + d.w * 50.0) + 0.35 * noise(mat2(0.8, 0.6, -0.6, 0.8) * at * 4.9 + d.w * 90.0);
+      float wash = mix(0.34, 1.0, s * sqrt(s)) * mix(0.55, 1.0, smoothstep(0.1, 0.9, cloud + 0.25 * s)), soft = max(1.5 * w, 0.015);
+      float lines = 0.5 - 0.5 * cos(25.1327 * s), fine = mix(0.5, lines * lines, clamp(1.3 - 4.0 * w, 0.0, 1.0));
+      float ink = (mix(wash, 0.12 + fine * (0.25 + 0.75 * s), u_ink[i].w) + 0.18 * smoothstep(1.0 - 6.0 * soft, 1.0 - soft, s)) * smoothstep(1.0, 1.0 - soft, s);
+      c += u_ink[i].rgb * mix(ink, 0.4, clamp(1.5 * w - 0.4, 0.0, 1.0));  // (rings thinner than a pixel: their mean)
+      break;
+    }
+    float m = sqrt(max(1.0 - d.z / q, 1e-4)), k = d.z / (q * q * m), g = f.w * exp(-5.0 * q), cs = cos(g), sn = sin(g);
+    mat2 turn = mat2(cs, sn, -sn, cs);
+    dx = turn * (m * dx + k * dot(v, dx) * v); dy = turn * (m * dy + k * dot(v, dy) * v);
+    p = d.xy + turn * v * m;
+    if (f.y > 0.0) { float t = p.y * f.y + f.z, by = f.x * f.y * cos(t); p.x += f.x * sin(t); dx.x += by * dx.y; dy.x += by * dy.y; }
+    else { float t = p.x * f.y + f.z, by = f.x * f.y * cos(t); p.y += f.x * sin(t); dx.y += by * dx.x; dy.y += by * dy.x; }
+  }
+  o = vec4(c + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }`;
 function pulse(kit) {
-  const { gl, heard, now } = kit;
-  if (!kit.wide()) throw new Error("pulse needs sheets that hold light past full");
-  const pair = () => { const a = sheet(kit, gl.LINEAR), b = sheet(kit, gl.LINEAR); return { a, b, size(w, h) { a.size(w, h); b.size(w, h); }, swap() { [this.a, this.b] = [this.b, this.a]; } }; };
-  const P = Object.fromEntries(Object.entries({ splat: SPLAT, stir: STIR, curl: CURL, swirl: SWIRL, spread: SPREAD, press: PRESS, settle: SETTLE, carry: CARRY, ink: INK }).map(([k, v]) => [k, kit.program(FULL, v)]));
-  const vel = pair(), dye = pair(), press = pair(), div = sheet(kit, gl.NEAREST), curl = sheet(kit, gl.NEAREST);
-  const at = new Float32Array(4 * MOST), add = new Float32Array(3 * MOST), pushes = [], inks = [];
-  let jet = Math.random() * TAU, spin = 1, flash = 0, duck = 0, flashed = 0, ducked = 0, wander = 0, turn = 0, part = -1, song = null;
-  let sides = [0.5, 0.5];
-  const snare = snares(heard), small = matchMedia("(pointer: coarse)").matches;  // (a phone: a finer ink would cost too much)
-  const run = (prog, to, inputs, set) => {  // one pass over a sheet: its inputs on units 5 onwards
-    gl.bindFramebuffer(gl.FRAMEBUFFER, to.buffer);
-    gl.viewport(0, 0, to.w, to.h);
-    gl.useProgram(prog.p);
-    Object.entries(inputs).forEach(([name, from], i) => { gl.activeTexture(gl.TEXTURE5 + i); gl.bindTexture(gl.TEXTURE_2D, from.texture); gl.uniform1i(prog.at[name], 5 + i); });
-    gl.uniform2f(prog.at.u_size, to.w, to.h);
-    set?.(prog.at);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const { gl, heard, now } = kit, P = kit.program(FULL, MARBLE), drops = [], most = matchMedia("(pointer: coarse)").matches ? 22 : RINGS;
+  const at = new Float32Array(4 * RINGS), ink = new Float32Array(4 * RINGS), flow = new Float32Array(4 * RINGS), tones = {};
+  let x = 0, fallen = 0, drift = 0, light = 0, waves = 0.5, open = 0, count = 0, aspect = 1.78, sure = false, span = 0.5;
+  const smooth = (v) => v * v * (3 - 2 * v), around = (n, by) => ((n % by) + by) % by, wrapped = (d) => d - Math.round(d);
+  // how far a drop has opened, t seconds from its beat: slowly in, fastest on the beat, then ever slower (0 to 1)
+  const opened = (t, tau) => { const rise = RISE / 2, all = rise + tau; return t < -RISE ? 0 : t < 0 ? (0.5 * (t + RISE) - (RISE / TAU) * Math.sin((Math.PI * (t + RISE)) / RISE)) / all : (rise + tau * (1 - Math.exp(-t / tau))) / all; };
+  // the drop of the beat that comes: its place in the bar and in the song say where it falls, how wide it opens and its colour
+  const fall = (place, bars, period) => {
+    const phrase = Math.floor(bars / 8), side = around(place, 2), first = place === 0, sway = 0.7 * phrase + 0.19 * bars, flip = phrase & 1 ? -1 : 1;
+    const along = ((side ? 0.27 : -0.17) * flip + 0.045 * Math.cos(sway)) * clamp(Math.max(aspect, 1 / aspect) / 1.78, 1, 1.35), across = (side ? 0.1 : -0.03) * (phrase & 2 ? -1 : 1) + 0.05 * Math.sin(1.3 * sway);
+    const area = first ? 0.062 : side ? 0.017 : 0.028;
+    drops.unshift({ x: aspect < 1 ? across : along, y: aspect < 1 ? along : across, age: -RISE, area, tau: (first ? 0.7 : 0.5) * period, seed: Math.random(), tone: first ? "a" : side ? "b" : "c", fine: first || side ? 0 : 1, strong: 0.6, more: 0, wide: 0, waves, spin: flip * (side ? -1 : 1) });
+    if (drops.length > most) drops.length = most;
   };
-  const splats = (target, list) => {  // up to MOST at a time into a pair of sheets
-    for (let i = 0; i < list.length; i += MOST) {
-      const some = list.slice(i, i + MOST);
-      some.forEach((q, j) => { at.set([q.x, q.y, q.size * q.size, 0], 4 * j); add.set(q.add, 3 * j); });
-      run(P.splat, target.b, { u_src: target.a }, (u) => {
-        const short = Math.min(target.a.w, target.a.h);
-        gl.uniform2f(u.u_scale, target.a.w / short, target.a.h / short);
-        gl.uniform1i(u.u_n, some.length);
-        gl.uniform4fv(u.u_at, at);
-        gl.uniform3fv(u.u_add, add);
-      });
-      target.swap();
-    }
-  };
-  const scaled = (c, by) => [c[0] * by, c[1] * by, c[2] * by];
+  const seed = () => { for (let i = 0; i < most; i++) { fall(around(i, 4), Math.floor(i / 4), 0.5); for (const d of drops) d.age += 0.5; } };  // (as if it had been running: the picture is whole at once, and fades in)
   return {
     draw(f) {
-      // (paused, the water moves on slowly and keeps its ink)
-      const { W, H, still } = f, spiral = f.spiral ?? 1, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
-      const { speed, swing, lag, hits, glow, detail } = now.temper, quick = Math.max(lag, 0.75);  // (the style: a calm one pushes softly and wide, an intense one hard and in more jets)
-      const [sw, sh] = windowed(kit, SIM);
-      vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
-      dye.size(...windowed(kit, small ? 512 : 720));
-      // positions in parts of the short side from the middle, to the sheet's 0 to 1
-      const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
-      const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
-      const drip = (x, y, colour, size) => inks.push({ ...spot(x, y), size, add: colour });
-      const live = (0.35 + 0.65 * lively) * still, force = (0.5 + 0.9 * I) * live * swing, wide = 0.7 + 0.3 / swing;
-      if (song !== now.song) {  // a new song: its colours let into the water, softly
-        song = now.song;
-        for (let i = 0; i < 5; i++) {
-          const a = jet + i * 1.3, r = 0.15 + 0.2 * Math.random(), x = Math.cos(a) * r, y = Math.sin(a) * r;
-          drip(x, y, scaled(i % 2 ? p.a : p.b, 0.5), 0.09);
-          push(x, y, -Math.sin(a) * 1.5, Math.cos(a) * 1.5, 0.08);
-        }
+      const { W, H, still, real, clock } = f, spiral = f.spiral ?? 1, b = now.beat, { speed, swing, hits, glow } = now.temper, on = clock.paused ? 0 : 1;
+      aspect = W / H;
+      if (!drops.length) seed();
+      sure = b.lock > (sure ? 0.35 : 0.5);
+      const stride = b.period >= 0.36 ? 1 : b.bar & 1 ? b.bar : 2, period = sure ? b.period * stride : 1.9;  // (a fast song: a drop each second beat, or each bar of three)
+      span = follow(span, period, real, 1);  // (what fades goes by this one: a beat found or lost changes no light at once)
+      const first = b.count - b.inBar, pos = (b.pos + EARLY / b.period - first) / stride;
+      // the clock of the drops: the song's, met smoothly, else a slow breath that a kick by ear hurries along
+      const rate = sure ? clamp(1 + 3 * wrapped(pos - x), 0.4, 1.6) : 1 + 2.5 * heard.kick;
+      x += (on * real * rate) / period;
+      const strength = (0.4 + 0.7 * now.intensity) * (1 - 0.65 * now.hush) * (1 - 0.45 * now.tension) * clamp(4 * heard.loud) * (0.6 + 0.4 * hits) * (sure ? 1 : 0.6) * (0.4 + 0.6 * still);
+      if (Math.floor(x + RISE / period) > fallen) {
+        fallen = Math.floor(x + RISE / period);
+        count = sure ? Math.round(pos) * stride : count + 1;
+        const bars = Math.floor((sure ? first + count : count) / b.bar);
+        fall(stride > 1 ? 2 * around(bars, 2) + (around(count, b.bar) > 1 ? 1 : 0) : around(count, b.bar), bars, period);
       }
-      if (now.part !== part) { part = now.part; spin = -spin; }
-      // a kick: jets out of the middle, turned on by the golden angle each time, four on a bar's first beat
-      if (kicked(heard, now) && heard.loud > 0.03) {
-        const hit = clamp(0.35 + 0.8 * heard.low) * force * clamp(now.beat.period / 0.47, 0.6, 1), n = Math.max(Math.round((now.beat.barHit && now.beat.lock > 0.5 ? 4 : 2) * detail), 1);  // (less a kick when they come quick)
-        jet += 2.39996;
-        duck = Math.max(duck, 0.22 * lively * hit * hits);  // (the ink already there dips for a moment, as a sidechain pumps a mix)
-        for (let j = 0; j < n; j++) {
-          const a = jet + (j * TAU) / n, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.03, cy * 0.03, cx * (1.2 + 3.2 * hit), cy * (1.2 + 3.2 * hit), (0.035 + 0.02 * hit) * wide);
-          drip(cx * 0.04, cy * 0.04, scaled(j % 2 && n > 3 ? p.b : p.a, 0.25 + 0.9 * hit), (0.022 + 0.012 * hit) * wide);
-        }
-      }
-      // a snare: a ring that spins, in the song's second colour
-      const snared = snare(dt);
-      if (snared) {
-        const hit = snared * force, r = 0.2 + 0.08 * Math.random(), a0 = Math.random() * TAU;
-        for (let j = 0; j < 6; j++) {
-          const a = a0 + (j * TAU) / 6, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * r, cy * r, -cy * spin * (0.8 + 2.4 * hit), cx * spin * (0.8 + 2.4 * hit), 0.035);
-          drip(cx * r, cy * r, scaled(p.b, 0.2 + 0.7 * hit), 0.018);
-        }
-      }
-      // the hi-hats: flecks of light near the edge, on the side that sounds louder (either, for a song much the same on both)
-      if (heard.sparked && heard.high > 0.15 && Math.random() < detail) {  // (fewer in a calm style)
-        const lean = sides[1] - sides[0], side = Math.abs(lean) > 0.04 ? Math.sign(lean) : Math.random() < 0.5 ? -1 : 1;
-        const a = (Math.random() - 0.5) * Math.PI, r = 0.32 + 0.16 * Math.random(), x = side * Math.cos(a) * r, y = Math.sin(a) * r;
-        drip(x, y, scaled(p.hot, 0.15 + 0.5 * heard.high * live), 0.012);
-        push(x, y, -y * 3.5 * live, x * 3.5 * live, 0.02);
-      }
-      // the voice and the melody: two currents, left and right, as loud as the song's two sides
-      let l2 = 0, r2 = 0;
-      for (let i = 0; i < heard.left.length; i += 4) { l2 += heard.left[i] * heard.left[i]; r2 += heard.right[i] * heard.right[i]; }
-      const both = l2 + r2 || 1;
-      sides = [follow(sides[0], l2 / both, dt, 0.3), follow(sides[1], r2 / both, dt, 0.3)];
-      const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2);  // (a melody without words moves it too)
-      wander += dt * (0.25 + 1.1 * heard.mid) * still * speed;
-      if (sung > 0.03) for (const [side, share] of [[-1, sides[0]], [1, sides[1]]]) {
-        const x = side * (0.22 + 0.12 * Math.sin(wander * 0.7 + side)), y = 0.24 * Math.sin(wander * 1.13 + side * 2.1);
-        const dx = side * 0.084 * Math.cos(wander * 0.7 + side), dy = 0.27 * Math.cos(wander * 1.13 + side * 2.1), d = Math.hypot(dx, dy) || 1;
-        const by = sung * share * 2;  // (as much ink in a calm song, only slower)
-        const flow = 1.6 * by * (0.5 + 0.7 * lively) * Math.sqrt(speed) * dt * 60;  // (a push each frame: as strong at any frame rate)
-        push(x, y, (dx / d) * flow, (dy / d) * flow, 0.03);
-        drip(x, y, scaled(tint(p.a, p.b, 0.5 + 0.5 * Math.sin(wander * 0.4)), 2.2 * by * dt), 0.022);
-      }
-      // the drop: a burst all around, in the warm colour and white
-      if (now.dropped) {
-        const d = now.drop;  // (as big as the drop)
-        flash = Math.max(flash, d);
-        for (let j = 0; j < 12; j++) {
-          const a = jet + (j * TAU) / 12, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.05, cy * 0.05, cx * 5.5 * d * still * swing, cy * 5.5 * d * still * swing, 0.05 * wide);
-          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2 * d), 0.035 * wide);
-        }
-      }
-      flash *= Math.exp(-dt / 0.35);
-      duck *= Math.exp(-dt / 0.18);
-      flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * quick);  // (the light swells in, never within a frame)
-      ducked = follow(ducked, duck, dt, 0.03 * quick);
-      turn = follow(turn, spin * (0.05 * heard.low * lively + 0.45 * now.tension) * still * speed, dt, 0.4 * lag);
-
-      gl.disable(gl.BLEND);
-      if (pushes.length) splats(vel, pushes.splice(0));
-      if (inks.length) splats(dye, inks.splice(0));
-      const middle = (u) => gl.uniform2f(u.u_scale, sw / SIM, sh / SIM);
-      run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still * spiral, 0.5, 0.5); gl.uniform1f(u.u_dt, dt); });
-      vel.swap();
-      run(P.curl, curl, { u_vel: vel.a });
-      run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed) * spiral); gl.uniform1f(u.u_dt, dt); });  // (spiral: the whirls as strong as asked)
-      vel.swap();
-      run(P.spread, div, { u_vel: vel.a });
-      run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
-      press.swap();
-      for (let i = 0; i < (small ? 14 : 20); i++) { run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 1)); press.swap(); }
-      run(P.settle, vel.b, { u_p: press.a, u_vel: vel.a });
-      vel.swap();
-      const calmWater = 0.25 + 1.6 * now.hush + 0.5 * (1 - lively), fade = (0.2 + 0.55 * I + 0.35 * lively) * (1 - 0.5 * now.tension) + 0.4 * now.hush;
-      run(P.carry, vel.b, { u_vel: vel.a, u_src: vel.a }, (u) => { gl.uniform2f(u.u_cell, 1 / sw, 1 / sh); gl.uniform1f(u.u_dt, dt); gl.uniform1f(u.u_fade, calmWater); });
-      vel.swap();
-      run(P.carry, dye.b, { u_vel: vel.a, u_src: dye.a }, (u) => { gl.uniform2f(u.u_cell, 1 / sw, 1 / sh); gl.uniform1f(u.u_dt, dt); gl.uniform1f(u.u_fade, fade); });
-      dye.swap();
+      if (now.dropped) { const d = drops.find((o) => o.tone === "a"); (d && d.age < 0.6 ? d : drops[0]).more = 0.25 + 0.4 * now.drop; }  // (the beat's own drop opens on, over two bars)
+      drift += real * still * speed * (on ? 1 : 0.15);
+      waves = follow(waves, heard.mid * (0.5 + 0.5 * now.traits.voice), real, 0.4);
+      open = follow(open, now.drop, real, 0.3);
+      light = follow(light, on ? 1 : 0.6, real, 0.8);
+      for (const name of ["a", "b", "c", "below", "above"]) { const to = now.palette[name], c = (tones[name] ??= [...to]); for (let k = 0; k < 3; k++) c[k] = follow(c[k], to[k], real, 0.9); }
+      for (const d of drops) { d.age += real * (on || (d.age < 0 ? 0 : 0.1)); if (d.age < 0) d.strong = strength; }
+      // the whole water swells with each beat, more with a bar's first: up to the beat, then slowly back
+      const lift = (d) => (d.tone === "a" ? 1 : 0.55) * d.strong * smooth(clamp((d.age + RISE) / (RISE + TOP))) * Math.exp(-Math.max(d.age - TOP, 0) / (0.45 * span)), swell = Math.max(lift(drops[0]), lift(drops[1]));
+      const newest = opened(drops[0].age, drops[0].tau);
+      drops.forEach((d, i) => {
+        if (d.more) d.wide = follow(d.wide, Math.min(d.wide + 0.3, 1), real * on, 0.45 * span);  // (gently in, then ever slower)
+        const t = Math.max(d.age, 0), last = clamp((most - 1 - i - newest) / 8), c = tones[d.tone];
+        const fresh = Math.exp(-t / ((1.6 + 4.4 * d.wide) * span)) * clamp((d.age + RISE) / RISE), lit = (0.08 + 0.3 * Math.exp(-t / (9 * span)) + 0.36 * fresh) * last * light * glow * (0.93 + 0.2 * swell) * (0.6 + 0.4 * clamp(d.strong * 1.4));
+        at.set([d.x, d.y, Math.max(d.area * d.strong * opened(d.age, d.tau) + d.more * d.wide * d.wide, 1e-7), d.seed], 4 * i);
+        ink.set([c[0] * lit, c[1] * lit, c[2] * lit, d.fine], 4 * i);
+        const k = (2 + 4.5 * around(d.seed * 7.31, 1)) * d.spin, far = 1 - Math.exp(-t / 5);
+        flow.set([(0.035 + 0.05 * d.waves) * swing * (0.3 + 0.7 * spiral) * far * (3 / k), k, d.seed * 40, 0.22 * spiral * d.spin * far], 4 * i);
+      });
       kit.screen();
-      gl.useProgram(P.ink.p);
-      gl.activeTexture(gl.TEXTURE5);
-      gl.bindTexture(gl.TEXTURE_2D, dye.a.texture);
-      gl.uniform1i(P.ink.at.u_dye, 5);
-      gl.uniform2f(P.ink.at.u_size, W, H);
-      gl.uniform2f(P.ink.at.u_cell, 1 / dye.a.w, 1 / dye.a.h);
-      gl.uniform3fv(P.ink.at.u_below, p.below); gl.uniform3fv(P.ink.at.u_above, p.above);
-      gl.uniform1f(P.ink.at.u_flash, 0.8 * flashed - ducked);
+      gl.disable(gl.BLEND);
+      gl.useProgram(P.p);
+      gl.uniform2f(P.at.u_size, W, H);
+      gl.uniform3f(P.at.u_view, Math.min(W, H), (1 + 0.18 * now.tension - 0.08 * open) * (1 - 0.018 * swell), drift);
+      gl.uniform1i(P.at.u_n, drops.length);
+      gl.uniform4fv(P.at.u_drop, at); gl.uniform4fv(P.at.u_ink, ink); gl.uniform4fv(P.at.u_flow, flow);
+      gl.uniform3fv(P.at.u_below, tones.below.map((v) => 0.5 * v)); gl.uniform3fv(P.at.u_above, tones.above.map((v) => 0.55 * v));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      return (0.55 + 0.5 * flashed + 0.2 * I) * glow;
+      return 0.25 * glow;
     },
   };
 }
