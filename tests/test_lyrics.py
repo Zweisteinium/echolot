@@ -498,3 +498,48 @@ def test_a_full_disk_ends_the_run_and_marks_nothing(library: Settings, monkeypat
         assert con.execute("SELECT count(*) FROM lyrics").fetchone()[0] == 0  # asked again once there is room
     finally:
         con.close()
+
+
+def test_the_players_lines_of_odd_lrc_files() -> None:
+    """Heads, Windows line ends, several stamps on a line, stamps of single words, a line of no order."""
+    raw = "\ufeff[ar:Nobody]\r\n[length: 03:12]\r\n[00:20.5][00:40.50] Row,  little\tlantern\r\n[00:12]Early\r\n"
+    raw += "[00:30.00] <00:30.00>Word <00:30.50>by <00:31.00>word\r\n[01:02:50]A colon before the hundredths"
+    assert lyrics.lines(raw) == (
+        True,
+        [
+            (12.0, "Early"),
+            (20.5, "Row, little lantern"),
+            (30.0, "Word by word"),
+            (40.5, "Row, little lantern"),
+            (62.5, "A colon before the hundredths"),
+        ],
+    )
+
+
+def test_an_offset_moves_the_lines_never_before_the_start() -> None:
+    text = "[00:01.00]One\n[00:05.00]Two\n[offset:{}]"
+    assert lyrics.lines(text.format("+1500")) == (True, [(0.0, "One"), (3.5, "Two")])  # (plus: earlier)
+    assert lyrics.lines(text.format(" -500 ")) == (True, [(1.5, "One"), (5.5, "Two")])
+    assert lyrics.lines(text.format("soon")) == (True, [(1.0, "One"), (5.0, "Two")])
+
+
+def test_empty_lines_are_pauses_only_when_long() -> None:
+    raw = "[00:00.00]\n[00:08.00]One\n[00:10.00]\n[00:11.00]Two\n[00:13.00]\n[00:14.00]\n[00:30.00]Three\n[00:33.00]"
+    assert lyrics.lines(raw) == (True, [(0.0, ""), (8.0, "One"), (11.0, "Two"), (13.0, ""), (30.0, "Three")])
+
+
+def test_lines_of_one_time_and_lines_without_one_stay_together() -> None:
+    raw = "By someone\n[00:01.00]Un, deux\n[00:01.00]One, two\n[00:04.00]A long line\nthat goes on"
+    assert lyrics.lines(raw) == (True, [(1.0, "Un, deux\nOne, two"), (4.0, "A long line\nthat goes on")])
+
+
+def test_plain_lyrics_have_no_times() -> None:
+    """Text as it is, with one empty line between verses. A stamp or two among many lines are no synced lyrics."""
+    assert lyrics.lines("[Verse 1]\r\nA <b>line</b>\r\n\r\n\r\n\r\nAnother") == (
+        False,
+        [(None, "[Verse 1]"), (None, "A <b>line</b>"), (None, ""), (None, "Another")],
+    )
+    assert lyrics.lines("[00:00.00]One\nTwo\nThree") == (False, [(None, "One"), (None, "Two"), (None, "Three")])
+    assert lyrics.lines("[00:00.00]One\n[00:00.00]Two") == (False, [(None, "One"), (None, "Two")])
+    for nothing in ("", " \n ", "[ar:Nobody]", "[00:01.00]\n[00:09.00]"):
+        assert lyrics.lines(nothing) == (False, [])

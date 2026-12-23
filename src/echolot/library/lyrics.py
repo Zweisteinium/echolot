@@ -139,3 +139,53 @@ def _tidy(text: str) -> str:
 def _seconds(m: re.Match) -> float:
     fraction = m.group(3) or "0"
     return int(m.group(1)) * 60 + int(m.group(2)) + int(fraction) / 10 ** len(fraction)
+
+
+# ---- LRC, for the player's lyrics (web/player.lyrics)
+_WORD_STAMP = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
+_HEAD = re.compile(r"\[(ar|al|ti|au|lr|length|by|offset|re|tool|ve|la|id|#)\s*:(.*)\]", re.I)
+_OFFSET = re.compile(r"\s*([+-]?\d{1,7})\s*")
+GAP = 5.0  # s without words from which the player shows a line of its own for them
+
+
+def lines(raw: str) -> tuple[bool, list[tuple[float | None, str]]]:
+    """An embedded text as the player shows it: whether its lines have times, and each line with its second (None
+    in plain lyrics). Of LRC, a line with several stamps comes at each, [offset:] moves all, heads ([ar:]) and
+    stamps of single words go. Lines of one time (a translation) are one, with a line break, as is one without a
+    stamp with the line before it. An empty line is a pause of GAP or more. Few stamps among many lines are no
+    synced lyrics: LRCLIB and others have some with one at the top."""
+    offset, stamped, plain = 0.0, [], []
+    for line in _tidy(raw.replace("\ufeff", "")).split("\n"):
+        if head := _HEAD.fullmatch(line.strip()):
+            if head[1].lower() == "offset" and (by := _OFFSET.fullmatch(head[2])):
+                offset = int(by[1]) / 1000  # (ms, plus: earlier)
+            continue
+        times, rest = [], line.strip()
+        while stamp := _STAMP.match(rest):
+            times.append(_seconds(stamp))
+            rest = rest[stamp.end() :].lstrip()
+        text = " ".join(_STAMP.sub("", _WORD_STAMP.sub("", rest)).split())
+        plain.append((bool(times), text))
+        if times:
+            stamped.append((times, [text] if text else []))
+        elif text and stamped:
+            stamped[-1][1].append(text)
+    with_words = [bool(times) for times, text in plain if text]
+    at: dict[float, list[str]] = {}
+    for times, texts in stamped:
+        for t in times:
+            at.setdefault(round(max(t - offset, 0.0), 3), []).extend(texts)
+    if sum(1 for texts in at.values() if texts) < 2 or 2 * sum(with_words) < len(with_words):
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(text for _, text in plain)).strip("\n")
+        return False, [(None, line) for line in text.split("\n")] if text else []
+    return True, _paused(sorted((t, "\n".join(texts)) for t, texts in at.items()))
+
+
+def _paused(timed: list[tuple[float, str]]) -> list[tuple[float | None, str]]:
+    """The lines with only those empty ones that are a pause of GAP or more until the next words."""
+    out: list[tuple[float | None, str]] = []
+    for n, (t, text) in enumerate(timed):
+        words = next((later for later, words in timed[n + 1 :] if words), None)
+        if text or (words is not None and words - t >= GAP and (not out or out[-1][1])):
+            out.append((t, text))
+    return out

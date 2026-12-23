@@ -1,13 +1,17 @@
 """SQLite database: the schema (its version: PRAGMA user_version) and the migration steps (13 onwards)."""
 
 import contextlib
+import logging
 import re
+import shutil
 import sqlite3
 import time
 from pathlib import Path
+from typing import Any
 
 from echolot import locks
 
+log = logging.getLogger(__name__)
 VERSION = 74
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
@@ -1082,6 +1086,87 @@ def backup(con: sqlite3.Connection, path: Path, version: int) -> Path | None:
     for old in ours[:-BACKUPS]:
         old.unlink()
     return dest
+
+
+DAILY = 7  # the newest daily copies kept (daily_backup)
+_DAILY = re.compile(r"daily-\d{8}\.db")  # their names. Not echolot-…: deploy.sh and backup count those by theirs
+_DAILY_PART = re.compile(r"daily-\d{8}\.db\.partial")
+DAILY_RETRY = 3600  # s before a copy that failed is tried again
+DAILY_ERROR = "daily_backup_error"  # meta: "<unix time> <why>" of the last try, none after a copy
+
+
+def daily_backup(con: sqlite3.Connection, path: Path) -> str:
+    """The day's copy of the database, in backups/ beside those from before a schema change (backup), which it leaves
+    alone: checked before it counts, the newest DAILY kept. What it did, for the upkeep's line ('' for nothing).
+    It never raises: a copy that failed is noted (last_backup) and tried again after DAILY_RETRY."""
+    try:
+        folder = path.parent / "backups"
+        dest = folder / f"daily-{time.strftime('%Y%m%d')}.db"
+        tried = float(get_meta(con, DAILY_ERROR).partition(" ")[0] or 0)
+        if dest.exists() or abs(time.time() - tried) < DAILY_RETRY:
+            return ""
+        if why := _copy_daily(con, path, dest):
+            log.warning("No daily backup: %s", why)
+            with con:
+                set_meta(con, DAILY_ERROR, f"{time.time():.0f} {why}")
+            return f"no daily backup: {why}"
+        with con:
+            con.execute("DELETE FROM meta WHERE key = ?", (DAILY_ERROR,))
+        for old in _dailies(folder)[:-DAILY]:
+            old.unlink()
+        return "database backed up"
+    except (OSError, ValueError, sqlite3.Error) as e:
+        log.warning("The daily backup: %s", e)
+        return f"no daily backup: {e}"
+
+
+def _copy_daily(con: sqlite3.Connection, path: Path, dest: Path) -> str:
+    """Copies the database to `dest`: '' once it is there and sound, else why not."""
+    partial = dest.with_name(dest.name + ".partial")
+    try:
+        dest.parent.mkdir(exist_ok=True)
+        for left in dest.parent.iterdir():  # (of a copy cut off by a restart)
+            if _DAILY_PART.fullmatch(left.name):
+                left.unlink()
+        wal = path.with_name(path.name + "-wal")
+        size = path.stat().st_size + (wal.stat().st_size if wal.exists() else 0)
+        if shutil.disk_usage(dest.parent).free < 2 * size:
+            return "too little free space"
+        con.execute("VACUUM INTO ?", (str(partial),))
+        if not _sound(partial, con.execute("PRAGMA user_version").fetchone()[0]):
+            return "the copy is damaged"
+        shutil.copymode(path, partial)
+        partial.replace(dest)
+        return ""
+    except (OSError, sqlite3.Error) as e:
+        return str(e)
+    finally:
+        with contextlib.suppress(OSError):
+            partial.unlink(missing_ok=True)
+
+
+def _sound(copy: Path, version: int) -> bool:
+    """Whether a copy opens, has the schema `version` and passes SQLite's integrity check."""
+    try:
+        with contextlib.closing(sqlite3.connect(f"{copy.absolute().as_uri()}?mode=ro&immutable=1", uri=True)) as con:
+            same = con.execute("PRAGMA user_version").fetchone()[0] == version
+            return same and con.execute("PRAGMA integrity_check(1)").fetchone()[0] == "ok"
+    except sqlite3.DatabaseError:
+        return False
+
+
+def _dailies(folder: Path) -> list[Path]:
+    """The daily copies, oldest first."""
+    return sorted(p for p in folder.iterdir() if _DAILY.fullmatch(p.name)) if folder.is_dir() else []
+
+
+def last_backup(con: sqlite3.Connection, path: Path) -> dict[str, Any]:
+    """The daily copies for the settings page: their folder, when the newest was made (unix time, None without one)
+    and why the last try failed ('' if it did not)."""
+    folder, made = path.parent / "backups", None
+    with contextlib.suppress(OSError):  # (a folder that cannot be read must not take the page down)
+        made = int(copies[-1].stat().st_mtime) if (copies := _dailies(folder)) else None
+    return {"folder": folder, "made": made, "error": get_meta(con, DAILY_ERROR).partition(" ")[2]}
 
 
 def get_meta(con: sqlite3.Connection, key: str, default: str = "") -> str:
