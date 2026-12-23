@@ -72,7 +72,11 @@ def test_what_the_menu_knows_of_a_song(client: TestClient, settings: Settings) -
     """Its artists lead to their page where Echolot knows them, else to their page by name; the user's playlists
     say whether they have it."""
     facts = client.get("/songs/menu", params={"song": FIRST}).json()
-    assert facts == {"artists": [{"name": "Artist A", "href": "/artists/named?name=Artist+A"}], "playlists": []}
+    assert facts == {
+        "artists": [{"name": "Artist A", "href": "/artists/named?name=Artist+A"}],
+        "playlists": [],
+        "album": "",
+    }
     con = db.connect(settings.db_path)
     with con:
         con.execute("INSERT INTO artist_settings (artist, name) VALUES ('123', 'Artist A')")

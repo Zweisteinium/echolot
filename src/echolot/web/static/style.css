@@ -1569,6 +1569,15 @@ table.list-songs.release-table tr.missing { background: none; }
 .release-songs tr.missing .row-title { color: var(--muted); font-weight: 400; }
 .release-songs .row-action button { height: var(--h-sm); padding: 0 0.65rem; font-size: var(--fs-sm); }
 .release-left { margin: 0.75rem 0 0; }
+/* an album: what it lacks and the button that gets it, above its songs */
+.album-songs > .album-get { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding-bottom: 0.75rem; }
+.album-get p, .album-note { margin: 0; }
+.album-note { padding-bottom: 0.5rem; }
+.lp-body .album-get { margin-top: 0.6rem; }
+.album-cell a { color: inherit; }
+.album-cell a:hover { color: var(--accent); }
+.album-filter .lib-sort { margin-left: auto; }
+.album-filter :is(.lib-chips label, .lib-sort select) { height: var(--h); }  /* (as high as the field beside them) */
 .release-left button { font-size: var(--fs-sm); }
 .artist-platforms > summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
 .artist-platforms > summary:hover { color: var(--text); }

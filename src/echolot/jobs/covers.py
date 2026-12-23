@@ -56,6 +56,7 @@ _ADDED = re.compile(
     r"|\s*[\(\[][^\)\]]*\bremaster(?:ed)?\b[^\)\]]*[\)\]]",
     re.I,
 )
+COVER = 1000  # px a Deezer cover is fetched at
 VIDEO = re.compile(r"[\w-]{11}")
 # Spotify's 640 px and SoundCloud's 500 px picture addresses, and those of the picture as uploaded
 ORIGINALS = (("ab67616d0000b273", "ab67616d000082c1"), ("-t500x500.", "-original."))
@@ -167,6 +168,8 @@ class Covers:
             return self._fetch(key, sc_api.artwork(self.token, sid)) if self.token else None
         if service not in SEARCHED:
             return None
+        if service == "discover" and (album := self.chosen(song)):
+            return self._fetch(album["album_id"], album["image"])
         hits: list[dict] = []
         listed: dict = {}
         if self.sp:
@@ -251,6 +254,17 @@ class Covers:
         """`tracks` (a search's), noted for track: those whole (with their album and artists)."""
         self.found.update({t["id"]: t for t in tracks if t and t.get("id") and "album" in t and "artists" in t})
         return tracks
+
+    def chosen(self, song: sqlite3.Row | dict) -> dict | None:
+        """The release a download was chosen on (wishes.of_release: an album's page), stored as the song's own."""
+        row = self.con.execute("SELECT data FROM discover_songs WHERE id = ?", (f"ex-{song['key'][9:]}",)).fetchone()
+        r = (json.loads(row[0]).get("release") if row else None) or {}
+        if not r.get("cover") or not r.get("title"):
+            return None
+        album = {"id": f"deezer:{r['id']}", "name": r["title"], "release_date": r["released"]}
+        album |= {"total_tracks": r["tracks"], "images": [{"url": deezer.sized(r["cover"], COVER)}]}
+        track = {"album": album, "track_number": r["track"], "disc_number": r["disc"]}
+        return store(self.con, song["key"], track, "chosen")
 
     def _discovered(self, sid: str) -> str | None:
         """The picture Discover showed of a song (web/subsonic: Deezer's, Apple Music's, SoundCloud's), in its

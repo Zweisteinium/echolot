@@ -26,6 +26,7 @@ from echolot.web import (
     account,
     accounts,
     admin,
+    albums,
     api,
     artists,
     changes,
@@ -86,6 +87,7 @@ ROUTERS = (
     sources,
     accounts,
     admin,
+    albums,
     api,
 )
 

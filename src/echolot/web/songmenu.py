@@ -56,11 +56,19 @@ def menu(request: Request, con: DB, song: str) -> JSONResponse:
             raise
         mine = existing.theirs(song.removeprefix(stats.FILE))  # (it becomes a song once it goes on a playlist)
         playlists = [{"key": r["key"], "title": r["title"], "has": False} for r in unreleased.lists(con, uid)]
-        return JSONResponse({"artists": _artists(con, found), "playlists": playlists if mine else None})
+        out = {"artists": _artists(con, found), "playlists": playlists if mine else None}
+        return JSONResponse(out | _on_album(request, con, song))
     row = con.execute("SELECT artist, artists FROM songs WHERE key = ?", (key,)).fetchone()
     has = set(unreleased.in_lists(con, uid, key))
     playlists = [{"key": r["key"], "title": r["title"], "has": r["key"] in has} for r in unreleased.lists(con, uid)]
-    return JSONResponse({"artists": _artists(con, row), "playlists": playlists})
+    return JSONResponse({"artists": _artists(con, row), "playlists": playlists} | _on_album(request, con, song))
+
+
+def _on_album(request: Request, con: sqlite3.Connection, song: str) -> dict[str, str]:
+    """The page of the album its file is on, as album ('': on none)."""
+    row = stats.playable(con, song)
+    key = stats.album_id(con, stats.scope(request.state.user), row["file"]) if row else ""
+    return {"album": f"/albums/{key}" if key else ""}
 
 
 def _artists(con: sqlite3.Connection, song: Any) -> list[dict[str, Any]]:

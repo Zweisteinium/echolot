@@ -84,6 +84,13 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
             raise HTTPException(404, "No song of theirs is in the library yet.")
         start = next((n for n, s in enumerate(rows) if s["key"] == song), 0)
         return JSONResponse({"title": name, "start": start, "songs": _entries(request, con, rows)})
+    if key.startswith(stats.ALBUM):
+        album = stats.album_of(con, uid, key.removeprefix(stats.ALBUM))
+        if album is None:
+            raise HTTPException(404, "That album is no longer in the library.")
+        start = next((n for n, s in enumerate(album["songs"]) if s["key"] == song), 0)
+        songs = _entries(request, con, album["songs"])
+        return JSONResponse({"title": album["title"], "start": start, "songs": songs})
     if key.startswith(stats.RELEASE):  # a release's songs, as its page shows them
         from echolot.web import discography  # (it needs Search's page, which needs the player)
 

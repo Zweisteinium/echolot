@@ -63,7 +63,7 @@
   const fresh = (s) => {  // before its facts come: what the row tells
     menu.setAttribute("aria-label", s.title || "Song");
     for (const act of ["next", "queue", "like", "playlists", "artist"]) item(act).hidden = false;
-    item("artists").hidden = true;
+    item("artists").hidden = item("album").hidden = true;
     item("like").classList.remove("on");
     item("like").querySelector("[data-label]").textContent = "Like";
     item("artist").href = `/search?${new URLSearchParams({ q: s.artist || s.title })}`;
@@ -81,6 +81,8 @@
       const artists = about?.artists || [];
       item("playlists").hidden = !about?.playlists;
       item("artist").hidden = artists.length > 1;
+      item("album").hidden = !about?.album;
+      if (about?.album) item("album").href = about.album;
       item("artists").hidden = artists.length < 2;
       if (artists.length === 1) item("artist").href = artists[0].href;
       place();

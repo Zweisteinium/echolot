@@ -148,7 +148,7 @@ def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "", on
     return page(request, "discover.html", nav="search", q=q, filters=ONLY, **{**_wished(states), **answer})
 
 
-QUICK = {"artists": 3, "songs": 4, "playlists": 3}  # rows of each the search field shows at most
+QUICK = {"artists": 3, "songs": 4, "albums": 2, "playlists": 3}  # rows of each the search field shows at most
 
 
 @router.get("/search/quick", response_class=HTMLResponse)
@@ -167,6 +167,7 @@ def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, lis
     found = in_library(con, query, uid)
     if found:
         found["songs"] = [s | {"cover": _cover(s)} for s in found["songs"][: QUICK["songs"]]]
+        found["albums"] = [a | {"cover": album_cover(a, small=True)} for a in found["albums"][: QUICK["albums"]]]
     return {name: rows[: QUICK[name]] for name, rows in found.items()}
 
 
@@ -189,12 +190,19 @@ def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str
     library, following = {a["key"] for a in artists if a["songs"]}, {a["id"] for a in artists if a["following"]}
     artists = discover.rank_artists(artists, query, library, following)  # (their songs here count as fans do)
     playlists = sorted((p for p in index["playlists"] if named(p)), key=lambda p: -discover.match(query, p["title"]))
-    return {"artists": artists, "songs": songs, "playlists": playlists}
+    albums = [a for a in cache.get(con, stats.albums, uid) if a["album"] and named(a)]
+    albums.sort(key=lambda a: (-discover.match(query, a["artist"], a["title"]), -a["have"]))
+    return {"artists": artists, "albums": albums, "songs": songs, "playlists": playlists}
 
 
 def _lead(name: str) -> str:
     """The artist key of the first artist a name credits."""
     return rules.artist_key(rules.first_artist(name))
+
+
+def album_cover(album: dict[str, Any], small: bool = False) -> str:
+    """An album's picture: its release's, else the one in its first song's file."""
+    return stats.thumb(album["image"], small) or _cover(album["songs"][0])
 
 
 def _cover(song: dict[str, Any]) -> str:
@@ -220,11 +228,22 @@ def discover_results(
 
 
 NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
-ONLY = {"all": "All", "songs": "Songs", "artists": "Artists", "playlists": "Playlists"}  # Search's filters
+ONLY = {
+    "all": "All",
+    "songs": "Songs",
+    "artists": "Artists",
+    "albums": "Albums",
+    "playlists": "Playlists",
+}  # Search's filters
 STEPS = (0.0, FIRST, WAIT)  # s each answer waits: the library's at once, then the quick sources', then all
 STRONG = 0.75  # discover.match from which a song is a clear match ("Toby Fox" for "tobu" is not: below the rest)
-FOUND = {"artists": 24, "songs": 50, "playlists": 48}  # of each Search shows at most (songs: the library's)
-ALL = {"artists": 5, "songs": 10, "playlists": 6}  # of each it shows with All
+FOUND = {
+    "artists": 24,
+    "albums": 24,
+    "songs": 50,
+    "playlists": 48,
+}  # of each Search shows at most (songs: the library's)
+ALL = {"artists": 5, "albums": 5, "songs": 10, "playlists": 6}  # of each it shows with All
 
 
 def _answer(
@@ -235,7 +254,7 @@ def _answer(
     what the catalogues answered before, the next ones what they answered since (STEPS); coming: the sources
     still answering."""
     q = q.strip()
-    out: dict = {"artists": [], "songs": [], "playlists": [], "failed": {}, "coming": [], "seconds": 0}
+    out: dict = {"artists": [], "albums": [], "songs": [], "playlists": [], "failed": {}, "coming": [], "seconds": 0}
     out |= {"names": NAMES, "only": only, "step": step, "limits": ALL, "groups": stats.GROUPS}
     if len(q) < MIN_LENGTH:
         return out
@@ -245,10 +264,13 @@ def _answer(
             return out
         q = " ".join(link["song"])
     uid = stats.scope(request.state.user)
-    mine = in_library(con, q, uid) or {"artists": [], "songs": [], "playlists": []}
+    mine = in_library(con, q, uid) or {"artists": [], "albums": [], "songs": [], "playlists": []}
     if only in ("all", "artists") and "link" not in out:
         out["artists"], artists_coming = _artists(con, q, mine["artists"], step)
         out["coming"] += ["Deezer"] if artists_coming else []
+    if only in ("all", "albums") and "link" not in out:
+        out["albums"], albums_coming = _albums(q, mine["albums"], step)
+        out["coming"] += ["Deezer"] if albums_coming else []
     if only in ("all", "playlists"):
         tiles = {p["key"]: p for p in cache.get(con, stats.library_lists, uid)}
         found = mine["playlists"][: FOUND["playlists"]]
@@ -273,7 +295,7 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
         results = discover.steady(results, discover.rank(first, q, library, keys)[:SHOWN])
     mine = {s["file"]: _own_row(s, q) for s in own}
     theirs, filed = [], []
-    cat, now = catalog.Catalog.from_db(con), datetime.now().isoformat(timespec="seconds")
+    cat, now = catalog.Catalog.from_db(con, theirs=True), datetime.now().isoformat(timespec="seconds")
     for r in results[:SHOWN]:
         wished = states.get(wishes.sid_of(r))  # (its state until its file plays: just filed)
         names = [h.artist for h in r.sources]
@@ -345,10 +367,33 @@ def _artists(con: DB, q: str, own: list[dict[str, Any]], step: int) -> tuple[lis
     return ranked, not named.done() and time.monotonic() - since < WAIT
 
 
-def _named(query: str) -> tuple[float, Future]:
-    """Deezer's artists for a query (_deezer_artists), asked once while Search's answers come (STEPS): when it was
-    asked and its answer."""
-    key, now = " ".join(query.casefold().split()), time.monotonic()
+def _albums(q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str, Any]], bool]:
+    """The albums found as tiles: the library's (own: in_library's), then Deezer's it lacks, no singles; whether
+    Deezer is still answering."""
+    since, named = _named(q, ALBUMS)
+    try:
+        found = named.result(timeout=max(0.0, min(STEPS[step], since + WAIT - time.monotonic())))
+    except (TimeoutError, deezer.DeezerError):
+        found = []
+    name = lambda a: (rules.artist_key(a["artist"]), rules.words(a["title"]))  # noqa: E731
+    tiles = [a | {"cover": album_cover(a), "href": f"/albums/{a['id']}"} for a in own]
+    seen = {name(a) for a in tiles}
+    for a in found:
+        if a["kind"] == "single" or name(a) in seen or discover.match(q, a["artist"], a["title"]) < STRONG:
+            continue
+        seen.add(name(a))
+        href = f"/artists/{a['artist_id']}/releases/{a['id']}"
+        tiles.append(a | {"href": href, "have": 0, "total": a["tracks"], "released": ""})
+    return tiles[: FOUND["albums"]], not named.done() and time.monotonic() - since < WAIT
+
+
+ALBUMS = "albums: "  # what tells their search from the artists'
+
+
+def _named(query: str, what: str = "") -> tuple[float, Future]:
+    """Deezer's artists (or ALBUMS) for a query (_deezer_artists), asked once while Search's answers come (STEPS):
+    when it was asked and its answer."""
+    key, now = what + " ".join(query.casefold().split()), time.monotonic()
     with _lock:
         if (cached := _artist_cache.get(key)) and now - cached[0] < CACHE_SECONDS:
             ready: Future = Future()
@@ -357,7 +402,7 @@ def _named(query: str) -> tuple[float, Future]:
         for old in [k for k, (since, _) in _artists_asked.items() if now - since > WAIT]:
             del _artists_asked[old]
         if key not in _artists_asked:
-            _artists_asked[key] = (now, _pool.submit(_deezer_artists, query))
+            _artists_asked[key] = (now, _pool.submit(_deezer_artists, query, what))
         return _artists_asked[key]
 
 
@@ -369,13 +414,14 @@ LINK = re.compile(
 SPOTIFY_TRACK = re.compile(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)(\w+)")
 
 
-def _deezer_artists(query: str) -> list[dict[str, Any]]:
-    """The artists Deezer's search finds (it allows typos and a name typed half), cached as the songs are."""
-    key = " ".join(query.casefold().split())
+def _deezer_artists(query: str, what: str = "") -> list[dict[str, Any]]:
+    """The artists (or ALBUMS) Deezer's search finds (it allows typos and a name typed half), cached as the songs
+    are."""
+    key = what + " ".join(query.casefold().split())
     with _lock:
         if (cached := _artist_cache.get(key)) and time.monotonic() - cached[0] < CACHE_SECONDS:
             return cached[1]
-    found = deezer.search_artists(query, limit=10)
+    found = deezer.search_albums(query) if what else deezer.search_artists(query, limit=10)
     with _lock:
         if len(_artist_cache) > 256:
             _artist_cache.pop(next(iter(_artist_cache)))

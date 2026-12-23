@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon, sprite %}{% from "_music.html" import icons, playlist_card %}{% from "_discover_macros.html" import song_row %}
+{% from "_icons.html" import icon, sprite %}{% from "_music.html" import album_tile, icons, playlist_card %}{% from "_discover_macros.html" import song_row %}
 {# Search's answer (discover._answer): its sections Artists, Songs and Playlists, or one alone (only). While a source
    is still answering the page asks again, and its finds join (discover.STEPS) #}
 {% set follow = link.follow if link else none %}
@@ -18,8 +18,8 @@
 <p class="muted small">Type a few more letters.</p>
 {% elif not q %}
 <p class="muted small discover-hint">Searches your library, Deezer, Apple Music and SoundCloud. Finds artists and your playlists too.</p>
-{% elif not artists and not songs and not playlists and not coming and not failed %}
-<p class="muted discover-none">{{ {'all': 'No songs, artists or playlists found for', 'songs': 'No songs found for', 'artists': 'No artists found for', 'playlists': 'None of your playlists matches'}[only] }} “{{ q }}”.</p>
+{% elif not artists and not albums and not songs and not playlists and not coming and not failed %}
+<p class="muted discover-none">{{ {'all': 'No songs, artists or playlists found for', 'songs': 'No songs found for', 'artists': 'No artists found for', 'albums': 'No albums found for', 'playlists': 'None of your playlists matches'}[only] }} “{{ q }}”.</p>
 {% else %}
 {% if link and link.song %}<p class="small discover-from">{{ icon('songs', 14) }} From your link: <b>{{ link.song[0] }} – {{ link.song[1] }}</b></p>{% endif %}
 {% if artists %}
@@ -36,6 +36,14 @@
     </a>
     {% endfor %}
   </div>
+</section>
+{% endif %}
+{% if albums %}
+{% set shown = albums[:limits.albums] if every else albums %}
+<section class="discover-section" aria-labelledby="found-albums">
+  <div class="discover-head"><h2 id="found-albums">Albums <span class="count">{{ albums|length }}</span></h2>
+    {% if every and albums|length > shown|length %}<button type="button" class="link-button discover-more" data-only="albums">More albums</button>{% endif %}</div>
+  <div class="{{ 'found-row found-lists' if every else 'lib-grid' }}">{% for a in shown %}{{ album_tile(a) }}{% endfor %}</div>
 </section>
 {% endif %}
 {% if songs or (only in ('all', 'songs') and (coming or failed)) %}

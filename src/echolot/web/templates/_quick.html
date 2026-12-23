@@ -3,7 +3,7 @@
    playlists the words name, each an option of the list, then Search with them. An artist nobody follows opens
    their page by name (web/artists.named) #}
 {% if q|length >= 2 %}
-{% set count = (found.artists or [])|length + (found.songs or [])|length + (found.playlists or [])|length %}
+{% set count = (found.artists or [])|length + (found.songs or [])|length + (found.albums or [])|length + (found.playlists or [])|length %}
 {% if count %}
 <div role="group" aria-label="In your library" data-count="{{ count }}">
 <p class="quick-label" aria-hidden="true">In your library</p>
@@ -19,6 +19,12 @@
   <span class="quick-text"><span class="quick-title">{{ s.title }}</span><span class="quick-sub">Song · {{ s.names }}</span></span>
   <span class="end">{{ quality(s.quality, s.kbps) }}</span>
 </div>
+{% endfor %}
+{% for a in found.albums %}
+<a class="quick-row" role="option" id="quick-album-{{ loop.index }}" aria-selected="false" href="/albums/{{ a.id }}">
+  <span class="quick-pic discover-cover">{{ icon('album', 20) }}<img src="{{ a.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>
+  <span class="quick-text"><span class="quick-title">{{ a.title }}</span><span class="quick-sub">Album · {{ a.artist }} · {{ a.have|num }} song{{ 's' if a.have != 1 }}</span></span>
+</a>
 {% endfor %}
 {% for p in found.playlists %}
 <a class="quick-row" role="option" id="quick-list-{{ loop.index }}" aria-selected="false" href="/lists/{{ p.key }}">

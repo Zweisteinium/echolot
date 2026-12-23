@@ -1,0 +1,12 @@
+{# an album's songs (web/albums): at first the library's, then the page asks for the whole release (unless nothing
+   lacks) and, while songs are on their way, again and again #}
+{% from "_icons.html" import icon %}
+{% set path = '/albums/' ~ album.id %}
+<div class="album-songs" id="album-songs"{% if (not asked and not album.whole) or pace %} hx-get="{{ path }}/songs" hx-trigger="{{ 'load' if not asked else 'every 3s' if pace == 'fast' else 'every 15s' }}" hx-swap="outerHTML"{% endif %}>
+  {% if missing %}<form class="album-get" method="post" action="{{ path }}/get" hx-post="{{ path }}/get" hx-target="#album-songs" hx-swap="outerHTML" hx-disabled-elt="find button">{{ csrf_input }}
+    <p><b>{{ missing|num }} song{{ 's' if missing != 1 }} missing.</b> <span class="muted">Get the whole album with one click.</span></p>
+    <button class="primary">{{ icon('download', 16) }} Get the {{ 'song' if missing == 1 else missing|num ~ ' songs' }}</button></form>
+  {% elif not asked and not album.whole %}<p class="muted small album-note">Looking up the rest of the album…</p>
+  {% elif why and not album.whole %}<p class="muted small album-note">{{ why }}</p>{% endif %}
+  {% include "_release_songs.html" %}
+</div>

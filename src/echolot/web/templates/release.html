@@ -24,7 +24,9 @@
       {% if have %}<div class="actions lp-actions">
         <button type="button" class="primary" data-player-list="{{ queue }}" title="Play the songs that are in the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
         {% if have > 1 %}<button type="button" data-shuffle="{{ queue }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>{% endif %}
-      </div>{% elif not follows %}<p class="hint">Download a song, or follow {{ about.name }} to get all of them.</p>{% endif %}
+      </div>{% endif %}
+      {% if missing > 1 %}<form class="album-get" method="post" action="/artists/{{ aid }}/releases/{{ rid }}/get">{{ csrf_input }}<button{% if not have %} class="primary"{% endif %}>{{ icon('download', 16) }} Get {{ 'all ' if not have else 'the other ' }}{{ missing|num }} songs</button></form>
+      {% elif not have and not follows %}<p class="hint">Download a song, or follow {{ about.name }} to get all of them.</p>{% endif %}
     </div>
   </div>
 </header>

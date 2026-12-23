@@ -178,7 +178,7 @@ Also worth a look:
 - It doesn't recommend music. Keep your streaming service for finding new songs. Echolot keeps the ones you found.
 - It isn't a music server. Your phone and other apps play the library through Navidrome.
 - It never changes your playlists or likes on Spotify, SoundCloud, YouTube or Deezer. It only reads them.
-- It keeps songs, not albums.
+- It never completes an album by itself. One click on the album does.
 - It doesn't break copy protection.
 
 ## Works with

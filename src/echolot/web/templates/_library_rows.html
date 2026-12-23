@@ -10,7 +10,7 @@
   <td class="cover-cell"><button type="button" class="row-cover" data-player-list="{{ queue }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ s.artist }} – {{ s.title }}"><img src="{{ s.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{{ play_marks(14) }}</button></td>
   <td{% if s.title|width <= 40 %} class="short"{% endif %}><span class="row-title" data-player-list="{{ queue }}" data-player-song="{{ s.key }}">{{ s.title|breakable }}</span>{{ song_more(s.key, s.title, s.artist) }}<div class="show-narrow muted small">{{ credit_links(s.artist, s.artists) }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
   <td class="hide-narrow{{ ' short' if by|width <= 30 }}">{{ credit_links(s.artist, s.artists) }}</td>
-  <td class="hide-narrow muted album-cell">{{ s.album|breakable }}</td>
+  <td class="hide-narrow muted album-cell">{% if s.album %}<a href="/albums/of?song={{ s.key|urlencode }}">{{ s.album|breakable }}</a>{% endif %}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
   <td class="quality-cell">{{ quality(s.quality, s.kbps) }}</td>
 </tr>

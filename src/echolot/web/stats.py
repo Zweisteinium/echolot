@@ -14,6 +14,7 @@ from echolot import db
 from echolot.jobs import acquire, bandcamp
 from echolot.jobs.availability import UNPLAYABLE
 from echolot.jobs.lists import GREYED_OUT, NOT_ON_SOUNDCLOUD
+from echolot.library import albums as grouped_albums
 from echolot.library import artists as followed
 from echolot.library import (
     audio,
@@ -1241,28 +1242,74 @@ def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any
     last). `album`: its own release's (jobs/covers), else the list's."""
     songs_of, _ = facts.tables(con)
     mine, args = _mine(con, uid, "f.key")
-    album = "coalesce(nullif(r.album, ''), s.album) AS album"
     sql = (
-        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {album}, {cover_sql(con)} AS image, x.size, x.mtime, "
-        f"x.quality, x.tier, x.kbps FROM {songs_of} f JOIN songs s ON s.key = f.key JOIN files x ON x.path = f.file "
-        f"LEFT JOIN song_releases r ON r.song_key = s.key WHERE f.wanted AND {mine} "
+        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {cover_sql(con)} AS image, x.size, x.mtime, "
+        f"x.quality, x.tier, x.kbps, {_ALBUM_FACTS} FROM {songs_of} f JOIN songs s ON s.key = f.key "
+        "JOIN files x ON x.path = f.file LEFT JOIN song_releases r ON r.song_key = s.key "
+        f"LEFT JOIN existing e ON e.path = f.file WHERE f.wanted AND {mine} "
         "ORDER BY s.close_match, r.image IS NULL, s.key"
     )
     arrived, seen, out = _arrivals(con), set(), []
     for r in con.execute(sql, args):
         if r["file"] not in seen:
             seen.add(r["file"])
-            out.append(dict(r) | {"added": arrived.get(r["file"], "")})
+            out.append(_albumed(r) | {"added": arrived.get(r["file"], "")})
     out += _yours(con, seen)
     out.sort(key=lambda s: s["added"], reverse=True)
     return out
+
+
+# what a song's album is: as the tags of a file of your music folder say, else its own release, else the list's
+_ALBUM_FACTS = (
+    ", ".join(
+        f"{t}.{c} AS {t}_{c}"
+        for t in ("e", "r", "s")
+        for c in ("album", "released", "track", "disc", *(("album_artist",) if t == "e" else ("tracks",)))
+    )
+    + ", r.album_id AS r_album_id"
+)
+
+
+def _albumed(r: Row) -> dict[str, Any]:
+    """A row with _ALBUM_FACTS as library_songs has it: album, album_artist, album_id, released, track, tracks, disc."""
+    row, said = dict(r), {"e": {}, "r": {}, "s": {}}
+    for k in list(row):
+        if k[:2] in ("e_", "r_", "s_"):
+            said[k[0]][k[2:]] = row.pop(k)
+    of = next((facts_ for facts_ in said.values() if facts_["album"]), {})
+    names = ("album_artist", "album_id", "released", "track", "tracks", "disc")
+    return row | {k: of.get(k) for k in names} | {"album": of.get("album") or ""}
+
+
+def albums(con: Connection, uid: int | None) -> list[dict[str, Any]]:
+    """The (user's) library as albums (library/albums.grouped), the newest first."""
+    songs = cache.get(con, library_songs, uid)
+    return grouped_albums.grouped(s | {"names": json.loads(s["artists"] or "[]")} for s in songs)
+
+
+def _album_ids(con: Connection, uid: int | None) -> dict[str, str]:
+    return {s["file"]: a["id"] for a in cache.get(con, albums, uid) for s in a["songs"]}
+
+
+def album_id(con: Connection, uid: int | None, file: str) -> str:
+    """The album a library file is on ('': none)."""
+    ids = (cache.get(con, _album_ids, scope_).get(file, "") for scope_ in dict.fromkeys((uid, None)))
+    return next((found for found in ids if found), "")
+
+
+def album_of(con: Connection, uid: int | None, key: str) -> dict[str, Any] | None:
+    """The album of that id, the user's songs of it, else everyone's (their files play for all)."""
+    for scope_ in dict.fromkeys((uid, None)):
+        if found := next((a for a in cache.get(con, albums, scope_) if a["id"] == key), None):
+            return found
+    return None
 
 
 def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:
     """The files of your music folder (library/existing) as library_songs has them, for everyone, but those `shown`
     and other copies of a song shown."""
     sql = (
-        "SELECT e.path AS file, e.artists, e.title, e.album, e.added, f.duration AS length, f.size, f.mtime, f.quality, "
+        "SELECT e.path AS file, e.artists, e.title, e.album, e.album_artist, e.released, e.track, e.disc, e.added, f.duration AS length, f.size, f.mtime, f.quality, "
         "f.tier, f.kbps, s.file AS best FROM existing e JOIN files f USING (path) LEFT JOIN songs s ON s.key = e.song "
         "WHERE f.duration > 0 ORDER BY e.path"
     )
@@ -1272,6 +1319,7 @@ def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:
             continue
         artist = ", ".join(json.loads(r["artists"])) or NO_ARTIST
         about = {"key": FILE + r["file"], "artist": artist, "album": r["album"] or "", "image": None}
+        about |= {"album_id": None, "tracks": None}
         out.append(dict(r) | about)
     return out
 
@@ -1291,6 +1339,29 @@ def library_view(con: Connection, uid: int | None, sort: str) -> list[dict[str, 
     if sort == "artist":
         return sorted(songs, key=lambda s: (_order(s["artist"]), _order(s["title"])))
     return songs
+
+
+ALBUM_SORTS = {"newest": "Newest", "title": "Title", "artist": "Artist", "year": "Year", "size": "Songs"}
+
+
+def albums_view(con: Connection, uid: int | None, sort: str) -> list[dict[str, Any]]:
+    """albums in an ALBUM_SORTS order: the newest here first, by title, by artist (then year), the latest released
+    first, or those with the most songs here."""
+    found = cache.get(con, albums, uid)
+    if sort == "title":
+        return sorted(found, key=lambda a: (_order(a["title"]), _order(a["artist"])))
+    if sort == "artist":
+        return sorted(found, key=lambda a: (_order(a["artist"]), a["released"], _order(a["title"])))
+    if sort == "year":
+        return sorted(found, key=lambda a: a["released"], reverse=True)
+    return sorted(found, key=lambda a: -a["have"]) if sort == "size" else found
+
+
+def albums_find(con: Connection, uid: int | None, sort: str, query: str, singles: bool) -> list[dict[str, Any]]:
+    """The albums as the Library shows them, `singles` too or not, whose artist or title hold every word of `query`."""
+    words = rules.words(query).split()
+    found = cache.get(con, albums_view, uid, sort if sort in ALBUM_SORTS else "newest")
+    return [a for a in found if (singles or a["album"]) and all(f" {w}" in a["words"] for w in words)]
 
 
 def _library_words(con: Connection, uid: int | None) -> dict[str, str]:
@@ -1321,6 +1392,7 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
 
 
 BY = "by:"  # the player's key of an artist's songs (artist_songs): by:<their name>
+ALBUM = "album:"  # of an album's songs (albums): album:<its id>
 RELEASE = "release:"  # of a release's (web/discography): release:<the artist's id on Deezer>:<the release's>
 
 

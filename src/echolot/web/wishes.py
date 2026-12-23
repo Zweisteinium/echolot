@@ -157,6 +157,15 @@ def keep(con: sqlite3.Connection, r: discover.Result, now: str, isrc: str | None
     return sid, json.loads(kept[0])  # (with what was asked before: the ISRC, the artists credited)
 
 
+def of_release(con: sqlite3.Connection, sid: str, release: dict[str, Any], song: dict[str, Any], tracks: int) -> None:
+    """Note the release a song was offered on (no commit): downloaded, its file is tagged as that one's and has its
+    cover (covers.Covers), so an album's songs stay together."""
+    about = {k: release.get(k) for k in ("id", "title", "released", "cover")}
+    about |= {"track": song.get("position"), "disc": song.get("disc"), "tracks": release.get("tracks") or tracks}
+    patch = json.dumps({"release": about})
+    con.execute("UPDATE discover_songs SET data = json_patch(data, ?) WHERE id = ?", (patch, sid))
+
+
 def forget_old(con: sqlite3.Connection) -> None:
     """Drop results not shown for KEEP_DAYS and not wished (no commit)."""
     old = (datetime.now() - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")

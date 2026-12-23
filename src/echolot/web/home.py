@@ -19,7 +19,8 @@ router = APIRouter(include_in_schema=False)
 PLAYLISTS = 8  # Home's playlists
 SHELF = 12  # songs on a shelf of Home's
 # the Library's tabs (?tab=), the first the default
-TABS = {"playlists": "Playlists", "songs": "Songs", **listening.TABS}
+TABS = {"playlists": "Playlists", "albums": "Albums", "songs": "Songs", **listening.TABS}
+COVERS = 120  # and its albums
 ROWS = 200  # the Library's songs at first and per scroll
 From = Annotated[int, Query(alias="from", ge=0)]
 
@@ -27,6 +28,11 @@ From = Annotated[int, Query(alias="from", ge=0)]
 def cover(s: dict[str, Any], small: bool = False) -> str:
     """A song's cover for a tile or a row (small): its own release's, else the picture in its file (player.cover)."""
     return stats.thumb(s["image"], small) or f"/player/cover?song={quote(s['key'])}&v={player._entry(s)['v']}"
+
+
+def album_cover(a: dict[str, Any], small: bool = False) -> str:
+    """An album's cover: its release's, else the picture in or beside its first file."""
+    return stats.thumb(a["image"], small) or cover(a["songs"][0] | {"image": None})
 
 
 def _playlists(request: Request, con: Connection) -> list[dict[str, Any]]:
@@ -69,13 +75,35 @@ def home(request: Request, con: DB) -> HTMLResponse:
     )
 
 
+def _albums(
+    request: Request, con: Connection, uid: int | None, sort: str, q: str, show: str, start: int
+) -> HTMLResponse:
+    """The Library's albums, ?show=all with the singles; the next COVERS as the page scrolls."""
+    sort, show = sort if sort in stats.ALBUM_SORTS else "newest", "all" if show == "all" else ""
+    found = stats.albums_find(con, uid, sort, q, singles=show == "all")
+    tiles = [a | {"cover": album_cover(a)} for a in found[start : start + COVERS]]
+    more = start + COVERS if start + COVERS < len(found) else None
+    shown = {"tiles": tiles, "more": more, "sort": sort, "q": q, "show": show}
+    if start or request.headers.get("hx-target") == "album-tiles":
+        return page(request, "_album_tiles.html", **shown)
+    every = cache.get(con, stats.albums, uid)
+    counts = {"playlists": len(_playlists(request, con)), "songs": len(cache.get(con, stats.library_songs, uid))}
+    shown |= {"album_counts": {"all": len(every), "albums": sum(a["album"] for a in every)}, "counts": counts}
+    shown |= {"tab": "albums", "tabs": TABS, "album_sorts": stats.ALBUM_SORTS}
+    return page(request, "library.html", nav="library", **shown)
+
+
 @router.get("/library", response_class=HTMLResponse)
-def library(request: Request, con: DB, tab: str = "", sort: str = "", q: str = "", start: From = 0) -> HTMLResponse:
+def library(
+    request: Request, con: DB, tab: str = "", sort: str = "", q: str = "", show: str = "", start: From = 0
+) -> HTMLResponse:
     """The Library: its playlists, or its songs (?sort=, ?q= words of artist, title or album) with their first ROWS
     rows, or those you liked or played (as Navidrome has them: away while it does not answer); ?from=: the next
     ROWS rows (htmx, as the page scrolls), the rows alone for the filter's htmx request."""
     uid = stats.scope(request.state.user)
     tab = tab if tab in TABS else next(iter(TABS))
+    if tab == "albums":
+        return _albums(request, con, uid, sort, q, show, start)
     sort = sort if sort in stats.SORTS else next(iter(stats.SORTS))
     playlists = _playlists(request, con)
     heard = listening.rows(request, con, tab, q) if tab in listening.TABS else None

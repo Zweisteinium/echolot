@@ -282,6 +282,24 @@ def albums(aid: str) -> list[dict[str, Any]]:
     return [_release(a) | {"cover": a.get("cover_medium") or None, "url": f"{ALBUM}{a['id']}"} for a in newest]
 
 
+def _found_album(a: dict[str, Any]) -> dict[str, Any]:
+    by = a.get("artist") or {}
+    out = _release(a) | {"artist": by.get("name") or "", "artist_id": str(by.get("id", ""))}
+    return out | {"tracks": a.get("nb_tracks") or 0, "cover": a.get("cover_medium") or None}
+
+
+def search_albums(query: str, limit: int = 25) -> list[dict[str, Any]]:
+    """The releases a search finds, the best first: as releases gives them, with artist, artist_id, tracks (how
+    many) and cover."""
+    found = _get(f"{API}/search/album?limit={limit}&q={urllib.parse.quote(query)}").get("data") or []
+    return [_found_album(a) for a in found]
+
+
+def album(rid: str) -> dict[str, Any]:
+    """A release's facts, as search_albums gives them."""
+    return _found_album(_get(f"{API}/album/{rid}"))
+
+
 ALBUM = "https://www.deezer.com/album/"
 
 

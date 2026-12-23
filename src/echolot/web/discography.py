@@ -126,13 +126,22 @@ def _release(con: sqlite3.Connection, aid: str, rid: str) -> dict[str, Any] | No
         return None
     _, albums = artist(con, aid)
     listed = next((a for a in albums if a["id"] == rid), None)
-    if listed is None:
-        return None
+    if listed is None:  # (Deezer lists an artist's latest: an older one, or one Search found)
+        listed = kept.get("album facts", rid, lambda: _facts(rid))
+        if listed is None or listed["artist_id"] != aid:
+            return None
     try:
         songs = kept.get("release", rid, lambda: deezer.release_songs(rid))
     except deezer.DeezerError as e:
         raise HTTPException(404, f"Deezer did not list this release's songs. Try it again later. {e}") from e
     return listed | {"by": "", "songs": discography.matched(con, songs)}
+
+
+def _facts(rid: str) -> dict[str, Any] | None:
+    try:
+        return deezer.album(rid)
+    except deezer.DeezerError:
+        return None
 
 
 def queue(con: sqlite3.Connection, uid: int | None, key: str) -> tuple[str, list[dict[str, Any]]]:
@@ -193,6 +202,7 @@ def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, releas
     have, seconds = sum(r["own"] is not None for r in rows), sum(r["length"] or 0 for r in rows)
     out = {"aid": aid, "rid": rid, "rows": rows, "queue": key_of(aid, rid), "may": may, "follows": follows}
     out |= {"have": have, "total": len(rows), "seconds": seconds, "left": list(dict.fromkeys(left)) if may else []}
+    out["missing"] = sum(bool(r["offer"]) and r["offer"]["phase"] == "new" for r in rows)
     return out | {"credits": rid != UPLOADS and len({r["artist"] for r in rows}) > 1}
 
 
@@ -204,8 +214,29 @@ def _offer(request: Request, con: sqlite3.Connection, release: dict[str, Any], r
         hit.url, hit.preview = f"https://www.deezer.com/track/{r['id']}", f"/discover/preview?track={r['id']}"
         hit.cover, hit.year = release.get("cover") or "", (release["released"] or "")[:4]
         sid = wishes.keep(con, Result([hit]), now, r["isrc"])[0]
+        wishes.of_release(con, sid, release, r, len(rows))
         r["offer"] = states.get(sid) or discover._new(sid)
     con.commit()
+
+
+def get_all(request: Request, con: sqlite3.Connection, release: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+    """Download each song of a release offered in its rows (_offer) that is not on its way yet; how many."""
+    new, user = [r["offer"]["id"] for r in rows if r["offer"] and r["offer"]["phase"] == "new"], request.state.user
+    for sid in new:
+        if (song := wishes.song(con, sid)) is not None:
+            wishes.like(con, user, sid, song, True, f"the album {release['title']}")
+    if new:
+        wishes.wish(request, con, user)
+    return len(new)
+
+
+@router.post("/artists/{aid}/releases/{rid}/get", response_model=None)
+def get_release(request: Request, con: DB, aid: str, rid: str) -> Response:
+    """Download every song of a release (of an artist nobody follows) that the library lacks."""
+    if not aid.isdigit() or (release := _release(con, aid, rid)) is None:
+        raise HTTPException(404, "No such release of theirs.")
+    get_all(request, con, release, _shown(request, con, aid, rid, release)["rows"])
+    return back(f"/artists/{aid}/releases/{quote(rid)}", ok="The songs are on their way.")
 
 
 @router.get("/artists/{aid}/releases/{rid}", response_class=HTMLResponse)
@@ -214,7 +245,7 @@ def release_page(request: Request, con: DB, aid: str, rid: str) -> HTMLResponse:
     if not aid.isdigit() or (release := _release(con, aid, rid)) is None:
         raise HTTPException(404, "No such release of theirs.")
     about, albums = artist(con, aid)
-    listed = next((a["cover"] for a in albums if a["id"] == rid), None)
+    listed = next((a["cover"] for a in albums if a["id"] == rid), None) or release.get("cover")
     cover = _cover(rid, listed, LARGE) if rid != UPLOADS else ""
     out = _shown(request, con, aid, rid, release)
     out |= {"release": release, "cover": cover, "kind": KINDS.get(release["kind"], "Release"), "about": about}

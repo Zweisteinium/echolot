@@ -91,7 +91,7 @@ def matched(con: sqlite3.Connection, songs: Iterable[Mapping[str, Any]]) -> list
     files, named = _files(con, songs), None
     for s in songs:
         if (file := files.get(s["key"])) is None:
-            named = named or catalog.Catalog.from_db(con)
+            named = named or catalog.Catalog.from_db(con, theirs=True)
             file = next((e.path for e in named.song(s["artist"], s["title"], s["length"])), None)
         s["file"] = file
     return songs

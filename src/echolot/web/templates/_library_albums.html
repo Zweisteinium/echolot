@@ -1,0 +1,20 @@
+{# the Library's albums (stats.albums) as covers, without singles unless asked for (?show=all); filtered and sorted by
+   the server, the next ones as the page scrolls (_album_tiles.html) #}
+{% if album_counts.all %}
+<form class="list-filter lib-filter album-filter" role="search" action="/library" hx-get="/library" hx-target="#album-tiles"
+      hx-trigger="input changed delay:250ms from:#album-q, change from:input[type=radio], change from:select, submit" hx-replace-url="true" hx-sync="this:replace">
+  <input type="hidden" name="tab" value="albums">
+  <input id="album-q" type="search" name="q" value="{{ q }}" placeholder="Find an album: title or artist" aria-label="Find an album" autocomplete="off">
+  <span class="lib-chips" role="radiogroup" aria-label="Show">
+    <label title="Two or more of its songs are here"><input type="radio" name="show" value=""{% if show != 'all' %} checked{% endif %}> Albums <span class="n">{{ album_counts.albums|num }}</span></label>
+    <label><input type="radio" name="show" value="all"{% if show == 'all' %} checked{% endif %}> With singles <span class="n">{{ album_counts.all|num }}</span></label>
+  </span>
+  <label class="lib-sort">Sort <select name="sort" aria-label="Sort the albums">{% for value, label in album_sorts.items() %}<option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+</form>
+<div class="lib-grid" id="album-tiles">{% include "_album_tiles.html" %}</div>
+{% else %}
+<section class="card home-empty">
+  <h2>No albums yet</h2>
+  <p class="muted">Songs of one album meet here once they are in the library.</p>
+</section>
+{% endif %}
