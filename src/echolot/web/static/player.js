@@ -862,24 +862,31 @@
     addEventListener("pageshow", (e) => { if (e.persisted && !framed) resume(); });
 
     // the page frame: links and forms of this page open in it
+    let opening = null;  // gives up on the frame's first page
+    const bare = () => { try { const w = frame.contentWindow; return w.document.URL !== "about:blank" && !w.EcholotPlayer; } catch (e) { return false; } };
     const openFrame = (href, form = null) => {
       if (!frame) {
         frame = Object.assign(document.createElement("iframe"), { id: FRAME, name: FRAME, title: "Echolot", className: "loading" });
+        frame.addEventListener("load", () => { if (!framed && opening?.href && bare()) opening.end(); });  // (a page without the player, as a proxy's error: at once)
         document.body.append(frame);
         html.classList.add("framing");
       }
       if (href) frame.src = href;
       clearTimeout(waiting);  // (a click while its first page loads: the frame takes that one instead)
-      const since = Date.now();
-      waiting = setTimeout(function wait() {
-        let arrived = false;  // (an Echolot page that has come may take longer)
-        try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
-        if ((arrived || (song() && !paused())) && Date.now() - since < 4 * WAIT_MS) { waiting = setTimeout(wait, 1000); return; }
+      const since = Date.now(), end = () => {
+        clearTimeout(waiting);
         frame.remove();
         frame = null;
         html.classList.remove("framing");
         form?.removeAttribute("target");  // (its next submit goes the old way, not to a frame that is gone)
         if (href) location.href = href;
+      };
+      opening = { href, end };
+      waiting = setTimeout(function wait() {
+        let arrived = false;  // (an Echolot page that has come may take longer)
+        try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
+        if ((arrived || (song() && !paused())) && Date.now() - since < 4 * WAIT_MS) waiting = setTimeout(wait, 1000);
+        else end();
       }, WAIT_MS);
     };
     // (on the window: the page's own handlers on the document come first)
