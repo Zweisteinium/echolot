@@ -128,6 +128,7 @@
     let asked = { play: false, time: 0 };  // how the song was last asked for
     let broke = 0;  // where the song last failed
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
+    let jumps = 0;     // how often the song jumped (cross)
     let held = false;  // a jump in a copy being made, held until the copy is whole (far)
     const feels = new Map();  // each song's saved feel (web/player.py)
     const song = () => songs[order[at]] || null;
@@ -153,7 +154,7 @@
     // the queue for a reload (resume). A long one goes as keys with the songs near the song whole, or only those if
     // even the keys do not fit. One that fits in no way is not kept: an older one must not come back
     let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
-    const keep = (all) => {
+    const keep = (all, left = false) => {  // (left: the page goes)
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
       if (all) {
         const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
@@ -161,7 +162,7 @@
         const ways = songs.length <= LONG ? [{ ...base, songs }] : [{ ...base, whole, keys: songs.map((s) => s.key) }, { ...base, whole, keys: songs.map((s, i) => (i in whole ? s.key : 0)) }];
         if (!ways.some((kept) => write(sessionStorage, SONGS, kept))) write(sessionStorage, SONGS, null);
       }
-      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count });
+      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left });
     };
     const prune = (gone) => {
       const moved = new Map(), left = [];
@@ -289,8 +290,8 @@
     // without a gap: that deck plays along unheard until both are at the same place, then one fades into the other.
     // False when it cannot, or the song, a jump or a pause came between
     const cross = async (url) => {
-      const s = song(), was = audio, to = spare, had = holds.get(was);
-      const same = () => song() === s && media === was && audio === was && holds.get(was) === had && !was.paused && !was.seeking && !was.ended;
+      const s = song(), was = audio, to = spare, had = holds.get(was), before = jumps;
+      const same = () => song() === s && media === was && audio === was && holds.get(was) === had && jumps === before && !was.paused && !was.seeking && !was.ended;
       if (crossing || apple || pending || !s || !same() || (url === had && !Number.isFinite(was.duration))) return false;
       crossing = true;
       try {
@@ -303,7 +304,7 @@
           if (!n) await to.play();
           while (to.seeking || to.readyState < 3) { if (!same() || to.error || performance.now() > until) return false; await sleep(20); }
           await sleep(150);
-          if (!same() || performance.now() > until) return false;
+          if (!same() || to.paused || performance.now() > until) return false;
           const off = was.currentTime - to.currentTime;
           if (Math.abs(off) < 0.025) break;
           if (n) lead += off;  // (the first wait was for data)
@@ -354,6 +355,7 @@
       if (!s) return;
       const by = s.kind === "soundcloud" ? sc : audio;
       asked = { play, time };
+      good = { name: "", time: 0 };  // (the same song again, as with repeat: not where it ended)
       for (const timer of [settle, retry, stall]) clearTimeout(timer);
       current?.stop.abort();  // (the song before's copy, asked for a jump in it)
       current = null;
@@ -681,6 +683,7 @@
         const end = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length || 0;
         if (!end) return;
         const to = Math.min(Math.max(seconds, 0), Math.max(end - 0.25, 0));
+        jumps += 1;
         if (song()) good = { name: id(song()), time: to };
         if (pending) asked.time = to;
         else if (!far(to)) media.currentTime = to;
@@ -742,6 +745,7 @@
         if (!frame || win !== frame.contentWindow) return;
         clearTimeout(waiting);
         if (!framed) {
+          others.forEach((a) => a.pause());  // (the first page's own player, as Review's, goes with the page)
           framed = true;
           frame.classList.remove("loading");
           document.querySelectorAll("dialog[open]:not(.stage)").forEach((d) => d.close());
@@ -855,33 +859,40 @@
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
       prune((s) => s.stub && (!s.key || !list));  // (not kept, or no list to ask)
-      load(!!was.playing && Date.now() - was.ts < AGAIN_MS, was.time || 0);
+      load(!!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
       if (song() && was.count?.name === id(song())) count = { ...count, ...was.count };
       if (songs.some((s) => s.stub)) refill(list);
     };
     resume();
-    addEventListener("pagehide", () => keep(false));
+    addEventListener("pagehide", () => keep(false, true));
     addEventListener("pageshow", (e) => { if (e.persisted && !framed) resume(); });
 
     // the page frame: links and forms of this page open in it
+    let opening = null;  // gives up on the frame's first page
+    const bare = () => { try { const w = frame.contentWindow; return w.document.URL !== "about:blank" && !w.EcholotPlayer; } catch (e) { return false; } };
     const openFrame = (href, form = null) => {
       if (!frame) {
         frame = Object.assign(document.createElement("iframe"), { id: FRAME, name: FRAME, title: "Echolot", className: "loading" });
+        frame.addEventListener("load", () => { if (!framed && opening?.href && bare()) opening.end(); });  // (a page without the player, as a proxy's error: at once)
         document.body.append(frame);
         html.classList.add("framing");
       }
       if (href) frame.src = href;
       clearTimeout(waiting);  // (a click while its first page loads: the frame takes that one instead)
-      const since = Date.now();
-      waiting = setTimeout(function wait() {
-        let arrived = false;  // (an Echolot page that has come may take longer)
-        try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
-        if ((arrived || (song() && !paused())) && Date.now() - since < 4 * WAIT_MS) { waiting = setTimeout(wait, 1000); return; }
+      const since = Date.now(), end = () => {
+        clearTimeout(waiting);
         frame.remove();
         frame = null;
         html.classList.remove("framing");
         form?.removeAttribute("target");  // (its next submit goes the old way, not to a frame that is gone)
         if (href) location.href = href;
+      };
+      opening = { href, end };
+      waiting = setTimeout(function wait() {
+        let arrived = false;  // (an Echolot page that has come may take longer)
+        try { const doc = frame.contentDocument; arrived = !!doc && doc.URL !== "about:blank"; } catch (e) {}  // (another site's: none)
+        if ((arrived || (song() && !paused())) && Date.now() - since < 4 * WAIT_MS) waiting = setTimeout(wait, 1000);
+        else end();
       }, WAIT_MS);
     };
     // (on the window: the page's own handlers on the document come first)
@@ -1346,6 +1357,7 @@
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
   document.addEventListener("htmx:afterSwap", () => rows(P.state()));
   above?.shown(window);
+  for (const [on, name] of [[document, "htmx:replacedInHistory"], [window, "hashchange"]]) on.addEventListener(name, () => above?.shown(window));  // (a filter: the window's address follows, for a reload or a copied link)
   paint();
 
   for (const img of all('[data-show="cover"]')) {

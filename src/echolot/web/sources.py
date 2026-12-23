@@ -297,8 +297,9 @@ def follow(
             if service != artists.SERVICE:  # (an artist's own playlist only goes: web/artists.settings)
                 sources.set_playlist(con, uid, key, mode == "playlist")
         else:
-            sources.add_list(con, uid, url, "", mode == "playlist" and service != artists.SERVICE)
-            added = True
+            # its own key: the posted one may name somebody else's list
+            shown = mode == "playlist" and service != artists.SERVICE
+            key, added = sources.add_list(con, uid, url, "", shown), True
     except ConfigError as e:
         return _card_answer(request, con, card, str(e), at)
     lists.sync_table(con)
@@ -306,7 +307,7 @@ def follow(
         _followed(con, uid, key, which, spotify_id)
     if added and not account_card:  # a list by its link: named by its preview
         name, image = _preview(con, request, service, url)
-        card |= {"name": name, "image": image}
+        card |= {"key": key, "name": name, "image": image}
     if account_card or added:  # until its first read, the list shows the account's name and cover
         title_sql = "title = CASE WHEN fetched THEN title ELSE ? END, cover_url = coalesce(cover_url, ?)"
         with con:
