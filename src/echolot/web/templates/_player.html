@@ -59,6 +59,7 @@
   </div>
   <div class="playbar-more">
     {{ heart(18) }}
+    <button type="button" class="icon-button" data-player="up-next" aria-haspopup="dialog" aria-label="Queue" title="Queue">{{ icon('queue', 18) }}</button>
     <button type="button" class="playbar-quality num" data-show="rate" popovertarget="quality-menu" aria-haspopup="menu" title="Streaming quality" hidden></button>
     {{ volume() }}
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
@@ -120,6 +121,7 @@
     <section class="stage-panel stage-queue" id="stage-queue" data-show="queue" aria-label="Queue" hidden>
       <div class="stage-panel-head"><h3>Queue</h3><span class="muted small num" data-show="queue-count"></span></div>
       <div class="stage-queue-body" data-show="queue-list"></div>
+      <template>{{ icon('close', 14) }}</template>
     </section>
     {# the song's lyrics (player.js lyrics), over the picture and under the panels #}
     <section class="stage-lyrics" data-show="lyrics" aria-label="Lyrics" hidden><div class="stage-lyrics-body"></div></section>

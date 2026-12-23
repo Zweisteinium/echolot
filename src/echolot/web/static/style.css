@@ -2149,6 +2149,11 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-queue-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.4rem 0.5rem; }
 .stage-queue-body ol { margin: 0; padding: 0; list-style: none; }
 .stage-queue-label { margin: 0.55rem 0.6rem 0.25rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.stage-queue-label:has(button) { display: flex; justify-content: space-between; margin-right: 0.5rem; }
+.stage-queue-label .link { font-size: inherit; }
+.stage-queue-body li { display: grid; grid-template-columns: minmax(0, 1fr) var(--h-sm); align-items: center; }
+.stage .stage-song-drop:not(:hover, :focus-visible) { color: var(--muted); }
+@media (hover: hover) { .stage-queue-body li:not(:hover, :has(:focus-visible)) .stage-song-drop { opacity: 0; } }
 .stage-queue-empty, .stage-queue-more { margin: 0.4rem 0.6rem 0.2rem; color: var(--muted); font-size: var(--fs-sm); }
 .stage-song { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; width: 100%; height: auto;
   padding: 0.3rem 0.5rem 0.3rem 0.3rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-weight: 400;
