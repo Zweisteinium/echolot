@@ -1452,6 +1452,13 @@
   }
 
   let asking = 0;
+  const fetched = async (list, song = "") => {  // a list's songs from the server, or one song
+    const r = await fetch(`/player/queue?${new URLSearchParams({ list, song })}`, { headers: { Accept: "application/json" } });
+    const found = await r.json().catch(() => ({}));
+    if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
+    return found;
+  };
+  const unplayed = (e) => window.toast?.(e.said || "That did not play. Try it again.", "error");  // (not the browser's words for a failed request)
   const start = async (el) => {
     const s = P.state(), d = el.dataset, mine = ++asking;  // (of two clicks whose queues come in at once, the later one plays)
     if (d.playerSrc) {  // a song from elsewhere (Search): its preview, or SoundCloud's player
@@ -1464,24 +1471,32 @@
     if (s.song && (key ? s.song.key === key && (!list || s.list === list) : s.list === list)) return P.toggle();  // (its song, or its list: it pauses)
     P.prime();
     try {
-      const r = await fetch(`/player/queue?${new URLSearchParams({ list, song: key })}`, { headers: { Accept: "application/json" } });
-      const found = await r.json().catch(() => ({}));
-      if (mine !== asking) return;
-      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
-      P.play(found.songs, found.start, found.title, list);
-    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }  // (not the browser's words for a failed request)
+      const found = await fetched(list, key);
+      if (mine === asking) P.play(found.songs, found.start, found.title, list);
+    } catch (e) { if (mine === asking) unplayed(e); }
   };
   const shuffled = async (list) => {  // a list's songs in a random order, from a random one
     const mine = ++asking;
     P.prime();
     try {
-      const r = await fetch(`/player/queue?${new URLSearchParams({ list })}`, { headers: { Accept: "application/json" } });
-      const found = await r.json().catch(() => ({}));
+      const found = await fetched(list);
       if (mine !== asking) return;
-      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
       P.play(found.songs, Math.floor(Math.random() * found.songs.length), found.title, list);
       if (!P.state().shuffle) P.shuffle();  // (the song stays, the rest comes in a random order)
-    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }
+    } catch (e) { if (mine === asking) unplayed(e); }
+  };
+  const QUEUE_MOST = 1000;  // songs of a list that go into the queue at once
+  const queued = async (list, soon) => {  // a whole list into the queue. Nothing plays yet: it plays, as with Play
+    const idle = !P.state().song, mine = idle ? ++asking : 0;
+    if (idle) P.prime();
+    try {
+      const found = await fetched(list), songs = found.songs.slice(0, QUEUE_MOST), n = songs.length;
+      if (idle) return mine === asking && P.play(found.songs, 0, found.title, list);
+      if (soon) P.playNext(songs);
+      else P.enqueue(songs);
+      const which = `${n < found.songs.length ? "The first " : ""}${n.toLocaleString("en")} ${n === 1 ? "song" : "songs"}`;
+      window.toast?.(soon ? `${which} ${n === 1 ? "plays" : "play"} next.` : `${which} added to the queue.`);
+    } catch (e) { if (!idle || mine === asking) unplayed(e); }
   };
   const full = () => {  // the page fills the screen: a dialog cannot
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1495,6 +1510,8 @@
       if (wide.matches) P.listen?.();
       return shuffled(mixed.dataset.shuffle);
     }
+    const whole = e.target.closest?.("[data-queue-list]");
+    if (whole) return queued(whole.dataset.queueList, whole.dataset.when === "next");
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
     const drop = e.target.closest?.("[data-drop]");

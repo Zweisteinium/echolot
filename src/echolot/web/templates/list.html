@@ -66,8 +66,11 @@
         {% if have %}<button type="button" class="primary" data-player-list="{{ lst.key }}" title="Play the songs that are in your library"><span class="when-paused">{{ use('play', 16) }} Play</span><span class="when-playing">{{ use('pause', 16) }} Pause</span></button>
         <button type="button" data-shuffle="{{ lst.key }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>
         <button type="button" data-export-open title="Download the songs as a zip" aria-label="Download">{{ icon('download', 16) }}<span class="lp-label">Download</span></button>{% endif %}
-        {% if menu|trim %}<button type="button" class="lp-more" popovertarget="list-more" aria-haspopup="true" aria-label="More actions" title="More">{{ use('more', 18) }}</button>
-        <div class="pop-menu lp-menu" id="list-more" popover aria-label="More actions">{{ menu }}</div>{% endif %}
+        {% if have or menu|trim %}<button type="button" class="lp-more" popovertarget="list-more" aria-haspopup="true" aria-label="More actions" title="More">{{ use('more', 18) }}</button>
+        <div class="pop-menu lp-menu" id="list-more" popover aria-label="More actions">
+        {% if have %}<button type="button" data-queue-list="{{ lst.key }}" data-when="next" popovertarget="list-more" popovertargetaction="hide">{{ icon('play-next', 18) }}<span><b>Play next</b></span></button>
+        <button type="button" data-queue-list="{{ lst.key }}" popovertarget="list-more" popovertargetaction="hide">{{ icon('queue', 18) }}<span><b>Add to queue</b></span></button>{% if menu|trim %}
+        <div class="sep"></div>{% endif %}{% endif %}{{ menu }}</div>{% endif %}
       </div>
     </div>
   </div>

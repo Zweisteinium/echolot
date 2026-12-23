@@ -14,7 +14,7 @@
         hx-trigger="input changed delay:250ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
     <input type="hidden" name="tab" value="{{ tab }}">
     <input type="search" name="q" value="{{ q }}" placeholder="Find a song: artist, title or album" aria-label="Find a song" autocomplete="off">
-    <button type="button" id="library-play" class="lib-play-all" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
+    {% include "_library_play.html" %}
   </form>
   <table class="rows songs library-songs">
     <thead><tr><th class="cover-cell"><span class="sr-only">Cover</span></th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
@@ -23,14 +23,6 @@
     </tbody>
   </table>
 </section>
-<script>
-  // Play takes the songs as the filter now shows them (the rows' queue)
-  document.getElementById("library-rows").addEventListener("htmx:afterSwap", () => {
-    const first = document.querySelector("#library-rows [data-player-list]"), play = document.getElementById("library-play");
-    play.disabled = !first;
-    if (first) play.dataset.playerList = first.dataset.playerList;
-  });
-</script>
 {% elif liked %}
 <section class="card home-empty">
   <h2>No liked songs yet</h2>

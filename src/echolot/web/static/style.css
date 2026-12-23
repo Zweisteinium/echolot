@@ -2392,7 +2392,8 @@ tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.now:not(.playin
 .row-title { font-weight: 500; cursor: pointer; transition: color 0.15s; }
 .row-title:hover { color: var(--accent); }
 tr.now .row-title { color: var(--accent); }
-.lib-filter .lib-play-all { margin-left: auto; }
+.lib-play { display: flex; gap: 0.5rem; margin-left: auto; }
+@media (max-width: 480px) { .lib-play button { width: var(--h); padding: 0; font-size: 0; gap: 0; } }  /* (a phone: their icons, beside Sort) */
 /* a narrow one: a block per song, the cover, the song with its artist and length under it, the quality */
 @container rows (max-width: 36rem) {
   table.library-songs, table.library-songs tbody { display: block; }

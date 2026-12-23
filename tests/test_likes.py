@@ -252,7 +252,7 @@ def test_the_library_tabs_of_hearts_and_plays(client: TestClient, nd: Navidrome)
     nd.heart("owner", "id:elsewhere", True)
     liked = client.get("/library", params={"tab": "liked"}, headers=HTML).text
     assert 'aria-current="page">Liked</a>' in liked and keys(liked) == [FIRST, TRANCE]
-    assert 'data-player-list="library:liked"' in liked
+    assert 'data-player-list="library:liked"' in liked and 'data-shuffle="library:liked"' in liked
     played = client.get("/library", params={"tab": "played"}).text
     assert keys(played) == [TRANCE, SECOND]
     found = client.get("/library", params={"tab": "liked", "q": "trance"}, headers={"hx-target": "library-rows"})

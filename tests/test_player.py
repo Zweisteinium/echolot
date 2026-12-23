@@ -153,6 +153,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
     assert page.text.count('data-player="up-next"') == 1  # the line's Queue key
     assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head
+    assert page.text.count(f'data-queue-list="{LIKES}"') == 2  # Play next and Add to queue, in the More menu
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
     assert f'data-player-list="{LIKES}" data-player-song="spotify:s2"' in page.text
     assert page.headers["x-frame-options"] == "SAMEORIGIN"  # (the player frames Echolot's own pages)

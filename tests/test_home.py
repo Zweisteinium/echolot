@@ -140,7 +140,8 @@ def test_library_songs(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> N
     page = client.get("/library", params={"tab": "songs"}).text
     assert '<a href="/library?tab=songs" aria-current="page">Songs</a>' in page
     assert keys(page) == [FIRST, TRANCE, SECOND] and set(rows(page)) == {"library:newest"}  # the newest first
-    assert 'id="library-play" class="lib-play-all" data-player-list="library:newest"' in page
+    assert '<button type="button" data-player-list="library:newest"' in page  # Play and Shuffle, for all of them
+    assert '<button type="button" data-shuffle="library:newest"' in page
     assert keys(client.get("/library", params={"tab": "songs", "sort": "title"}).text) == [FIRST, SECOND, TRANCE]
     found = client.get("/library", params={"tab": "songs", "q": "trance"}).text
     assert keys(found) == [TRANCE] and set(rows(found)) == {"library:newest:trance"}
