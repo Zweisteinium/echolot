@@ -131,7 +131,10 @@ def test_a_run_cut_off_by_a_stop_goes_on_after_the_restart(w) -> None:
     for name in ("upgrade", "covers", "library"):
         wk.trigger(name, only=2 if name == "upgrade" else None)
     wk._start_due()
-    wait_for(lambda: len(wk.runs) == 3 and wk.runs["upgrade"].total == 5)
+    rows = "SELECT count(*) FROM jobs WHERE name IN ('upgrade', 'covers', 'library') AND finished IS NULL"
+    con = db.connect(settings.db_path)
+    wait_for(lambda: con.execute(rows).fetchone()[0] == 3 and wk.runs["upgrade"].total == 5)
+    con.close()
     wk.cancel("library")
     wk.stop()
     wait_for(lambda: "upgrade" not in wk.runs)

@@ -186,10 +186,13 @@ def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
         raise Refused("That unreleased song belongs to someone else.")
     if con.execute("SELECT 1 FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone():
         raise Refused("It is on that playlist already.")
-    today, last = date.today().isoformat(), "SELECT coalesce(max(position), -1) + 1 FROM list_songs WHERE list_key = ?"
-    put = "INSERT INTO list_songs (list_key, position, song_key, added) VALUES (?, ?, ?, ?)"
-    with con:  # (at the end: the others stay as they are, a long playlist is not written again)
-        con.execute(put, (key, con.execute(last, (key,)).fetchone()[0], song, _added()))
+    today = date.today().isoformat()
+    put = (  # (at the end, in one statement: two songs added at once get a place each)
+        "INSERT INTO list_songs (list_key, position, song_key, added) "
+        "SELECT ?, coalesce(max(position), -1) + 1, ?, ? FROM list_songs WHERE list_key = ?"
+    )
+    with con:
+        con.execute(put, (key, song, _added(), key))
         con.execute(_SEEN, (key, song, today, today))
 
 
