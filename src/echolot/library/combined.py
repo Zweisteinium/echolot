@@ -211,7 +211,8 @@ def choices(con: sqlite3.Connection, user_id: int, key: str = "") -> list[dict[s
     there = {r["key"] for r in inside}
     sql = (
         "SELECT l.key, l.title, l.service, l.cover_url, (SELECT count(*) FROM list_songs WHERE list_key = l.key) AS songs "
-        "FROM sources src JOIN lists l ON l.key = src.key WHERE src.user_id = ? AND src.enabled ORDER BY l.position"
+        "FROM sources src JOIN lists l ON l.key = src.key WHERE src.user_id = ? AND src.enabled AND l.service != 'discover' "
+        "ORDER BY l.position"
     )
     others = [dict(r) for r in con.execute(sql, (user_id,)) if r["key"] not in there]
     return inside + [r | {"picked": False, "kept": None, "followed": 1} for r in others]

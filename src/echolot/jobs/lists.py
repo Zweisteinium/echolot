@@ -142,7 +142,7 @@ def _dates(items: list[dict[str, Any]]) -> dict[str, str | None]:
 
 
 def store_wished(con: sqlite3.Connection, user_id: int, songs: list[tuple[str, dict[str, Any]]]) -> None:
-    """A user's Wished list as their hearts in a player are now: (song key, its names (artists: those credited, as
+    """A user's downloads (web/wishes) as they are now: (song key, its names (artists: those credited, as
     JSON), length, page, ISRC, when liked), the newest first. Searched like a Spotify song (acquire.SEARCHED); the
     library's songs are linked at once."""
     s = sources.add_wished(con, user_id)

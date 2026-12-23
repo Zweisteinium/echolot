@@ -1,7 +1,7 @@
 """Unreleased songs and the user's own playlists (library/unreleased): the upload dialog for unreleased songs (the
 upload dialog's script, its own rows: each file named by hand, checked for a release first), for admins and users
 with the upload permission, and the playlists they go into. A file that is a release after all can be imported as
-the released song instead (into Echolot · Wished, as web/upload does it). Every user renames, deletes and orders
+the released song instead (into the downloads, as web/upload does it). Every user renames, deletes and orders
 their own playlists on their page and takes songs out (web/songmenu makes them and adds songs). Deleting or editing
 an unreleased song needs the upload permission."""
 
@@ -75,7 +75,7 @@ def _choices(
             text = f"Import as your {found.mine['artist']} – {found.mine['title']} (released)"
         else:
             as_release = f"{uploads.WISH}{found.sid}"
-            text = f"Import as {release.result.artist} – {release.result.title} (released, into Wished)"
+            text = f"Import as {release.result.artist} – {release.result.title} (released)"
         out.append((as_release, text))
     as_same = None  # what a file the library has (the same audio) is imported as: '' not at all
     for t in twins:
@@ -191,7 +191,7 @@ def _import(
     cover: bytes | None,
 ) -> tuple[list[tuple[str, str | None]], str]:
     """File the batch's files: those kept unreleased into the list `target` (NEW: a new one named `name`), those
-    replacing an unreleased song's file in its place, the releases into Echolot · Wished (web/upload.wish_files,
+    replacing an unreleased song's file in its place, the releases into the downloads (web/upload.wish_files,
     upload.import_files) and your songs as theirs; the rest of the batch is deleted. Returns a line per file and
     the list's key ('' when none was filed into one)."""
     paths, uid = uploads._paths(request), _user(request)

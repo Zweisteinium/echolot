@@ -12,11 +12,12 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from echolot import db
-from echolot.library import listening
+from echolot.library import listening, stars
 from echolot.services import navidrome
 from echolot.settings import options
 from echolot.web import stats
 from echolot.web.common import DB
+from echolot.web.format import source
 
 log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
@@ -110,7 +111,8 @@ def is_liked(request: Request, con: DB, song: str) -> JSONResponse:
 
 @router.post("/player/like")
 def like(request: Request, con: DB, song: Annotated[str, Form()], on: Annotated[str, Form()]) -> JSONResponse:
-    """Give the song's file the user's heart in Navidrome (on 1), or take it back (0): {"liked": true|false}."""
+    """Give the song's file the user's heart in Navidrome (on 1), or take it back (0): {"liked": true|false,
+    "still": the services that still list it as liked}. A like there is theirs to change: Echolot only reads it."""
     row, want = _song(request, con, song), on in ("1", "true", "on")
     if (me := _me(request, con)) is None:
         raise HTTPException(503, AWAY)
@@ -122,7 +124,9 @@ def like(request: Request, con: DB, song: Annotated[str, Form()], on: Annotated[
     except navidrome.NavidromeError as e:
         log.info("a heart of %s: %s", me.user, e)
         raise HTTPException(503, AWAY) from e
-    return JSONResponse({"liked": want})
+    still = [] if want else stars.still_liked(con, request.state.user.id, row["file"])
+    where = {"still": " and ".join(source(s) for s in still)} if still else {}
+    return JSONResponse({"liked": want, **where})
 
 
 @router.post("/player/played", status_code=204)

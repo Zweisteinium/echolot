@@ -12,7 +12,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 74
+VERSION = 75
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -520,10 +520,11 @@ CREATE TABLE discover_songs (       -- songs a player's search got from Discover
     data TEXT NOT NULL,             -- JSON: names, length, cover, each source's page and preview
     seen TEXT NOT NULL              -- last in a search (one not liked is forgotten after 30 days)
 );
-CREATE TABLE discover_likes (       -- a heart in a player on such a song
+CREATE TABLE discover_likes (       -- such a song a user wants: downloaded on Search, or given a heart in a player
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     song_id TEXT NOT NULL REFERENCES discover_songs(id) ON DELETE CASCADE,
-    liked TEXT NOT NULL,
+    liked TEXT NOT NULL,            -- when
+    hearted INTEGER NOT NULL DEFAULT 0,  -- 0: downloaded, 1: wanted by its heart alone, 2: both (web/wishes.like)
     PRIMARY KEY (user_id, song_id)
 );
 CREATE TABLE recorders (            -- the users' recording apps (Mitschnitt): each its user's alone (library/recording)
@@ -1009,6 +1010,12 @@ MIGRATIONS = {
         "list_key, position), FOREIGN KEY (combined, list_key) REFERENCES combined_lists(combined, list_key) ON DELETE "
         "CASCADE) WITHOUT ROWID",
         "CREATE INDEX IF NOT EXISTS combined_songs_song ON combined_songs(song_key)",
+    ],
+    75: [  # Echolot · Wished is no playlist any more: a download is no like. The hearts given before stay
+        "ALTER TABLE discover_likes ADD COLUMN hearted INTEGER NOT NULL DEFAULT 0",
+        "UPDATE discover_likes SET hearted = 2",
+        "UPDATE sources SET playlist = 0 WHERE service = 'discover'",
+        "UPDATE lists SET title = 'Downloads', playlist = 0 WHERE service = 'discover'",
     ],
 }
 

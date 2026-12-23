@@ -343,11 +343,11 @@ def test_upload_unreleased_songs(settings: Settings, login: Callable[..., TestCl
     assert len(kept) == 1  # (kept 30 days)
 
 
-def test_a_released_upload_goes_into_wished(
+def test_a_released_upload_goes_into_the_library(
     settings: Settings, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, audio_check: dict
 ) -> None:
-    """Both dialogs: a file that is a release on none of your lists is imported as that song, into your
-    Echolot · Wished (not searched: its file is here)."""
+    """Both dialogs: a file that is a release on none of your lists is imported as that song and stays
+    wanted (not searched: its file is here)."""
     monkeypatch.setattr(catalogs, "deezer", lambda q, limit=20: [hit("Fresh Tune", 1, artist="Newcomer")])
     monkeypatch.setattr(catalogs, "track", lambda tid: {"isrc": "QZ0000000001"})
     client = login(create_app(settings))
@@ -356,7 +356,7 @@ def test_a_released_upload_goes_into_wished(
     files = {"file": ("Newcomer - Fresh Tune.flac", (AUDIO / "silence.flac").read_bytes(), "audio/flac")}
     row = client.post(f"/missing/upload/{batch}/file", files=files).text
     sid = re.search(r'name="song_1" value="wish:(ex-[0-9a-f]+)"', row).group(1)
-    assert "Released" in row and "into Echolot · Wished" in row and " disabled" not in row.split("wish:")[1][:40]
+    assert "Released" in row and "into your library" in row and " disabled" not in row.split("wish:")[1][:40]
     done = client.post(f"/missing/upload/{batch}/import", data={"song_1": f"wish:{sid}"}).text
     assert "Newcomer – Fresh Tune: filed as Newcomer/Newcomer - Fresh Tune.flac" in done
     con = db.connect(settings.db_path)
@@ -394,7 +394,7 @@ def test_a_release_that_is_one_of_your_songs_is_that_song(
     settings: Settings, login: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, audio_check: dict
 ) -> None:
     """A file named as another release of your song (another artist credit), whose audio is it: that song, by
-    the release's ISRC, in both dialogs; never a second song in Echolot · Wished."""
+    the release's ISRC, in both dialogs; never a second song."""
     con = db.connect(settings.db_path)
     with con:
         con.execute("UPDATE songs SET isrc = 'QZHZD2280962' WHERE key = 'spotify:s3'")

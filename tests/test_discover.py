@@ -432,13 +432,13 @@ def test_a_players_search_and_hearts(settings, login, monkeypatch: pytest.Monkey
     )
     assert row["url"] == "https://www.deezer.com/track/9" and row["file"] is None
     assert "discover" not in sources.as_config(con, 1)  # Echolot's own list, not in the configuration
-    assert [s.title for s in sources.user_lists(con, 1) if s.service == "discover"] == ["Echolot · Wished"]
+    assert [s.title for s in sources.user_lists(con, 1) if s.service == "discover"] == ["Downloads"]
     (again,) = [s for s in search() if s["id"] == sid]
     assert again["starred"] and again["artist"] == "New Artist · on its way" and again["coverArt"] == f"{sid}~wished"
     detail = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]
     assert detail["song"]["album"] == "On its way · Deezer · 30 s preview"
     mine = login(client.app, "owner").get("/search").text
-    assert "Wished" in mine and "Waits for the next search" in mine
+    assert "Downloads" in mine and "Waits for the next search" in mine
     with con:
         con.execute("UPDATE songs SET file = 'New Artist/New Artist - New Song.flac' WHERE key = ?", (key,))
     detail = client.get("/rest/getSong.view", params={**who, "id": sid}).json()["subsonic-response"]

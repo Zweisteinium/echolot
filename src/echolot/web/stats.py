@@ -157,7 +157,7 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
     where, user = (f" AND l.key IN ({_FOLLOWS})", (uid,)) if uid is not None else ("", ())
     lists = con.execute(
         f"SELECT l.key, l.title, {GROUP} AS grp, l.cover_url, count(ls.song_key) AS songs FROM lists l "
-        f"LEFT JOIN list_songs ls ON ls.list_key = l.key WHERE l.service != ?{where} GROUP BY l.key ORDER BY l.position",
+        f"LEFT JOIN list_songs ls ON ls.list_key = l.key WHERE l.service NOT IN (?, 'discover'){where} GROUP BY l.key ORDER BY l.position",
         (followed.SERVICE, *user),
     )
     playlists = [dict(r) | {"words": rules.words(r["title"])} for r in lists]
@@ -626,7 +626,7 @@ _UNOBTAINABLE = "coalesce(sum(NOT (f.file IS NOT NULL AND NOT f.close) AND f.wip
 _MISSING = "count(DISTINCT CASE WHEN f.file IS NULL THEN f.recording END) AS missing"
 _LIST_SUMS = f"coalesce(sum(f.best), 0) AS best, {_UNOBTAINABLE}, {_MISSING}"
 _FOLLOWS = "SELECT key FROM sources WHERE user_id = ? AND enabled"
-# the group a list is shown in: its service's, Echolot's own (Wished, the Unreleased lists) together
+# the group a list is shown in: its service's, Echolot's own (Downloads, the Unreleased lists) together
 GROUP = "CASE WHEN l.service IN ('discover', 'local') THEN 'echolot' ELSE l.service END"
 
 
@@ -1397,8 +1397,9 @@ def list_picture(own: str | None, pictures: Iterable[str]) -> tuple[str, list[st
 
 def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
     """The (user's) playlists as the Library and Home show them (lists, in recent_first's order) with their
-    picture (list_picture), when they were synced and last changed (a song came in)."""
-    rows = cache.get(con, lists, uid)
+    picture (list_picture), when they were synced and last changed (a song came in). Not the downloads (web/wishes):
+    they are songs of the library, no playlist."""
+    rows = [r for r in cache.get(con, lists, uid) if r["service"] != "discover"]
     more = "SELECT key, cover_url, fetched_at, (SELECT max(added) FROM list_songs WHERE list_key = l.key) FROM lists l"
     found = {key: rest for key, *rest in con.execute(more)}
     bare = {r["key"]: r["service"] for r in rows if not found.get(r["key"], [None])[0]}

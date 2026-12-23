@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 
 from echolot import db
 from echolot.library import artists as followed
-from echolot.library import combined, origin, recording, unreleased
+from echolot.library import combined, origin, recording, stars, unreleased
 from echolot.settings import sources
 from echolot.web import cache, exports, held, stats
 from echolot.web.common import DB, Back, came_from, page
@@ -30,7 +30,7 @@ KINDS = {  # the line over a list's title: its kind and icon
     "deezer": ("Deezer playlist", "deezer"),
     followed.SERVICE: ("Artist", "artist"),
     unreleased.LOCAL: ("Your playlist", "echolot"),
-    "discover": ("Your playlist", "echolot"),  # (the songs got from Search: Wished)
+    "discover": ("From Search", "download"),  # (no playlist: web/wishes)
     combined.SERVICE: ("Combined playlist", "combine"),
 }
 
@@ -67,6 +67,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     rows = {"lst": lst, "songs": shown, "same": same, "marks": marks, "offers": offers, "links": links, "mine": mine}
     filters = {"q": q, "show": show, "shows": SHOW, "filter": len(songs) > FILTER_FROM}
     rows |= {
+        "unhearted": stars.unhearted(con, request.state.user.id, key),
         "joined": joined,
         "chooses": chooses,
         "alone": alone,

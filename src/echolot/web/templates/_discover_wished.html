@@ -1,13 +1,13 @@
-{% from "_icons.html" import icon %}{% from "_discover_macros.html" import play_button, song_line, wish_badge, get_action, play_here %}
-{# the user's wished songs (discover._wished) and where each is. The page's one poll: every 2 s while one is fetched,
+{% from "_icons.html" import icon %}{% from "_macros.html" import song_more %}{% from "_discover_macros.html" import play_button, song_line, wish_badge, get_action, play_here %}
+{# the songs the user downloaded here or gave a heart in a player (discover._wished), and where each is. The page's one poll: every 2 s while one is fetched,
    every 5 s while one waits for its job or for its file to play, and at once when the tab comes back. It brings the
    state of the results on their way along (their "shown" ids) and their ▶ once here, out of band. (#wished has no
    input: it only spares htmx an empty match) #}
 {% set every = {'fast': '2s', 'slow': '5s'}.get(pace) %}
 <section class="card discover discover-wished" id="wished" hx-get="/discover/wished" hx-swap="morph" hx-include="#discover-results [name=shown], #wished"
          hx-trigger="wished from:body{% if every %}, every {{ every }}[document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document{% endif %}"{% if not wished %} hidden{% endif %}>
-  <h2>Wished <span class="count">{{ wished|length }}</span></h2>
-  <p class="muted small">Songs you downloaded here or hearted in a player. Each goes into your library and your playlist “Echolot · Wished”.</p>
+  <h2>Downloads <span class="count">{{ wished|length }}</span></h2>
+  <p class="muted small">Each song goes into your library. Use the ⋯ to add it to a playlist too.</p>
   <ol class="discover-list">
     {% for s in wished %}
     <li class="discover-item{{ ' in-library' if s.phase == 'here' }}" id="wished-{{ s.id }}">
@@ -15,7 +15,7 @@
         {{ play_button(s.play, s.title, s.artist, s.cover, s.song) }}
       </div>
       <div class="discover-body">
-        <div class="discover-title">{{ s.title }}</div>
+        <div class="discover-title">{{ s.title }}{{ song_more(s.key, s.title, s.artist) }}</div>
         {{ song_line(s.artist, s.title, s.album if s.album != s.title else '', s.year, s.hits, s.credits) }}
         {% if s.phase == 'missing' %}
         <p class="wish-line small muted"><button type="button" class="link-button" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" hx-swap="innerHTML" title="What was tried">{{ s.why }}</button> · {{ s.again }}</p>
@@ -25,8 +25,8 @@
       </div>
       <span class="discover-length num muted small">{{ s.seconds|mmss if s.seconds else '' }}</span>
       <span class="get-state">{{ wish_badge(s) }}</span>
-      <button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="morph"
-              title="{{ 'Take it off Wished. The file stays.' if s.phase == 'here' else 'Do not get it' }}" aria-label="Remove {{ s.title }} from Wished">{{ icon('close', 15) }}</button>
+      {% if s.phase != 'here' %}<button type="button" class="link discover-forget" hx-post="/discover/{{ s.id }}/forget" hx-target="#wished" hx-swap="morph"
+              title="Don't download it" aria-label="Don't download {{ s.title }}">{{ icon('close', 15) }}</button>{% endif %}
     </li>
     {% endfor %}
   </ol>

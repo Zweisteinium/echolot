@@ -862,9 +862,6 @@ def test_playlist_comments() -> None:
     assert playlists.comment(row("spotify:playlist:X", "spotify", "https://open.spotify.com/playlist/X", "Phil")) == (
         "Spotify playlist · Phil · https://open.spotify.com/playlist/X"
     )
-    assert playlists.comment(row("discover:wished:1", "discover", "/discover"), missing=3) == (
-        "Songs you hearted before Echolot had them · fetched by Echolot · 3 songs missing"
-    )
 
 
 def test_a_lists_name_on_the_jobs_line(settings) -> None:

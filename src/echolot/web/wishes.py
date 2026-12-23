@@ -1,7 +1,8 @@
-"""Wished songs: a heart in a player (web/subsonic) or Get on the Search page (web/discover).
+"""Wished songs: Download on the Search page (web/discover), or a heart in a player (web/subsonic).
 
 A shown result is kept (discover_songs, id "ex-<hash>") so a player can come back to it; a wish is a row in
-discover_likes. A user's likes are their Wished list (jobs/lists.store_wished), playlist "Echolot · Wished". A wished
+discover_likes. A user's wishes are a list that keeps them wanted (jobs/lists.store_wished, "Downloads"): the songs
+go into the library, on no playlist. Only one wished by its heart gets one in Navidrome (library/stars). A wished
 song's artists are those Deezer credits on it (credits, library/credits fills the rest), never a name split."""
 
 import hashlib
@@ -69,17 +70,24 @@ def song(con: sqlite3.Connection, sid: str) -> dict[str, Any] | None:
 
 
 def likes(con: sqlite3.Connection, user: auth.User | None) -> dict[str, str]:
+    """The songs the user gave a heart (id -> when)."""
     if not user:
         return {}
-    rows = con.execute("SELECT song_id, liked FROM discover_likes WHERE user_id = ?", (user.id,))
+    rows = con.execute("SELECT song_id, liked FROM discover_likes WHERE user_id = ? AND hearted", (user.id,))
     return dict(rows.fetchall())
 
 
 def like(
-    con: sqlite3.Connection, user: auth.User, sid: str, song: dict[str, Any], liked: bool, where: str = "in a player"
+    con: sqlite3.Connection,
+    user: auth.User,
+    sid: str,
+    song: dict[str, Any],
+    liked: bool,
+    where: str = "in a player",
+    heart: bool = False,
 ) -> None:
-    """Wish or unwish; a first wish asks Deezer for the ISRC (the audio check compares with its preview) and the
-    artists it credits (one request)."""
+    """Wish or unwish (by a heart: `heart`); a first wish asks Deezer for the ISRC (the audio check compares with its
+    preview) and the artists it credits (one request). A heart taken back leaves a song wished without it."""
     track = credits.deezer_track(song)
     if liked and ("isrc" not in song or song.get("deezer_asked") != track):
         song["isrc"] = song.get("isrc") or ""
@@ -90,12 +98,15 @@ def like(
         except catalogs.CatalogError as e:  # (library/credits asks again)
             log.info("Deezer's ISRC and artists of %s – %s: %s", song["artist"], song["title"], e)
         con.execute("UPDATE discover_songs SET data = ? WHERE id = ?", (json.dumps(song), sid))
+    mine = "user_id = ? AND song_id = ?"
     if liked:
-        con.execute(
-            "INSERT OR IGNORE INTO discover_likes (user_id, song_id, liked) VALUES (?, ?, ?)", (user.id, sid, _now())
-        )
+        both = "ON CONFLICT DO UPDATE SET hearted = 2 WHERE (hearted = 1) != excluded.hearted"
+        row = (user.id, sid, _now(), int(heart))
+        con.execute(f"INSERT INTO discover_likes (user_id, song_id, liked, hearted) VALUES (?, ?, ?, ?) {both}", row)
     else:
-        con.execute("DELETE FROM discover_likes WHERE user_id = ? AND song_id = ?", (user.id, sid))
+        kept = "AND hearted = 1" if heart else ""
+        con.execute(f"DELETE FROM discover_likes WHERE {mine} {kept}", (user.id, sid))
+        con.execute(f"UPDATE discover_likes SET hearted = 0 WHERE {mine}", (user.id, sid))
     con.commit()
     log.info(
         "%s %s %s – %s (Discover, %s)",
@@ -108,14 +119,14 @@ def like(
 
 
 def wish(request: Request, con: sqlite3.Connection, user: auth.User) -> None:
-    """Store the user's Wished list, then search its new songs and write the playlist."""
+    """Store the user's wishes, then search the new songs."""
     store(con, user)
     for job in ("search_new", "library"):
         request.app.state.worker.trigger(job)
 
 
 def store(con: sqlite3.Connection, user: auth.User) -> None:
-    """Store the user's Wished list as their hearts are now (jobs/lists.store_wished); nothing searched."""
+    """Store the user's wishes as they are now (jobs/lists.store_wished); nothing searched."""
     rows = con.execute(
         "SELECT s.id, s.data, l.liked, so.artist, so.file IS NOT NULL AND so.artists IS NULL AS held "
         "FROM discover_likes l JOIN discover_songs s ON s.id = l.song_id "

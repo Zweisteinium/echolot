@@ -1,6 +1,6 @@
 """Upload dialog: files for missing songs or better copies, checked one by one, imported on confirm
 (library/upload). A file that is none of the user's songs is looked for as a release (upload.release):
-found, it can be imported as that song into their Echolot · Wished. Upload permission, for the songs the
+found, it can be imported as that song into their library. Upload permission, for the songs the
 user sees."""
 
 import contextlib
@@ -117,7 +117,7 @@ def _isrc(found: upload.Release) -> str | None:
 
 def wish_files(request: Request, con: sqlite3.Connection, wished: dict[int, str]) -> tuple[dict[int, str], list]:
     """The files to import as released songs (n -> the id their release is kept by): each release wished by the
-    user (into their Echolot · Wished, not searched: its file is here), then (n -> song key) for import_files;
+    user (into their downloads, not searched: its file is here), then (n -> song key) for import_files;
     a release two files are gets the first one (a line for each other)."""
     user, chosen, lines, seen = request.state.user, {}, [], {}
     for n, sid in sorted(wished.items()):
@@ -243,7 +243,7 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     )
     imported = [key for _, key in results if key]  # the page takes these off Missing
     if as_wished:
-        request.app.state.worker.trigger("library")  # Echolot · Wished's playlist
+        request.app.state.worker.trigger("library")  # (its playlists)
     # the sidebar's counts as they are now (not cache.get: it holds the ones from before until this request ends)
     counts = await run_in_threadpool(pages.library_tabs, con, stats.scope(request.state.user))
     lines = [line for line, _ in results]

@@ -34,7 +34,7 @@
    for it and answers with this again, out of band (oob) #}
 {% macro get_action(s, oob=false) -%}
 <span class="get-state" id="get-{{ s.id }}"{% if oob %} hx-swap-oob="morph"{% endif %}>
-{%- if s.phase == 'new' %}<button type="button" class="get-box get-download" hx-post="/discover/{{ s.id }}/get" hx-target="#get-{{ s.id }}" hx-swap="outerHTML" title="Download it into your library and your playlist “Echolot · Wished”">{{ icon('download', 15) }}<span>Download</span></button>
+{%- if s.phase == 'new' %}<button type="button" class="get-box get-download" hx-post="/discover/{{ s.id }}/get" hx-target="#get-{{ s.id }}" hx-swap="outerHTML" title="Download it into your library">{{ icon('download', 15) }}<span>Download</span></button>
 {%- else %}{{ wish_badge(s) }}{% if s.pace %}<input type="hidden" name="shown" value="{{ s.id }}">{% endif %}{% endif -%}
 </span>
 {%- endmacro %}

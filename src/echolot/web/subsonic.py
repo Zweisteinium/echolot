@@ -287,7 +287,7 @@ def _calls(request: Request, method: str, params: Params) -> Response | tuple[st
             for sid in ids:
                 if (song := wishes.song(con, sid)) is None:
                     return _answer(params, error=NOT_FOUND)
-                wishes.like(con, user, sid, song, method == "star")
+                wishes.like(con, user, sid, song, method == "star", heart=True)
             wishes.wish(request, con, user)
             return _pass_on(con, f"{method}.view", rest) if others else _answer(params)
         if method in ("scrobble", "reportPlayback"):

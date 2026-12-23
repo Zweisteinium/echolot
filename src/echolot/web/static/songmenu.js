@@ -153,7 +153,7 @@
     try {
       const done = await post("/player/like", { song: found.key, on: found.liked ? "0" : "1" });
       found.liked = !!done.liked;
-      say(found.liked ? `Liked “${s.title}”.` : `Unliked “${s.title}”.`);
+      say(found.liked ? `Liked “${s.title}”.` : done.still ? `Unliked here. Still liked on ${done.still}.` : `Unliked “${s.title}”.`);
       // the player's line shows its song's heart: it hears of the change
       try { window.top.dispatchEvent(new CustomEvent("echolot:liked", { detail: { song: found.key, liked: found.liked } })); } catch (e) {}
     } catch (err) { say(err.said || "That did not work. Try it again.", "error"); }

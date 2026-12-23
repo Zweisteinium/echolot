@@ -12,12 +12,14 @@ from echolot import db
 from echolot.config import Settings
 from echolot.library import stars
 from echolot.services import navidrome
+from echolot.settings import sources
 
 S1, S2, TUNE = (
     "Artist A/Artist A - First Song.mp3",
     "Artist B/Artist B - Second Song.flac",
     "Uploader/Uploader - Trance Tune.m4a",
 )
+WISHED = sources.wished_key(1)
 
 
 class Navidrome:
@@ -188,3 +190,60 @@ def test_a_call_as_the_user(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     assert sent[0].get_header(navidrome.USER_HEADER.capitalize()) == "luca"
     with pytest.raises(navidrome.NavidromeError, match="ND_EXTAUTH_TRUSTEDSOURCES"):
         svc.star("luca", ["a"])
+
+
+def test_a_heart_taken_back_in_another_app_stays_off(con: sqlite3.Connection) -> None:
+    """Echolot notices once a day, while Navidrome has the file: a better file then gets no heart. One given again
+    counts again. Most hearts gone at once are a new Navidrome, not the user."""
+    better = "Artist A/Artist A - First Song.flac"
+    nd = Navidrome([S1, S2, TUNE])
+    stars.sync(con, nd, "tracks")
+    nd.hearts.discard(f"id:{S1}")
+    assert stars.sync(con, nd, "tracks") == "" and not stars.unhearted(con, 1, "spotify:likes:1")  # (not due yet)
+    with con:
+        db.set_meta(con, "stars_checked:1", "0")
+    assert stars.sync(con, nd, "tracks") == ""
+    assert stars.unhearted(con, 1, "spotify:likes:1") == {"spotify:s1"}
+    assert stars.still_liked(con, 1, S1) == ["spotify"]
+    nd.paths[f"tracks/{better}"] = f"id:{better}"
+    with con:
+        con.execute("UPDATE songs SET file = ? WHERE key = 'spotify:s1'", (better,))
+    stars.sync(con, nd, "tracks")
+    assert nd.hearts == {f"id:{S2}", f"id:{TUNE}"}
+    nd.hearts.add(f"id:{better}")
+    with con:
+        db.set_meta(con, "stars_checked:1", "0")
+    stars.sync(con, nd, "tracks")
+    assert not stars.unhearted(con, 1, "spotify:likes:1")
+
+
+def test_a_new_navidrome_is_no_heart_taken_back(con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stars, "FEW", 1)
+    nd = Navidrome([S1, S2, TUNE])
+    stars.sync(con, nd, "tracks")
+    nd.hearts.clear()
+    with con:
+        db.set_meta(con, "stars_checked:1", "0")
+    stars.sync(con, nd, "tracks")
+    assert not con.execute("SELECT 1 FROM stars WHERE taken_back").fetchone()
+
+
+def test_a_download_is_no_like(con: sqlite3.Connection) -> None:
+    """Of the songs got from Search only one with a heart from a player gets it in Navidrome."""
+    with con:
+        con.execute("DELETE FROM sources")
+        sources.add_wished(con, 1)
+        con.execute(
+            "INSERT INTO lists (key, service, title, position, fetched) VALUES (?, 'discover', 'D', 1, 1)", (WISHED,)
+        )
+        for n, (sid, hearted, file) in enumerate((("a", 0, S1), ("b", 1, S2))):
+            con.execute("INSERT INTO discover_songs VALUES (?, '{}', 't')", (f"ex-{sid}",))
+            con.execute("INSERT INTO discover_likes VALUES (1, ?, 't', ?)", (f"ex-{sid}", hearted))
+            row = (f"discover:{sid}", file)
+            con.execute(
+                "INSERT INTO songs (key, service, artist, title, file) VALUES (?, 'discover', 'A', 'T', ?)", row
+            )
+            con.execute("INSERT INTO list_songs (list_key, position, song_key) VALUES (?, ?, ?)", (WISHED, n, row[0]))
+    nd = Navidrome([S1, S2, TUNE])
+    assert stars.sync(con, nd, "tracks") == "1 hearts given in Navidrome"
+    assert nd.hearts == {f"id:{S2}"}

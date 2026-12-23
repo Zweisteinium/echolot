@@ -80,7 +80,7 @@ def mmss(seconds: float | None) -> str:
 SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundCloud", "spotify": "Spotify"}
 SOURCES |= {"soundcloud-search": "SoundCloud", "manual": "By hand", "mitschnitt": "Mitschnitt"}
 SOURCES |= {"bandcamp": "Bandcamp", "dropbox": "Dropbox", "deezer": "Deezer"}
-SOURCES["echolot"] = "Echolot"  # the lists Echolot keeps itself (Wished, the Unreleased lists)
+SOURCES["echolot"] = "Echolot"  # the lists Echolot keeps itself (Downloads, the Unreleased lists)
 SOURCES["artist"] = "Artists"  # the artists followed (library/artists)
 
 

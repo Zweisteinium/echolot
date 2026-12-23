@@ -19,8 +19,8 @@
     {% elif found and found.release %}{% set r, sure = found.release.result, found.release.verdict == 'released' %}
     <input type="hidden" name="song_{{ f.n }}" value="wish:{{ found.sid }}"{% if not sure %} disabled{% endif %}>
     <div class="name">{{ r.artist }} – {{ r.title }}</div>
-    <div class="muted small" title="A released song on none of your playlists. It goes into your playlist Echolot · Wished.">{% for part in [r.album, r.year] if part %}{{ part }} · {% endfor %}into Echolot · Wished</div>
-    {% if not sure %}<label class="force small" title="Import it as this song all the same, into Echolot · Wished."><input type="checkbox" data-take> Import as this song</label>{% endif %}
+    <div class="muted small" title="A released song on none of your playlists. It goes into your library.">{% for part in [r.album, r.year] if part %}{{ part }} · {% endfor %}into your library</div>
+    {% if not sure %}<label class="force small" title="Import it as this song all the same."><input type="checkbox" data-take> Import as this song</label>{% endif %}
     {% else %}<span class="muted">not imported</span>{% endif %}
   </td>
   <td class="upload-facts">

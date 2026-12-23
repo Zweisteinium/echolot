@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 
 from echolot.library import audio, catalog, discover, filing, identity, origin, recordings, rules
 from echolot.library.filing import Paths, Want
-from echolot.settings.sources import WISHED_TITLE
 
 if TYPE_CHECKING:
     from echolot.settings.vault import Vault
@@ -585,7 +584,7 @@ Label = tuple[str, str, str]  # (text, style ok|warn|bad, what it says)
 
 def found_labels(f: File, found: Release | None, have: str, failed: str) -> list[Label]:
     """Short labels for a file that is none of your songs, by its release check (release): a release can be
-    imported into your Echolot · Wished."""
+    imported into your library."""
     if f.error:
         return [("Not audio", "bad", f.error)]
     out = [("Not checked", "warn", failed)] if failed else []
@@ -593,7 +592,7 @@ def found_labels(f: File, found: Release | None, have: str, failed: str) -> list
     if found is None:
         out.append(("No song found", "bad", "None of your songs, and no release named so (Deezer)"))
     elif found.verdict == "released":
-        why = f"The recording of {who} at its length: imported as that song into your {WISHED_TITLE}"
+        why = f"The recording of {who} at its length: imported as that song into your library"
         out.append(("Released", "ok", why))
     elif found.verdict == "resembles":
         why = f"Like {who}, but in another edit or length (or unclear): is it that?"

@@ -164,7 +164,7 @@ def test_a_heart_given_and_taken_back_in_the_player(client: TestClient, nd: Navi
     answered(listening.liked)  # (the hearts come in a thread)
     liked = {s["key"]: s["liked"] for s in queue(client, "spotify:likes:1")["songs"]}
     assert liked == {FIRST: True, SECOND: False}
-    assert client.post("/player/like", data={"song": FIRST, "on": "0"}).json() == {"liked": False}
+    assert client.post("/player/like", data={"song": FIRST, "on": "0"}).json() == {"liked": False, "still": "Spotify"}
     assert nd.calls[-1] == ("unstar", "owner", f"id:{S1}")
     assert not any(s["liked"] for s in queue(client, "spotify:likes:1")["songs"])  # (the kept hearts changed too)
     assert client.post("/player/like", data={"song": "spotify:s3", "on": "1"}).status_code == 404  # (no file)

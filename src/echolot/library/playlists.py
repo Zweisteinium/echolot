@@ -160,8 +160,6 @@ def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
     (who made the list: Spotify's owner, YouTube's author, the SoundCloud account; Spotify's and YouTube's likes:
     their user, without a page: it opens the viewer's own)."""
     lost = f"{missing} song{'' if missing == 1 else 's'} missing" if missing else ""
-    if row["service"] == sources.WISHED:
-        return " · ".join(p for p in ("Songs you hearted before Echolot had them", "fetched by Echolot", lost) if p)
     if row["service"] == combined.SERVICE:
         kind = "Copy of several playlists" if row["copied"] else "Several playlists as one"
         return " · ".join(p for p in (kind, "made in Echolot", lost) if p)

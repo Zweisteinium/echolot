@@ -135,7 +135,7 @@ The **[setup guide](docs/setup.md)** has the rest:
 | Lyrics | From [LRCLIB](https://lrclib.net), synced where available, only when they surely belong to the song. |
 | Tags | Players show Echolot's names, cover and lyrics. A file's other tags are kept, cleaned or reset to the release, and its original tags stay saved. |
 | Downloads | A playlist as a zip with a playlist file, tags and covers, in Opus 256k or the format you pick. Split into 4 GB parts for FAT32 sticks, and shared by a link that works without login. |
-| Search | A field on every page finds the songs, artists and playlists of your library. The Search page also finds any song on Deezer, Apple Music or SoundCloud to wish for. |
+| Search | A field on every page finds the songs, artists and playlists of your library. The Search page also finds any song on Deezer, Apple Music or SoundCloud and downloads it. |
 | Quality | Growth over time and quality by file, song and playlist, also as Prometheus metrics. |
 | Discogs | Optional. The releases of your songs that Discogs lacks, with what to submit for them. |
 

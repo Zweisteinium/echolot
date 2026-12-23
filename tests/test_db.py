@@ -25,7 +25,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V73 = "DROP TABLE combined_songs; DROP TABLE combined_lists; DROP TABLE combined; "  # schema 73
+V74 = "ALTER TABLE discover_likes DROP COLUMN hearted; "  # schema 74
+V73 = V74 + "DROP TABLE combined_songs; DROP TABLE combined_lists; DROP TABLE combined; "  # schema 73
 V72 = V73 + "ALTER TABLE song_releases DROP COLUMN listed_image; "  # schema 72
 V71 = V72 + "DROP TABLE named_artists; "  # schema 71
 V70 = V71 + "DROP TABLE list_plays; ALTER TABLE stars DROP COLUMN taken_back; "  # schema 70
@@ -280,7 +281,7 @@ def test_the_list_songs_get_their_times(tmp_path: Path) -> None:
         con.execute(
             "INSERT INTO list_songs (list_key, position, song_key) VALUES ('discover:wished:1', 0, 'discover:w')"
         )
-        con.execute("INSERT INTO discover_likes VALUES (1, 'ex-w', '2026-10-01T12:00:00')")
+        con.execute("INSERT INTO discover_likes VALUES (1, 'ex-w', '2026-10-01T12:00:00', 1)")
     con.executescript(f"{V37} PRAGMA user_version = 37;")
     con.close()
     db.init(path)
@@ -308,7 +309,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V73} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V74} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -466,7 +467,7 @@ def test_combined_playlists_get_their_tables(tmp_path: Path) -> None:
     con = db.connect(path)
     tables = ("combined", "combined_lists", "combined_songs")
     new = [[tuple(r) for r in con.execute(f"PRAGMA table_info({t})")] for t in tables]
-    _undo_last_step(con)
+    con.executescript(f"{V73} PRAGMA user_version = 73;")
     con.close()
     db.init(path)
     con = db.connect(path)
@@ -793,4 +794,26 @@ def test_songs_an_isrc_linked_to_another_edit_are_missing_again(tmp_path: Path) 
     con = db.connect(path)
     rows = {r[0]: (r[1], r[2]) for r in con.execute("SELECT key, file, link IS NOT NULL FROM songs")}
     assert rows == {"long": (None, 0), "same": ("L/L - Edit.flac", 1), "again": ("L/L - Edit.flac", 1)}
+    con.close()
+
+
+def test_wished_songs_keep_their_hearts_and_leave_the_playlists(tmp_path: Path) -> None:
+    """Schema 75: Echolot · Wished is no playlist any more. The songs stay wanted, with the hearts they had."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    with con:
+        con.execute("INSERT INTO users (id, name, created) VALUES (1, 'owner', 't')")
+        con.execute("INSERT INTO discover_songs VALUES ('ex-a', '{}', 't')")
+        con.execute("INSERT INTO discover_likes (user_id, song_id, liked) VALUES (1, 'ex-a', 't')")
+        con.execute(
+            "INSERT INTO lists (key, service, title, position, playlist) VALUES "
+            "('discover:wished:1', 'discover', 'Echolot · Wished', 0, 1)"
+        )
+    con.executescript(f"{V74} PRAGMA user_version = 74;")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert con.execute("SELECT hearted FROM discover_likes").fetchone()[0] == 2
+    assert tuple(con.execute("SELECT title, playlist FROM lists").fetchone()) == ("Downloads", 0)
     con.close()

@@ -32,9 +32,9 @@ PLAYLISTS_ONLY = ("deezer",)  # services without likes of their own
 TOP_LEVEL = {*SERVICES, "artists", "removed_playlists"}  # removed_playlists: of old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
 LIKES = {"Spotify Liked Songs", "SoundCloud Likes", "YouTube Likes"}  # the likes lists' names
-WISHED = "discover"  # a user's hearts in a player on songs the library lacked (web/subsonic): Echolot's own
-WISHED_TITLE = "Echolot · Wished"  # list, kept out of the configuration (as_config, replace_rows)
-OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Wished, the Unreleased lists
+WISHED = "discover"  # the songs a user downloaded on Search or gave a heart in a player (web/wishes): a list that
+WISHED_TITLE = "Downloads"  # keeps them wanted. No playlist, and out of the configuration (as_config, replace_rows)
+OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Downloads, the Unreleased lists
 DEEZER_PROFILE = "deezer_profile:"  # meta + user id: the Deezer profile a user connected (deezer_profile)
 
 
@@ -314,20 +314,20 @@ def wished_key(user_id: int) -> str:
 
 
 def wished(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
-    """The user's Wished list once they hearted a song in a player (add_wished)."""
+    """The user's downloads, once they have one (add_wished)."""
     if (
         user_id is None
         or not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND service = ?", (user_id, WISHED)).fetchone()
     ):
         return []
-    return [Source(wished_key(user_id), "echolot-wished", WISHED, "/discover", WISHED_TITLE, True, user_id)]
+    return [Source(wished_key(user_id), "echolot-wished", WISHED, "/search", WISHED_TITLE, False, user_id)]
 
 
 def add_wished(con: sqlite3.Connection, user_id: int) -> Source:
-    """The user's Wished list, made at their first heart (no commit)."""
+    """The user's downloads, a list made with the first one (no commit)."""
     con.execute(
         "INSERT OR IGNORE INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, "
-        "added) VALUES (?, ?, ?, 1, '/discover', NULL, 1, 1, 1000000, ?)",
+        "added) VALUES (?, ?, ?, 1, '/search', NULL, 0, 1, 1000000, ?)",
         (user_id, wished_key(user_id), WISHED, _now()),
     )
     return wished(con, user_id)[0]
@@ -411,7 +411,7 @@ def owners(con: sqlite3.Connection) -> list[int | None]:
 
 def user_lists(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
     """A user's lists in order, with their keys and names (None: the lists nobody owns yet): those of the
-    configuration, then Wished and the Unreleased lists."""
+    configuration, then the downloads and the Unreleased lists."""
     return derive(as_config(con, user_id), user_id) + wished(con, user_id) + unreleased(con, user_id)
 
 
@@ -531,7 +531,7 @@ def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool
 
 
 def remove_list(con: sqlite3.Connection, user_id: int, key: str) -> None:
-    """Unfollow a list; not one Echolot keeps itself (OWN: Wished, the Unreleased lists have their own ways)."""
+    """Unfollow a list; not one Echolot keeps itself (OWN: the downloads, the Unreleased lists have their own ways)."""
     sql = f"SELECT 1 FROM sources WHERE user_id = ? AND key = ? AND likes = 0 AND service NOT IN ({', '.join('?' * len(OWN))})"
     if not con.execute(sql, (user_id, key, *OWN)).fetchone():
         raise ConfigError("You don't sync that playlist.")

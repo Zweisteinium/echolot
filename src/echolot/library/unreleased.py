@@ -12,7 +12,7 @@ web/songmenu) hold unreleased songs and any library song (add_to). An unreleased
 playlists at least, a library song need not.
 
 Before an upload becomes one, the release check (upload.release) asks whether it is released after all; a
-released song goes into Echolot · Wished as any released song (web/unreleased)."""
+released song goes into the downloads (web/wishes) as any released song (web/unreleased)."""
 
 import json
 import re
@@ -80,7 +80,7 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
         raise Refused(f"You have {MAX_LISTS} playlists of your own already. Delete one to make another.")
     name = _name(con, user_id, name)
     key = f"{LOCAL}:list:{secrets.token_hex(6)}"
-    position = 2_000_000 + len(lists(con, user_id))  # (after the configured lists and Wished)
+    position = 2_000_000 + len(lists(con, user_id))  # (after the configured lists and the downloads)
     with con:
         con.execute(
             "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
