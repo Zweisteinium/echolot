@@ -126,7 +126,9 @@ def test_the_discography_of_a_followed_artist(settings: Settings, login: Callabl
     assert "Not taken" not in answer and con.execute("SELECT 1 FROM list_songs WHERE song_key = 'deezer:2'").fetchone()
     assert "search_new" in app.state.worker.requested
     other = login(app, "timon", admin=False)
-    assert "Take it" not in other.get(f"/artists/{AID}/releases/11").text  # (only those who follow them choose)
+    theirs = other.get(f"/artists/{AID}/releases/11")  # (only those who follow them choose)
+    assert theirs.status_code == 200 and "Take it" not in theirs.text and "Waits for you" not in theirs.text
+    assert other.get(f"/artists/{AID}/discography").status_code == 200
     assert other.post(f"/artists/{AID}/releases/10/choose", data=choice).status_code == 404
     assert client.get(f"/artists/{AID}/releases/99").status_code == 404
     assert "Only Here" in client.get(f"/artists/{AID}/releases/soundcloud").text

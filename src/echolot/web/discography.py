@@ -149,7 +149,7 @@ def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[
     uid = stats.scope(request.state.user)
     files = {s["file"]: s for s in stats.library_files(con, uid, [s["file"] for s in songs if s["file"]])}
     missing = [s["at"] for s in songs if s["place"] == discography.IN and s["file"] not in files]
-    searched, out = discover.places(request, con, missing), []
+    searched, may, out = discover.places(request, con, missing), may_choose(request, con, aid), []
     for s in songs:
         own = files.get(s["file"])
         row = s | {
@@ -160,7 +160,7 @@ def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[
             "image": home.cover(own, small=True) if own else "",
         }
         if own is None:
-            row["state"] = searched.get(s["at"]) if s["place"] == discography.IN else _held(s["place"])
+            row["state"] = searched.get(s["at"]) if s["place"] == discography.IN else _held(s["place"], may)
             source = "soundcloud" if s["key"].startswith("soundcloud:") else "deezer"
             url = s.get("url") or f"https://www.deezer.com/track/{s['id']}"
             preview = f"/discover/preview?track={s['id']}" if source == "deezer" else ""
@@ -169,10 +169,11 @@ def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[
     return out
 
 
-def _held(place: str | None) -> dict[str, str] | None:
-    """Why a song of a followed artist is not on their list, as its badge; None: nobody follows them."""
+def _held(place: str | None, may: bool) -> dict[str, str] | None:
+    """Why a song of a followed artist is not on their list, as its badge (may: the user chooses for the list); None:
+    nobody follows them."""
     states = {
-        "doubt": ("warn", "Waits for you", DOUBT),
+        "doubt": ("warn", "Waits for you" if may else "Not confirmed", DOUBT),
         "wait": ("", "Being checked", "Echolot asks Spotify whether this song is theirs."),
         "skip": ("", "Not taken", "The choice of songs leaves it out."),
         "out": ("", "Left out", "Someone who follows them left it out."),
