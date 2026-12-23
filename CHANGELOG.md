@@ -29,6 +29,7 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 
 - The pages stay quick with 100,000 songs. The jobs run in a process of their own, so they no longer slow the pages.
 - Review understands names written another way. A setting decides whether other versions are shown or turned down.
+- Search takes the link of a Deezer song too.
 - A song from Search simply comes into your library. It needs no playlist and no like any more.
 - Echolot backs up its database once a day.
 - The quick start uses Sockseek 3.1 for Soulseek.
