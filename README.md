@@ -12,7 +12,6 @@
 </p>
 
 <p align="center">
-  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-1f6bcf">
   <a href="https://github.com/Zweisteinium/echolot/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Zweisteinium/echolot?color=1a8f9c"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-555"></a>
   <a href="https://hub.docker.com/r/lordlayer/echolot"><img alt="Docker image for amd64 and arm64" src="https://img.shields.io/badge/docker-amd64%20%C2%B7%20arm64-1f6bcf"></a>
@@ -21,6 +20,7 @@
 
 <p align="center">
   <a href="https://zweisteinium.github.io/echolot/demo/index.html?tour=1"><b>Try it out live</b></a> ·
+  <a href="https://zweisteinium.github.io/echolot/demo/index.html?looks"><b>See the visualizer</b></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#why-echolot">Why Echolot</a> ·
   <a href="#how-echolot-compares">Compare</a> ·
@@ -56,6 +56,11 @@ wrong recording or a broken file.
 
 ## A look around
 
+<p align="center">
+  <a href="https://zweisteinium.github.io/echolot/demo/index.html?looks"><img src="site/img/visualizer.webp" alt="The visualizer's festival: a stage of moving panels, lasers and a dancing crowd" width="100%"></a><br>
+  <sub>The visualizer moves with the song. Try its four looks with real music, flashing lights included.</sub>
+</p>
+
 | | |
 |---|---|
 | <a href="https://zweisteinium.github.io/echolot/demo/index.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/home-dark.webp"><img src="site/img/home-light.webp" alt="Home: your playlists, the songs added lately and what waits for you"></picture></a><br>**Home.** Your playlists, what you played and what came in lately, and what waits for you. | <a href="https://zweisteinium.github.io/echolot/demo/lists-spotify-playlist-demo1-19a42b5a.html"><picture><source media="(prefers-color-scheme: dark)" srcset="site/img/list-dark.webp"><img src="site/img/list-light.webp" alt="A playlist's page: its songs with their files and quality"></picture></a><br>**Playlists.** Play or shuffle one. Every song with its file and its quality. Show only what is missing or lossy. |
@@ -77,10 +82,10 @@ docker compose up -d
 ```
 
 1. Open Navidrome at `http://<host>:4533` and create the first account.
-2. Log in to Echolot at `http://<host>:8490` with it, and click **Use my account**.
-3. Search for a song, press Enter and click **Download**. Once it is in, it plays under Recently added on Home.
-4. On the **Sync** page, connect your accounts, or paste the link of a public playlist from YouTube, SoundCloud or
-   Deezer.
+2. Log in to Echolot at `http://<host>:8490` with it. The setup guide checks what works and takes you through the
+   rest: Navidrome, Soulseek, your country, the music you already have and your first songs.
+3. On the **Sync** page, connect your accounts, or paste the link of a public playlist from YouTube, SoundCloud or
+   Deezer. Then lean back.
 
 Echolot creates its Soulseek account by itself. Soulseek shows your IP address to other users. To hide it, set up
 [a VPN for Soulseek](docs/setup.md#through-a-vpn) before the first start.
@@ -88,6 +93,8 @@ Echolot creates its Soulseek account by itself. Soulseek shows your IP address t
 The **[setup guide](docs/setup.md)** has the rest:
 [sources](docs/setup.md#sources) ·
 [a library you already have](docs/setup.md#a-library-you-already-have) ·
+[on your phone](docs/setup.md#on-your-phone) ·
+[notifications](docs/setup.md#notifications) ·
 [your own Navidrome](docs/setup.md#with-a-navidrome-you-already-run) ·
 [access from outside](docs/setup.md#access-from-outside) ·
 [users](docs/setup.md#users) ·
@@ -96,7 +103,8 @@ The **[setup guide](docs/setup.md)** has the rest:
 [when something doesn't work](docs/setup.md#when-something-doesnt-work) ·
 [configuration](docs/setup.md#configuration)
 
-> **Status:** beta. Echolot runs every day on a library of over 15,000 songs. Expect the odd rough edge until 1.0.
+Echolot runs every day on a library of over 15,000 songs. Updates keep your data and settings, and Echolot backs up its
+database before it changes it.
 
 ## What it does
 
@@ -117,8 +125,8 @@ The **[setup guide](docs/setup.md)** has the rest:
   recording replaces the lossy copy.
 - **Keeps what disappears.** Songs taken down at their source stay in your library.
 - **Plays in the browser.** Home, the Library and every playlist play right in Echolot, and the music goes on
-  while you browse, with synced lyrics and a visualizer that moves with the song. Away from home it streams Opus at
-  160 kbps, less on a slow line.
+  while you browse, with synced lyrics, a queue you can reorder and a visualizer that moves with the song. Loud songs
+  play as loud as the others. Away from home it streams Opus at 160 kbps, less on a slow line.
 - **Plays everywhere.** Every playlist also becomes a [Navidrome](https://www.navidrome.org) playlist for its user.
   Likes show as hearts, and the lyrics come along. Any Subsonic app plays them on your phone or computer.
 
@@ -128,6 +136,8 @@ The **[setup guide](docs/setup.md)** has the rest:
 |---|---|
 | Review | Doubtful downloads with a player and the reason, decided with a click or a key. A FLAC that would replace your copy can be played next to it. |
 | Artists | Follow an artist and their songs come in by themselves: their own, guest songs too, or remixes as well. Their page lists every release, and what you have plays right there. |
+| Albums | Your songs as albums. One click gets the songs an album lacks. |
+| Your music folder | The library you already have plays beside Echolot's. Its songs count as yours, and its files are never changed. |
 | Combined playlists | Several playlists as one, each song once, kept in sync or copied as they are now. |
 | Missing | The songs not found yet. Upload a file for one and see how it checks out before you import it. |
 | Unreleased music | A friend's songs or an edit deleted everywhere else, kept with the audio untouched in playlists of their own. |
@@ -136,6 +146,7 @@ The **[setup guide](docs/setup.md)** has the rest:
 | Tags | Players show Echolot's names, cover and lyrics. A file's other tags are kept, cleaned or reset to the release, and its original tags stay saved. |
 | Downloads | A playlist as a zip with a playlist file, tags and covers, in Opus 256k or the format you pick. Split into 4 GB parts for FAT32 sticks, and shared by a link that works without login. |
 | Search | A field on every page finds the songs, artists and playlists of your library. The Search page also finds any song on Deezer, Apple Music or SoundCloud and downloads it. |
+| Notifications | Through ntfy or a webhook, when a job keeps failing, a login ends or the disk fills up. |
 | Quality | Growth over time and quality by file, song and playlist, also as Prometheus metrics. |
 | Discogs | Optional. The releases of your songs that Discogs lacks, with what to submit for them. |
 
@@ -156,7 +167,7 @@ from Usenet. Echolot keeps your playlists, song by song, and checks every file.
 | Finds new music for you | – | ✓ discovery and flows | ✓ discovery and mixes | ◐ new albums of your artists | – mixes from your library | ✓ Discover |
 | Plays it | ✓ in the browser, Subsonic apps through Navidrome | ✓ its player, Subsonic apps | ✓ its player, Subsonic apps | – | ✓ its player, Subsonic apps | ◐ in the browser |
 | Works with the library you have | ✓ read-only, or copied into its own folder | ✓ also read-only folders | ✓ | ✓ | ✓ | ✓ |
-| Keeps | songs | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
+| Keeps | songs, albums on request | songs, albums, artists | songs, albums on request | albums | albums | albums, songs on request |
 | License | AGPL-3.0 | MIT | MIT | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
 
 As of 11 December 2026 (Echolot 0.17.1, Aurral 3.3.0, SoulSync 3.7.2, Lidarr 3.1.6 with Soularr 1.2.3, Codetta
@@ -200,8 +211,8 @@ Echolot needs a folder of its own, and Navidrome for its logins.
 
 ## Where it's going
 
-For now Echolot gets and curates your library, and plays it in the browser. A bigger idea, not planned yet, is
-Echolot as the whole app: its own Subsonic server that also recommends music.
+Echolot gets, curates and plays your library. A bigger idea for after 1.0 is Echolot as the whole app: its own Subsonic
+server that also recommends music.
 
 ## Roadmap
 
@@ -209,11 +220,10 @@ Echolot as the whole app: its own Subsonic server that also recommends music.
 |---|---|---|
 | In progress | 100,000 songs | The pages stay quick at 117,000 songs. The upkeep jobs come next. |
 | In progress | Genre and BPM from the audio | Tags are often missing or wrong, Spotify's too. A pipeline on the audio models MAEST and EffNet works them out from the sound itself. Its benchmark, genre-bench, is private, access on request. |
+| Next | Tidal | Another source. |
 | Next | Apple Music | Public and shared playlists, read from their page without a login. Your own library would need a developer account at 99 dollars a year. |
 | Next | SoundCloud with Mitschnitt | SoundCloud songs that are also on Spotify become recordable, as YouTube songs already are. |
-| Later | Notifications | A message when downloads wait in Review, a login expires or a job keeps failing. |
 | Later | Faster YouTube search | YouTube's JavaScript challenge takes about half of the 16 s each song needs. A faster JavaScript runtime should cut most of that. |
-| Later | Tidal | Another source. |
 | Later | Plex and Jellyfin | Navidrome fits this stack best. The others need a lot of compatibility work. |
 
 Later comes sooner if someone asks nicely.
@@ -291,8 +301,8 @@ uv run echolot serve    # http://127.0.0.1:8490
 | `web/` | the pages and the API |
 
 The website and its demo (`site/`, `tools/site/`) are built from the app's own pages with sample data, and CI
-publishes them on GitHub Pages. CI tests every push that changes code, and builds the image for amd64 and arm64 when anything that goes into it
-changed. A release is a new version in `pyproject.toml` and `deploy/compose.yaml` with its notes in
+publishes them on GitHub Pages. The demo's ten songs keep [their own licenses](tools/demo/songs/songs.json). CI tests
+every push that changes code, and builds the image for amd64 and arm64 when anything that goes into it changed. A release is a new version in `pyproject.toml` and `deploy/compose.yaml` with its notes in
 `CHANGELOG.md`. Once it lands on `main`, CI tags it, publishes the notes and pushes `lordlayer/echolot` to Docker
 Hub. The Sockseek daemon's image (`deploy/sockseek`, `lordlayer/echolot-sockseek`) is built from a tested Sockseek
 commit.
@@ -303,6 +313,9 @@ commit.
 - [lossprint](https://github.com/maxdjohnson/lossprint) tells a FLAC made from an MP3, AAC or Opus file from a
   genuine one. After a lot of research and testing, it is by far the best tool for this that I have found.
 - [Navidrome](https://www.navidrome.org) serves the library to your apps, and Echolot uses its accounts.
+- Broke For Free, Chris Zabriskie, Kevin MacLeod, Komiku, Loyalty Freak Music, Rolemusic and Scott Buckley let
+  everyone use their music. [Ten of their songs](https://zweisteinium.github.io/echolot/demo/credits.html) play in the
+  demo.
 
 ## Fair use
 

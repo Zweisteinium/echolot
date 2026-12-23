@@ -5,7 +5,8 @@ The [README](../README.md#get-started) has the short path. This page has the det
 **Start:** [What you need](#what-you-need) · [First start](#first-start) · [Sources](#sources) ·
 [A library you already have](#a-library-you-already-have)<br>
 **Fit it in:** [Navidrome](#navidrome) · [Soulseek](#soulseek) · [Access from outside](#access-from-outside) ·
-[Users](#users) · [Genres and BPM](#genres-and-bpm)<br>
+[Users](#users) · [On your phone](#on-your-phone) · [Notifications](#notifications) ·
+[Genres and BPM](#genres-and-bpm)<br>
 **Run it:** [Backup and restore](#backup-and-restore) · [Update and go back](#update-and-go-back) ·
 [When something doesn't work](#when-something-doesnt-work)<br>
 **Reference:** [Configuration](#configuration) · [Jobs](#jobs) · [API and metrics](#api-and-metrics)
@@ -33,13 +34,19 @@ Echolot makes its own folders in the music folder: `tracks/` for the songs, `pla
 3. **`docker compose up -d`** starts Echolot first, then Navidrome and the Soulseek client.
    `docker compose ps` shows Echolot as healthy after about half a minute.
 4. **Navidrome** at `http://<host>:4533` asks for a name and a password. That is the admin's account.
-5. **Echolot** at `http://<host>:8490` takes the same login. Click **Use my account** when it offers to work with your
-   Navidrome account. Echolot needs an admin's account there to give each user their own playlists and hearts. You can
-   set another one later under **Server settings → Access**.
-6. **A first song:** search for one, press Enter and click **Download** beside it. Or paste a public playlist's link on the
-   **Sync** page. The **Jobs** page shows what runs, and **History** each file that came in.
+5. **Echolot** at `http://<host>:8490` takes the same login, and its setup guide opens. Each step shows whether it
+   works, and what to do if not:
+   - **Music folder:** whether Echolot can write to it, and how many songs still fit.
+   - **Navidrome:** Echolot needs an admin's account there to give each user their own playlists and hearts. Click **Use
+     my account**, or set another one later under **Server settings → Access**.
+   - **Soulseek:** the account Echolot made, or your own.
+   - **Your country:** Spotify's catalog differs by country. Echolot guesses yours.
+   - **Music you have:** [the library you already have](#a-library-you-already-have), if any.
+   - **First songs:** connect an account, paste a public playlist's link or search for a song.
 
-Your name at the bottom of the sidebar opens **Your account**, **Users** and **Server settings**.
+The **Jobs** page shows what runs, and **History** each file that came in. Your name at the bottom of the sidebar opens
+**Your account**, **Users** and **Server settings**. The settings only few people need are under **Advanced** there, and
+**Setup guide** opens the guide again.
 
 ## Sources
 
@@ -222,6 +229,22 @@ hand, this makes a user who logged in before an admin of Echolot:
 docker compose exec echolot echolot user admin <name>
 ```
 
+## On your phone
+
+Echolot can sit on your home screen like an app. Open it in the phone's browser and choose **Add to Home Screen** in
+Safari's share menu, or **Install app** in Chrome's menu. Chrome offers that over https only, see
+[Access from outside](#access-from-outside). For music without a connection, take a Subsonic app: it plays the same
+library through Navidrome.
+
+## Notifications
+
+Echolot can tell you when something needs you: a job that failed three times in a row, a Soulseek or other login that
+has been out for an hour, or less than 20 GB of free space. Each is told once.
+
+Set it under **Server settings → Notifications**. [ntfy](https://ntfy.sh) takes a topic's address, like
+`https://ntfy.sh/a-name-nobody-guesses`, and a token if the topic needs one. A webhook gets JSON with `title` and
+`message`, and the same words as `content` and `text` for Discord and Slack. Echolot sends a test before it saves.
+
 ## Genres and BPM
 
 Optional and off by default. An extra container hears each file with audio models and Echolot stores what it
@@ -239,7 +262,7 @@ on 64-bit Intel and AMD machines only. The visualizer works without it too, by l
 
 The models are [Essentia's](https://essentia.upf.edu/models.html), from the Music Technology Group in Barcelona.
 Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 360 MB,
-once you accept that licence. A file takes about 40 s of one CPU core and 1.7 GB of memory while
+once you accept that license. A file takes about 40 s of one CPU core and 1.7 GB of memory while
 it is heard, and each file is heard once, right after it arrives.
 
 ## Backup and restore
