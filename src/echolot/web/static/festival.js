@@ -1,20 +1,22 @@
-// The festival theme for the stage (static/visualizer.js): you stand in the crowd at night before a vast stage, and
+// The festival theme for the stage (static/visualizer.js): you float over the crowd at night before a vast stage, and
 // each part of the sound has a part of the show. Loaded the first time it is chosen (static/player.js), it hears the
-// same sound and feels the same song (static/feel.js) as the other themes, and its light gets the same glow.
+// same sound and feels the same song (static/feel.js) as the other themes.
 // - the kick: the crowd lands on it, the lamps punch, and a ring of light runs outwards over the stage's blades
 // - the snare and claps: the strobes, one group after the other, faster as a roll builds, and the lasers turn
-// - the hi-hats: the lasers' steps, the light tubes around the stage, glitter on the blades and in the dust, the wristbands
+// - the hi-hats: the lasers' steps, the light tubes around the stage, glitter on the blades and in the swarm, the wristbands
 // - the bass line: the floor's lamps, the haze over the stage and the figure's turn through the fourth dimension
 // - the melody or a voice: a curtain of light in the sky behind the stage, as high as the note
-// - the spectrum: the blades, bass at the bottom to treble at the top, each ring a moment later. The wave: the screens
+// - the spectrum: the blades, bass at the bottom to treble at the top, each ring a moment later, the great screen and the swarm
 // - left and right: the blades and lamps of that side
 // Above the stage hangs a true four-dimensional figure (FIGURES), turned in 4D and projected into the room. A break
 // draws you into it, a build pulls it together, and the drop breaks it open. A light operator (operate) phrases it
 // all in 4, 8 and 16 bars, and the song's kind says what sort of show it is (SHOWS)
 //
-// A frame: the haze is marched at a quarter of the size, the beams, smoke and glow are drawn at half of it (the
-// "air"), and the sky, stage, lines and crowd at full size over it. Everything is drawn from back to front, without
-// a depth buffer, as light that adds up or shapes that cover
+// A frame, all of it in linear light: the haze is marched at a quarter of the size and kept over frames, the beams,
+// smoke and glow are drawn at half of it (the "air"), and all that shines once more from below the floor, small, for the
+// floor to mirror. The sky, stage, lines and crowd are drawn at full size over that, their edges smoothed, from back to
+// front without a depth buffer but for the crowd. Then the lens and the film (SHRINK, GROW, FILM). A slow card gets
+// fewer dancers and coarser air before the picture itself gets smaller (f.fine)
 
 const TAU = 2 * Math.PI;
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
@@ -33,16 +35,17 @@ const FLASH_GAP = 0.334, FLASH_MOST = 0.75;
 const STAGE = 46;                    // metres from the crowd's middle to the stage
 const ROWS = 128, WIDTH = 66;        // the sound's last two seconds: a row each 1/60 s, 64 columns and two for the hits and the melody
 const RINGS = 7, BLADES = 34;        // the stage's rings of blades
-const EDGES = 1200, PIECES = 6, ECHOES = 10;  // the figure's edges, the pieces each bends in, and how many of its last moments show
-const DUST = 1800, CONFETTI = 1100, SPARKS = 1152, SPOTS = 12, JETS = 8, PUFFS = 26;
-const LAMPS = 48, LASERS = 72, SHEETS = 6;
+const EDGES = 1200, PIECES = 10, ECHOES = 10;  // the figure's edges, the pieces each bends in, and how many of its last moments show
+const DRONES = 4608, CONFETTI = 1100, SPARKS = 1152, SPOTS = 12, JETS = 8, PUFFS = 26;
+const LAMPS = 48, LASERS = 72, SHEETS = 6, POOLS = 8;  // (pools: the lamps, the last ones, that wander over the crowd)
+const JOINTS = 17, FRAMES = 128, COUNT = 8;  // (a dance: its body's points, how finely its beats are cut, and how many there are)
 
-const FRAME = ["eye", "right", "up", "ahead", "size", "beat", "sound", "mood", "show", "rig", "a", "b", "c", "hot", "lead", "below", "above"];
+const FRAME = { view: 4, was: 4, eye: 1, right: 1, up: 1, ahead: 1, size: 1, beat: 1, sound: 1, mood: 1, show: 1, rig: 1, a: 1, b: 1, c: 1, hot: 1, lead: 1, below: 1, above: 1, pool: POOLS, aim: POOLS, tint: POOLS };  // (how many vec4 each)
 const HEAD = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 layout(std140) uniform Frame {
-  mat4 view;
+  mat4 view, was;               // the view, and the last frame's
   vec4 eye;                     // w: the time
   vec4 right, up, ahead;        // the view's directions. w: half its width and height at one metre, and pixels a point
   vec4 size;                    // the picture's width and height, how much may move (1, or 0.25 for reduced motion), the sound's newest row
@@ -52,6 +55,7 @@ layout(std140) uniform Frame {
   vec4 show;                    // inside the figure, still water before the stage, hands in the air, how high they jump
   vec4 rig;                     // the stage's light, a flash, the left side's share, the right side's
   vec4 a, b, c, hot, lead, below, above;
+  vec4 pool[${POOLS}], aim[${POOLS}], tint[${POOLS}];  // the lamps over the crowd: where each hangs and how fast it widens, its way, its light
 };
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 shade(float k) { k = clamp(k, 0.0, 1.0) * 2.0; return k < 1.0 ? mix(a.rgb, b.rgb, smoothstep(0.2, 0.8, k)) : mix(b.rgb, c.rgb, smoothstep(0.2, 0.8, k - 1.0)); }
@@ -66,6 +70,17 @@ vec4 told(float at, float ago) {  // a place in the spectrum (0 to 1) some rows 
 }
 vec4 hits(float ago) { return texelFetch(u_sound, ivec2(64, row(ago)), 0); }   // the kick, snare, hats and loudness
 vec4 voice(float ago) { return texelFetch(u_sound, ivec2(65, row(ago)), 0); }  // the melody: its pitch, how clear, then the lows and mids
+`;
+const POOLED = `
+vec3 pooled(vec3 at, vec3 n) {  // the light of the lamps that wander over the crowd, on a surface there
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${POOLS}; i++) {
+    vec3 v = at - pool[i].xyz;
+    float s = dot(v, aim[i].xyz), r = length(v - s * aim[i].xyz) / (0.3 + s * pool[i].w);
+    if (r < 1.0 && s < 60.0) sum += tint[i].rgb * smoothstep(1.0, 0.72, r) * (0.75 + 0.35 * sin(r * 9.0)) * max(dot(n, -aim[i].xyz) * 0.85 + 0.15, 0.0);
+  }
+  return sum;
+}
 `;
 const FULL = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -92,31 +107,34 @@ vec4 ribbon(vec3 p, vec3 q, vec2 corner, float metres, float least) {
   return P;
 }`;
 
-// ---- the haze: marched at a quarter of the size, rolling smoke lit by a few large lights
-const MARCH = 12, GLOWS = 5;
+// ---- the haze: thin, and marched at a quarter of the size. Each frame takes its steps at other depths and keeps most
+// of what the last ones saw, moved with the view, so that a few steps look like a hundred
+const MARCH = 14, GLOWS = 5;
 const HAZE = `${HEAD}
-uniform vec2 u_sheet;
+uniform vec2 u_sheet, u_keep;     // (how much of the last picture stays, this frame's shift)
 uniform sampler3D u_smoke;
+uniform sampler2D u_was;
 uniform vec4 u_from[${GLOWS}], u_glow[${GLOWS}];  // where each light is and how far it reaches, its colour
 out vec4 o;
 void main() {
   vec2 p = gl_FragCoord.xy / u_sheet * 2.0 - 1.0;
   vec3 d = normalize(ahead.xyz + right.xyz * p.x * right.w + up.xyz * p.y * up.w), sum = vec3(0.0);
-  float seen = 1.0, t = 3.0, last = 0.0, end = d.y < -0.001 ? eye.y / -d.y : 200.0;
+  float seen = 1.0, end = min(d.y < -0.001 ? eye.y / -d.y : 90.0, 90.0), shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + u_keep.y), last = 1.0;
   for (int i = 0; i < ${MARCH}; i++) {
-    float step_ = t - last;
-    if (t > end) break;
+    float k = (float(i) + shift) / ${MARCH}.0, t = 1.0 + (end - 1.0) * k * (0.4 + 0.6 * k), step_ = t - last;
     vec3 at = eye.xyz + d * t, drift = vec3(eye.w * 0.35, -eye.w * 0.1, eye.w * 0.2);
     float cloud = textureLod(u_smoke, (at + drift) * 0.031, 0.0).r * 0.65 + textureLod(u_smoke, (at + drift * 1.7) * 0.083, 0.0).r * 0.35;
-    float dense = (0.10 + 2.4 * smoothstep(0.45, 0.85, cloud)) * exp(-max(at.y, 0.0) / 11.0) * 0.014;
+    float dense = (0.35 + 1.3 * smoothstep(0.42, 0.80, cloud)) * exp(-max(at.y, 0.0) / 9.0) * 0.0034;
     vec3 light = vec3(0.0);
-    for (int k = 0; k < ${GLOWS}; k++) { vec3 to = u_from[k].xyz - at; light += u_glow[k].rgb / (1.0 + dot(to, to) / (u_from[k].w * u_from[k].w)); }
+    for (int k2 = 0; k2 < ${GLOWS}; k2++) { vec3 to = u_from[k2].xyz - at; light += u_glow[k2].rgb / (1.0 + dot(to, to) / (u_from[k2].w * u_from[k2].w)); }
     sum += light * dense * step_ * seen;
     seen *= exp(-dense * step_ * 0.5);
     last = t;
-    t = t * 1.3 + 0.6;
   }
-  o = vec4(sum, 1.0);
+  vec4 P = was * vec4(eye.xyz + d * min(end, 32.0), 1.0);
+  vec2 uv = P.xy / max(P.w, 0.1) * 0.5 + 0.5;
+  float keep = P.w > 0.1 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))) ? u_keep.x : 0.0;
+  o = vec4(mix(sum, textureLod(u_was, uv, 0.0).rgb, keep), 1.0);
 }`;
 const COPY = `#version 300 es
 precision highp float;
@@ -130,50 +148,54 @@ void main() {  // a smaller sheet drawn larger, with a grain that hides its grad
   o = vec4(max(c + (fract(sin(dot(gl_FragCoord.xy + u_grain, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 170.0, 0.0), 0.0);
 }`;
 
-// ---- the sky and the ground: stars, and the ground as wet as the show wants it, with the stage's light in it
-const SKY = `${HEAD}
-uniform sampler2D u_mirror;       // what the ground shows: the air, over still water with all that hangs in the sky
+// ---- the sky and the ground: stars, and a wet floor that shows the stage upside down (u_mirror: all that shines, drawn
+// once more from below the floor), clear in its puddles and blurred where it is rough, with the lights that wander over
+// it. Before a calm show it is still water
+const SKY = `${HEAD}${POOLED}
+uniform sampler2D u_mirror;
 uniform sampler3D u_smoke;
 out vec4 o;
 float starry(vec3 d, float n, float much) {
-  vec2 q = d.xz / (d.y + 0.45) * n, id = floor(q), f = fract(q) - 0.5;
+  vec2 q = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0))) * n, id = floor(q), f = fract(q) - 0.5;
   float h = hash(id), own = hash(id + 7.3);
   if (h > much) return 0.0;
   vec2 off = f - 0.7 * (vec2(hash(id + 1.7), hash(id + 3.1)) - 0.5);
-  float px = max(n * up.w * 2.0 / size.y * 1.1, 0.03);
-  return exp(-dot(off, off) / (px * px)) * (0.25 + own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
+  float px = max(n * up.w * 2.0 / size.y * 0.9, 0.022);
+  return exp(-dot(off, off) / (px * px)) * (0.15 + 1.6 * own * own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
 }
 void main() {
   vec2 p = gl_FragCoord.xy / size.xy * 2.0 - 1.0;
   vec3 d = normalize(ahead.xyz + right.xyz * p.x * right.w + up.xyz * p.y * up.w), c;
-  float turn = atan(d.x, -d.z), hill = 0.02 + 0.05 * textureLod(u_smoke, vec3(turn * 0.35, 0.2, 0.7), 0.0).r + 0.010 * textureLod(u_smoke, vec3(turn * 2.1, 0.4, 0.1), 0.0).r;
+  float turn = atan(d.x, -d.z), hill = 0.015 + 0.05 * textureLod(u_smoke, vec3(turn * 0.35, 0.2, 0.7), 0.0).r + 0.010 * textureLod(u_smoke, vec3(turn * 2.1, 0.4, 0.1), 0.0).r;
+  if (eye.y < 0.0) d.y = abs(d.y);                                                          // (seen in the floor there is only sky)
   if (d.y > 0.0) {
-    c = mix(above.rgb * 0.9, below.rgb * 0.55, smoothstep(0.0, 0.7, d.y));
-    float band = d.x * 0.62 + d.y * 0.7 + d.z * 0.35, way = exp(-band * band * 14.0);
+    c = mix(above.rgb * 1.2, below.rgb * 0.6, smoothstep(0.0, 0.6, d.y));
+    float band = d.x * 0.62 + d.y * 0.7 + d.z * 0.35, milky = exp(-band * band * 14.0);
     float milk = textureLod(u_smoke, d * 1.3, 0.0).r * 0.6 + textureLod(u_smoke, d * 3.1, 0.0).r * 0.4;
     float clear = mix(0.35, 1.3, max(max(show.x, show.y), mood.w)) * (1.0 - 0.6 * mood.x * (1.0 - show.x));  // (a bright show outshines the stars)
-    c += (way * smoothstep(0.35, 0.8, milk) * 0.14 * mix(above.rgb * 4.0, hot.rgb, 0.4)) * clear;
-    c += hot.rgb * (starry(d, 30.0, 0.04 + 0.12 * way) + 0.55 * starry(d, 67.0, 0.06 + 0.3 * way)) * clear * smoothstep(0.02, 0.2, d.y);
-    c = mix(c, below.rgb * 0.55 + above.rgb * 0.22 * exp(-d.y * 60.0), smoothstep(0.0015, -0.0015, d.y - hill));  // (hills far off, mist at their feet)
+    c += (milky * smoothstep(0.35, 0.8, milk) * 0.05 * mix(above.rgb * 8.0, hot.rgb, 0.4)) * clear;
+    c += hot.rgb * (starry(d, 30.0, 0.04 + 0.12 * milky) + 0.55 * starry(d, 67.0, 0.06 + 0.3 * milky)) * clear * smoothstep(0.02, 0.2, d.y);
+    c = mix(c, below.rgb * 0.5 + (above.rgb + a.rgb * 0.006 * rig.x) * exp(-d.y * 40.0), smoothstep(0.0015, -0.0015, d.y - hill));  // (hills far off, a glow at their feet)
   } else {
-    float k = eye.y / max(-d.y, 1e-3);
+    float k = eye.y / max(-d.y, 1e-3), calm = show.y, away = exp(-k * 0.012);
     vec3 g = eye.xyz + d * k;
-    float w1 = textureLod(u_smoke, vec3(g.xz * vec2(0.10, 0.21), eye.w * 0.05), 0.0).r, w2 = textureLod(u_smoke, vec3(g.zx * vec2(0.42, 0.33), eye.w * 0.09), 0.0).r;
-    vec2 ripple = (vec2(w1, w2) - 0.5) * mix(0.5, (0.10 + 0.22 * sound.x) * smoothstep(0.0, 0.25, -d.y) + 0.02, show.y);
-    vec3 r = normalize(vec3(d.x + ripple.x * 0.4, -d.y + abs(ripple.y) * 0.5, d.z));
-    float far = max((-${STAGE}.0 - g.z) / min(r.z, -0.05), 1.0);
-    vec4 P = view * vec4(g + r * far, 1.0);
-    vec2 at = P.xy / max(P.w, 0.1) * 0.5 + 0.5;
-    vec3 seen = textureLod(u_mirror, at, 0.7).rgb * 0.6 + textureLod(u_mirror, at + vec2(0.0, 0.025), 2.5).rgb * 0.4;
-    float grazing = mix(mix(0.10, 0.62, show.y), 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0));
-    seen *= mix(smoothstep(-${STAGE + 4}.0, -${STAGE - 8}.0, g.z), 1.0, show.y);
-    c = mix(above.rgb * 0.8, below.rgb * 0.5, smoothstep(0.0, 0.12, -d.y)) + seen * grazing * mix(0.35 + 0.5 * smoothstep(0.5, 0.6, w1), 0.85 + 0.3 * w2, show.y) * step(0.0, at.y);
+    float w1 = textureLod(u_smoke, vec3(g.xz * vec2(0.055, 0.075), 0.3 + calm * eye.w * 0.05), 0.0).r, w2 = textureLod(u_smoke, vec3(g.zx * vec2(0.42, 0.33), calm * eye.w * 0.09), 0.0).r, w3 = textureLod(u_smoke, vec3(g.xz * 2.7, 0.6), 0.0).r;
+    float wet = mix(mix(smoothstep(0.42, 0.62, w1 + 0.12 * (w2 - 0.5)), 0.4, smoothstep(30.0, 60.0, k)), 1.0, calm), grit = mix(0.6 + 0.8 * w3, 1.0, smoothstep(12.0, 45.0, k));
+    vec2 uv = gl_FragCoord.xy / size.xy + (vec2(w2, w1) - 0.5) * mix(vec2(0.012, 0.05) * (1.15 - wet), vec2(0.02, 0.06) + 0.06 * sound.x, calm) * smoothstep(0.0, 0.10, -d.y);
+    float rough = mix(3.6, 0.6, wet);
+    vec3 seen = vec3(0.0);
+    for (int i = -2; i <= 2; i++) seen += textureLod(u_mirror, uv + vec2(0.0, float(i) * mix(0.030, 0.006, wet)), rough).rgb * (3.0 - abs(float(i))) / 9.0;  // (rough ground stretches what it mirrors)
+    float grazing = mix(0.10, 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0));
+    vec3 ground = vec3(0.045, 0.047, 0.052) * grit * (1.0 - 0.45 * wet);
+    float near = exp(-max(g.z + ${STAGE - 4}.0, 0.0) * 0.045) * smoothstep(-${STAGE + 14}.0, -${STAGE - 2}.0, g.z);
+    vec3 light = mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(g.x * 0.09 + beat.x * 0.2)) * (0.4 + 1.2 * beat.y + 0.6 * sound.x) * rig.x * near * 0.8 + hot.rgb * rig.y * near * 2.0;
+    c = ground * (light + pooled(g, vec3(0.0, 1.0, 0.0)) * 2.2 + above.rgb * 2.0) * (1.0 - calm) + seen * grazing * mix(0.5, 1.6, wet);
+    c = mix(below.rgb * 0.5 + above.rgb + a.rgb * 0.006 * rig.x, c, away);
   }
   o = vec4(c, 1.0);
 }`;
-
 // ---- the stage's surfaces: blades, screens, the desk, speakers and strobes, each a rectangle in the room
-const BLADE = 0, SCREEN = 1, DARK = 2, STROBE = 3, FRONT = 4, TUBE = 5;
+const BLADE = 0, SCREEN = 1, DARK = 2, STROBE = 3, FRONT = 4, TUBE = 5, TRUSS = 6, WALL = 7;
 const PANEL = `${HEAD}${SOUND}
 in vec2 a_corner;
 in vec4 a_at, a_u, a_v;         // its middle and kind, half its width and its number, half its height and its place in the spectrum
@@ -237,6 +259,34 @@ flat in vec4 v_is;
 flat in vec2 v_half;
 out vec4 o;
 float line(float d, float wide) { return exp(-d * d / (wide * wide)); }
+// the great screen behind the figure (p: metres from its middle): a tunnel of folded light, cells that light with their
+// band, silk, or a flight over the last seconds of the sound
+vec3 wall(vec2 p) {
+  float r = length(p), k = r / 21.0, turn = atan(p.x, p.y);
+  if (u_film.z < 0.5) {
+    float n = 12.0, fold = abs(fract(turn * n / 6.2832 + 0.02 * beat.x + 0.10 * sin(r * 0.35 - beat.x * 0.4)) - 0.5) * 2.0, deep = log(r + 0.6) * 3.2 - beat.x * 0.25, cell = fract(deep), id = floor(deep);
+    vec4 s = told(fold * 0.7 + 0.1, 5.0 + k * 34.0);
+    float line_ = smoothstep(0.10, 0.02, abs(cell - 0.5 - 0.34 * (fold - 0.5) * sin(id * 1.7 + beat.x * 0.3))) + 0.6 * smoothstep(0.05, 0.01, abs(fold - 0.5) * r * 0.10);
+    return shade(fract(id * 0.23 + 0.03 * beat.x)) * (line_ * (0.12 + 1.5 * s.r * s.r) + 0.10 * s.r * cell) + hot.rgb * hits(k * 50.0).x * hits(k * 50.0).x * line_ * 0.2;
+  } else if (u_film.z < 1.5) {
+    vec2 q = p * vec2(1.0, 1.1547) * 0.55, ip = floor(vec2(q.x + 0.5 * mod(floor(q.y), 2.0), q.y)), f = vec2(fract(q.x + 0.5 * mod(floor(q.y), 2.0)), fract(q.y)) - 0.5;
+    float far = length(ip) / 13.0, own = hash(ip), level = told(clamp(far * 0.9 + 0.1 * own, 0.0, 1.0), far * 26.0).r, hex = max(abs(f.x), abs(f.x) * 0.5 + abs(f.y) * 0.87), in_ = smoothstep(0.47, 0.42, hex);
+    return shade(fract(far * 0.8 + 0.25 * own + beat.x * 0.02)) * in_ * (0.04 + 1.7 * level * level * smoothstep(0.10, 0.40, hex) + 0.5 * level * step(0.86, own)) + hot.rgb * in_ * step(0.93, hash(ip + floor(beat.x * 2.0))) * beat.w * 0.8;
+  } else if (u_film.z < 2.5) {
+    vec2 q = p * 0.05;
+    float t = eye.w * 0.05, w1 = textureLod(u_smoke, vec3(q * 0.55, t), 0.0).r, w2 = textureLod(u_smoke, vec3(q.yx * 0.7 + w1 * 0.8, t * 1.3), 0.0).r, f = (w2 * 9.0 + q.y * 2.0 + w1 * 3.0 - beat.x * 0.12) * 3.0, d = abs(fract(f) - 0.5);
+    float level = told(clamp(w2 * 1.4 - 0.2, 0.0, 1.0), 4.0).r;
+    return shade(w2 * 1.3 - 0.1) * (smoothstep(0.5, 0.0, d) * 0.10 + pow(1.0 - 2.0 * d, 14.0) * (0.25 + 1.6 * level)) * (0.6 + 0.6 * sound.y);
+  }
+  vec3 c = vec3(0.0);
+  float x = p.x / 21.0, y = (p.y + 8.4) / 29.0;
+  for (int i = 15; i >= 0; i--) {
+    float f = (float(i) + 1.0 - fract(beat.x * 0.5)) / 16.0, w = 1.0 / (0.25 + 1.5 * f), level = told(abs(x) / w * 0.62 + 0.02, float(i) * 6.0).r, top = 0.03 + 0.50 * (1.0 - w * 0.42) + level * level * 0.30 * w;
+    if (y < top) c *= 0.04;
+    c += mix(shade(1.0 - f), hot.rgb, 0.35 * level) * line(y - top, 0.0035 + 0.006 * w * 0.4) * (1.0 - f) * (0.4 + 2.0 * level);
+  }
+  return c;
+}
 vec3 blade(float ring, float at, float side) {
   float ago = ring * 2.0, v = v_uv.y * 0.5 + 0.5, k = ring / ${RINGS - 1}.0;
   vec4 s = told(at, ago), h = hits(ago);
@@ -244,7 +294,7 @@ vec3 blade(float ring, float at, float side) {
   float level = s.r * mix(1.0, 2.0 * (side < 0.0 ? rig.z : rig.w), 0.7);
   float meter = smoothstep(level + 0.05, level - 0.05, v) * (0.35 + 0.65 * v), rim = line(v - level, 0.09) * smoothstep(0.03, 0.15, level);
   vec3 tone = shade(fract(0.75 * k + 0.35 * at + 0.02 * beat.x)), c;
-  if (u_film.x < 0.5) c = tone * meter * 1.1 + mix(tone, hot.rgb, 0.6) * rim;                              // the spectrum, each blade a meter
+  if (u_film.x < 0.5) c = tone * meter * 1.1 + mix(tone, hot.rgb, 0.35) * rim;                              // the spectrum, each blade a meter
   else if (u_film.x < 1.5) {                                                                                 // spokes that turn
     float turn = at * 6.0 * side + ring * 0.35 - beat.x * 0.25;
     c = tone * pow(0.5 + 0.5 * cos(turn * 6.2832), 6.0) * (0.35 + 1.1 * level) + tone * 0.25 * meter;
@@ -255,7 +305,7 @@ vec3 blade(float ring, float at, float side) {
     float wave = 0.5 + 0.5 * sin(6.2832 * (k * 1.2 - beat.x * 0.125 + 0.35 * sin(at * 5.0 + eye.w * 0.3)));
     c = shade(fract(k * 0.6 + at * 0.5 + beat.x * 0.03)) * (0.15 + 0.85 * wave * wave * wave) * (0.3 + 0.9 * level) ;
   }
-  c += mix(tone, hot.rgb, 0.45) * h.x * h.x * 0.8 * (1.0 - 0.75 * k) * (0.4 + 0.6 * v);                     // the kick runs outwards, ring by ring
+  c += mix(tone, hot.rgb, 0.12) * h.x * h.x * 1.1 * (1.0 - 0.75 * k) * (0.4 + 0.6 * v);                     // the kick runs outwards, ring by ring
   float cell = hash(vec2(at * 977.0 + ring, floor(v * 9.0) + floor(eye.w * 14.0)));
   c += hot.rgb * step(0.91, cell) * beat.w * 1.5 * (1.0 - 0.7 * mood.y) * smoothstep(0.1, 0.8, at);                                 // the hats glitter high up
   return c;
@@ -286,34 +336,55 @@ vec3 film(vec2 p, float side) {  // what the screens show (p: -1 to 1, side: whi
   return c;
 }
 void main() {
+  if (v_is.x > 5.5 && v_is.x < 6.5) {  // (a tower of steel tubes: two chords and the struts between them)
+    float along = v_uv.y * v_half.y, w = v_half.x, x = v_uv.x * w, px = v_is.w * 0.7, zig = abs(fract(along / (3.2 * w)) * 2.0 - 1.0) * 2.0 - 1.0, tube = max(0.055, px);
+    float d = min(abs(abs(x) - w + 0.06), abs(x - zig * (w - 0.06)) * 0.72), cover = smoothstep(tube + px, tube - px, d) * min(0.055 / tube + 0.15, 1.0) * (1.0 - smoothstep(0.35, 0.65, show.y));
+    vec3 steel = below.rgb * 0.4 + mix(shade(0.5 + 0.5 * v_uv.y), hot.rgb, 0.2) * rig.x * (0.02 + 0.10 * beat.y) * (0.4 + 0.6 * smoothstep(tube, 0.0, d)) + hot.rgb * rig.y * 0.2;
+    o = u_only > 0.0 ? vec4(0.0) : vec4(steel * cover, cover);
+    return;
+  }
   float px = v_is.w, there = 1.0 - smoothstep(0.35, 0.65, show.y);                          // (over still water only the blades' light is left of it)
   vec2 q = abs(v_uv) * v_half, edge = v_half - q;
   float cover = clamp(min(edge.x, edge.y) / px + 0.5, 0.0, 1.0), on = rig.x;
   vec2 uv = gl_FragCoord.xy / size.xy;
-  vec3 light = vec3(0.0), body = below.rgb * 0.35;
+  vec3 light = vec3(0.0), body = below.rgb * 0.5;
   if (v_is.x < 0.5) {
     float ring = floor(v_is.y / 64.0), side = mod(v_is.y, 64.0) < ${BLADES / 2}.0 ? -1.0 : 1.0;
-    light = blade(ring, v_is.z, side) * on * (1.0 - 0.8 * sin(3.1416 * u_shape.z)) * smoothstep(0.0, 0.05, min(edge.x, edge.y) - 0.02);
+    vec2 corner = max(0.22 - edge, 0.0);
+    float round_ = 0.22 - length(corner) - max(-min(edge.x, edge.y), 0.0), level = told(v_is.z, ring * 2.0).r;  // (rounded, a frame of light around a dark glass that fills with its band)
+    cover = clamp(round_ / px + 0.5, 0.0, 1.0);
+    if (min(edge.x, edge.y) > 0.22) round_ = min(edge.x, edge.y);
+    vec3 full = blade(ring, v_is.z, side), tone = shade(fract(0.75 * ring / ${RINGS - 1}.0 + 0.35 * v_is.z + 0.02 * beat.x));
+    light = (1.1 * full * smoothstep(0.06, 0.16, round_) * (0.55 + 0.45 * smoothstep(0.0, 0.6, round_)) + (tone * (0.10 + 1.5 * level) + 0.6 * full) * line(round_ - max(0.045, px), max(0.035, 0.8 * px))) * on * (1.0 - 0.8 * sin(3.1416 * u_shape.z));
   } else if (v_is.x < 1.5) {
-    light = film(v_uv, v_is.y) * on * 0.9 * smoothstep(0.0, 0.1, min(edge.x, edge.y) - 0.1);
-    light += mix(shade(0.3), hot.rgb, 0.6 * beat.w) * (0.5 + 2.0 * beat.w) * on * line(min(edge.x, edge.y) - 0.05, 0.05 + 0.07 * beat.w);
-  } else if (v_is.x < 2.5) body = below.rgb * 0.22 + (u_only > 0.0 ? vec3(0.0) : textureLod(u_air, uv, 5.0).rgb * 0.05 * (0.3 + 0.7 * step(0.45, fract(v_uv.y * v_is.z * 0.5 + 0.5))));
+    light = film(v_uv, v_is.y) * on * 0.8 * smoothstep(0.0, 0.1, min(edge.x, edge.y) - 0.1);
+    light += mix(shade(0.3), hot.rgb, 0.6 * beat.w) * (0.8 + 3.0 * beat.w) * on * line(min(edge.x, edge.y) - 0.05, 0.05 + 0.07 * beat.w);
+  } else if (v_is.x < 2.5) body = below.rgb * 0.22 + (u_only > 0.0 ? vec3(0.0) : textureLod(u_air, uv, 5.0).rgb * 0.12 * (0.3 + 0.7 * step(0.45, fract(v_uv.y * v_is.z * 0.5 + 0.5))));
   else if (v_is.x < 3.5) {
     float group = mod(v_is.y, u_strobe.y), lit = max(u_strobe.w, group == u_strobe.x ? u_strobe.z : 0.0);
-    light = mix(hot.rgb, vec3(1.0), 0.5) * lit * 3.2 * (0.6 + 0.4 * step(0.3, fract(v_uv.x * 6.0)));
+    light = mix(hot.rgb, vec3(1.0), 0.5) * lit * 9.0 * (0.6 + 0.4 * step(0.3, fract(v_uv.x * 6.0)));
   } else if (v_is.x < 4.5) {
     float x = abs(v_uv.x), level = told(x * 0.35, x * 12.0).r;
-    light = shade(x) * (0.08 + 0.8 * level * smoothstep(level + 0.2, level - 0.1, v_uv.y * 0.5 + 0.5)) * on;
+    float cell = floor(x * 48.0) / 48.0;
+    level = told(cell, x * 12.0).r;
+    light = shade(cell) * (0.05 + 2.2 * level * level * smoothstep(0.8 * level + 0.08, 0.8 * level - 0.02, abs(v_uv.y)) * smoothstep(0.5, 0.38, abs(fract(x * 48.0) - 0.5))) * on;
   } else {
     float run = fract(v_uv.x * 1.5 * sign(v_is.y) - beat.x * 0.25);
-    light = shade(v_is.z) * on * (0.10 + 0.7 * sound.x * pow(run, 5.0) + 0.7 * hits(8.0 + 18.0 * abs(v_uv.x)).x) + hot.rgb * rig.x * 2.2 * beat.w * step(mod(abs(v_is.y) + floor(beat.x * 4.0 + 0.1), 3.0), 0.5);  // (every third with each hat)
+    light = shade(v_is.z) * on * (0.25 + 2.4 * sound.x * pow(run, 5.0) + 2.4 * hits(8.0 + 18.0 * abs(v_uv.x)).x) + hot.rgb * rig.x * 6.0 * beat.w * step(mod(abs(v_is.y) + floor(beat.x * 4.0 + 0.1), 3.0), 0.5);  // (every third with each hat)
   }
-  if (v_is.x < 1.5) {  // (the light's own pixels, where they are large enough to see)
-    float pitch = v_is.x < 0.5 ? 0.16 : 0.22, seen = smoothstep(2.2, 5.0, pitch / px);
+  if (v_is.x > 6.5) {
+    vec2 at = v_uv * v_half;
+    float dome = 21.0 - length(at);
+    cover *= clamp(dome / px + 0.5, 0.0, 1.0) * clamp((at.y + 9.2) / px + 0.5, 0.0, 1.0);
+    light = wall(at) * on * 0.6 * smoothstep(0.0, 0.25, dome) + shade(0.5 + 0.5 * v_uv.x) * line(dome - 0.12, 0.10) * on * (1.2 + 3.0 * beat.y);
+    body = below.rgb * 0.4;
+  }
+  if (v_is.x < 1.5 || v_is.x > 6.5) {  // (the light's own pixels, where they are large enough to see)
+    float pitch = v_is.x < 0.5 ? 0.12 : 0.16, seen = smoothstep(2.2, 5.0, pitch / px);
     vec2 dot_ = fract(v_uv * v_half / pitch) - 0.5;
     light *= mix(1.0, 1.5 * smoothstep(0.52, 0.22, length(dot_)), seen);
   }
-  light = min(light, 2.6) * (v_is.x < 0.5 ? 0.35 + 0.65 * there : there);
+  light = min(light, v_is.x > 2.5 && v_is.x < 3.5 ? 12.0 : 5.0) * (v_is.x < 0.5 ? 0.35 + 0.65 * there : there);
   o = u_only > 0.0 ? vec4(light * cover * u_only, 0.0) : vec4((body * there + light) * cover, cover * there);
 }`;
 
@@ -342,8 +413,9 @@ void main() {
   float s = dot(q, v_way), wide = v_form.x + max(s, 0.0) * v_form.y, r = length(q - s * v_way) / wide, near = length(look);
   float smoke = textureLod(u_smoke, (v_at + vec3(eye.w * 0.8, -eye.w * 0.2, eye.w * 0.3)) * 0.075, 0.0).r;
   float toward = max(dot(v_way, look / near), 0.0);
-  float body = exp(-2.6 * r * r) * pow(v_form.x / wide, 0.62) * smoothstep(v_form.z, v_form.z * 0.45, s) * smoothstep(-0.2, 0.2, s);
-  o = vec4(v_light * body * (0.30 + 1.9 * toward * toward * toward) * (0.42 + 1.1 * smoothstep(0.35, 0.85, smoke)) * smoothstep(2.0, 11.0, near), 0.0);
+  float turn = atan(dot(q, vec3(v_way.z, 0.0, -v_way.x)), dot(q, vec3(0.0, 1.0, 0.0)) + 1e-4), gobo = 0.80 + 0.20 * sin(r * 11.0 + turn * 2.0 + eye.w * 0.6);
+  float body = (0.55 * sqrt(max(1.0 - r * r, 0.0)) + 0.45 * exp(-5.0 * r * r)) * gobo * pow(v_form.x / wide, 0.72) * smoothstep(v_form.z, v_form.z * 0.45, s) * smoothstep(-0.2, 0.2, s);
+  o = vec4(v_light * body * (0.22 + 1.5 * toward * toward * toward) * (0.60 + 0.7 * smoothstep(0.35, 0.85, smoke)) * smoothstep(2.0, 11.0, near), 0.0);
 }`;
 // each lamp's own light: small from the side, a star when it looks at you
 const LENS = `${HEAD}
@@ -360,7 +432,7 @@ void main() {
   if (P.w < 1.0 || much < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   P.xy += q * vec2(size.y / size.x, 1.0) / up.w * (0.55 + 5.5 * glare * min(much, 1.2));
   v_uv = q;
-  v_light = vec4(mix(a_light.rgb, vec3(much), 0.35) * 0.6 * (0.5 + 1.5 * glare), glare);
+  v_light = vec4(mix(a_light.rgb, vec3(much), 0.25) * 2.4 * (0.5 + 1.5 * glare), glare);
   gl_Position = P;
 }`;
 const LENS_LIGHT = `#version 300 es
@@ -371,7 +443,7 @@ out vec4 o;
 void main() {  // a hot core, a halo, and thin rays while it looks at you
   float r = length(v_uv), core = exp(-r * r * mix(9.0, 160.0, v_light.w)), halo = exp(-r * 5.0) * 0.35 * v_light.w;
   float ray = exp(-abs(v_uv.y) * 70.0) * exp(-abs(v_uv.x) * 3.2) * 0.5 * v_light.w;
-  o = vec4(v_light.rgb * (core * 1.6 + halo + ray) * smoothstep(1.0, 0.8, r), 0.0);
+  o = vec4(v_light.rgb * (core * 1.8 + 0.35 * halo + 0.5 * ray) * smoothstep(1.0, 0.8, r), 0.0);
 }`;
 // lasers: thin lines, the haze's grain running along them
 const LASER = `${HEAD}${RIBBON}
@@ -385,7 +457,7 @@ void main() {
   v_light = a_light.rgb;
   v_along = a_corner.x * a_light.w;
   v_at = mix(a_from.xyz, end, a_corner.x);
-  gl_Position = dot(a_light.rgb, vec3(1.0)) < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : ribbon(a_from.xyz, end, vec2(a_corner.x, a_corner.y), 0.05, 1.5 * ahead.w);
+  gl_Position = dot(a_light.rgb, vec3(1.0)) < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : ribbon(a_from.xyz, end, vec2(a_corner.x, a_corner.y), 0.035, 1.2 * ahead.w);
 }`;
 const LASER_LIGHT = `${HEAD}
 uniform sampler3D u_smoke;
@@ -396,7 +468,7 @@ out vec4 o;
 void main() {
   float d = abs(v_across), smoke = textureLod(u_smoke, (v_at + vec3(eye.w * 1.4, 0.0, eye.w * 0.6)) * 0.11, 0.0).r;
   float core = smoothstep(1.0, 0.1, d);
-  o = vec4((v_light * core + vec3(0.35) * dot(v_light, vec3(0.33)) * core * core) * sqrt(v_thin) * v_near * (0.25 + 1.5 * smoothstep(0.35, 0.75, smoke)) * exp(-v_along * 0.016), 0.0);
+  o = vec4((v_light * core + vec3(0.35) * dot(v_light, vec3(0.33)) * core * core) * sqrt(v_thin) * v_near * (0.45 + 1.3 * smoothstep(0.35, 0.75, smoke)) * exp(-v_along * 0.016) * 1.5, 0.0);
 }`;
 // a laser spread into a sheet: you look up into a slice of the smoke
 const SHEET = `${HEAD}
@@ -453,7 +525,7 @@ out vec4 o;
 void main() {
   float ray = textureLod(u_smoke, vec3(v_at.x * 0.09, v_at.y * 0.05, eye.w * 0.06 + v_side), 0.0).r, fine = textureLod(u_smoke, vec3(v_at.x * 0.33, 0.2, eye.w * 0.1), 0.0).r;
   float up_ = smoothstep(0.0, 0.16, v_at.y) * exp(-v_at.y * 2.6) * smoothstep(1.0, 0.6, v_at.y);
-  o = vec4(mix(lead.rgb, a.rgb, smoothstep(0.05, 0.75, v_at.y)) * up_ * (0.25 + 1.0 * smoothstep(0.3, 0.8, 0.6 * ray + 0.4 * fine)) * v_at.z, 0.0);
+  o = vec4(mix(lead.rgb, a.rgb, smoothstep(0.05, 0.75, v_at.y)) * up_ * (0.25 + 1.0 * smoothstep(0.3, 0.8, 0.6 * ray + 0.4 * fine)) * v_at.z * 0.5, 0.0);
 }`;
 
 // ---- the figure in four dimensions: its edges lie on the hypersphere, are turned there and projected into the room
@@ -489,9 +561,10 @@ void main() {
   mat4 turn = u_turns[int(ea)];
   p = turn * p; q = turn * q; m = turn * m;
   vec3 from = flat_(p, m, wa), to = flat_(q, m, wb);
+  from.y = max(from.y, 0.15); to.y = max(to.y, 0.15);
   float w = 0.5 * (wa + wb), deep = 1.0 / max(u_form.z - w, 0.12), fade = ea < 0.5 ? 1.0 : u_look.z * exp(-0.42 * ea);
-  gl_Position = ribbon(from, to, a_corner, u_look.y * clamp(deep, 0.35, 3.0) * u_place.w * 0.01, 1.3 * ahead.w);
-  v_light = mix(shade(0.5 + 0.5 * w), hot.rgb, clamp(u_look.w + 0.25 * smoothstep(0.5, 1.0, w), 0.0, 1.0)) * u_look.x * fade * clamp(0.35 + 0.4 * deep, 0.3, 1.5);
+  gl_Position = ribbon(from, to, a_corner, u_look.y * clamp(deep, 0.35, 1.5) * u_place.w * 0.01, 1.3 * ahead.w);
+  v_light = mix(shade(0.5 + 0.5 * w), hot.rgb, clamp(u_look.w + 0.25 * smoothstep(0.5, 1.0, w), 0.0, 1.0)) * 0.9 * u_look.x * fade * clamp(0.35 + 0.4 * deep, 0.3, 1.5) * smoothstep(0.3, 3.0, 0.5 * (from.y + to.y));
 }`;
 const EDGE_LIGHT = `#version 300 es
 precision highp float;
@@ -502,103 +575,193 @@ void main() {
   float d = abs(v_across);
   o = vec4(v_light * v_thin * v_near * (smoothstep(0.55, 0.1, d) + 0.25 * exp(-d * d * 5.0) * (1.0 - d)), 0.0);
 }`;
-// dust that flows on the same hypersphere (each speck along a circle of the Hopf fibration), around the figure and out
-// over the crowd
-const MOTE = `${HEAD}
-uniform vec4 u_place, u_flow;   // where and how large. The two circles' angles, how near the fourth eye is, how bright
-in vec4 a_seed;
+// the swarm: thousands of small lights in the air around the figure and over the crowd, flying from one form to the next
+// (a ringed planet, a knot, two helices, waves over your head, a galaxy, a blossom), each moved by its part of the sound
+const FORMS = 6;
+const SWARM = `${HEAD}${SOUND}
+uniform vec4 u_form, u_place;   // the form, the one it turns into, how far, its own turn. Where it hangs and its size
+uniform vec2 u_much;            // how bright, how far apart a burst has thrown them
+in vec4 a_seed;                 // three of chance and its number (0 to 1)
 out vec3 v_light;
+vec3 form(float kind, float n, vec3 r, float level, float t) {
+  float turn = r.x * 6.2832;
+  if (kind < 0.5) {                                                                           // a planet and its rings
+    if (r.z < 0.38) { float y = r.y * 2.0 - 1.0, w = sqrt(1.0 - y * y); turn += t; return vec3(cos(turn) * w, y, sin(turn) * w) * (0.86 + 0.16 * level); }
+    float ring = floor(r.y * 5.0) / 5.0, out_ = 1.25 + 0.75 * ring + 0.03 * r.z;
+    turn += t * (1.3 - 0.6 * ring); vec3 p = vec3(cos(turn) * out_, 0.10 * level * sin(turn * 8.0), sin(turn) * out_);
+    return vec3(p.x, p.y * 0.94 + p.z * 0.34, p.z * 0.94 - p.y * 0.34);
+  } else if (kind < 1.5) {                                                                    // a knot
+    float k = n * 6.2832, w = 1.0 + 0.42 * cos(3.0 * k), tube = (0.07 + 0.16 * level) * sqrt(r.y);
+    vec3 p = vec3(w * cos(2.0 * k + t * 0.6), 0.62 * sin(3.0 * k), w * sin(2.0 * k + t * 0.6)) * 1.25;
+    return p + tube * vec3(cos(turn), sin(turn), cos(turn * 1.7));
+  } else if (kind < 2.5) {                                                                    // two helices from side to side
+    float x = n * 2.0 - 1.0, two = step(0.5, r.z), k = x * 9.0 + t * 1.6 + two * 3.1416, w = 0.34 + 0.34 * level;
+    if (r.y > 0.82) { float rung = floor(x * 22.0) / 22.0, k2 = rung * 9.0 + t * 1.6; return vec3(rung * 2.9, 0.25 + (r.x * 2.0 - 1.0) * w * sin(k2), (r.x * 2.0 - 1.0) * w * cos(k2)); }
+    return vec3(x * 2.9, 0.25 + w * sin(k), w * cos(k)) + 0.03 * (r - 0.5);
+  } else if (kind < 3.5) {                                                                    // waves over your head
+    vec2 q = vec2(floor(n * 96.0) / 95.0, floor(fract(n * 96.0) * 48.0) / 47.0) * 2.0 - 1.0;
+    return vec3(q.x * 2.3, 0.75 + 0.13 * sin(q.x * 5.0 + t * 2.0) + 0.10 * sin(q.y * 6.0 - t * 1.7) + 0.42 * level - 0.12 * q.x * q.x, q.y * 1.6 + 1.3);
+  } else if (kind < 4.5) {                                                                    // a galaxy
+    float out_ = 0.18 + 1.95 * r.y * r.y + 0.25 * r.y, arm = floor(r.z * 3.0) * 2.0944, k = arm + 2.6 * log(out_ + 0.35) - t * 0.9 + (r.x - 0.5) * 0.9 / (0.6 + out_);
+    vec3 p = vec3(cos(k) * out_, (fract(r.x * 37.0) - 0.5) * 0.30 * exp(-out_) + 0.12 * level * sin(k * 5.0), sin(k) * out_);
+    return vec3(p.x, p.y * 0.90 + p.z * 0.44, p.z * 0.90 - p.y * 0.44);
+  }
+  float layer = (floor(r.y * 3.0) + 1.0) / 3.0, petal = 0.45 + 0.55 * abs(cos(3.0 * turn + 1.5 * layer)), vein = r.z < 0.55 ? 1.0 - 0.05 * r.z : floor(r.z * 9.0) / 9.0, out_ = (0.25 + 1.45 * layer) * petal * vein * (0.9 + 0.35 * level);  // a blossom
+  turn += t * 0.35 * (layer - 0.5);
+  return vec3(cos(turn) * out_, sin(turn) * out_ * 0.92, 0.55 * out_ * out_ - 0.35 * layer);
+}
 void main() {
-  float ca = cos(u_flow.x), sa = sin(u_flow.x), cb = cos(u_flow.y), sb = sin(u_flow.y), own = fract(a_seed.x * 57.3 + a_seed.w * 31.7);
-  vec4 q = vec4(a_seed.x * ca - a_seed.y * sa, a_seed.x * sa + a_seed.y * ca, a_seed.z * cb - a_seed.w * sb, a_seed.z * sb + a_seed.w * cb);
-  vec3 at = u_place.xyz + u_place.w * q.xzy / max(u_flow.z - q.w, 0.03);
+  float n = a_seed.w, own = fract(a_seed.x * 57.3 + n * 31.7);
+  vec4 s = told(0.04 + 0.92 * fract(a_seed.y * 0.5 + a_seed.x * 0.5), 6.0 * a_seed.z);
+  float go = smoothstep(own * 0.6, own * 0.6 + 0.4, u_form.z), level = s.r * size.z;
+  vec3 p = form(u_form.x, n, a_seed.xyz, level, u_form.w);
+  if (go > 0.0) { vec3 q = form(u_form.y, n, a_seed.xyz, level, u_form.w), m = q - p; p = mix(p, q, go) + 0.35 * sin(3.1416 * go) * vec3(sin(own * 40.0), cos(own * 31.0), sin(own * 23.0)); }
+  p *= 1.0 + u_much.y * (0.4 + own);
+  vec3 at = u_place.xyz + p * u_place.w;
+  at.y = max(at.y, 0.4 + 2.5 * own);
   vec4 P = view * vec4(at, 1.0);
-  float far = max(P.w, 0.1), glint = pow(0.5 + 0.5 * sin(eye.w * (1.0 + 3.0 * own) + own * 70.0), 6.0);
-  v_light = mix(shade(0.5 + 0.5 * q.w), hot.rgb, 0.3 * glint) * u_flow.w * (0.25 + 0.9 * glint + 2.2 * beat.w * step(0.7, own)) * smoothstep(0.6, 4.0, far);
-  gl_PointSize = clamp((0.05 + 0.09 * own) * size.y * 0.5 / (up.w * far) * 2.0, 1.6 * ahead.w, 14.0 * ahead.w);
+  float far = max(P.w, 0.1), metres = 0.035 + 0.03 * own + 0.06 * level, px = metres * size.y / (up.w * far), least = 1.5 * ahead.w, twinkle = 0.65 + 0.35 * sin(eye.w * (1.0 + 2.0 * own) + own * 70.0);
+  v_light = mix(shade(fract(a_seed.y * 0.6 + a_seed.z * 0.4 + 0.02 * beat.x)), hot.rgb, 0.25 * s.g) * u_much.x * twinkle * (0.45 + 1.6 * level * level + 1.8 * beat.w * step(0.78, own)) * min(px * px / (least * least), 1.0) * smoothstep(1.0, 5.0, far);
+  gl_PointSize = clamp(px, least, 5.0 * ahead.w) * 1.8;
   gl_Position = P;
 }`;
-const MOTE_LIGHT = `#version 300 es
+const SWARM_LIGHT = `#version 300 es
 precision highp float;
 in vec3 v_light;
 out vec4 o;
-void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; o = vec4(v_light * exp(-dot(p, p) * 3.5), 0.0); }`;
-
-// ---- the crowd: each a silhouette that lands on the beat, hands up as the song asks for them, lit from the stage
+void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); o = vec4(v_light * (smoothstep(0.42, 0.10, r) + 0.18 * max(1.0 - r, 0.0)), 0.0); }`;
+// ---- the crowd: real bodies, each a skin of rings around the bones of its dance, in clothes of its own, lit by the
+// stage behind them, the lights that wander over them (pool) and what the haze gives back
+const SKIN = 0, TOP = 1, LEGS = 2, SHOES = 3, FACE = 4, HAIR = 5, HAT = 6, SLEEVE = 7, SHIN = 8, BAND = 9, STICK = 10;
 const CROWD = `${HEAD}
-in vec2 a_corner;
+in vec4 a_bone;                 // the two joints it hangs between, how far along, metres past that
+in vec3 a_off;                  // out to the side and forward from there, and what it is
+in vec3 a_norm;
 in vec4 a_who;                  // where they stand (x, z), how tall, their seed
-out vec2 v_p;
-flat out vec4 v_left, v_right;  // elbow and hand
-flat out vec4 v_is;             // their seed, how far, metres a pixel, how much of them shows
-flat out vec4 v_glow;           // a wristband's light, a phone's
+in vec4 a_now;                  // the dance, the next, how far between them, the beat in it
+in vec2 a_turn;                 // which way they face, how high they stand
+uniform sampler2D u_dance;      // JOINTS a dance along, FRAMES of eight beats up
+uniform vec2 u_dances;          // (one over its size)
+out vec3 v_norm, v_at, v_own;   // (own: where on the head)
+flat out vec3 v_is;             // what it is, their seed, how high they stand
+vec3 joint(float j) {
+  float y = (a_now.w * ${FRAMES / COUNT}.0 + 0.5) * u_dances.y;
+  return mix(textureLod(u_dance, vec2((a_now.x * ${JOINTS}.0 + j + 0.5) * u_dances.x, y), 0.0).xyz, textureLod(u_dance, vec2((a_now.y * ${JOINTS}.0 + j + 0.5) * u_dances.x, y), 0.0).xyz, a_now.z);
+}
 void main() {
-  float s = a_who.w, r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1);
-  bool plays = a_who.z > 2.0;                                                               // (the one on the stage)
-  vec3 foot = vec3(a_who.x, plays ? 4.1 : 0.0, a_who.y);
-  float far = -(foot.z - eye.z), at = beat.x + (r1 - 0.5) * 0.16, ph = fract(at), air_ = 4.0 * ph * (1.0 - ph), lively = clamp(show.w * 4.0, 0.0, 1.0);
-  if (far < 1.5 || foot.z < mix(-90.0, -7.0 - 4.0 * r3, smoothstep(0.3, 0.6, show.y))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float hop = show.w * (0.45 + 0.75 * r2) * air_, sway = sin(eye.w * 0.7 + foot.x * 0.13 + r1 * 2.0) * 0.07 * (1.0 - lively) + sin((at + floor(r4 * 2.0)) * 3.1416) * 0.05 * lively;
-  float up_ = smoothstep(r3 - 0.08, r3 + 0.08, show.z * 1.16 - 0.08), pump = (0.10 * exp(-5.0 * ph) - 0.05 * air_) * lively, wave = sin(eye.w * 0.9 + foot.x * 0.15 + r2) * 0.16 * (1.0 - lively);
-  float two = step(0.42, r1), clap = step(0.86, r4) * lively, reach = 1.88 + 0.22 * r2 + pump;
-  vec2 restL = vec2(-0.12 - 0.09 * r1, 1.06 + 0.10 * r2 + 0.05 * air_), restR = vec2(0.10 + 0.11 * r4, 1.08 + 0.14 * r3 - 0.04 * air_);
-  vec2 highL = mix(vec2(-0.20 - 0.22 * r4 + wave, reach - 0.06 * r1), vec2(-0.03 - 0.12 * air_, 1.93), clap), highR = mix(vec2(0.20 + 0.20 * r2 + wave, reach), vec2(0.03 + 0.12 * air_, 1.93), clap);
-  vec2 hl = mix(restL, highL, up_ * two), hr = mix(restR, highR, up_);
-  vec2 sl = vec2(-0.18, 1.39), sr = vec2(0.18, 1.39);
-  vec2 el = mix(sl, hl, 0.5) + vec2(-0.075, -0.03), er = mix(sr, hr, 0.5) + vec2(0.075, -0.03);
-  v_left = vec4(el, hl); v_right = vec4(er, hr);
-  float foot_ = (0.75 * smoothstep(9.0, 14.0, far) + 0.40 * smoothstep(15.0, 22.0, far) * smoothstep(5.0, 2.8, eye.y)) * (1.0 - show.y);  // (no larger than what others leave to see)
-  vec2 q = vec2((a_corner.x * 2.0 - 1.0) * mix(0.38, 0.66, up_), mix(foot_, mix(1.90, 2.32, up_), a_corner.y * 0.5 + 0.5));
-  float shoulders = step(0.988, r2) * step(9.0, far) * 0.72;  // (a few sit on a friend's shoulders)
-  vec3 at_ = foot + vec3(right.x, 0.0, right.z) * (q.x + sway * (q.y - 0.6)) + vec3(0.0, q.y * (plays ? 1.1 : a_who.z) + (plays ? 0.2 * hop : hop) + shoulders, 0.0);
-  v_p = q;
-  v_is = vec4(s, far, far * up.w * 2.0 / size.y, smoothstep(1.5, 2.6, far));
-  float ripple = 0.5 + 0.5 * sin(far * 0.35 - beat.x * 1.5708 + foot.x * 0.05);
-  v_glow = vec4(step(r4, 0.4) * (0.10 + 3.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 0.9 * beat.y * ripple) * (0.35 + 0.65 * mood.x), step(r4, 0.34) * up_ * (1.0 - lively), r1, 0.0);
-  vec2 pool = 0.5 + 0.5 * sin(vec2(foot.x * 0.15 + 2.5 * sin(beat.x * 0.196), foot.z * 0.24 + beat.x * 0.39));
-  v_glow.w = 0.55 + 4.0 * pool.x * pool.x * pool.x * pool.y * pool.y;                       // (pools of light wander over them)
-  gl_Position = view * vec4(at_, 1.0);
+  float s = a_who.w, kind = a_off.z, own = fract(s * 41.3);
+  bool gone = kind == ${HAIR}.0 && own > 0.4 || kind == ${HAT}.0 && own < 0.8 || kind == ${STICK}.0 && fract(s * 23.9) > 0.16 || kind == ${BAND}.0 && fract(s * 23.9) > 0.6;
+  if (gone || a_turn.y < -1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p = joint(a_bone.x), q = joint(a_bone.y), along = normalize(q - p + 1e-5);
+  bool leg = a_bone.x > 8.5;
+  vec3 hip = leg || a_bone.x < 0.5 ? joint(12.0) - joint(9.0) : vec3(0.0), chest = leg ? vec3(0.0) : joint(6.0) - joint(3.0);
+  vec3 aside = leg ? hip : a_bone.x < 0.5 ? mix(hip * 2.0, chest, clamp(a_bone.z, 0.0, 1.0)) : chest;
+  if (abs(dot(normalize(aside), along)) > 0.95) aside = vec3(0.0, 0.3, 1.0);
+  aside = normalize(aside - along * dot(aside, along));
+  vec3 front = cross(aside, along);
+  float girth = 0.92 + 0.22 * fract(s * 77.7);
+  vec3 at = mix(p, q, a_bone.z) + along * a_bone.w + (aside * a_off.x + front * a_off.y) * girth, n = aside * a_norm.x + front * a_norm.y + along * a_norm.z;
+  float c = cos(a_turn.x), d = sin(a_turn.x);
+  at = vec3(c * at.x + d * at.z, at.y, -d * at.x + c * at.z) * a_who.z + vec3(a_who.x, a_turn.y, a_who.y);
+  v_norm = vec3(c * n.x + d * n.z, n.y, -d * n.x + c * n.z);
+  v_at = at;
+  v_own = vec3(a_norm.yz, a_bone.z);
+  v_is = vec3(kind, s, a_turn.y);
+  gl_Position = view * vec4(at, 1.0);
 }`;
-const CROWD_LIGHT = `${HEAD}
-uniform sampler2D u_air;
-in vec2 v_p;
-flat in vec4 v_left, v_right, v_is, v_glow;
+const CROWD_LIGHT = `${HEAD}${POOLED}
+in vec3 v_norm, v_at, v_own;
+flat in vec3 v_is;
 out vec4 o;
-float both(float d, float e) { float h = clamp(0.5 + (d - e) / 0.08, 0.0, 1.0); return mix(d, e, h) - 0.04 * h * (1.0 - h); }  // (two shapes as one, without a seam)
-float bone(vec2 p, vec2 a_, vec2 b_, float r0, float r1) { vec2 pa = p - a_, ba = b_ - a_; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - mix(r0, r1, h); }
+vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
 void main() {
-  vec2 p = v_p, uv = gl_FragCoord.xy / size.xy;
-  float s = v_is.x, hair = fract(s * 7.77), px = v_is.z, wide_ = abs(p.x) - 2.5 * px;
-  if (wide_ > 0.34 && p.y < 1.0 || min(length(p - v_right.zw), length(p - vec2(0.0, 1.45))) > 0.62 && length(p - v_left.zw) > 0.5 && p.y > 1.0) discard;  // (nothing of them here)
-  vec2 h = p - vec2(0.0, 1.635);
-  float d = length(h * vec2(1.14, 0.90)) - 0.100;                                          // the head
-  d += 0.005 * sin(h.x * 95.0 + s * 40.0) * sin(h.y * 80.0 + s * 70.0) * step(-0.02, h.y);
-  if (hair < 0.3) d = min(d, bone(p, vec2(0.0, 1.69), vec2(0.0, 1.47), 0.108, 0.125));       // long hair
-  else if (hair < 0.42) d = min(d, length(h - vec2(0.03, 0.135)) - 0.05);                  // a bun
-  else if (hair < 0.55) d = min(d, max(abs(h.x - 0.05) - 0.13, abs(h.y - 0.045) - 0.012));  // a cap
-  d = both(d, bone(p, vec2(0.0, 1.58), vec2(0.0, 1.44), 0.050, 0.075));
-  float body = max(abs(p.x) - mix(0.14, 0.185, smoothstep(0.95, 1.38, p.y)), p.y - 1.42 + 0.5 * p.x * p.x) - 0.035;
-  d = both(d, max(body, length(p - vec2(0.0, 1.13)) - 0.40));
-  if (p.y < 1.0) d = min(d, min(bone(p, vec2(-0.09, 0.85), vec2(-0.10, 0.05), 0.10, 0.06), bone(p, vec2(0.09, 0.85), vec2(0.11, 0.05), 0.10, 0.06)));
-  d = both(d, both(bone(p, vec2(-0.18, 1.39), v_left.xy, 0.058, 0.043), bone(p, v_left.xy, v_left.zw, 0.043, 0.031)));
-  d = both(d, both(bone(p, vec2(0.18, 1.39), v_right.xy, 0.058, 0.043), bone(p, v_right.xy, v_right.zw, 0.043, 0.031)));
-  d = both(d, min(length((p - v_left.zw) * vec2(1.25, 0.85)) - 0.045, length((p - v_right.zw) * vec2(1.25, 0.85)) - 0.045));
-  float cover = clamp(0.5 - d / px, 0.0, 1.0) * v_is.w;
-  vec2 n = vec2(dFdx(d), dFdy(d));
-  n /= max(length(n), 1e-5);
-  vec3 behind = textureLod(u_air, uv + n * 0.03, 3.5).rgb, wide = textureLod(u_air, uv + vec2(0.0, 0.06), 6.0).rgb;
-  float edge = exp(min(d, 0.0) / max(0.013, 1.1 * px)), away = 1.0 - exp(-v_is.y * 0.024);
-  vec3 stage_ = mix(shade(0.5 + 0.5 * sin(uv.x * 5.0 + beat.x * 0.2)), hot.rgb, 0.15) * rig.x * (0.16 + 0.55 * beat.y + 0.3 * sound.x) + hot.rgb * rig.y * 0.9;  // (what the stage throws at them)
-  vec3 c = below.rgb * 0.30 + (behind * 1.1 + stage_ * v_glow.w * (0.45 + 0.55 * exp(-v_is.y * 0.03))) * edge * (0.08 + 0.92 * max(n.y, 0.0) * max(n.y, 0.0)) + wide * 0.06;
-  c = mix(c, wide * 0.55 + below.rgb * 0.4, away * 0.72);                                   // (the haze between you and them)
-  vec2 t = p - v_right.zw;
-  float reach = max(0.022, 1.1 * px);
-  vec3 glow = shade(fract(s * 3.7)) * v_glow.x * exp(-dot(t + vec2(0.0, 0.05), t + vec2(0.0, 0.05)) / (reach * reach)) * 1.4;
-  vec2 ph = abs(t - vec2(0.0, 0.06)) - vec2(0.030, 0.055);
-  glow += mix(hot.rgb, vec3(1.0, 0.9, 0.75), 0.5) * v_glow.y * (1.1 * clamp(0.5 - max(ph.x, ph.y) / px, 0.0, 1.0) + 0.35 * exp(-length(t - vec2(0.0, 0.06)) * 16.0));
-  o = vec4(c * cover + glow * v_is.w, cover);
+  if (v_is.z > 1.0 && v_at.y < 5.35) discard;                                               // (whoever plays stands behind the desk)
+  float s = v_is.y, r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1);
+  vec3 skin = mix(vec3(0.62, 0.36, 0.23), vec3(0.13, 0.06, 0.035), r1 * r1), hair = mix(vec3(0.02, 0.013, 0.01), vec3(0.32, 0.17, 0.06), step(0.72, r2) * r3), albedo = skin;
+  vec3 top_ = r3 < 0.24 ? vec3(0.62) : r3 < 0.42 ? vec3(0.03) : mix(hue(r4), vec3(0.6), 0.22) * 0.55, legs = r4 < 0.4 ? vec3(0.035, 0.05, 0.10) : r4 < 0.7 ? vec3(0.025) : mix(vec3(0.45, 0.40, 0.32), hue(r2) * 0.4, 0.35);
+  float kind = v_is.x;
+  if (kind == ${TOP}.0) albedo = top_ * (r2 > 0.7 && fract(v_own.z * 3.5) > 0.5 ? 0.35 : 1.0);
+  else if (kind == ${LEGS}.0) albedo = legs;
+  else if (kind == ${SHOES}.0) albedo = r1 > 0.5 ? vec3(0.6) : vec3(0.05);
+  else if (kind == ${FACE}.0) albedo = v_own.x > 0.30 && v_own.y < 0.62 ? skin : hair;
+  else if (kind == ${HAIR}.0) albedo = hair;
+  else if (kind == ${HAT}.0) albedo = hue(r1) * 0.5;
+  else if (kind == ${SLEEVE}.0) albedo = r2 < 0.35 ? top_ : skin;
+  else if (kind == ${SHIN}.0) albedo = r2 < 0.45 ? skin : legs;
+  vec3 n = normalize(v_norm), look = eye.xyz - v_at, stage_ = normalize(vec3(-v_at.x * 0.6, 11.0, -${STAGE}.0 - v_at.z));
+  float far = length(look), near = clamp(1.0 - (v_at.z + ${STAGE}.0) / 60.0, 0.15, 1.0), low = smoothstep(0.0, 1.1, v_at.y - v_is.z);
+  look /= far;
+  float back = max(dot(n, stage_) * 0.85 + 0.15, 0.0), rim = pow(1.0 - max(dot(n, look), 0.0), 3.0) * smoothstep(-0.3, 0.5, dot(n, stage_) + 0.4 * n.y);
+  vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
+  vec3 light = wash * near * back * 1.5 + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
+  vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * wash * near * rim * 1.1;
+  if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
+  if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
+  c = mix(c, (below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.015 * rig.x), 1.0 - exp(-far * 0.010));    // (the thin haze between you and them)
+  o = vec4(c, 1.0);
 }`;
+// the dark each of them leaves on the floor, away from the stage
+const SHADOW = `${HEAD}
+in vec2 a_corner;
+in vec4 a_who;
+in vec2 a_turn;
+out vec2 v_uv;
+flat out float v_much;
+void main() {
+  vec3 foot = vec3(a_who.x, 0.02, a_who.y);
+  vec2 away = normalize(foot.xz - vec2(0.0, -${STAGE}.0)), aside = vec2(-away.y, away.x);
+  float k = a_corner.x;
+  vec2 at = foot.xz + away * mix(-0.45, 2.6, k) + aside * a_corner.y * mix(0.42, 0.62, k);
+  v_uv = vec2(k, a_corner.y);
+  v_much = a_turn.y < -1.0 || a_turn.y > 1.0 ? 0.0 : 0.72;
+  gl_Position = view * vec4(at.x, 0.02, at.y, 1.0);
+}`;
+const SHADOW_LIGHT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+flat in float v_much;
+out vec4 o;
+void main() { float k = max((v_uv.x - 0.15) / 0.85, 0.0), e = length(vec2(min(v_uv.x - 0.15, 0.0) / 0.15, v_uv.y)); o = vec4(0.0, 0.0, 0.0, v_much * smoothstep(1.0, 0.25, e) * (1.0 - k) * (1.0 - k)); }`;
 
+// a body's skin: rings around its bones, `sides` corners each. A plain one, for afar, leaves out the rings that round it
+const body = (sides, plain) => {
+  const list = [], index = [];
+  let n = 0;
+  const loft = (from, to, kind, all) => {  // a ring: how far along, metres past that, its half width and depth, how far forward
+    const rings = plain && all.length > 4 ? all.filter((_, i) => i === 0 || i === all.length - 1 || i % 2 === (all.length > 6 ? 0 : 1)) : all;
+    rings.forEach(([t, past, wide, deep, ahead = 0], r) => {
+      const [, p0, w0] = rings[Math.max(r - 1, 0)], [, p1, w1] = rings[Math.min(r + 1, rings.length - 1)], along = (rings[Math.min(r + 1, rings.length - 1)][0] - rings[Math.max(r - 1, 0)][0]) * 0.4 + p1 - p0;
+      const slope = r === 0 ? -1 : r === rings.length - 1 ? 1 : clamp((w0 - w1) / Math.max(Math.hypot(along, w0 - w1), 1e-3), -1, 1), flat_ = Math.sqrt(1 - slope * slope * 0.98);
+      for (let k = 0; k < sides; k++) { const a = (k / sides) * TAU, c = Math.cos(a), s = Math.sin(a); list.push(from, to, t, past, c * wide, s * deep + ahead, kind, c * flat_, s * flat_, slope); }
+      if (r) for (let k = 0; k < sides; k++) { const a = n + (r - 1) * sides + k, b = n + (r - 1) * sides + ((k + 1) % sides); index.push(a, b, a + sides, b, b + sides, a + sides); }
+    });
+    n += rings.length * sides;
+  };
+  const limb = (from, to, kind, r0, r1) => loft(from, to, kind, [[0, -0.95 * r0, 0.02 * r0, 0.02 * r0], [0, -0.55 * r0, 0.82 * r0, 0.82 * r0], [0, 0, r0, r0], [0.35, 0, mix(r0, r1, 0.15), mix(r0, r1, 0.15)], [1, 0, r1, r1], [1, 0.55 * r1, 0.82 * r1, 0.82 * r1], [1, 0.95 * r1, 0.02 * r1, 0.02 * r1]]);
+  loft(0, 1, TOP, [[0.02, 0, 0.120, 0.085], [0.12, 0, 0.140, 0.104], [0.35, 0, 0.128, 0.092], [0.72, 0, 0.165, 0.112], [0.92, 0, 0.175, 0.100], [1.02, 0, 0.115, 0.075], [1.10, 0, 0.03, 0.03]]);
+  loft(0, 1, LEGS, [[-0.20, 0, 0.05, 0.05], [-0.10, 0, 0.150, 0.115], [0.0, 0, 0.160, 0.120], [0.10, 0, 0.148, 0.111], [0.12, 0, 0.128, 0.092]]);
+  limb(1, 2, SKIN, 0.056, 0.050);
+  loft(1, 2, FACE, [[1, -0.125, 0.02, 0.02, 0.02], [1, -0.095, 0.055, 0.065, 0.012], [1, -0.04, 0.075, 0.092, 0.004], [1, 0.03, 0.082, 0.100], [1, 0.085, 0.066, 0.082, -0.004], [1, 0.115, 0.036, 0.046, -0.006], [1, 0.128, 0.006, 0.006, -0.006]]);
+  loft(1, 2, HAIR, [[1, -0.34, 0.03, 0.02, -0.12], [1, -0.27, 0.070, 0.035, -0.110], [1, -0.10, 0.076, 0.050, -0.070], [1, 0.03, 0.092, 0.075, -0.035], [1, 0.10, 0.065, 0.075, -0.015], [1, 0.14, 0.01, 0.01, -0.01]]);
+  loft(1, 2, HAT, [[1, 0.035, 0.155, 0.170], [1, 0.045, 0.158, 0.172], [1, 0.055, 0.095, 0.110], [1, 0.135, 0.080, 0.092], [1, 0.150, 0.01, 0.01]]);
+  for (const o of [3, 6]) {
+    limb(o, o + 1, SLEEVE, 0.056, 0.041); limb(o + 1, o + 2, SKIN, 0.040, 0.028);
+    loft(o + 1, o + 2, SKIN, [[1, -0.01, 0.022, 0.022], [1, 0.03, 0.040, 0.020], [1, 0.075, 0.036, 0.018], [1, 0.125, 0.006, 0.006]]);
+    if (o === 6) { loft(o + 1, o + 2, BAND, [[0.84, 0, 0.012, 0.012], [0.84, 0, 0.037, 0.037], [0.95, 0, 0.036, 0.036], [0.95, 0, 0.012, 0.012]]); loft(o + 1, o + 2, STICK, [[1, 0.06, 0.004, 0.004], [1, 0.07, 0.018, 0.018], [1, 0.44, 0.018, 0.018], [1, 0.455, 0.004, 0.004]]); }
+  }
+  for (const [o, toe] of [[9, 15], [12, 16]]) { limb(o, o + 1, LEGS, 0.094, 0.062); limb(o + 1, o + 2, SHIN, 0.062, 0.041); loft(o + 2, toe, SHOES, [[-0.35, 0, 0.01, 0.01], [-0.3, 0, 0.040, 0.045], [0.35, 0, 0.048, 0.045], [0.95, 0, 0.045, 0.030], [1.1, 0, 0.01, 0.01]]); }
+  return { list: new Float32Array(list), index: new Uint16Array(index) };
+};
+// where they stand, the farthest first: closer together up front, with room to dance further back. The first plays
+const crowd = () => {
+  const list = [0.3, -STAGE + 6.2, 1.05, 0.62];
+  for (let row = 0, z = -36.5; z < 9; row++) {
+    const gap = 1.65 + 0.036 * (z + 37), side = Math.min(14 + (9 - z) * 0.75, 40);
+    for (let x = -side + (row & 1) * 0.5 * gap; x < side; x += gap * (0.92 + 0.3 * Math.random())) if (Math.random() < 0.88) list.push(x, z + (Math.random() - 0.5) * 0.6 * gap, 0.92 + 0.15 * Math.random(), Math.random());
+    z += gap * 0.86;
+  }
+  return new Float32Array(list);
+};
 // ---- what is thrown into the air: smoke and flame jets (into the air), sparks and fireworks, confetti
 const PUFF = `${HEAD}
 uniform vec4 u_jets[${JETS}];   // where each stands, and the seconds since it was fired
@@ -616,8 +779,8 @@ void main() {
   vec3 at = jet.xyz + vec3((a_seed.z - 0.5) * r * 1.4 + u_jet.w * age, rise, (a_seed.w - 0.5) * r);
   float turn = a_seed.z * 6.28 + age * (a_seed.w - 0.5) * 3.0;
   vec2 e = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q * r;
-  vec3 fire = mix(vec3(1.0, 0.52, 0.16), vec3(0.85, 0.13, 0.02), smoothstep(0.05, 0.7, k)) * 1.1, cold = mix(vec3(0.8), shade(a_seed.w), 0.35) * (0.25 + 0.75 * exp(-rise * 0.07));
-  v_light = mix(cold * 0.75, fire * 1.3, u_jet.x) * u_jet.y * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.05, k);
+  vec3 fire = mix(vec3(1.0, 0.42, 0.09), vec3(0.75, 0.07, 0.006), smoothstep(0.0, 0.55, k)), cold = mix(vec3(0.7), shade(a_seed.w), 0.75) * exp(-rise * 0.16);  // (it glows where the lamps at its foot reach it)
+  v_light = mix(cold * 0.45, fire * 1.7, u_jet.x) * u_jet.y * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.05, k);
   v_uv = q;
   gl_Position = view * vec4(at + right.xyz * e.x + up.xyz * e.y, 1.0);
 }`;
@@ -627,8 +790,9 @@ in vec2 v_uv;
 flat in vec3 v_light;
 out vec4 o;
 void main() {
-  float r = dot(v_uv, v_uv), n = textureLod(u_smoke, vec3(v_uv * 0.23, v_light.r + eye.w * 0.2), 0.0).r;
-  o = vec4(v_light * max(1.0 - r, 0.0) * smoothstep(0.25, 0.7, n + 0.25 * (1.0 - r)), 0.0);
+  float r = dot(v_uv, v_uv), n = textureLod(u_smoke, vec3(v_uv * 0.23, v_light.r + eye.w * 0.2), 0.0).r * 0.6 + textureLod(u_smoke, vec3(v_uv * 0.61, v_light.g + eye.w * 0.5), 0.0).r * 0.4;
+  float body = max(1.0 - r, 0.0) * smoothstep(0.38, 0.62, n + 0.22 * (1.0 - r));
+  o = vec4(v_light * body * (0.35 + 1.3 * body), 0.0);  // (dense in its core, torn at its edges)
 }`;
 const SPARK = `${HEAD}${RIBBON}
 uniform vec4 u_spots[${SPOTS}], u_tints[${SPOTS}];  // where each is, the seconds since it burst, its light and size
@@ -648,7 +812,7 @@ void main() {
   if (age < 0.0 || k > 1.0 || dot(tint.rgb, vec3(1.0)) < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float back = u_shells > 0.5 ? 0.05 + 0.10 * k : 0.035, crackle = u_shells > 0.5 ? mix(1.0, 0.3 + 1.4 * step(0.5, fract(a_seed.z * 31.0 + eye.w * 7.0)), smoothstep(0.45, 0.7, k)) : 1.0;
   gl_Position = ribbon(there(spot, tint.w, max(age - back, 0.0)), there(spot, tint.w, age), a_corner, u_shells > 0.5 ? 0.32 : 0.05, 1.3 * ahead.w);
-  v_light = mix(tint.rgb, hot.rgb, 0.8 * exp(-k * 9.0)) * pow(1.0 - k, 1.4) * crackle * 1.5 * (0.4 + 0.6 * a_corner.x);
+  v_light = mix(tint.rgb, hot.rgb, 0.8 * exp(-k * 9.0)) * pow(1.0 - k, 1.4) * crackle * 4.5 * (0.4 + 0.6 * a_corner.x);
 }`;
 const PAPER = `${HEAD}
 uniform float u_age;            // since it was shot into the air. Below 0: lanterns instead, rising from the shore
@@ -690,6 +854,55 @@ void main() {
   vec2 q = v_uv * vec2(3.4, 2.7);
   float body = smoothstep(1.0, 0.75, max(abs(q.x) - 0.2 * q.y, abs(q.y)));                    // (a lantern: its paper, brighter below, and its glow)
   o = v_light.a > 0.0 ? vec4(v_light.rgb, 1.0) * v_light.a : vec4(v_light.rgb * (body * (0.75 - 0.35 * q.y) + 0.30 * exp(-dot(v_uv, v_uv) * 7.0)) * smoothstep(1.0, 0.7, length(v_uv)), 0.0);
+}`;
+
+// ---- the lens: the bright parts bleed into their surroundings, over six sizes of the picture (each made from the one
+// before, then added up again from the smallest), and film turns light past full into a picture: bright light keeps its
+// colour as long as it can, and only its core goes white
+const SHRINK = `#version 300 es
+precision highp float;
+uniform sampler2D u_src;
+uniform vec2 u_sheet;             // the size drawn to
+uniform float u_first;
+out vec4 o;
+vec3 at(vec2 p) { return min(textureLod(u_src, p, 0.0).rgb, vec3(24.0)); }
+vec3 calm(vec3 c) { return c / (1.0 + u_first * max(c.r, max(c.g, c.b))); }  // (a single bright pixel does not flicker as a large glow)
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_sheet, d = 0.5 / u_sheet;
+  vec3 mid = calm(at(uv + d * vec2(-0.5, -0.5))) + calm(at(uv + d * vec2(0.5, -0.5))) + calm(at(uv + d * vec2(-0.5, 0.5))) + calm(at(uv + d * vec2(0.5, 0.5)));
+  vec3 out_ = calm(at(uv + d * vec2(-1.5, -1.5))) + calm(at(uv + d * vec2(1.5, -1.5))) + calm(at(uv + d * vec2(-1.5, 1.5))) + calm(at(uv + d * vec2(1.5, 1.5)));
+  vec3 c = mid * 0.15 + out_ * 0.10;
+  o = vec4(c / max(1.0 - u_first * max(c.r, max(c.g, c.b)), 0.04), 1.0);
+}`;
+const GROW = `#version 300 es
+precision highp float;
+uniform sampler2D u_src;
+uniform vec2 u_sheet;
+uniform float u_much;
+out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_sheet, d = 1.0 / vec2(textureSize(u_src, 0));
+  vec3 c = textureLod(u_src, uv, 0.0).rgb * 4.0;
+  c += (textureLod(u_src, uv + vec2(d.x, 0.0), 0.0).rgb + textureLod(u_src, uv - vec2(d.x, 0.0), 0.0).rgb + textureLod(u_src, uv + vec2(0.0, d.y), 0.0).rgb + textureLod(u_src, uv - vec2(0.0, d.y), 0.0).rgb) * 2.0;
+  c += textureLod(u_src, uv + d, 0.0).rgb + textureLod(u_src, uv - d, 0.0).rgb + textureLod(u_src, uv + vec2(d.x, -d.y), 0.0).rgb + textureLod(u_src, uv + vec2(-d.x, d.y), 0.0).rgb;
+  o = vec4(c * u_much / 16.0, 1.0);
+}`;
+const FILM = `#version 300 es
+precision highp float;
+uniform sampler2D u_src, u_bloom;
+uniform vec2 u_sheet;
+uniform vec3 u_look;              // the exposure, how much bleeds, this frame's grain
+out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_sheet;
+  vec3 c = (textureLod(u_src, uv, 0.0).rgb + textureLod(u_bloom, uv, 0.0).rgb * u_look.y) * u_look.x;
+  c *= 1.0 - 0.45 * dot(uv - 0.5, uv - 0.5);
+  float most = max(c.r, max(c.g, c.b));
+  c = mix(c, vec3(most), 0.45 * smoothstep(2.5, 12.0, most));
+  c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  c = mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + u_look.z, vec2(0.06711056, 0.00583715))));
+  o = vec4(c + (n - 0.5) / 255.0, 1.0);
 }`;
 
 // ---- the figures: regular bodies of the fourth dimension, with their corners on the hypersphere, and two families of
@@ -744,6 +957,79 @@ export const SHOWS = {
   rock: { lamps: 1, lasers: 0.1, strobes: 0.5, flames: 0.8, smoke: 0.4, sparks: 0.8, paper: 0.3, shells: 0.3, sheets: 0, aurora: 0.3, water: 0, jump: 0.2, hands: 0.6, sharp: 0.6, pale: 0.25, quick: 0.9, figures: ["cross", "tesseract", "octaplex"], blades: [0, 1, 3, 0], films: [1, 0, 2], shapes: [SHAPE.arches, SHAPE.walls, SHAPE.wings] },
   calm: { lamps: 0.4, lasers: 0, strobes: 0, flames: 0, smoke: 0, sparks: 0, paper: 0, shells: 0, sheets: 0.12, aurora: 1.1, water: 1, jump: 0, hands: 0.3, sharp: 0, pale: 0, quick: 0.45, figures: ["hopf", "dodecaplex", "torus"], blades: [3, 3, 3, 3], films: [4, 1, 4], shapes: [SHAPE.galaxy, SHAPE.arches, SHAPE.ceiling] },
 };
+// ---- the dancers: a body of JOINTS, moved by dances of eight beats each. A dance says where the hips, hands and feet
+// are at a beat, knees and elbows follow from that (posed), and all of it is worked out once, into a sheet the shader
+// reads. A hand is told from its shoulders' middle and a foot from the floor under the hips, both as [out to its side,
+// up, forward]. x, y, z: how far the hips are from where they stand. turn, twist: the whole body's and the chest's
+// against the hips. lean: forward, side: to the right
+const wave = (b, n, at = 0) => Math.sin(TAU * (b / n + at)), hop = (b) => 4 * frac(b) * (1 - frac(b)), land = (b) => (0.5 + 0.5 * Math.cos(TAU * b)) ** 3;
+const flip = (b, n, at = 0) => { const w = 2.6 * wave(b, n, at); return w / Math.sqrt(1 + w * w); };  // (between -1 and 1, quick over and a moment there)
+const toward = (f, a, b) => a.map((x, i) => mix(x, b[i], f)), half = (x) => 0.5 + 0.5 * x;
+export const DANCES = {
+  sway: (b) => ({ x: 0.07 * wave(b, 4), side: 0.10 * wave(b, 4), twist: 0.12 * wave(b, 4, 0.1), nod: 0.1 * land(b), hl: [0.16, -0.40 + 0.04 * wave(b, 4), 0.14], hr: [0.16, -0.40 - 0.04 * wave(b, 4), 0.14] }),
+  float: (b) => ({ x: 0.08 * wave(b, 8), side: 0.14 * wave(b, 8), twist: 0.25 * wave(b, 8, 0.1), nod: -0.25, hl: [0.34 - 0.18 * wave(b, 8), 0.38 + 0.12 * wave(b, 8, 0.2), 0.10], hr: [0.34 + 0.18 * wave(b, 8), 0.38 - 0.12 * wave(b, 8, 0.2), 0.10] }),
+  touch: (b) => { const s = flip(b, 4), c = land(b / 2 + 0.5); return { x: 0.20 * s, y: -0.04 * land(b), side: -0.08 * s, twist: 0.2 * s, fl: [0.13 + 0.22 * half(-s) - 0.10 * half(s), 0.05 * hop(b), 0], fr: [0.13 + 0.22 * half(s) - 0.10 * half(-s), 0.05 * hop(b), 0], hl: [mix(0.30, 0.02, c), -0.12, 0.32], hr: [mix(0.30, 0.02, c), -0.12, 0.32] }; },
+  wave: (b) => { const s = wave(b, 4); return { x: 0.10 * s, y: -0.05 * land(b), side: 0.20 * s, nod: -0.1, hl: [0.20 - 0.26 * s, 0.56 - 0.05 * s, 0.04], hr: [0.20 + 0.26 * s, 0.56 + 0.05 * s, 0.04] }; },
+  roll: (b) => { const s = wave(b, 2), c = Math.cos(Math.PI * b); return { z: 0.10 * s, y: -0.10 - 0.06 * c, lean: -0.26 * s, nod: 0.3 * c, twist: 0.3 * wave(b, 4), fl: [0.18, 0, 0.05], fr: [0.18, 0, -0.05], hl: [0.12, 0.06 + 0.16 * wave(b, 2, 0.1), 0.34 + 0.10 * c], hr: [0.12, 0.06 + 0.16 * wave(b, 2, 0.6), 0.34 - 0.10 * c] }; },
+  disco: (b) => { const s = half(flip(b, 2, 0.25)), k = flip(b, 8, 0.125), up = toward(s, [-0.06, -0.42, 0.22], [0.40, 0.58, 0.06]), hip = [0.22, -0.40, -0.02]; return { x: 0.08 * k * (1 - 2 * s), y: -0.04, side: 0.14 * k * (2 * s - 1), twist: 0.3 * k * (0.5 - s), nod: -0.2 * s, fl: [0.22, 0, 0], fr: [0.22, 0, 0.04], hl: toward(half(k), up, hip), hr: toward(half(k), hip, up) }; },
+  floss: (b) => { const s = wave(b, 1), z = 0.20 * flip(b, 2, 0.125); return { x: -0.16 * s, y: -0.05, side: 0.10 * s, fl: [0.17, 0, 0], fr: [0.17, 0, 0], hl: [0.16 - 0.40 * s, -0.42, z * 0.9], hr: [0.16 + 0.40 * s, -0.42, z * 0.9] }; },
+  robot: (b) => { const at = Math.floor(b), f = ease(frac(b) * 3.2), k = (i) => ((i % 8) + 8) % 8, L = [[0.20, 0.10, 0.25], [0.30, 0.40, 0.05], [0.30, -0.20, 0.25], [0.05, 0.05, 0.36], [0.48, 0, 0.05], [0.30, 0.42, 0.02], [0.10, -0.3, 0.3], [0.45, -0.1, 0.1]], T = [0.5, 0, -0.5, 0, 0.6, 0.2, -0.6, -0.2]; return { y: -0.03, twist: mix(T[k(at - 1)], T[at], f), nod: 0.12 * (at & 1), side: 0.06 * (at & 2 ? 1 : -1) * f * (1 - f) * 4, hl: toward(f, L[k(at - 1)], L[at]), hr: toward(f, L[k(at + 3)], L[k(at + 4)]) }; },
+  shuffle: (b) => { const s = wave(b, 2), l = Math.max(s, 0), r = Math.max(-s, 0); return { y: -0.05 + 0.06 * hop(b), lean: 0.14, twist: 0.35 * s, fl: [0.10, 0.34 * l, 0.26 * wave(b, 2, 0.12)], fr: [0.10, 0.34 * r, -0.26 * wave(b, 2, 0.12)], hl: [0.16, -0.10 - 0.16 * s, 0.26 - 0.22 * s], hr: [0.16, -0.10 + 0.16 * s, 0.26 + 0.22 * s] }; },
+  slide: (b) => { const s = flip(b, 8), k = wave(b, 1), g = half(k); return { x: 0.55 * wave(b, 8), y: -0.05 + 0.04 * hop(2 * b), side: 0.12 * s, twist: 0.2 * k, fl: [0.10 + 0.20 * g, 0.10 * half(-k), 0.10 * k], fr: [0.10 + 0.20 * g, 0.10 * half(k), -0.10 * k], hl: [0.44 + 0.1 * k, 0.02 + 0.22 * k, 0.1], hr: [0.44 - 0.1 * k, 0.02 - 0.22 * k, 0.1] }; },
+  stomp: (b) => { const s = wave(b, 2), l = Math.max(s, 0) ** 0.7, r = Math.max(-s, 0) ** 0.7; return { x: -0.06 * s, y: -0.08 + 0.10 * hop(b), lean: 0.10, twist: -0.55 * s, fl: [0.10 + 0.05 * l, 0.40 * l, 0.42 * l], fr: [0.10 + 0.05 * r, 0.40 * r, 0.42 * r], hl: [0.14 + 0.10 * r, -0.06 + 0.22 * r, 0.30], hr: [0.14 + 0.10 * l, -0.06 + 0.22 * l, 0.30] }; },
+  pump: (b) => { const s = flip(b, 2); return { y: 0.30 * hop(b) - 0.10 * land(b), lean: 0.06, twist: 0.25 * s, nod: -0.15, fl: [0.12, 0.28 * hop(b), -0.12 * hop(b)], fr: [0.12, 0.28 * hop(b), -0.12 * hop(b)], hl: toward(half(s), [0.18, 0.10, 0.20], [0.14, 0.62, 0.10]), hr: toward(half(-s), [0.18, 0.10, 0.20], [0.14, 0.62, 0.10]) }; },
+  leap: (b) => { const h = hop(b); return { y: 0.36 * h - 0.12 * land(b), nod: -0.25, side: 0.08 * wave(b, 4), fl: [0.12 + 0.05 * h, 0.34 * h, -0.20 * h], fr: [0.12 + 0.05 * h, 0.34 * h, -0.20 * h], hl: [0.20 + 0.08 * h, 0.58 + 0.03 * h, 0.05], hr: [0.20 + 0.08 * h, 0.58 + 0.03 * h, 0.05] }; },
+  star: (b) => { const h = hop(b / 2), o = ease(h * 1.3); return { y: 0.50 * h * h - 0.16 * land(b / 2), nod: -0.2 * o, fl: [0.12 + 0.36 * o, 0.42 * h * h, 0], fr: [0.12 + 0.36 * o, 0.42 * h * h, 0], hl: toward(o, [0.20, -0.42, 0.12], [0.44, 0.44, 0]), hr: toward(o, [0.20, -0.42, 0.12], [0.44, 0.44, 0]) }; },
+  spin: (b) => { const f = ease(clamp(b / 3.4)), c = b < 4 ? 0 : land(b), o = b < 4 ? ease(b * 1.4) * ease((4 - b) * 1.6) : 0; return { turn: TAU * 2 * f, y: 0.05 * hop(b) - 0.04, nod: -0.15 * c, fl: [0.12, 0.05 * hop(b), 0.06], fr: [0.12, 0.05 * hop(b + 0.5), -0.06], hl: toward(o, [0.20 - 0.17 * c, 0.34, 0.24], [0.52, 0.10, 0.05]), hr: toward(o, [0.20 - 0.17 * c, 0.34, 0.24], [0.52, 0.10, 0.05]) }; },
+  windmill: (b) => { const t = Math.PI * b; return { x: 0.08 * wave(b, 4), y: -0.06 + 0.10 * hop(b), twist: 0.4 * Math.sin(t), fl: [0.20, 0, 0], fr: [0.20, 0, 0], hl: [0.22, 0.46 * Math.cos(t), 0.40 * Math.sin(t)], hr: [0.22, -0.46 * Math.cos(t), -0.40 * Math.sin(t)] }; },
+  kicks: (b) => { const s = wave(b, 2), l = Math.max(s, 0), r = Math.max(-s, 0); return { y: -0.40 + 0.10 * hop(b), lean: 0.05, fl: [0.12 + 0.06 * l, 0.30 * l, 0.66 * l], fr: [0.12 + 0.06 * r, 0.30 * r, 0.66 * r], hl: [0.44, 0.06 + 0.10 * r, 0.16], hr: [0.44, 0.06 + 0.10 * l, 0.16] }; },
+  headbang: (b) => { const s = Math.cos(TAU * b); return { y: -0.10, z: -0.06 * s, lean: 0.30 + 0.24 * s, nod: 0.75 * s, fl: [0.26, 0, 0.14], fr: [0.26, 0, -0.14], hl: [0.36, 0.06, 0.30], hr: [0.04, -0.34 + 0.10 * wave(b, 0.5), 0.24] }; },
+  horns: (b) => { const s = land(b); return { y: 0.12 * hop(b) - 0.06 * s, lean: 0.10 * s, nod: 0.4 * s, fl: [0.18, 0, 0.05], fr: [0.18, 0, -0.05], hl: [0.18, -0.02, 0.28], hr: [0.16, 0.60 - 0.14 * s, 0.10 + 0.08 * s] }; },
+  running: (b) => { const s = wave(b, 1), l = Math.max(s, 0), r = Math.max(-s, 0); return { y: 0.02 + 0.05 * hop(2 * b), lean: 0.08, twist: 0.25 * s, fl: [0.10, 0.46 * l, 0.30 * l], fr: [0.10, 0.46 * r, 0.30 * r], hl: [0.24, 0.52 + 0.08 * s, 0.10], hr: [0.24, 0.52 - 0.08 * s, 0.10] }; },
+  charge: (b) => { const s = wave(b, 0.5); return { y: -0.22 - 0.05 * land(b), lean: 0.16, nod: -0.35, x: 0.02 * s, fl: [0.20, 0, 0.05], fr: [0.20, 0, -0.05], hl: [0.20, 0.40 + 0.05 * s, 0.22], hr: [0.20, 0.40 - 0.05 * s, 0.22] }; },
+  mix: (b) => ({ x: 0.05 * wave(b, 4), y: -0.04 * land(b), lean: 0.16, twist: 0.15 * wave(b, 8), nod: 0.3 * land(b), hl: [0.16 + 0.06 * wave(b, 8), -0.20, 0.36], hr: b % 8 < 5 ? [0.16, -0.20, 0.36] : toward(ease((b % 8) - 5) * ease(8 - (b % 8)), [0.16, -0.20, 0.36], [0.22, 0.58 + 0.05 * land(b), 0.05]) }),
+};
+// who dances what, by the show: in a quiet stretch, a groove, the peak. While a drop builds they all charge up, and
+// with it they all leap
+const STEPS = {
+  low: ["sway", "float", "wave", "touch"], mid: ["touch", "roll", "disco", "shuffle", "slide", "wave", "robot", "floss"], high: ["pump", "leap", "shuffle", "running", "star", "spin", "windmill", "slide", "kicks", "disco"],
+  hard: ["stomp", "stomp", "running", "pump", "kicks", "headbang", "shuffle", "star"], rock: ["headbang", "horns", "leap", "windmill", "pump", "horns"], bass: ["leap", "headbang", "stomp", "pump", "windmill", "star"], techno: ["shuffle", "roll", "slide", "running", "robot", "stomp"],
+  build: ["charge", "charge", "wave", "horns"], drop: ["leap", "leap", "pump", "star"],
+};
+// a dance at a beat as JOINTS points: hips, chest, head, then each side's shoulder, elbow, hand, then each side's hip,
+// knee, ankle, then the toes. It faces +z
+export function posed(at) {
+  const { x = 0, y = 0, z = 0, turn = 0, twist = 0, lean = 0, side = 0, nod = 0, fl = [0.12, 0, 0], fr = [0.12, 0, 0], hl, hr } = at, out = [];
+  const add = (p, q, k = 1) => p.map((v, i) => v + k * q[i]), from = (p, q) => p.map((v, i) => v - q[i]), size = (p) => Math.hypot(...p), one = (p) => { const l = size(p) || 1; return p.map((v) => v / l); };
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], inner = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const facing = (a) => [[Math.cos(a), 0, -Math.sin(a)], [Math.sin(a), 0, Math.cos(a)]];
+  const [right0, ahead0] = facing(turn), [right1, ahead1] = facing(turn + twist);
+  const local = (o, u, f, p) => [0, 1, 2].map((i) => o[i] + u[i] * p[0] + f[i] * p[2] + (i === 1 ? p[1] : 0));
+  const hips = local([0, 0.90, 0], right0, ahead0, [x, y, z]), up = one(local([0, 0, 0], right0, ahead0, [Math.sin(side), Math.cos(side) * Math.cos(lean), Math.sin(lean)]));
+  const chest = add(hips, up, 0.50), flatter = one(from(right1, up.map((v) => v * inner(right1, up)))), front = cross(flatter, up);  // (front: where the chest looks)
+  const head = add(chest, one(add(up, front, Math.sin(nod))), 0.255);
+  // a limb of two bones from p towards q, its joint bent towards `to`: the end is where it can reach
+  const limb = (p, q, one_, two, to) => {
+    const d = from(q, p), far = clamp(size(d), Math.abs(one_ - two) + 0.02, one_ + two - 0.004), dir = one(d), along = (one_ * one_ - two * two + far * far) / (2 * far), off = Math.sqrt(Math.max(one_ * one_ - along * along, 0));
+    const bend = one(from(to, dir.map((v) => v * inner(to, dir))));
+    return [add(add(p, dir, along), bend, off), add(p, dir, far)];
+  };
+  out.push(hips, chest, head);
+  for (const [s, hand] of [[-1, hl], [1, hr]]) {
+    const shoulder = add(add(chest, flatter, 0.185 * s), up, -0.045), to = add(add(add(chest, flatter, (0.185 + hand[0]) * s), up, hand[1] - 0.045), front, hand[2]);
+    const elbow = add(add(flatter.map((v) => v * s * 0.8), up, hand[1] > 0.25 ? 0.1 : -0.8), front, hand[1] > 0.25 ? 0.25 : -0.5);
+    out.push(shoulder, ...limb(shoulder, to, 0.285, 0.265, elbow));
+  }
+  const toes = [];
+  for (const [s, foot] of [[-1, fl], [1, fr]]) {
+    const hip = add(hips, right0, 0.095 * s), to = local([0, 0.075, 0], right0, ahead0, [foot[0] * s + (foot[1] > 0.01 ? 0.5 * x : 0), foot[1], foot[2]]);
+    const [knee, ankle] = limb(hip, to, 0.43, 0.425, add(ahead0, right0, 0.28 * s));
+    out.push(hip, knee, ankle);
+    const air = clamp(foot[1] * 2.2);
+    toes.push(add(ankle, one(add(add(ahead0, right0, 0.22 * s), [0, 1, 0], -0.25 - 0.6 * air)), 0.17));
+  }
+  return [...out, ...toes];
+}
 const KNOBS = Object.keys(SHOWS.calm).filter((k) => typeof SHOWS.calm[k] === "number");
 // how much of each show a song wants (0-1 each)
 export function suits(kinds, m) {
@@ -761,7 +1047,7 @@ const lamps = () => {
   for (let i = 0; i < 16; i++) { const u = (i / 15) * 2 - 1, t = Math.PI / 2 - u * 1.22; add(0, u, 20.6 * Math.cos(t), 13 + 20.6 * Math.sin(t), -STAGE + 10); }
   for (let i = 0; i < 14; i++) { const u = (i / 13) * 2 - 1; add(1, u, 21 * u, 3.6, -STAGE + 7); }
   for (let i = 0; i < 10; i++) add(2, (i % 5) / 2 - 1, i < 5 ? -41 : 41, 6 + (i % 5) * 3.8, -STAGE + 9);
-  for (let i = 0; i < 8; i++) add(3, (i % 4) / 1.5 - 1, i < 4 ? -21 : 21, 8 + (i % 4) * 1.1, -20);
+  for (let i = 0; i < 8; i++) add(3, (i % 4) / 1.5 - 1, i < 4 ? -24 : 24, 15.5 - (i % 4) * 1.1, -21);
   return list;
 };
 // where the lasers stand
@@ -769,10 +1055,13 @@ const PROJECTORS = [[-19, 3.8], [19, 3.8], [-8, 3.8], [8, 3.8], [-13, 28], [13, 
 // the stage, from back to front: kind and number, its middle, half its width and half its height as arrows, its place
 const stage = () => {
   const list = [], add = (kind, id, at, u, v, place = 0) => list.push(...at, kind, ...u, id, ...v, place);
-  for (let i = 0; i < 18; i++) {  // rays of light around it all
-    const t = Math.PI / 2 - ((i / 17) * 2 - 1) * 1.75, c = Math.cos(t), s = Math.sin(t), r = 24.6 + (i % 2) * 1.6;
-    add(TUBE, i + 1, [r * c, 13 + r * s, -STAGE + 9], [(2.6 + (i % 2) * 1.6) * c, (2.6 + (i % 2) * 1.6) * s, 0], [-0.11 * s, 0.11 * c, 0], i % 2);
+  for (let i = 0; i < 25; i++) {  // a crown of light around it all
+    const t = Math.PI / 2 - ((i / 24) * 2 - 1) * 1.62, c = Math.cos(t), s = Math.sin(t), long = i % 2 ? 1.1 : 2.4;
+    add(TUBE, i + 1, [(22.2 + long) * c, 13 + (22.2 + long) * s, -STAGE - 2.4], [long * c, long * s, 0], [-0.08 * s, 0.08 * c, 0], i % 2);
   }
+  add(WALL, 0, [0, 13, -STAGE - 2.5], [21, 0, 0], [0, 21, 0]);
+  for (const side of [-1, 1]) { add(TRUSS, side, [side * 25.6, 17, -STAGE + 8], [0.55, 0, 0], [0, 17, 0]); add(TRUSS, side, [side * 40.6, 13, -STAGE + 8.5], [0.45, 0, 0], [0, 13, 0]); }
+  add(TRUSS, 0, [0, 34, -STAGE + 8], [0, 0.55, 0], [26, 0, 0]);
   for (let ring = 0; ring < RINGS; ring++) for (let i = 0; i < BLADES; i++) {
     const half = BLADES / 2, left = i < half, j = i % half, place = (j + 0.5) / half, t = -0.42 + place * (Math.PI / 2 + 0.42), c = (left ? -1 : 1) * Math.cos(t), s = Math.sin(t);
     const r = 7.4 + ring * 1.95, wide = (r * (Math.PI / 2 + 0.42)) / half / 2 * 0.8;
@@ -781,28 +1070,19 @@ const stage = () => {
   for (const side of [-1, 1]) {
     add(SCREEN, side, [side * 31.6, 11.8, -STAGE + 9], [6.6, 0, side * 2.6], [0, 5.0, 0]);
     for (let k = 0; k < 7; k++) add(DARK, k, [side * 22.6, 23 - k * 1.35, -STAGE + 9.5 + 0.02 * k * k], [0.95, 0, 0], [0, 0.6, 0], 3);
-    add(DARK, 9, [side * 41, 13, -STAGE + 9], [0.35, 0, 0], [0, 13, 0], 40);
     add(TUBE, side, [side * 41.9, 13, -STAGE + 9], [0, 11, 0], [0.09, 0, 0], 0.5);
   }
-  add(FRONT, 0, [0, 2.75, -STAGE + 8], [24, 0, 0], [0, 0.42, 0]);
+  add(DARK, 0, [0, 1.9, -STAGE + 7.9], [25, 0, 0], [0, 1.9, 0]);
+  add(FRONT, 0, [0, 2.0, -STAGE + 8], [24.4, 0, 0], [0, 1.25, 0]);
   add(FRONT, 1, [0, 4.35, -STAGE + 7], [3.1, 0, 0], [0, 0.95, 0]);
   for (let i = 0; i < 12; i++) { const u = (i / 11) * 2 - 1; add(STROBE, i, [u * 20.5, 3.75, -STAGE + 7.5], [0.85, 0, 0], [0, 0.17, 0]); }
   for (let i = 0; i < 12; i++) { const t = Math.PI / 2 - ((i / 11) * 2 - 1) * 1.3, c = Math.cos(t), s = Math.sin(t); add(STROBE, i + 2, [21.7 * c, 13 + 21.7 * s, -STAGE + 10], [-0.9 * s, 0.9 * c, 0], [0.17 * c, 0.17 * s, 0]); }
-  for (const side of [-1, 1]) { add(DARK, 9, [side * 21, 5.5, -20], [0.16, 0, 0], [0, 6.2, 0], 30); }
+  for (const side of [-1, 1]) { add(TRUSS, side, [side * 24, 8, -21.2], [0.32, 0, 0], [0, 8, 0]); }
   return new Float32Array(list);
 };
-// the crowd, the farthest first: closer together than a crowd is up front, thinning towards the shore of a calm show
-const crowd = () => {
-  const list = [0.3, -STAGE + 6.2, 9, 0.62];  // (and before them all, on the stage, whoever plays)
-  for (let row = 0; row < 38; row++) {
-    const z = -37 + row * 0.92 + 0.004 * row * row, far = Math.max(1.5 - z, 2), side = Math.min(5 + far * 1.35, 46), gap = 0.66 + 0.006 * far;
-    for (let x = -side; x < side; x += gap) list.push(x + (Math.random() - 0.5) * 0.5, z + (Math.random() - 0.5) * 0.7, 0.93 + 0.17 * Math.random(), Math.random());
-  }
-  return new Float32Array(list);
-};
-// where you may stand and look: in the crowd, off to a side, near the stage, or up on a crane. The view drifts from one
-// to the next over some bars, never faster: the beat moves the lights, not your head
-const VIEWS = [[0, 2.0, 2, 0, 12.5], [-8, 2.05, -5, 2.5, 12.5], [4, 7, 5, 0, 11.5], [6, 2.05, -13, -1.5, 14], [12, 2.6, 0, -3, 12], [-3, 12, 4, 0, 9.5], [-13, 4.5, 3, 3, 12], [1, 2.0, -8, 0, 14]];
+// where you may float and look: always over their heads, the stage before you and the crowd a strip at your feet. The
+// view glides from one to the next in some twelve seconds, never faster: the beat moves the lights, not your head
+const VIEWS = [[0, 6.6, 9, 0, 15.5], [-10, 5.6, 4, 2.5, 15.5], [6, 9.5, 11, 0, 14.5], [9, 5.2, -1, -2, 17], [15, 7.5, 5, -3, 15], [-4, 13, 10, 0, 13.5], [-16, 8, 6, 3, 15], [2, 4.6, 2, 0, 17]];
 
 // turns in the plane of two of the four axes, one after the other, into `out`
 const turned = (out, by) => {
@@ -829,10 +1109,9 @@ function festival(kit) {
   const { gl, heard, now } = kit;
   // ---- the drawing's parts
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
-  const frame = new Float32Array(16 + 4 * FRAME.length), block = gl.createBuffer(), slot = Object.fromEntries(FRAME.map((name, i) => [name, 16 + 4 * i]));
-  gl.bindBuffer(gl.UNIFORM_BUFFER, block);
-  gl.bufferData(gl.UNIFORM_BUFFER, frame.byteLength, gl.DYNAMIC_DRAW);
-  const UNITS = { u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12 };  // (each texture keeps its unit)
+  const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];  // (below: the same, seen in the floor)
+  for (const block of blocks) { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferData(gl.UNIFORM_BUFFER, frame.byteLength, gl.DYNAMIC_DRAW); }
+  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14 };  // (each texture keeps its unit)
   const program = (vertex, light) => {
     const prog = kit.program(vertex, light), at = gl.getUniformBlockIndex(prog.p, "Frame");
     if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog.p, at, 0);
@@ -859,6 +1138,40 @@ function festival(kit) {
     }
     gl.bindVertexArray(null);
     return { ...prog, vao, data, buffer: buffers[1], corners: 6 * n, count: data.length / size };
+  };
+  // the crowd: two bodies (a plain one for those far away), and what changes with each of them in every frame
+  const people = () => {
+    const who = crowd(), count = who.length / 4, moving = new Float32Array(6 * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT);
+    const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
+    let far = 1;
+    while (far < count && who[4 * far + 1] < -16) far += 1;
+    const point = (p, name, size, stride, offset, each) => { const loc = gl.getAttribLocation(p, name); if (loc < 0) return; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 4 * stride, 4 * offset); gl.vertexAttribDivisor(loc, each); };
+    const theirs = (p, first) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, still); point(p, "a_who", 4, 4, 4 * first, 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, live); point(p, "a_now", 4, 6, 6 * first, 1); point(p, "a_turn", 2, 6, 6 * first + 4, 1);
+    };
+    const skins = [body(4, true), body(8, false)].map(({ list, index }) => {
+      const corners = gl.createBuffer(), order = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, corners); gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, order); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+      return { corners, order, n: index.length };
+    });
+    const group = (skin, first, n) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, skin.corners);
+      point(prog.p, "a_bone", 4, 10, 0, 0); point(prog.p, "a_off", 3, 10, 4, 0); point(prog.p, "a_norm", 3, 10, 7, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, skin.order);
+      theirs(prog.p, first);
+      gl.bindVertexArray(null);
+      return { vao, indices: skin.n, count: n };
+    };
+    const vao = gl.createVertexArray(), corner = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW); point(shade_.p, "a_corner", 2, 2, 0, 0);
+    theirs(shade_.p, 0);
+    gl.bindVertexArray(null);
+    return { crowd: { ...prog, who, moving, live, count, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao, corners: 6, count } };
   };
   const texture = (unit_, kind, make, filter, wrap) => {
     const t = gl.createTexture();
@@ -890,24 +1203,24 @@ function festival(kit) {
   const places = new Float32Array(2 * EDGES * PIECES);
   for (let e = 0; e < EDGES; e++) for (let k = 0; k < PIECES; k++) places.set([e, k], 2 * (e * PIECES + k));
   const D = {
-    haze: program(FULL, HAZE), copy: program(FULL, COPY), sky: program(FULL, SKY),
+    haze: program(FULL, HAZE), copy: program(FULL, COPY), sky: program(FULL, SKY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
     panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], stage()),
     beam: mesh(BEAM, BEAM_LIGHT, 10, HUNG, beams, true), lens: mesh(LENS, LENS_LIGHT, 1, HUNG, beams, true),
     laser: mesh(LASER, LASER_LIGHT, 1, HUNG, lines, true), sheet: mesh(SHEET, SHEET_LIGHT, 12, [["a_from", 4], ["a_one", 4], ["a_two", 4], ["a_light", 4]], fans, true),
     aurora: mesh(AURORA, AURORA_LIGHT, 1, [["a_piece", 1]], Float32Array.from({ length: CURTAIN }, (_, i) => i)),
-    edge: mesh(EDGE, EDGE_LIGHT, 1, [["a_place", 2]], places), crowd: mesh(CROWD, CROWD_LIGHT, 1, [["a_who", 4]], crowd()),
+    edge: mesh(EDGE, EDGE_LIGHT, 1, [["a_place", 2]], places), ...people(),
     puff: mesh(PUFF, PUFF_LIGHT, 1, [["a_seed", 4]], seeds(JETS * PUFFS, (i) => [i % JETS, Math.floor(i / JETS) / PUFFS, chance(), chance()])),
     spark: mesh(SPARK, EDGE_LIGHT, 1, [["a_seed", 4]], seeds(SPARKS, (i) => [chance(), chance(), chance(), i % SPOTS])),
     paper: mesh(PAPER, PAPER_LIGHT, 1, [["a_seed", 4]], seeds(CONFETTI, () => [chance(), chance(), chance(), chance()])),
   };
-  D.mote = { ...program(MOTE, MOTE_LIGHT), vao: gl.createVertexArray() };
-  gl.bindVertexArray(D.mote.vao);
+  D.swarm = { ...program(SWARM, SWARM_LIGHT), vao: gl.createVertexArray() };
+  gl.bindVertexArray(D.swarm.vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, seeds(DUST, sphere), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(gl.getAttribLocation(D.mote.p, "a_seed"));
-  gl.vertexAttribPointer(gl.getAttribLocation(D.mote.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
+  gl.bufferData(gl.ARRAY_BUFFER, seeds(DRONES, (i) => [chance(), chance(), chance(), ((i * 0.61803398875) % 1)]), gl.STATIC_DRAW);  // (any first part of them is spread evenly)
+  gl.enableVertexAttribArray(gl.getAttribLocation(D.swarm.p, "a_seed"));
+  gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
-  const air = sheet(10, true), haze = sheet(11, false), mirror = sheet(12, true);
+  const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false), blooms = Array.from({ length: 6 }, () => sheet(11, false));
   texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, smoke()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
   const waveSheet = texture(8, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 256, 1, 0, gl.RG, gl.FLOAT, null), gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -915,16 +1228,33 @@ function festival(kit) {
   names.forEach((name, k) => { const pairs = FIGURES[name](); counts.push(pairs.length); pairs.forEach(([p, q], e) => { cells.set(p, 4 * (2 * k * EDGES + e)); cells.set(q, 4 * ((2 * k + 1) * EDGES + e)); }); });
   texture(9, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, EDGES, 2 * names.length, 0, gl.RGBA, gl.FLOAT, cells), gl.NEAREST, gl.CLAMP_TO_EDGE);
 
+  const dances = Object.keys(DANCES), sheetOfDances = new Float32Array(4 * JOINTS * dances.length * (FRAMES + 1));
+  dances.forEach((name, d) => { for (let f = 0; f <= FRAMES; f++) posed(DANCES[name](((f % FRAMES) / FRAMES) * COUNT)).forEach((p, j) => sheetOfDances.set(p, 4 * ((f * dances.length + d) * JOINTS + j))); });
+  texture(13, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, JOINTS * dances.length, FRAMES + 1, 0, gl.RGBA, gl.FLOAT, sheetOfDances), gl.LINEAR, gl.CLAMP_TO_EDGE);
+  // the picture itself, with smoothed edges (as many samples as the size allows) and the crowd's depth
+  const whole = { buffer: gl.createFramebuffer(), light: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), w: 0, h: 0, samples: -1 };
+  whole.size = (w, h, samples) => {
+    if (whole.w === w && whole.h === h && whole.samples === samples) return;
+    Object.assign(whole, { w, h, samples });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, whole.buffer);
+    for (const [part, format, at] of [[whole.light, kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.COLOR_ATTACHMENT0], [whole.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, part);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
+    }
+  };
+  const most = Math.min(4, gl.getParameter(gl.MAX_SAMPLES), ...(gl.getInternalformatParameter(gl.RENDERBUFFER, kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) || [4]).slice(0, 1));
+
   // ---- what the show is doing
   const LAMP = lamps(), rows = new Float32Array(4 * WIDTH), show = Object.fromEntries(KNOBS.map((k) => [k, 0]));
   const way = new Float32Array(3 * LAMPS), speed = new Float32Array(3 * LAMPS), lit = new Float32Array(LAMPS), power = new Float32Array(4), laserLit = new Float32Array(LASERS);
   const tones = ["a", "b", "c", "hot", "lead"].map(() => new Float32Array(3)), from = new Float32Array(4 * GLOWS), glow = new Float32Array(4 * GLOWS);
   const jets = [new Float32Array(4 * JETS).fill(-1), new Float32Array(4 * JETS).fill(-1)], spots = new Float32Array(4 * SPOTS).fill(-1), tints = new Float32Array(4 * SPOTS), shells = new Float32Array(4 * SPOTS).fill(99), shellTints = new Float32Array(4 * SPOTS);
-  const turns = new Float32Array(16 * ECHOES), past = new Float32Array(16 * 64), planes = new Float32Array(6), eye = [0, 2.5, 2], look = [0, 13, -STAGE], begun = [0, 2.5, 2, 0, 13], view = new Float32Array(16), proj = new Float32Array(16), cam = new Float32Array(16);
+  const turns = new Float32Array(16 * ECHOES), past = new Float32Array(16 * 64), planes = new Float32Array(6), eye = [0, 7, 8], look = [0, 15, -STAGE], view = new Float32Array(16), proj = new Float32Array(16), cam = new Float32Array(16);
   for (let i = 0; i < JETS; i++) for (const set of jets) set.set([(i / (JETS - 1) - 0.5) * 38, 3.2, -STAGE + 8], 4 * i);
-  let head = 0, scroll = 0, time = 0, pos = 0, pace = 2, bar = 0, section = 0, part = -1, song = null, cue = "", play = { aim: 0, gate: 7, laser: 3, paint: 0, blades: 0, film: 0, view: 0 }, sweep = 0, turnAt = 0, pastAt = 0, pastRow = 0;
+  let head = 0, scroll = 0, time = 0, pos = 0, pace = 2, bar = 0, section = 0, part = -1, song = null, cue = "", play = { aim: 0, gate: 7, laser: 3, paint: 0, blades: 0, film: 0, wall: 0, view: 0 }, sweep = 0, turnAt = 0, pastAt = 0, pastRow = 0;
   let kick = 0, snare = 0, hat = 0, flash = 0, flashed = 9, midWas = 0, midLately = 0, sinceSnare = 9, sinceDrop = 99, step = 0, strobe = 0, open = 0.6, inside = 0, black = 0, burst = 0, paperAge = 99, shellNext = 0, shellAt = 0;
-  let kindA = 0, kindB = 0, morph = 0, peaks = 0.1, hands = 0.2, jump = 0, close = 0, moved = 1, lead = "dance", seen = false, blinked = 9, quake = 0, roll = 0, building = 0, sinceBeat = 0, time_ = 0;  // (sinceBeat: in bars. time_: since the song began)
+  let kindA = 0, kindB = 0, morph = 0, peaks = 0.1, drawnIn = 0, close = 0, viewed = 99, lead = "dance", seen = false, blinked = 9, roll = 0, building = 0, sinceBeat = 0, time_ = 0;  // (sinceBeat: in bars. time_: since the song began)
   const vec = (name, x, y, z, w) => { const o = slot[name]; frame[o] = x; frame[o + 1] = y; frame[o + 2] = z; frame[o + 3] = w; };
   const spring = (i, to, dt, took) => {  // critically damped, as a lamp's motors move it: it never overshoots
     const w = 2 / took, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k), off = way[i] - to, t = (speed[i] + w * off) * dt;
@@ -960,8 +1290,10 @@ function festival(kit) {
       if (fresh || !seen) {
         const nth = opened++;
         play.blades = shown.blades[pick(seed + 5, shown.blades.length)]; play.film = shown.films[(now.seed + nth) % shown.films.length];
-        const next = pick(seed + 8, VIEWS.length);
-        if (next !== play.view) { play.view = next; moved = seen ? 0 : 1; for (let i = 0; i < 3; i++) begun[i] = eye[i]; begun[3] = look[0]; begun[4] = look[1]; }
+        play.wall = pick(seed + 9, 4);
+        const next = pick(seed + 8, VIEWS.length), swarmed = pick(seed + 10, FORMS);
+        if (next !== play.view && (viewed > 20 || !seen)) { play.view = next; viewed = 0; }  // (a flight is long: never another right after it)
+        if (swarmed !== swarmB && gather === 0) { swarmA = swarmB; swarmB = swarmed; gather = 0.001; }
         const figure = names.indexOf(shown.figures[(now.seed + nth) % shown.figures.length]);
         const formed = shown.shapes[((now.seed >>> 3) + nth) % shown.shapes.length];
         if (formed !== shapeB && reshape === 0) { shapeA = shapeB; shapeB = formed; reshape = 0.001; }
@@ -970,6 +1302,7 @@ function festival(kit) {
       if (!seen) kindA = kindB, morph = 0;
       seen = true;
     }
+    if (gather > 0) { gather += (dt * pace) / (sinceDrop < 4 ? 4 : 10); if (gather >= 1) { swarmA = swarmB; gather = 0; } }
     if (reshape > 0) { reshape += (dt * pace) / (sinceDrop < 4 ? 2 : 7); if (reshape >= 1) { shapeA = shapeB; reshape = 0; } }
     sinceDrop = now.dropped ? 0 : sinceDrop + passed;
     // the hits: each lands at once and fades by itself. A kick and the big flashes keep their distance (FLASH_GAP)
@@ -1002,7 +1335,7 @@ function festival(kit) {
     // the drop: all of it at once, as big as it is heard
     if (now.dropped) {
       const d = 0.6 + 0.4 * now.drop;
-      building = 0; burst = d; quake = d; kick = 1; blinked = 0;
+      building = 0; burst = d; kick = 1; blinked = 0;
       if (!still) { flash = Math.max(flash, d * FLASH_MOST * clamp(0.4 + 0.6 * now.temper.hits)); flashed = 0; }
       for (let i = 0; i < LAMPS; i++) lit[i] = 1;
       if (show.smoke > 0.25) for (let i = 0; i < JETS; i++) jets[0][4 * i + 3] = 0;
@@ -1032,10 +1365,8 @@ function festival(kit) {
     // the picture as a whole: into the figure in a break, back out as a build grows. Hands go up for both, and the drop
     const lively = clamp(1.4 * show.jump * 3), away = clamp(Math.max((now.hush - 0.35) * 2.2, sinceBeat - 1.5)) * (1 - ease(T * 1.7)) * clamp(time_ / 12);
     const journey = mood === "mid" && phrase % 4 === 3 ? 0.55 * ease(((bar % 8) + frac(pos / 4)) * 0.5) * ease((8 - (bar % 8) - frac(pos / 4)) * 0.7) : 0;
-    inside = follow(inside, Math.max(away * (0.55 + 0.45 * lively), journey, 0.28 * show.water) * (1 - black), dt, 2.6, T > 0.3 || now.dropped ? 0.7 : 2.2);
-    hands = follow(hands, clamp((0.10 + 0.5 * I * I + 0.55 * T + 0.8 * Math.exp(-sinceDrop / 24) + 0.3 * now.hush * lively) * show.hands * (1 + 0.15 * Math.sin(pos * 0.196))), dt, 0.35, 1.8);
-    const kicks = sure && now.hush < 0.4 ? 1 : 0.15;
-    jump = follow(jump, show.jump * kicks * clamp(1.3 * I - 0.25) * (1 - 0.8 * T) * (1 + 0.5 * Math.exp(-sinceDrop / 16)) * f.still * now.temper.swing, dt, 0.25, 0.8);
+    drawnIn = follow(drawnIn, Math.max(away * (0.55 + 0.45 * lively), journey, 0.28 * show.water) * (1 - black), dt, 1.6, T > 0.3 || now.dropped ? 0.8 : 1.5);
+    inside = follow(inside, drawnIn, dt, 1.6, T > 0.3 || now.dropped ? 0.8 : 1.5);  // (in two steps: it never starts at once)
     sweep += (passed * TAU / 16) * (1 + 1.5 * T) * now.temper.speed;
     turnAt += dt * (1 - 0.6 * inside) * (0.2 + 0.5 * heard.mid + 1.4 * T) * show.quick * f.still;
     open = follow(open, (0.45 + 0.35 * Math.sin(sweep * 0.5) + 0.35 * heard.low + 0.5 * burst) * (1 - 0.75 * T), dt, 0.3);
@@ -1046,7 +1377,7 @@ function festival(kit) {
   const light = (dt, f, s) => {
     const { I, T, still } = s, n = Math.floor(pos), master = (1 - black) * (1 - 0.8 * inside) * (1 - 0.35 * T * T), rising = T > 0.35, after = sinceDrop < 8, glare = now.temper.glow;
     const aim = rising ? AIM.meet : after ? (sinceDrop < 4 ? AIM.wave : AIM.roll) : play.aim, gate = still ? GATE.hold : rising ? GATE.run : after ? GATE.pump : now.beat.lock > 0.5 ? play.gate : sinceBeat < 1 ? GATE.pump : GATE.breathe;
-    const wants = [clamp((I - 0.25) * 3), clamp(0.25 + 1.2 * I), clamp((I - 0.45) * 3.5), clamp((I - 0.6) * 4)], runs = rising ? 2 ** (1 + Math.floor(T * 2.4)) : 2;
+    const wants = [clamp((I - 0.25) * 3), clamp(0.25 + 1.2 * I), clamp((I - 0.45) * 3.5), clamp(0.3 + 1.1 * I)], runs = rising ? 2 ** (1 + Math.floor(T * 2.4)) : 2;
     for (let g = 0; g < 4; g++) power[g] = follow(power[g], Math.max(wants[g], after ? 1 : 0, rising ? T * (g < 2 ? 1 : 0.6) : 0) * show.lamps, dt, 0.25, 1.2);
     const glide = (rising ? 0.5 : after ? 0.28 : 0.55) / show.quick * Math.sqrt(now.temper.lag);
     const hub = [frameAt[0], frameAt[1], frameAt[2]];
@@ -1061,6 +1392,7 @@ function festival(kit) {
       else if (aim === AIM.roll) { const a = sweep * 3 + i * 2.4; x = 0.75 * Math.cos(a); y = 0.75; z = 0.45 + 0.7 * Math.sin(a); }
       else if (aim === AIM.crowd) { x = 0.75 * u + 0.35 * Math.sin(sweep * 2); y = 0.02 + 0.16 * Math.sin(sweep * 3 + i); z = 1; }
       else { x = side * (0.15 + 0.9 * open); y = 0.9; z = 0.4 * Math.cos(sweep); }
+      if (group === 3) { const a = i - LAMPS + POOLS, t = sweep * 1.3 + a * 2.4, gx = (12 + 6 * Math.sin(t * 0.37 + a)) * Math.sin(t) - L.x, gz = -14 + 13 * Math.sin(t * 0.71 + a * 1.7) - L.z, d = Math.hypot(gx, L.y, gz); x = gx / d; y = -L.y / d; z = gz / d; }  // (these wander over the crowd, whatever the others do)
       if (group === 2) x -= side * 0.45;  // (the wings lean in over the crowd)
       const d = Math.hypot(x, y, z) || 1, k = 3 * i;
       spring(k, x / d, dt, glide); spring(k + 1, y / d, dt, glide); spring(k + 2, z / d, dt, glide);
@@ -1079,9 +1411,13 @@ function festival(kit) {
       lit[i] = follow(lit[i], on, dt, 0.012, 0.13 * (gate === GATE.breathe ? 3 : 1));
       // what colour: one, two by turns, two by sides, along the row, or one with white
       const paint = play.paint, one = paint === 0 ? 0 : paint === 1 ? i & 1 : paint === 2 ? (side > 0 ? 1 : 0) : paint === 3 ? Math.min(Math.floor((u * 0.5 + 0.5) * 3), 2) : group === 0 ? 3 : 0, tone = tones[one];
-      const l = Math.hypot(way[k], way[k + 1], way[k + 2]) || 1, dx = way[k] / l, dy = way[k + 1] / l, dz = way[k + 2] / l, much = lit[i] * master * 1.7 * glare * (1 - 0.75 * burst);  // (dim while they swing out over you after a drop)
+      const l = Math.hypot(way[k], way[k + 1], way[k + 2]) || 1, dx = way[k] / l, dy = way[k + 1] / l, dz = way[k + 2] / l, much = lit[i] * master * (group === 3 ? 0.35 : 0.9) * glare * (group === 3 ? 1 : 1 - 0.75 * burst);  // (dim while they swing out over you after a drop)
+      if (group === 3) {
+        const k3 = 4 * (i - LAMPS + POOLS), bright = lit[i] * master * glare * 2.6;
+        frame.set([L.x, L.y, L.z, 0.085], slot.pool + k3); frame.set([dx, dy, dz, 0], slot.aim + k3); frame.set([tone[0] * bright, tone[1] * bright, tone[2] * bright, 0], slot.tint + k3);
+      }
       beams[o] = L.x; beams[o + 1] = L.y; beams[o + 2] = L.z; beams[o + 3] = 0.3;
-      beams[o + 4] = dx; beams[o + 5] = dy; beams[o + 6] = dz; beams[o + 7] = group === 3 ? 0.02 : 0.026 + 0.05 * show.water;
+      beams[o + 4] = dx; beams[o + 5] = dy; beams[o + 6] = dz; beams[o + 7] = group === 3 ? 0.085 / 1.7 : 0.020 + 0.05 * show.water;
       beams[o + 8] = tone[0] * much; beams[o + 9] = tone[1] * much; beams[o + 10] = tone[2] * much; beams[o + 11] = dy < -0.01 ? Math.min(60, L.y / -dy) : 62;
     }
     // the lasers: fans of twelve from six places
@@ -1113,36 +1449,70 @@ function festival(kit) {
     }
   };
   const frameAt = [0, 13, -STAGE + 1, 4], sides = [0.5, 0.5];
+  let swarmA = 3, swarmB = 3, gather = 0;
   let hats = 0, opened = 0, snareFlip = 0, shapeA = 0, shapeB = 0, reshape = 0;
 
-  // where you are: the view glides between places in the crowd, a little closer when it is loud
+  // where you are. Whatever is wanted (another place, a step closer, more sky) goes through three slow steps one after
+  // the other, so that the view has no jumps, no jerks and no sudden starts, whatever the song does
+  const wanted = new Float32Array(5), steps = [0, 1, 2].map(() => new Float32Array(5));
+  let roam = 0, roaming = 0, arrived = false;
   const stand = (dt, f, s) => {
-    const { I, T, still } = s, [x, y, z, ax, ay] = VIEWS[still ? 0 : play.view], aspect = f.W / f.H, tall = Math.max(1 / aspect - 0.75, 0);
-    moved = Math.min(moved + (dt * f.turn * 0.5 + dt * 0.5) / (9 / show.quick), 1);
-    const k = ease(ease(moved)), shore = show.water;
-    close = follow(close, 0.6 * I + 1.2 * T, dt, 2.5);
-    const sway = still ? 0 : f.turn;
-    eye[0] = mix(begun[0], x, k) + sway * 0.7 * Math.sin(time * 0.11);
-    eye[1] = mix(begun[1], mix(y, 4.2 + 0.2 * y, shore), k) + sway * (0.10 * Math.sin(time * 0.17) + 0.06 * (y - 2) * Math.sin(time * 0.09)) - 0.03 * quake * Math.sin(Math.min(quake * 9, 3.14));
-    eye[2] = mix(begun[2], mix(z, 1.5 + 0.2 * z, shore), k) - 2.2 * close;
-    look[0] = mix(begun[3], ax, k) + sway * 1.3 * Math.sin(time * 0.083 + 1);
-    look[1] = mix(begun[4], mix(ay, 0.6 * ay, shore), k) + 0.8 * Math.sin(time * 0.07) + 2.5 * inside + 2.5 * tall;
-    quake *= Math.exp(-dt / 0.4);
-    const half = Math.min(Math.max(0.56, 0.60 / aspect), 1.15) * (1 - 0.05 * T + 0.05 * burst);
+    const { I, T, still } = s, [x, y, z, ax, ay] = VIEWS[still ? 0 : play.view], aspect = f.W / f.H, tall = Math.max(1 / aspect - 0.75, 0), shore = show.water;
+    viewed += dt * Math.min(f.turn, 1);
+    close = follow(close, 0.6 * I + 1.2 * T, dt, 2);
+    wanted.set([x, mix(y, 4.2 + 0.2 * y, shore), mix(z, 1.5 + 0.2 * z, shore) - 1.8 * close, ax, mix(ay, 0.62 * ay, shore) + 2 * inside + 2.5 * tall]);
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 5; i++) steps[k][i] = arrived ? follow(steps[k][i], k ? steps[k - 1][i] : wanted[i], dt, 2.6) : wanted[i];
+    arrived = true;
+    roaming = follow(roaming, still ? 0 : f.turn * (f.clock.paused ? 0.3 : 1), dt, 2);  // (and around that place you drift, on slow waves of different lengths)
+    roam += dt * roaming;
+    const at = steps[2], much = Math.min(roaming, 1);
+    eye[0] = at[0] + much * (3.2 * Math.sin(roam * 0.121) + 0.6 * Math.sin(roam * 0.257 + 2)); eye[1] = at[1] + much * (0.8 * Math.sin(roam * 0.143 + 1) + 0.15 * Math.sin(roam * 0.31)); eye[2] = at[2] + much * 1.7 * Math.sin(roam * 0.097 + 3);
+    look[0] = at[3] + much * 1.6 * Math.sin(roam * 0.089 + 1); look[1] = at[4] + much * 0.5 * Math.sin(roam * 0.083);
+    const half = Math.min(Math.max(0.56, 0.60 / aspect), 1.15);
     kit.perspective(proj, 2 * Math.atan(half), aspect, 0.3, 400);
     kit.lookAt(cam, eye, look);
+    frame.copyWithin(slot.was, slot.view, slot.view + 16);
     kit.multiply(view, proj, cam);
+    frame.set(view, slot.view);
     vec("eye", eye[0], eye[1], eye[2], time);
     vec("right", cam[0], cam[4], cam[8], half * aspect);
     vec("up", cam[1], cam[5], cam[9], half);
     vec("ahead", -cam[2], -cam[6], -cam[10], f.W / Math.max(kit.canvas.clientWidth, 1));
   };
 
+  // the crowd: each dances on, eight beats of one thing and then another they like, and all of them answer a build and a
+  // drop. They turn a little, to each other and back to the stage
+  const dancers = Array.from({ length: D.crowd.count }, (_, i) => ({ from: 0, to: 0, on: 1, next: 0, face: i ? (chance() < 0.24 ? chance() * TAU : Math.PI + (chance() - 0.5) * 1.5) : 0, late: (chance() - 0.5) * 0.10, own: chance() * 60, shift: 4 * Math.floor(chance() * 2) }));
+  const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), MIX = dances.indexOf("mix");
+  let danced = 0, idle = 0, called = "";
+  const dance = (dt, f, s) => {
+    const { I, T, still, mood } = s, half = pace > 2.75, quick = half ? 0.5 : 1;  // (above 165 beats a minute they take every other)
+    idle = f.clock.paused ? idle + dt * 0.5 : follow(idle, Math.round(idle / COUNT) * COUNT, dt, 0.8);  // (they sway on while the song pauses, and find the beat again)
+    danced = pos * quick + idle;
+    const call = f.clock.paused || still ? "low" : now.dropped || (sinceDrop < 7 && show.jump > 0.1) ? "drop" : T > 0.35 ? "build" : I < 0.3 || now.hush > 0.5 || show.water > 0.5 ? "low" : mood === "mid" ? "mid" : numbered[lead] && show.jump > 0.1 ? lead : I > 0.6 ? "high" : "mid";
+    const rush = call !== called && (call === "drop" || called === "low" || call === "low"), { who, moving } = D.crowd, list = numbered[call], turnOff = show.water > 0.45;
+    called = call;
+    for (let i = 0; i < dancers.length; i++) {
+      const p = dancers[i], o = 6 * i;
+      if (rush) p.next = Math.min(p.next, danced + (call === "drop" ? 0 : 2 * chance()));
+      if (danced >= p.next || p.next - danced > 24) {
+        p.from = p.to; p.to = i ? list[Math.floor(chance() * list.length)] : MIX; p.on = p.from === p.to ? 1 : 0;
+        p.next = (Math.floor((danced - p.shift) / 8) + 1) * 8 + p.shift;
+      }
+      p.on = Math.min(p.on + (dt * pace * quick) / (call === "drop" ? 0.35 : 0.8), 1);
+      moving[o] = p.from; moving[o + 1] = p.to; moving[o + 2] = ease(p.on); moving[o + 3] = (((danced + p.late) % COUNT) + COUNT) % COUNT;
+      moving[o + 4] = p.face + (i ? 0.35 * Math.sin(roam * 0.23 + p.own) + 0.15 * Math.sin(roam * 0.51 + p.own * 2) : 0);
+      const x = who[4 * i], z = who[4 * i + 1], away = view[3] * x + view[7] * 1.2 + view[11] * z + view[15], beside = Math.abs(view[0] * x + view[4] * 1.2 + view[8] * z + view[12]);
+      const unseen = away < 1 || beside > away + 2.5 || (fine < 0.8 && i && i % 3 === 0);  // (no work for whom the picture does not show. A slow card gets two of three)
+      moving[o + 5] = unseen || turnOff && who[4 * i + 1] < -7 - 4 * who[4 * i + 3] ? -99 : i ? 0 : 4.1;  // (no one stands in the water)
+    }
+  };
+
   // the figure: how it is turned (the music drives the planes that hold the fourth axis), where it hangs, how near
   const form = new Float32Array(4), place = new Float32Array(4), drawn = new Float32Array(4), kinds = new Float32Array(4);
   const shape = (dt, f, s) => {
     const { I, T } = s, calmer = 1 - 0.72 * ease(inside), twist = f.spiral * calmer, quick = show.quick * now.temper.speed;  // (from inside it, a slow turn is fast enough)
-    planes[0] += dt * twist * quick * (0.10 + 0.55 * heard.bands[1] * heard.low + 0.9 * snare * show.sharp * (1 - T) + 0.9 * burst + 0.6 * T);   // (xw: inside out, with the bass)
+    planes[0] += dt * twist * quick * (0.10 + 0.55 * heard.bands[1] * heard.low + 0.45 * snare * show.sharp * (1 - T) + 0.9 * burst + 0.6 * T);   // (xw: inside out, with the bass)
     planes[1] += dt * twist * quick * (0.07 + 0.35 * heard.mid + 0.6 * burst);                                                         // (yz, with it: a double turn)
     planes[2] += dt * twist * quick * (0.05 + 0.40 * heard.lead);                                                                      // (yw: the melody)
     planes[3] += dt * twist * quick * 0.06 * (1 + 3 * T);
@@ -1155,7 +1525,7 @@ function festival(kit) {
     turns.set(turnNow, 0);
     const gap = 1 + Math.round(2 * show.sharp + 2 * burst);
     for (let j = 1; j < ECHOES; j++) turns.set(past.subarray(16 * ((pastAt - j * gap + 640) % 64), 16 * ((pastAt - j * gap + 640) % 64) + 16), 16 * j);
-    const d = ease(inside), size = 4.7 * (1 + 0.10 * kick * (1 - T) * now.temper.swing + 0.08 * heard.low) * (1 - 0.62 * ease(T)) * (1 + 0.35 * now.drop + 1.5 * burst * burst);
+    const d = ease(inside), size = 5.6 * (1 + 0.05 * kick * (1 - T) * now.temper.swing + 0.06 * heard.low) * (1 - 0.62 * ease(T)) * (1 + 0.35 * now.drop + 1.5 * burst * burst);
     frameAt[0] = mix(0, eye[0] + 0.25 * (look[0] - eye[0]), d); frameAt[1] = mix(13, eye[1] + 6.5, d); frameAt[2] = mix(-STAGE + 1, eye[2] - 14, d); frameAt[3] = mix(size, 7.5, d);
     place.set(frameAt);
     form[0] = morph; form[1] = clamp(1.1 - 1.2 * show.sharp * (0.5 + 0.5 * Math.sin(sweep)) + d); form[2] = mix(1.30 - 0.10 * heard.low - 0.15 * burst + 0.3 * T, 1.10, d); form[3] = 2.4 * burst * burst + 0.05 * snare * (1 - T);
@@ -1193,9 +1563,13 @@ function festival(kit) {
       const t = tones[k], much = Math.min(1, (0.45 - 0.17 * pale) / Math.max(bright(t), 1e-3));
       for (let i = 0; i < 3; i++) t[i] *= much;
     }
-    ["a", "b", "c", "hot", "lead"].forEach((name, k) => vec(name, tones[k][0], tones[k][1], tones[k][2], 1));
-    const night = 1 - 0.65 * black;
-    vec("below", p.below[0] * night, p.below[1] * night, p.below[2] * night, 1); vec("above", p.above[0] * night, p.above[1] * night, p.above[2] * night, 1);
+    const night = 1 - 0.65 * black, light_ = (x) => Math.max(x, 0) ** 2.2;  // (from here on it is light, not the screen's numbers)
+    ["a", "b", "c", "hot", "lead"].forEach((name, k) => {
+      const t = tones[k].map(light_), grey = bright(t), pure = k === 3 ? 1 : 1.5;  // (deeper than on the page: film takes some of it back)
+      for (let i = 0; i < 3; i++) tones[k][i] = Math.max(grey + pure * (t[i] - grey), 0) * (k < 3 ? 1.35 : 1);
+      vec(name, tones[k][0], tones[k][1], tones[k][2], 1);
+    });
+    for (const name of ["below", "above"]) vec(name, ...[0, 1, 2].map((i) => light_(p[name][i]) * night), 1);
   };
 
   const use = (d) => { gl.useProgram(d.p); if (d.vao) gl.bindVertexArray(d.vao); return d.at; };
@@ -1213,7 +1587,7 @@ function festival(kit) {
   };
   const panels = (only) => {
     const u = use(D.panel);
-    gl.uniform4f(u.u_film, play.blades, play.film, 0, show.sharp);
+    gl.uniform4f(u.u_film, play.blades, play.film, play.wall, show.sharp);
     gl.uniform4f(u.u_strobe, step % 4, 4, strobe * show.strobes * (1 - black) * clamp(now.temper.hits), flash * 0.8);
     gl.uniform1f(u.u_only, only);
     gl.uniform3f(u.u_shape, shapeA, shapeB, reshape);
@@ -1227,90 +1601,106 @@ function festival(kit) {
     put(D.spark);
   };
 
+  const read = (unit_, t) => { gl.activeTexture(gl.TEXTURE0 + unit_); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const swarm = (much) => {
+    const u = use(D.swarm), { I, T } = shown;
+    gl.uniform4f(u.u_form, swarmA, swarmB, gather, turnAt * 0.55);
+    gl.uniform4f(u.u_place, mix(0, frameAt[0], ease(inside)), mix(22, frameAt[1], ease(inside)), mix(-STAGE + 24, frameAt[2] - 4, ease(inside)), mix(9, 13, ease(inside)) * (1 - 0.35 * ease(T)));
+    gl.uniform2f(u.u_much, much * (0.7 + 0.9 * I + 0.8 * inside) * (1 - black) * now.temper.glow, 0.55 * burst);
+    gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * mix(0.5, 1, fine)));
+  };
+  let shown = { I: 0, T: 0 }, fine = 1, turnAbout = 0, fresh = true, frames = 0;
   return {
+    steady: true,  // (a slow card first gets less of all that is costly, by f.fine, and only then a smaller picture)
     draw(f) {
-      const { W, H } = f, dt = Math.min(f.real, 0.05), paused = f.clock.paused;
-      time += dt * (paused ? 0.3 : 1) * (0.4 + 0.6 * f.still);
+      const { W, H } = f, dt = Math.min(f.real, 0.05);
+      fine = f.fine ?? 1;
+      time += dt * (f.clock.paused ? 0.3 : 1) * (0.4 + 0.6 * f.still);
       const s = operate(dt, f), { I, T } = s;
+      shown = s;
       if (snare > 0.3 && sinceSnare === 0 && Math.floor(pos) % 4 === 3) snareFlip += 1;
       colour();
       stand(dt, f, s);
+      dance(dt, f, s);
       shape(dt, f, s);
       light(dt, f, s);
       hear(dt);
       const lights = (1 - black) * (1 - 0.62 * T * T) * (1 - 0.9 * ease(inside * 1.25)) * (0.4 + 0.6 * clamp(I * 1.6 + kick * 0.3)) * now.temper.glow;
-      frame.set(view, 0);
       vec("size", W, H, f.still, head);
       vec("beat", ((pos % 256) + 256) % 256, kick * f.still, snare * f.still, hat * f.still);
       vec("sound", heard.low, heard.mid, heard.high, heard.loud);
       vec("mood", I, T, now.drop, now.hush);
-      vec("show", inside, show.water, hands, jump);
+      vec("show", inside, show.water, 0, 0);
       vec("rig", lights, flash, sides[0], sides[1]);
-      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, block);
-      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame);
+      const across = Math.ceil(W / (fine > 0.8 ? 2 : 3)), up = Math.ceil(H / (fine > 0.8 ? 2 : 3)), small = [Math.ceil(W / 4), Math.ceil(H / 4)], under = [Math.ceil(W / 3), Math.ceil(H / 3)];
+      // the same from below the floor: the world upside down, as the floor mirrors it
+      below.set(frame);
+      for (let c = 0; c < 4; c++) below[slot.view + 4 + c] *= -1;
+      for (const name of ["eye", "right", "up", "ahead"]) below[slot[name] + 1] *= -1;
+      below[slot.size] = under[0]; below[slot.size + 1] = under[1]; below[slot.ahead + 3] *= 0.5;
+      blocks.forEach((block, i) => { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, i ? below : frame); });
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
 
       // the haze and its lights: the figure, the floor left and right, the rig above, and the strobes over the crowd
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
-      const wash = (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
-      g(0, frameAt[0], frameAt[1], frameAt[2], 7, tones[1], (1 - black) * (0.40 + 0.6 * kick + 0.5 * T + 0.7 * burst));
+      const wash = 0.6 * (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
+      g(0, frameAt[0], frameAt[1], frameAt[2], 7, tones[1], 2 * (1 - black) * (0.40 + 0.6 * kick + 0.5 * T + 0.7 * burst));
       g(1, -15, 3, -STAGE + 9, 9, tones[0], wash * (0.25 + 1.9 * bass) * (0.6 + 0.8 * sides[0]));
       g(2, 15, 3, -STAGE + 9, 9, tones[play.paint === 0 ? 0 : 1], wash * (0.25 + 1.9 * bass) * (0.6 + 0.8 * sides[1]));
       g(3, 0, 33, -STAGE + 6, 13, tones[2], wash * (0.15 + 0.9 * I * heard.mid));
-      g(4, 0, 9, -24, 16, tones[3], (1 - black) * (1.7 * flash + (T > 0.3 || sinceDrop < 4 ? 0 : 0.25) * strobe * show.strobes * I * clamp(now.temper.hits)));
-      haze.size(Math.ceil(W / 4), Math.ceil(H / 4));
-      air.size(Math.ceil(W / 2), Math.ceil(H / 2));
-      gl.activeTexture(gl.TEXTURE11);
-      gl.bindTexture(gl.TEXTURE_2D, null);
+      g(4, 0, 9, -24, 16, tones[3], 3 * (1 - black) * (1.7 * flash + (T > 0.3 || sinceDrop < 4 ? 0 : 0.25) * strobe * show.strobes * I * clamp(now.temper.hits)));
+      turnAbout = 1 - turnAbout; frames = (frames + 1) % 64;
+      const haze = hazes[turnAbout], lately = hazes[1 - turnAbout];
+      if (haze.w !== small[0] || haze.h !== small[1]) fresh = true;
+      haze.size(...small); lately.size(...small); air.size(across, up); mirror.size(...under); scene.size(W, H);
+      whole.size(W, H, fine > 0.8 ? (W * H > 2.8e6 ? Math.min(most, 2) : most) : fine > 0.65 ? Math.min(most, 2) : 0);
+      read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
       into(haze);
       let u = use(D.haze);
-      gl.uniform2f(u.u_sheet, haze.w, haze.h); gl.uniform4fv(u.u_from, from); gl.uniform4fv(u.u_glow, glow);
+      gl.uniform2f(u.u_sheet, haze.w, haze.h); gl.uniform2f(u.u_keep, fresh ? 0 : 0.88, frac(frames * 0.61803398875)); gl.uniform4fv(u.u_from, from); gl.uniform4fv(u.u_glow, glow);
       full();
+      fresh = false;
 
       // the air: the haze, then all that shines in it
-      gl.activeTexture(gl.TEXTURE10);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.activeTexture(gl.TEXTURE11);
-      gl.bindTexture(gl.TEXTURE_2D, haze.texture);
+      read(11, haze.texture);
       into(air);
       u = use(D.copy);
-      gl.uniform2f(u.u_sheet, air.w, air.h); gl.uniform1f(u.u_grain, frac(time) * 61); gl.uniform1f(u.u_much, 1);
+      gl.uniform2f(u.u_sheet, air.w, air.h); gl.uniform1f(u.u_grain, 0); gl.uniform1f(u.u_much, 1);
       full();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       const melody = show.aurora * (1 - black) * (0.55 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.4 * T);
-      panels(0.10);
-      figure(air.w, air.h, 7, 0.05);
       use(D.beam); feed(D.beam, beams); put(D.beam);
       use(D.sheet); feed(D.sheet, fans); put(D.sheet);
       for (let k = 0; k < 2; k++) if ((k ? show.flames : show.smoke) > 0.2) {
         u = use(D.puff);
-        gl.uniform4fv(u.u_jets, jets[k]); gl.uniform4f(u.u_jet, k, k ? show.flames : 0.5 + 0.5 * show.smoke, k ? 9 : 15, 0.4);
+        gl.uniform4fv(u.u_jets, jets[k]); gl.uniform4f(u.u_jet, k, k ? show.flames : 0.4 + 0.4 * show.smoke, k ? 9 : 15, 0.4);
         put(D.puff);
       }
-      gl.activeTexture(gl.TEXTURE10);
-      gl.bindTexture(gl.TEXTURE_2D, air.texture);
+      read(10, air.texture);
       gl.generateMipmap(gl.TEXTURE_2D);
 
-      const still = show.water > 0.05;  // (still water shows all of the sky: drawn once more, small)
-      if (still) {
-        mirror.size(Math.ceil(W / 4), Math.ceil(H / 4));
-        gl.activeTexture(gl.TEXTURE11);
-        gl.bindTexture(gl.TEXTURE_2D, air.texture);
-        into(mirror);
-        gl.disable(gl.BLEND);
-        u = use(D.copy);
-        gl.uniform2f(u.u_sheet, mirror.w, mirror.h);
-        full();
-        gl.enable(gl.BLEND);
-        curtain(melody); panels(0.6); figure(mirror.w, mirror.h, 2, 0.8); lanterns();
-      }
-      gl.activeTexture(gl.TEXTURE12);
-      gl.bindTexture(gl.TEXTURE_2D, still ? mirror.texture : air.texture);
-      if (still) gl.generateMipmap(gl.TEXTURE_2D);
+      // what the floor mirrors
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[1]);
+      into(mirror);
+      gl.disable(gl.BLEND);
+      use(D.sky);
+      full();
+      gl.enable(gl.BLEND);
+      curtain(melody);
+      if (inside < 0.97) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); panels(0); gl.blendFunc(gl.ONE, gl.ONE); }
+      figure(mirror.w, mirror.h, 1, 0.8);
+      use(D.beam); put(D.beam);
+      swarm(0.8);
+      lanterns();
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
+      read(12, mirror.texture);
+      gl.generateMipmap(gl.TEXTURE_2D);
 
       // the picture: the sky and ground, fireworks, the stage, the air over them, then the lines and the crowd
-      kit.screen();
+      into(whole);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.BLEND);
       use(D.sky);
       full();
@@ -1318,35 +1708,73 @@ function festival(kit) {
       curtain(melody);
       if (sinceDrop < 40 || now.fireworks) sparks(W, H, shells, shellTints, 1);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      use(D.shadow);
+      put(D.shadow);
       if (inside < 0.97) panels(0);
       gl.blendFunc(gl.ONE, gl.ONE);
-      gl.activeTexture(gl.TEXTURE11);
-      gl.bindTexture(gl.TEXTURE_2D, air.texture);
+      read(11, air.texture);
       u = use(D.copy);
-      gl.uniform2f(u.u_sheet, W, H); gl.uniform1f(u.u_grain, 7 + frac(time) * 83);
+      gl.uniform2f(u.u_sheet, W, H); gl.uniform1f(u.u_grain, 0); gl.uniform1f(u.u_much, 1);
       full();
       figure(W, H, 1, 1);
-      u = use(D.mote);
-      gl.uniform4f(u.u_place, frameAt[0], frameAt[1], frameAt[2], mix(6.5, 9, inside) * (1 + 0.5 * burst - 0.4 * T));
-      gl.uniform4f(u.u_flow, turnAt * 0.5 * f.spiral + planes[0], turnAt * 0.31 + planes[1], 1.06, (0.25 + 0.5 * I + 0.6 * inside) * (1 - black) * f.still);
-      gl.drawArrays(gl.POINTS, 0, DUST);
+      swarm(1);
       lanterns();
       use(D.laser); feed(D.laser, lines); gl.uniform2f(D.laser.at.u_sheet, W, H); put(D.laser);
       use(D.lens); feed(D.lens, beams); put(D.lens);
       const fountains = show.sparks * (1 - black) * f.still * clamp(Math.exp(-sinceDrop / 6) * 1.6 + (s.mood === "high" && bar % 8 >= 6 ? 0.8 : 0));
       if (fountains > 0.05) {
-        for (let i = 0; i < SPOTS; i++) { spots.set([((i / (SPOTS - 1)) * 2 - 1) * 20, 3.4, -STAGE + 8, 0], 4 * i); tints[4 * i] = 1.0 * fountains; tints[4 * i + 1] = 0.72 * fountains; tints[4 * i + 2] = 0.42 * fountains; tints[4 * i + 3] = 9 + 5 * fountains; }
+        for (let i = 0; i < SPOTS; i++) { spots.set([((i / (SPOTS - 1)) * 2 - 1) * 20, 3.4, -STAGE + 8, 0], 4 * i); tints[4 * i] = 1.0 * fountains; tints[4 * i + 1] = 0.55 * fountains; tints[4 * i + 2] = 0.20 * fountains; tints[4 * i + 3] = 9 + 5 * fountains; }
         sparks(W, H, spots, tints, 0);
       }
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      u = use(D.crowd);
+      gl.uniform2f(u.u_dances, 1 / (JOINTS * dances.length), 1 / (FRAMES + 1));
+      gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
+      for (const { vao, indices, count } of D.crowd.groups) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); }
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      use(D.crowd);
-      put(D.crowd);
       if (paperAge < 14 && !s.still) { u = use(D.paper); gl.uniform1f(u.u_age, paperAge); put(D.paper); }
-      gl.blendFunc(gl.ONE, gl.ONE);  // (as the fountain and its glow expect it)
+
+      // the lens and the film
+      read(11, null);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, whole.buffer);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.buffer);
+      gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.disable(gl.BLEND);
+      u = use(D.shrink);
       gl.bindVertexArray(null);
-      return (0.55 + 0.3 * I + 0.25 * flash) * now.temper.glow;
+      blooms.forEach((b, i) => {
+        const w = Math.max(2, Math.ceil(W / 2 ** (i + 1))), h = Math.max(2, Math.ceil(H / 2 ** (i + 1)));
+        read(11, null); b.size(w, h);
+        read(11, i ? blooms[i - 1].texture : scene.texture);
+        into(b);
+        gl.uniform2f(u.u_sheet, w, h); gl.uniform1f(u.u_first, i ? 0 : 1);
+        full();
+      });
+      u = use(D.grow);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      for (let i = blooms.length - 2; i >= 0; i--) {
+        read(11, blooms[i + 1].texture);
+        into(blooms[i]);
+        gl.uniform2f(u.u_sheet, blooms[i].w, blooms[i].h); gl.uniform1f(u.u_much, 0.85);
+        full();
+      }
+      gl.disable(gl.BLEND);
+      read(11, scene.texture); read(14, blooms[0].texture);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, W, H);
+      u = use(D.film);
+      gl.uniform2f(u.u_sheet, W, H); gl.uniform3f(u.u_look, 1.0 * now.temper.glow ** 0.5, 0.05, 17 * (frames % 8));
+      full();
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);  // (as the other themes expect it)
+      gl.bindVertexArray(null);
+      return null;  // (it is on the screen already)
     },
-    hide() { haze.size(1, 1); air.size(1, 1); mirror.size(1, 1); },  // (the big sheets' memory, while another theme shows)
+    hide() { for (const s of [...hazes, air, mirror, scene, ...blooms]) s.size(1, 1); whole.size(1, 1, 0); fresh = true; },  // (the big sheets' memory, while another theme shows)
   };
 }
 

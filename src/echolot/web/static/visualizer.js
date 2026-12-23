@@ -617,10 +617,12 @@ export function create(canvas, ears, parts) {
     gl.blendFunc(gl.ONE, gl.ONE);
   };
 
+  const STEADY = 0.7;  // (a theme that knows how to draw less keeps its full size down to this scale: festival.js)
   const fit = () => {  // the drawing's size: the canvas's, in device pixels (two a point at most), times the quality's scale
+    const size = made[theme]?.steady ? Math.min(1, scale / STEADY) : scale;
     const dpr = Math.min(devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
     const most = Math.min(1, Math.sqrt(QUALITY.pixels / Math.max(w * h * dpr * dpr, 1)));
-    const W = Math.max(1, Math.round(w * dpr * most * scale)), H = Math.max(1, Math.round(h * dpr * most * scale));
+    const W = Math.max(1, Math.round(w * dpr * most * size)), H = Math.max(1, Math.round(h * dpr * most * size));
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     const sized = (sheet, width, height) => {  // a sheet to draw into, of this size
       if (sheet.w === width && sheet.h === height) return;
@@ -700,7 +702,8 @@ export function create(canvas, ears, parts) {
       strokes = 0;
       pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
-      return shine(made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn }) ?? 1);  // (real: for measures)
+      const much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, fine: scale });  // (real: for measures)
+      return much === null ? undefined : shine(much ?? 1);  // (null: it has put the picture on the screen itself)
     }
     scene(dt);
     const { low, mid, high, loud, spark } = heard, W = canvas.width, H = canvas.height, aspect = W / H, tones = now.palette;

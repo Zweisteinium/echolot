@@ -1,5 +1,5 @@
-"""The festival theme's data (static/festival.js), read with node: its four-dimensional figures, its shows and the
-limits its flashes keep."""
+"""The festival theme's data (static/festival.js), read with node: its four-dimensional figures, its shows, its dances
+and the limits its flashes keep."""
 
 import json
 import shutil
@@ -16,15 +16,23 @@ FESTIVAL = Path(web.__file__).parent / "static" / "festival.js"
 READ = """
 import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
-const module = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
-const { FIGURES, SHOWS, suits } = module, figures = {};
+const opened = code + "\\nexport { STEPS, FRAMES, COUNT };";
+const module = await import("data:text/javascript;base64," + Buffer.from(opened).toString("base64"));
+const { FIGURES, SHOWS, DANCES, STEPS, FRAMES, COUNT, suits, posed } = module, figures = {}, leaps = {};
 for (const [name, edges] of Object.entries(FIGURES)) {
   const ends = edges().flat(), away = ends.map((p) => Math.abs(Math.hypot(...p) - 1));
   figures[name] = [ends.length / 2, Math.max(...away)];
 }
+for (const [name, dance] of Object.entries(DANCES)) {
+  const poses = [];
+  for (let f = 0; f <= FRAMES; f++) poses.push(posed(dance(((f % FRAMES) / FRAMES) * COUNT)));
+  const gone = (f, j) => Math.hypot(...[0, 1, 2].map((k) => poses[f][j][k] - poses[f - 1][j][k]));
+  leaps[name] = Math.max(...poses.slice(1).flatMap((pose, f) => pose.map((_, j) => gone(f + 1, j))));
+}
 const limit = (name) => Number(code.match(new RegExp(name + " = ([0-9.]+)"))[1]);
 const calm = suits({}, { relaxed: 1, party: 0, dance: 0 }), hard = suits({ hard: 1 }, { relaxed: 0, party: 1, dance: 1 });
-console.log(JSON.stringify({ figures, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
+const steps = Object.values(STEPS).flat();
+console.log(JSON.stringify({ figures, leaps, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
 """
 
 
@@ -52,6 +60,12 @@ def test_every_show_names_all_it_needs(festival: dict) -> None:
     for song, wanted in (("calm", "calm"), ("hard", "hard")):
         assert max(festival[song], key=festival[song].get) == wanted
     assert shows["calm"]["strobes"] == 0
+
+
+def test_every_dance_is_known_and_no_limb_jumps(festival: dict) -> None:
+    leaps = festival["leaps"]
+    assert set(festival["steps"]) <= set(leaps)
+    assert all(leap is not None and leap < 0.3 for leap in leaps.values())  # (metres in a sixteenth of a beat)
 
 
 def test_large_flashes_stay_within_three_a_second_and_below_white(festival: dict) -> None:
