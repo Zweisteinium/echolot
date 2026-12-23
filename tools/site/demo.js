@@ -87,9 +87,58 @@
     const off = () => say(searched ? "That search isn't in the demo." : "That page isn't in the demo.");
     ask(file, { method: "HEAD" }).then((r) => { if (r.ok) location.href = file; else off(); }, off);  // (only a saved one)
   }, true);
-  document.addEventListener("error", (e) => {  // (a player: the demo has no audio)
-    if (e.target instanceof HTMLMediaElement) say("The demo plays no audio: its songs are only names.");
+  document.addEventListener("error", (e) => {  // (a page's own player, as Review's: its files are not there)
+    if (e.target instanceof HTMLMediaElement) say("This file isn't in the demo. The playlist Open Stage really plays.");
   }, true);
+  for (const el of document.querySelectorAll("dialog.stage")) {  // (what import() takes: whole addresses)
+    for (const [k, v] of Object.entries(el.dataset)) if (v.startsWith("static/")) el.dataset[k] = new URL(v, location.href).href;
+  }
+
+  // the visualizer, one click away: a choice of its looks, each with a song that suits it and where it starts (s),
+  // just before the song opens up. ?looks on a link opens it
+  const LOOKS = [
+    ["festival", "Festival", "A night in front of the main stage", "High Technologic Beat Explosion", 46],
+    ["", "Fountain", "A figure that dances on rising waves", "Everything Is Groovy", 0],
+    ["pulse", "Pulse", "Ink that swirls with the beat", "Night Owl", 48],
+    ["lab", "Lab", "The song in figures and meters", "Juglar Street", 8],
+  ];
+  const looks = () => {
+    let box = document.querySelector(".demo-looks");
+    if (!box) {
+      box = document.createElement("dialog");
+      box.className = "demo-looks";
+      box.setAttribute("aria-label", "The visualizer");
+      box.innerHTML = `<h2>Pick a look</h2><p>It plays a real song, so turn your sound on.</p>
+        <button type="button" class="demo-tour-close" aria-label="Close" data-looks-close>×</button>
+        <div class="demo-looks-all">${LOOKS.map(([theme, title, what]) => `<button type="button" data-look="${theme}">
+          <img src="looks/${title.toLowerCase()}.webp" alt="" width="640" height="360"><b>${title}</b><span>${what}</span></button>`).join("")}</div>
+        <p class="demo-looks-note">Festival has flashing lights. All songs are <a href="credits.html">free to use</a>.</p>`;
+      document.body.append(box);
+    }
+    box.showModal();
+  };
+  const watch = async (theme) => {
+    const P = window.EcholotPlayer;
+    if (!P) return;
+    P.prime();
+    document.querySelector(".demo-looks")?.close();
+    const open = await songs(), [, , , title, from] = LOOKS.find(([name]) => name === theme);
+    P.visual({ ...P.visual(), theme });
+    if (!theme) P.look("dancers");
+    P.play(open.songs, Math.max(open.songs.findIndex((s) => s.title === title), 0), open.title, open.list);
+    if (from) P.seek(from);
+    P.stage(true);
+  };
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-looks], [data-look], [data-looks-close]");
+    if (!b) return void (e.target.matches?.(".demo-looks") && e.target.close());  // (beside it)
+    if (b.dataset.look !== undefined) watch(b.dataset.look);
+    else if (b.dataset.looks !== undefined) looks();
+    else b.closest("dialog").close();
+  });
+  if (new URLSearchParams(location.search).has("looks")) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", looks); else looks();
+  }
   // the search field (static/quick.js) knows the words build.py saved its answers for (QUICK), in any case
   const QUICK_NOTE = '<p class="quick-label quick-none" data-count="0">The demo knows a few words. Try “fade”, “never” or “alan”.</p>';
   const quick = (url, init) => {
@@ -98,10 +147,22 @@
     const note = () => new Response(QUICK_NOTE, { headers: { "Content-Type": "text/html" } });
     return ask("_x/" + name(u.pathname + u.search), init).then((r) => (r.ok || !q ? r : note()));
   };
+  // the player: one playlist's songs really play (build.py open_stage, songs/), the others are only names
+  let stage = null;
+  const songs = () => (stage ??= ask("songs/queue.json").then((r) => r.json()));
+  const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const queue = async (url) => {
+    const asked = new URL(url, "http://demo").searchParams, list = asked.get("list"), song = asked.get("song"), open = await songs();
+    const at = open.songs.findIndex((s) => s.key === song);
+    if (at >= 0) return answer(list ? { ...open, start: at } : { title: "", start: 0, songs: [open.songs[at]] });
+    if (list === open.list) return answer({ ...open, start: 0 });
+    return answer({ detail: "These songs are only names in the demo. The playlist Open Stage really plays." }, 404);
+  };
   const ask = window.fetch;
   window.fetch = (input, init = {}) => {  // the pages' own scripts
     const url = typeof input === "string" ? input : input.url;
     if (!url.startsWith("/")) return ask(input, init);
+    if (url.startsWith("/player/queue")) return queue(url);
     if ((init.method || "GET").toUpperCase() !== "GET") return Promise.resolve(new Response(null, { status: 204 }));
     return url.startsWith("/search/quick") ? quick(url, init) : ask("_x/" + name(url), init);
   };
@@ -114,6 +175,8 @@
       "Every playlist you sync, as a cover. Songs holds every song you have. Liked and Recently played come from Navidrome, from any app that plays from it."],
     ["/lists/spotify:likes:1", "Every playlist, song by song",
       "Play it or shuffle it. Each song shows its file and its quality. Show only what is missing or lossy, or search."],
+    ["/lists/youtube:PLopenstage", "Press play",
+      "The ten songs of Open Stage really play here, and the music goes on while you browse. The bars at the bottom right open the visualizer, or press V."],
     ["/sync", "Sync your playlists",
       "Connect Spotify, SoundCloud, YouTube Music or Deezer and pick the playlists Echolot keeps. The demo has no accounts, so its playlists show under By link."],
     ["/quality", "How complete, how good",

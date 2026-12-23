@@ -9,10 +9,12 @@ a file can't: a search in a playlist, a decision, a button (nothing changes, and
 they load. Nothing in it may name this machine: the build fails when a file holds its paths or names (private)."""
 
 import argparse
+import base64
 import datetime
 import getpass
 import html
 import itertools
+import json
 import os
 import random
 import re
@@ -32,6 +34,8 @@ HERE = Path(__file__).parent
 ROOT = HERE.parent.parent
 SITE = ROOT / "site"
 README = ROOT / "README.md"
+SONGS = ROOT / "tools" / "demo" / "songs"  # the songs that really play, their licences in songs.json
+OPEN_LIST = "youtube:PLopenstage"  # their playlist (tools/demo/data.py)
 STATIC = ROOT / "src" / "echolot" / "web" / "static"
 SEEDS = ["/library", "/quality", "/", "/sync", "/review", "/missing", "/buy", "/jobs", "/activity", "/changes"]
 SEEDS += ["/availability"]
@@ -236,9 +240,49 @@ def listened(con: sqlite3.Connection) -> None:
     listening._me = lambda request, con: navidrome.Listener("http://navidrome.demo", request.state.user.name, 1)
 
 
-def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-    """Echolot on the demo data, as rick: every page (file name -> HTML) and panel the seeds lead to, and the
-    answers to Review's decisions."""
+def running() -> None:
+    """The sidebar of an Echolot that runs: its jobs and its Soulseek login, which the build has neither of."""
+    from echolot.jobs import bus
+    from echolot.web import accounts
+
+    bus.WorkerClient._health = lambda self, beat, told: bus.Health("running")
+    accounts._daemon_status = lambda url, client=None: {"reachable": True, "ready": True}
+
+
+def open_stage(client: Any) -> dict[str, Any]:
+    """The player's queue of the songs that play, as Echolot answers it, with the files the player takes instead of
+    asking the server (static/player.js address). The `?` keeps a smaller copy's `&q=` out of the file's name."""
+    queue = client.get("/player/queue", params={"list": OPEN_LIST}).json()
+    for song, made in zip(queue["songs"], json.loads((SONGS / "songs.json").read_text()), strict=True):
+        parts = {"audio": "opus?", "cover": "jpg", "feel": "feel.json", "wave": "wave.json"}
+        song["files"] = {part: f"songs/{made['name']}.{end}" for part, end in parts.items()}
+        song["files"]["lyrics"] = "songs/lyrics.json"
+    return queue | {"list": OPEN_LIST}
+
+
+def play_files(demo: Path, queue: dict[str, Any]) -> None:
+    """demo/songs/: the songs' sound, covers and analysis, the queue, and demo/credits.html with their licences."""
+    out = demo / "songs"
+    out.mkdir()
+    (out / "queue.json").write_text(json.dumps(queue))
+    (out / "lyrics.json").write_text(json.dumps({"synced": False, "lines": []}))
+    rows = []
+    for s in json.loads((SONGS / "songs.json").read_text()):
+        for end in ("opus", "jpg"):
+            shutil.copy(SONGS / f"{s['name']}.{end}", out)
+        for part in ("feel", "wave"):
+            (out / f"{s['name']}.{part}.json").write_text(json.dumps(s[part]))
+        title, artist, source = (html.escape(s[k]) for k in ("title", "artist", "source"))
+        licence = f'<a href="{s["licence_url"]}">{s["licence"]}</a>'
+        rows.append(f'<li><img src="songs/{s["name"]}.jpg" alt="" width="56" height="56" loading="lazy">')
+        rows.append(f'<p><a href="{source}"><b>{title}</b></a><br>{artist} · {licence}</p></li>')
+    page = (HERE / "credits.html").read_text()
+    (demo / "credits.html").write_text(page.replace("{{songs}}", "\n".join(rows)))
+
+
+def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, Any]]:
+    """Echolot on the demo data, as rick: every page (file name -> HTML) and panel the seeds lead to, the answers
+    to Review's decisions, and the queue of the songs that play."""
     os.environ.update(ECHOLOT_DATA_DIR=str(work / "data"), ECHOLOT_LIBRARY_DIR=str(work / "music" / "tracks"))
     os.environ.update(ECHOLOT_WORKER="off", TZ="Europe/Berlin")
     offline()
@@ -246,12 +290,13 @@ def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
 
     from echolot.config import Settings
     from echolot.settings import auth
-    from echolot.web import create_app
+    from echolot.web import create_app, stats
 
     con = sqlite3.connect(work / "data" / "echolot.db", check_same_thread=False)
     con.row_factory = sqlite3.Row
     session = auth.create_session(con, auth.get_user(con, "rick"), 1)
     listened(con)
+    running()
     client = TestClient(create_app(Settings.from_env()), base_url="http://echolot.local")
     client.cookies.set(auth.COOKIE, session)
     pages: dict[str, str] = {}
@@ -259,13 +304,16 @@ def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     queue = deque((url, False, "") for url in SEEDS)
     typed = [w[:n] for w in QUICK for n in range(2, len(w) + 1)]  # (as quick.js asks while one types)
     queue += [(f"/search/quick?q={q}", True, "") for q in ["", *typed]]
+    # an album's page for the real ones only: thousands of singles would be most of the website
+    singles = {f"/albums/{a['id']}" for a in stats.albums(con, 1) if not a["album"]}
     asked = set()
     while queue and len(asked) < MOST:
         url, panel, target = queue.popleft()
         url = html.unescape(url)
         file = name(url, target if panel else "")
-        searched = urlsplit(url).path == "/search" and dict(parse_qsl(urlsplit(url).query)).get("q")
-        if (panel, file) in asked or SKIP.search(urlsplit(url).path) or "${" in url or searched:
+        path = urlsplit(url).path
+        searched = path == "/search" and dict(parse_qsl(urlsplit(url).query)).get("q")
+        if (panel, file) in asked or SKIP.search(path) or path in singles or "${" in url or searched:
             continue
         asked.add((panel, file))
         headers = {"HX-Request": "true", "HX-Target": target} if panel else {}
@@ -277,7 +325,8 @@ def crawl(work: Path) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
         found.feed(r.text)
         queue.extend(found.requests() + scripted(file, r.text))
     token = re.search(r'"X-CSRF-Token": "([^"]+)"', pages["library.html"])
-    return pages, panels, answers(client, pages.get("review.html", ""), token[1] if token else "")
+    decided = answers(client, pages.get("review.html", ""), token[1] if token else "")
+    return pages, panels, decided, open_stage(client)
 
 
 LINK = re.compile(r'\b(href|src)="(/[^"]*)"')
@@ -285,10 +334,27 @@ SERVICES = "spotify|soundcloud|youtube|deezer|bandcamp|hypeddit|dropbox|apple|di
 AWAY = re.compile(rf'href="(https://(?!developer\.)(?:[\w-]+\.)*(?:{SERVICES})\.com/[^"]*)"')  # the demo's songs there
 HEAD = '<link rel="stylesheet" href="demo.css">\n  <script src="demo.js" defer></script>\n</head>'
 BAR = (
-    '<div class="demo-bar" role="region" aria-label="Demo"><span><b>Demo</b> with sample data. Nothing is'
-    ' downloaded.</span><button type="button" data-tour-start>Take the tour</button><a href="../">About Echolot</a>'
+    '<div class="demo-bar" role="region" aria-label="Demo"><span><b>Demo</b> with sample data</span>'
+    '<button type="button" data-tour-start>Take the tour</button>'
+    '<button type="button" data-looks>See the visualizer</button><a href="../">About Echolot</a>'
     "</div>"
 )
+
+
+DRAWN = re.compile(r'src="(data:image/(svg\+xml|jpeg)[,;][^"]*)"')
+
+
+def drawn(text: str, covers: dict[str, bytes]) -> str:
+    """The page with its drawn covers (data URIs, the same ones on hundreds of pages) as files in covers/."""
+
+    def file(m: re.Match) -> str:
+        url = html.unescape(m[1])
+        name = f"{fnv(url)}.{'svg' if m[2] == 'svg+xml' else 'jpg'}"
+        body = url.partition(",")[2]
+        covers[name] = unquote(body).encode() if m[2] == "svg+xml" else base64.b64decode(body)
+        return f'src="covers/{name}"'
+
+    return DRAWN.sub(file, text)
 
 
 def rewrite(text: str, pages: dict[str, str], swap: dict[str, str], page: bool) -> str:
@@ -305,6 +371,7 @@ def rewrite(text: str, pages: dict[str, str], swap: dict[str, str], page: bool) 
             return f'href="{name(url)}"'
         return f'{attr}="#" data-demo-off="{html.escape(url)}"' if attr == "href" else m[0]
 
+    text = re.sub(r'(data-\w+)="/static/', r'\1="static/', text)  # (the scripts the visualizer loads: demo.js)
     text = LINK.sub(link, text).replace("--mask: url(/static/", "--mask: url(")  # (resolved in style.css)
     text = AWAY.sub(r'href="#" data-demo-off="\1"', text)
     text = re.sub(r'hx-trigger="[^"]*\bevery [^"]*"', f'hx-trigger="{NEVER}"', text)
@@ -363,7 +430,7 @@ def main() -> None:
         work.mkdir(parents=True, exist_ok=True)
         if not (args.reuse and (work / "data" / "echolot.db").is_file()):
             subprocess.run([sys.executable, str(ROOT / "tools" / "demo" / "data.py"), str(work), "--fast"], check=True)
-        pages, panels, posts = crawl(work)
+        pages, panels, posts, queue = crawl(work)
     shutil.rmtree(out, ignore_errors=True)
     demo = out / "demo"
     (demo / "_x").mkdir(parents=True)
@@ -372,14 +439,20 @@ def main() -> None:
     token = re.search(r'"X-CSRF-Token": "([^"]+)"', pages["library.html"])
     swap = {str(work / "music"): "/music", str(work / "data"): "/data", str(work): "/srv/echolot"}
     swap |= {token[1]: "demo"} if token else {}
+    covers: dict[str, bytes] = {}
     for file, text in pages.items():
-        (demo / file).write_text(rewrite(text, pages, swap, page=True))
+        (demo / file).write_text(drawn(rewrite(text, pages, swap, page=True), covers))
     for folder, parts in (("_x", panels), ("_post", posts)):
         for file, text in parts.items():
-            (demo / folder / file).write_text(rewrite(text, pages, swap, page=False))
+            (demo / folder / file).write_text(drawn(rewrite(text, pages, swap, page=False), covers))
+    (demo / "covers").mkdir()
+    for file, body in covers.items():
+        (demo / "covers" / file).write_bytes(body)
     shutil.copytree(STATIC, demo / "static")
     for file in ("demo.js", "demo.css"):
         shutil.copy(HERE / file, demo / file)
+    shutil.copytree(HERE / "looks", demo / "looks")
+    play_files(demo, queue)
     shutil.copytree(SITE, out, dirs_exist_ok=True)
     for svg in (ROOT / "docs").glob("how-it-works-*.svg"):
         shutil.copy(svg, out / "img" / svg.name)

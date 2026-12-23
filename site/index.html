@@ -77,12 +77,12 @@
         <p>Liked Songs and every playlist come over within minutes. Each song as FLAC where Echolot finds one, checked against the release.</p>
         <span class="more">See a playlist</span>
       </a>
-      <a class="person" href="{{demo:/buy}}?tour=9">
+      <a class="person" href="{{demo:/buy}}?tour=10">
         <p class="quote">“I dig on SoundCloud.”</p>
         <p>Likes and playlists, the artists' own free downloads, which Echolot fetches itself, and Bandcamp prices for the rest.</p>
         <span class="more">See Buy</span>
       </a>
-      <a class="person" href="{{demo:/activity}}?tour=6">
+      <a class="person" href="{{demo:/activity}}?tour=7">
         <p class="quote">“I want the real FLAC.”</p>
         <p>A FLAC made from an MP3 counts as lossy. The search goes on until a genuine one turns up, then it replaces your copy.</p>
         <span class="more">See the history</span>
@@ -94,6 +94,20 @@
       </a>
     </div>
   </div>
+</section>
+
+<section class="wrap" id="visualizer" aria-labelledby="visualizer-h">
+  <p class="eyebrow">The player</p>
+  <h2 class="title" id="visualizer-h">Front row, every night.</h2>
+  <p class="intro">Every playlist plays right in the browser, and the music goes on while you browse. The visualizer hears the song and moves with it: the beat, the build-up, the drop.</p>
+  <figure class="film">
+    <video muted loop playsinline preload="none" poster="img/visualizer.webp" width="1280" height="720" aria-label="Four looks of the visualizer: a festival stage, a dancer on waves, swirling ink and a lab of meters"><source src="video/visualizer.mp4" type="video/mp4"></video>
+  </figure>
+  <div class="actions">
+    <a class="button primary" href="{{demo:/}}?looks">Try the visualizer</a>
+    <button type="button" class="button" data-film>Play the video</button>
+  </div>
+  <p class="fine">Flashing lights. The demo plays real songs that are <a href="demo/credits.html">free to use</a>.</p>
 </section>
 
 <section class="wrap" id="why" aria-labelledby="why-h">
@@ -163,6 +177,9 @@
       <li><h3>Tags</h3><p>Players show Echolot's names, cover and lyrics. A file's original tags stay saved.</p></li>
       <li><h3>Downloads</h3><p>A playlist as a zip with its playlist and covers, in the format you pick. Shared by a link.</p></li>
       <li><h3>Artists</h3><p>Follow an artist and their songs come in by themselves. Their page lists every release, and what you have plays right there.</p></li>
+      <li><h3>Albums</h3><p>Your songs as albums. One click gets the songs an album lacks.</p></li>
+      <li><h3>Your music folder</h3><p>The library you already have plays beside Echolot's, and its files are never changed.</p></li>
+      <li><h3>Notifications</h3><p>Through ntfy or a webhook, when a job keeps failing, a login ends or the disk fills up.</p></li>
       <li><h3>Combined playlists</h3><p>Several playlists as one, each song once, in sync or as they are now.</p></li>
       <li><h3>Unreleased music</h3><p>A friend's songs or an edit deleted everywhere else, kept untouched in playlists of their own.</p></li>
       <li><h3>Quality</h3><p>Growth and quality by file, song and playlist, also as Prometheus metrics.</p></li>
@@ -187,7 +204,7 @@
         <tr><th scope="row">Finds new music for you</th><td class="no"></td><td class="yes">Discovery and flows</td><td class="yes">Discovery and mixes</td><td class="some">New albums of your artists</td><td class="no">Mixes from your library</td><td class="yes">Discover</td></tr>
         <tr><th scope="row">Plays it</th><td class="yes">In the browser, Subsonic apps through Navidrome</td><td class="yes">Its player, Subsonic apps</td><td class="yes">Its player, Subsonic apps</td><td class="no"></td><td class="yes">Its player, Subsonic apps</td><td class="some">In the browser</td></tr>
         <tr><th scope="row">Works with the library you have</th><td class="yes">Read-only, or copied into its own folder</td><td class="yes">Also read-only folders</td><td class="yes"></td><td class="yes"></td><td class="yes"></td><td class="yes"></td></tr>
-        <tr><th scope="row">Keeps</th><td>Songs</td><td>Songs, albums, artists</td><td>Songs, albums on request</td><td>Albums</td><td>Albums</td><td>Albums, songs on request</td></tr>
+        <tr><th scope="row">Keeps</th><td>Songs, albums on request</td><td>Songs, albums, artists</td><td>Songs, albums on request</td><td>Albums</td><td>Albums</td><td>Albums, songs on request</td></tr>
         <tr><th scope="row">License</th><td>AGPL-3.0</td><td>MIT</td><td>MIT</td><td>GPL-3.0</td><td>AGPL-3.0</td><td>GPL-3.0</td></tr>
       </tbody>
     </table>
@@ -224,7 +241,7 @@
       <p class="eyebrow">Get started</p>
       <h2 class="title" id="start-h">Up and running.</h2>
       <p>You need Docker with Compose and room for your music. A song in FLAC takes about 30 MB, so 10,000 songs take about 300 GB. For Spotify playlists, one person needs Premium to create Echolot's Spotify app.</p>
-      <p>Create the first account in Navidrome at port 4533, then log in to Echolot at port 8490 with it. Search for a first song, or paste a public playlist's link on the Sync page.</p>
+      <p>Create the first account in Navidrome at port 4533, then log in to Echolot at port 8490 with it. The setup guide takes you through the rest, up to your first songs.</p>
       <p>Soulseek shows your IP address to other users. The guide has a VPN setup that hides it.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/Zweisteinium/echolot/blob/main/docs/setup.md">Read the guide</a>
@@ -247,11 +264,11 @@ docker compose up -d</code></pre>
   <div class="faq">
     <details><summary>Is it legal?</summary><p>Echolot sorts, checks and de-duplicates audio files and keeps them in step with your playlists. It doesn't break copy protection. What you get through the sources you connect is your responsibility. Use it for music you are entitled to, and stick to the terms of those services and the law where you live.</p></details>
     <details><summary>Does it change my playlists?</summary><p>No. It only reads your playlists and likes on Spotify, SoundCloud, YouTube and Deezer.</p></details>
-    <details><summary>Does it play music?</summary><p>Yes, in the browser. Home, the Library and every playlist play from your library, and the music goes on while you browse. On your phone, any Subsonic app plays it through Navidrome.</p></details>
+    <details><summary>Does it play music?</summary><p>Yes, in the browser. Home, the Library and every playlist play from your library, and the music goes on while you browse. On your phone, add Echolot to the home screen, or use any Subsonic app through Navidrome.</p></details>
     <details><summary>Does it recommend music?</summary><p>No. Keep your streaming service for finding new songs. Echolot keeps the ones you found.</p></details>
     <details><summary>Can it use the music I have?</summary><p>Yes. Echolot keeps its own files in a folder of its own and can read a library you already have beside it, without ever changing it.</p></details>
     <details><summary>Albums?</summary><p>Yes. The Library shows your albums, and one click gets the songs an album lacks. A song you have under another name is linked, not downloaded again.</p></details>
-    <details><summary>Is it ready?</summary><p>It is in beta. Echolot runs every day on a library of over 15,000 songs. Expect the odd rough edge until 1.0.</p></details>
+    <details><summary>Is it ready?</summary><p>Yes. It runs every day on a library of over 15,000 songs. Updates keep your data and settings, and Echolot backs up its database before it changes it.</p></details>
     <details><summary>How is it made?</summary><p>Echolot is built with help from AI: Claude writes much of the code. Its author designs it, reviews the changes and tests the checks against real recordings.</p></details>
   </div>
 </section>
@@ -267,5 +284,17 @@ docker compose up -d</code></pre>
     </div>
   </div>
 </footer>
+<script>
+  // the film plays while it is on the screen, but not for those who asked their system for less motion
+  (() => {
+    const film = document.querySelector(".film video"), button = document.querySelector("[data-film]");
+    const said = () => { button.textContent = film.paused ? "Play the video" : "Pause the video"; };
+    let mine = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const play = () => film.play().catch(() => {});
+    for (const e of ["play", "pause"]) film.addEventListener(e, said);
+    button.addEventListener("click", () => { mine = film.paused; if (mine) play(); else film.pause(); });
+    new IntersectionObserver(([seen]) => { if (seen.isIntersecting && mine) play(); else film.pause(); }, { threshold: 0.35 }).observe(film);
+  })();
+</script>
 </body>
 </html>

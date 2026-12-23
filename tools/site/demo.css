@@ -45,3 +45,29 @@ main { padding-bottom: 7rem; }  /* (the last rows clear the bar) */
   .demo-bar { left: 0.75rem; right: 0.75rem; transform: none; max-width: none; padding: 0.4rem; }
   .demo-bar :is(a, button) { flex: 1 1 0; justify-content: center; min-width: 0; padding-inline: 0.5rem; }
 }
+html.has-player .demo-bar { bottom: calc(1rem + var(--playbar)); }  /* (above the player) */
+html.framing > body > :is(.demo-bar, .demo-tour) { display: none; }  /* (the page in the player's frame has its own) */
+
+/* the visualizer's looks to pick from (demo.js looks) */
+.demo-looks {
+  width: min(46rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.3rem 1.4rem 1.2rem;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--raised); color: var(--text);
+}
+.demo-looks::backdrop { background: rgb(0 0 0 / 0.6); }
+.demo-looks h2 { margin: 0 0 0.25rem; font-size: var(--fs-xl, 1.4rem); }
+.demo-looks p { margin: 0 0 1rem; color: var(--muted); }
+.demo-looks .demo-looks-note { margin: 1rem 0 0; font-size: var(--fs-sm); }
+.demo-looks-all { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+.demo-looks-all button {
+  display: grid; gap: 0.1rem; justify-content: stretch; height: auto; padding: 0 0 0.7rem; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel, transparent); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.demo-looks-all button:is(:hover, :focus-visible) { border-color: var(--accent); }
+.demo-looks-all img { display: block; width: 100%; height: auto; margin-bottom: 0.5rem; background: #05070d; }
+.demo-looks-all :is(b, span) { padding: 0 0.8rem; }
+.demo-looks-all span { color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 480px) { .demo-looks-all span { display: none; } }
+@media (max-width: 720px) {
+  html.has-player .demo-bar { bottom: calc(4.9rem + var(--playbar) + env(safe-area-inset-bottom)); }
+}

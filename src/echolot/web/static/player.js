@@ -37,7 +37,8 @@
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };  // (false: full)
   const csrf = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
   const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
-  const address = (song, what) => `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
+  // where a song's sound, cover, waveform and so on come from (files: the website's demo has them as files, tools/site)
+  const address = (song, what) => song.files?.[what] || `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
   const by = (song) => (song.credit ? song.credit.map(([text]) => text).join("") : song.artist);  // its artists (web/format.credit)
   // Streaming quality, per device (q, web/player.py streamed). Automatic: the file at home, High elsewhere, Data saver
   // when the browser asks to save data, a step smaller for the tab after two stalls in a song. A copy streams as Ogg

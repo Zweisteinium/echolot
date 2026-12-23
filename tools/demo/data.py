@@ -11,10 +11,13 @@ hours (the test). Rows are written by column name, and a column the schema no lo
 order songs and files came in, and Echolot's own snapshot code (history.collect) counts each hour. What the
 scenes rely on is checked at the end (contract)."""
 
+import base64
 import datetime as dt
+import itertools
 import json
 import math
 import random
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -1890,6 +1893,52 @@ for n, (name, fmt, seconds, copy, other) in enumerate(UPLOADS):
     UPLOADED.mkdir(exist_ok=True)
     sig = recording(seed + 1, seconds) if other else release
     encode(sig, fmt, UPLOADED / f"{name}.{EXT[fmt]}", tuple(name.split(" - ", 1)))
+con.commit()
+
+# ------------------------------------------------------------------ albums: the artists with the most songs have one
+ALBUM_NAMES = ["Glass Season", "Night Drive", "The Long Way", "Afterimage", "Low Orbit"]
+ALBUM_NAMES += ["Paper Moons", "Hinterland", "Second Sun", "Static Bloom", "Undertow"]
+sql = "SELECT DISTINCT s.artist, s.key FROM songs s JOIN list_songs l ON l.song_key = s.key "
+theirs = con.execute(sql + "WHERE s.file IS NOT NULL AND s.service = 'spotify' ORDER BY s.artist, s.key").fetchall()
+by_artist = [[r["key"] for r in group][:9] for _, group in itertools.groupby(theirs, key=lambda r: r["artist"])]
+for n, keys in enumerate(k for k in by_artist if len(k) >= 6):
+    album, year = ALBUM_NAMES[n % len(ALBUM_NAMES)], f"{2010 + n % 15}-05-01"
+    whole = len(keys) + n % 4  # (some lack a song or three)
+    image = con.execute("SELECT image FROM song_releases WHERE song_key = ?", (keys[0],)).fetchone()[0]
+    sql = "UPDATE song_releases SET album_id = ?, album = ?, released = ?, track = ?, tracks = ?, image = ? "
+    for track, key in enumerate(keys, 1):
+        con.execute(sql + "WHERE song_key = ?", (f"demo:album{n}", album, year, track, whole, image, key))
+
+# ------------------------------------------------------------------ Open Stage: the songs that really play
+# Ten songs anyone may use (tools/demo/songs: their licences are in songs.json), first in rick's Library. Written
+# last, so the made-up library around them stays as it is.
+OPEN, OPEN_LIST = Path(__file__).parent / "songs", "youtube:PLopenstage"
+url = "https://www.youtube.com/playlist?list=PLopenstage"
+con.execute("UPDATE lists SET position = position + 1")
+con.execute("UPDATE sources SET position = position + 1 WHERE user_id = 1")
+row = {"key": OPEN_LIST, "service": "youtube", "title": "Open Stage", "url": url, "position": 0, "playlist": 1}
+write("lists", row | {"fetched": 1, "fetched_at": ago(12), "creator": "rick", "cover_url": cover("Open Stage")})
+row = {"user_id": 1, "key": OPEN_LIST, "service": "youtube", "likes": 0, "url": url, "playlist": 1, "enabled": 1}
+write("sources", row | {"position": 0, "added": ago(60 * 24 * 9)})
+for n, s in enumerate(json.loads((OPEN / "songs.json").read_text())):
+    song, path = f"youtube:open{n + 1}", f"{s['artist']}/{s['artist']} - {s['title']}.opus"
+    placed = MUSIC / "tracks" / path
+    placed.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(OPEN / f"{s['name']}.opus", placed)
+    size, small = placed.stat().st_size, (OPEN / f"{s['name']}-small.jpg").read_bytes()
+    row = {"key": song, "service": "youtube", "artist": s["artist"], "title": s["title"], "length": s["length"]}
+    write("songs", row | {"file": path, "url": s["source"], "released": s["released"], "archived": 0, "close_match": 0})
+    file = {"path": path, "duration": s["length"], "kbps": s["kbps"]}
+    write("files", file | {"size": size, "mtime": unix_ago(60 * 24 * 9), "quality": "lossy-low"})
+    write("loudness", file | {"lufs": s["lufs"]})
+    release = {"song_key": song, "album_id": f"demo:{song}", "album": s["album"], "released": s["released"]}
+    drawn = "data:image/jpeg;base64," + base64.b64encode(small).decode()
+    write("song_releases", release | {"image": drawn, "how": "isrc", "checked": TODAY, "listed": "same"})
+    row = {"list_key": OPEN_LIST, "song_key": song}
+    write("list_songs", row | {"position": n, "added": ago(60 * 24 * 9)})
+    write("list_history", row | {"first_seen": TODAY, "last_seen": TODAY})
+write("list_plays", {"user_id": 1, "list_key": OPEN_LIST, "played": ago(3)})
+write("meta", {"key": "setup", "value": "done"}, "INSERT OR REPLACE")
 con.commit()
 
 # ------------------------------------------------------------------ contract: what the scenes rely on

@@ -390,3 +390,13 @@ details p { margin: -0.25rem 1.25rem 1.1rem; color: var(--muted); }
   .sonar span:nth-child(3) { transform: scale(0.9); }
   * { transition: none !important; }
 }
+
+/* the visualizer's film */
+.film { margin: 0 0 1.6rem; }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; background: #05070d; box-shadow: var(--shadow); }
+
+/* the demo's songs and their licences (tools/site/credits.html) */
+.credits { padding-block: 3rem; max-width: 44rem; }
+.credits ul { list-style: none; margin: 1.6rem 0; padding: 0; display: grid; gap: 0.9rem; }
+.credits li { display: flex; align-items: center; gap: 1rem; }
+.credits li :is(img, p) { margin: 0; border-radius: 6px; }
