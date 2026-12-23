@@ -94,7 +94,8 @@
     const ANSWERS = { p: "Perfect match", c: "Close match", n: "No match" };
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
-      const key = e.key.toLowerCase();
+      if (document.querySelector("dialog[open]")) return;  // (it keeps its keys)
+      const key = e.key?.toLowerCase();  // (none: a field the browser fills in)
       if (!KEYS.includes(key) || (key === " " && e.target.closest("button, a, summary"))) return;
       const rows = open();
       if (!rows.length) return;

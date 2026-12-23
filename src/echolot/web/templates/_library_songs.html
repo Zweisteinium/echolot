@@ -10,7 +10,7 @@
     <span class="segmented" role="radiogroup" aria-label="Sort">
       {% for value, label in sorts.items() %}<label><input type="radio" name="sort" value="{{ value }}"{% if sort == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
     </span>
-    <button type="button" id="library-play" class="lib-play-all" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
+    {% include "_library_play.html" %}
   </form>
   <table class="rows songs library-songs">
     <thead><tr><th class="cover-cell"><span class="sr-only">Cover</span></th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
@@ -19,14 +19,6 @@
     </tbody>
   </table>
 </section>
-<script>
-  // Play takes the songs as the filter now shows them (the rows' queue)
-  document.getElementById("library-rows").addEventListener("htmx:afterSwap", () => {
-    const first = document.querySelector("#library-rows [data-player-list]"), play = document.getElementById("library-play");
-    play.disabled = !first;
-    if (first) play.dataset.playerList = first.dataset.playerList;
-  });
-</script>
 {% else %}
 <section class="card home-empty">
   <h2>No songs yet</h2>

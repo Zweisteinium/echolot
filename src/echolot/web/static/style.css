@@ -207,10 +207,10 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
   padding: 0.3rem; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--lift); }
 .user-menu[popover]:popover-open { display: grid; }
-.user-menu a, .user-menu > form:not(.view-switch) > button { display: flex; align-items: center; width: 100%; height: var(--h); padding: 0 0.65rem;
+.user-menu a, .user-menu > button, .user-menu > form:not(.view-switch) > button { display: flex; align-items: center; width: 100%; height: var(--h); padding: 0 0.65rem;
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--fs-md); font-weight: 400; text-align: left;
   text-decoration: none; justify-content: flex-start; }
-.user-menu a:hover, .user-menu > form:not(.view-switch) > button:hover { background: var(--track); }
+.user-menu a:hover, .user-menu > button:hover, .user-menu > form:not(.view-switch) > button:hover { background: var(--track); }
 .user-menu a[aria-current] { color: var(--accent); font-weight: 500; }
 .user-menu form { margin: 0; }
 .user-menu .sep { margin: 0.3rem 0; border-top: 1px solid var(--border); }
@@ -2149,6 +2149,11 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-queue-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.4rem 0.5rem; }
 .stage-queue-body ol { margin: 0; padding: 0; list-style: none; }
 .stage-queue-label { margin: 0.55rem 0.6rem 0.25rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.stage-queue-label:has(button) { display: flex; justify-content: space-between; margin-right: 0.5rem; }
+.stage-queue-label .link { font-size: inherit; }
+.stage-queue-body li { display: grid; grid-template-columns: minmax(0, 1fr) var(--h-sm); align-items: center; }
+.stage .stage-song-drop:not(:hover, :focus-visible) { color: var(--muted); }
+@media (hover: hover) { .stage-queue-body li:not(:hover, :has(:focus-visible)) .stage-song-drop { opacity: 0; } }
 .stage-queue-empty, .stage-queue-more { margin: 0.4rem 0.6rem 0.2rem; color: var(--muted); font-size: var(--fs-sm); }
 .stage-song { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; width: 100%; height: auto;
   padding: 0.3rem 0.5rem 0.3rem 0.3rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-weight: 400;
@@ -2387,7 +2392,8 @@ tr:not(:hover, :has(> td > .row-cover:focus-visible)) .row-cover.now:not(.playin
 .row-title { font-weight: 500; cursor: pointer; transition: color 0.15s; }
 .row-title:hover { color: var(--accent); }
 tr.now .row-title { color: var(--accent); }
-.lib-filter .lib-play-all { margin-left: auto; }
+.lib-play { display: flex; gap: 0.5rem; margin-left: auto; }
+@media (max-width: 480px) { .lib-play button { width: var(--h); padding: 0; font-size: 0; gap: 0; } }  /* (a phone: their icons, beside Sort) */
 /* a narrow one: a block per song, the cover, the song with its artist and length under it, the quality */
 @container rows (max-width: 36rem) {
   table.library-songs, table.library-songs tbody { display: block; }
@@ -2666,6 +2672,21 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 /* the Library's row cover is a button that plays the song: its marks white over the darkened picture, as on Search
    (the playlist page's .row-cover above greys the icon of a song without one) */
 button.row-cover { color: #fff; }
+/* the keys (? or the user's menu): each part a list, two beside each other where they fit */
+@media (hover: none) { .menu-keys { display: none; } }  /* (a phone has none) */
+dialog.modal.box.shortcuts { width: min(44rem, calc(100vw - 2rem)); }
+.shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.shortcuts .shortcuts-head h2 { margin: 0; outline: none; }
+.shortcuts-parts { columns: 2 17rem; column-gap: 2.5rem; }
+.shortcuts section { break-inside: avoid; padding-top: 1rem; }  /* (a margin would go at a column's top) */
+.shortcuts h3 { margin: 0 0 0.25rem; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.shortcuts dl { display: block; margin: 0; }
+.shortcuts dl > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-top: 1px solid var(--rule); }
+.shortcuts dt { order: 1; display: flex; gap: 0.3rem; font-weight: 400; }
+.shortcuts dd { margin: 0; }
+.shortcuts kbd { min-width: 1.6rem; text-align: center; }
+/* Repeat: all or, with a small 1, the song */
+[data-player="repeat"]:not([data-repeat="one"]) .when-one, [data-player="repeat"][data-repeat="one"] .when-all { display: none; }
 /* ==== the line's Visualizer key (it opens the stage) and its quality tag (a menu of the choices) ==== */
 .playbar-visual { flex: none; }
 .playbar :is(.playbar-visual, .playbar-visual-narrow) .icon { color: var(--accent); }
@@ -2674,15 +2695,20 @@ button.row-cover { color: #fff; }
 .playbar-quality:disabled { opacity: 1; cursor: default; border-color: transparent; background: none; }
 .quality-menu > button[aria-checked="false"] .icon { visibility: hidden; }
 .quality-menu > button[aria-checked="true"] .icon { color: var(--accent); }
+.playbar-now .icon-button:not([hidden]) + .icon-button { margin-left: -0.6rem; }  /* (the names have the room) */
+@container playbar (width <= 68rem) { .playbar-now .icon-button.playbar-menu { margin-left: 0; } }  /* (the heart is at the right end) */
 /* a narrower line gives up the volume's slider with the heart's move (its key and M stay), then moves the Visualizer
-   key beside play (the names keep 8rem down to a 47rem line), then drops the tag (the choice stays in the stage's
-   settings) */
+   key beside play, then drops the tag (the choice stays in the stage's settings), the song's menu (it is on the song's
+   row) and the Queue key (it is on the stage): so the names keep 7rem down to a 47rem line, and 6rem down to 40rem
+   (measured with a long title) */
 @container playbar (width <= 68rem) { .playbar-volume .seek-range { display: none; } }
 @container playbar (width <= 58rem) {
   .playbar-visual { display: none; }
   .playbar-visual-narrow { display: inline-flex; }
 }
 @container playbar (width <= 52rem) { .playbar-quality { display: none; } }
+@container playbar (width <= 50rem) { .playbar-menu { display: none; } }
+@container playbar (width <= 42rem) { .playbar [data-player="up-next"] { display: none; } }
 @media (max-width: 720px) {  /* (a phone: the key beside play) */
   .playbar-visual { display: none; }
   .playbar-visual-narrow { display: inline-flex; }

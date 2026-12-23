@@ -4,11 +4,12 @@
 // Pages are whole pages, so a song would stop with each click. The first page becomes the engine: it keeps the audio
 // and the queue and opens every next page in a frame over itself, also before a song plays (Back stays in it then). A framed page draws the line from
 // the engine in the window above. A page the frame cannot show goes the old way, and the song resumes from
-// sessionStorage.
+// sessionStorage. The queue is kept in localStorage too, for the next tab, and one tab plays at a time.
 (() => {
   "use strict";
   const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the stage's settings
+  const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
   const NEXT_SHOWN = 40;     // songs the stage lists as up next
@@ -43,6 +44,7 @@
   const RATES = { auto: "", original: "", high: "160", saver: "96" }, STEPS = ["", "160", "96"], DOWN = "echolot:quality:down";
   const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
   const atHome = document.getElementById("playbar")?.dataset.home === "1";  // (the server's word, with the page)
+  const user = document.getElementById("playbar")?.dataset.user;
   const chosen = () => { const q = read(localStorage, SETUP)?.quality; return q in RATES ? q : "auto"; };
   const rate = () => {
     if (!opus) return "";
@@ -123,7 +125,7 @@
     const holds = new Map(), primed = new Set();  // deck -> the source it has loaded, the decks a click let play
     const sc = soundcloud();
     const heard = new Set();  // each page's listener: (what, detail) => …
-    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = false, media = audio;  // media: what plays the song
+    let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = "", media = audio;  // repeat: "", "all" or "one". media: what plays the song
     let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0, making = null;
     let asked = { play: false, time: 0 };  // how the song was last asked for
     let broke = 0;  // where the song last failed
@@ -133,7 +135,7 @@
     const feels = new Map();  // each song's saved feel (web/player.py)
     const song = () => songs[order[at]] || null;
     const single = () => apple && document.hidden;  // (iOS may not let the spare deck start while the screen is locked)
-    const upcoming = () => songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
+    const upcoming = () => (repeat === "one" ? song() : null) || songs[order[at + 1]] || (repeat && order.length > 1 ? songs[order[0]] : null);  // what plays after it
     const time = () => (pending || held ? asked.time : media.currentTime || 0);
     const paused = () => (pending || held ? !asked.play : media.paused);
     const feel = (s) => {
@@ -154,23 +156,44 @@
     // the queue for a reload (resume). A long one goes as keys with the songs near the song whole, or only those if
     // even the keys do not fit. One that fits in no way is not kept: an older one must not come back
     let count = { name: "", told: 0, heard: 0, began: 0 };  // the song's play, as told to Navidrome (plays, below)
+    // The same goes to localStorage, for a tab opened later, from the tab that last played or changed its queue
+    // (owner). Not while a song from elsewhere plays: a preview leaves the queue kept before it
+    let owner = false, due = false;  // due: the kept songs are older than these
     const keep = (all, left = false) => {  // (left: the page goes)
       if (!song()) { write(sessionStorage, SONGS, null); write(sessionStorage, AT, null); return; }
-      if (all) {
+      const kept = owner && !!song().key;
+      if (all || (kept && due)) {
         const base = { from, list, order: shuffle ? order : null }, near = new Set(order.slice(Math.max(at - NEAR[0], 0), at + NEAR[1] + 1)), whole = {};
         if (songs.length > LONG) songs.forEach((s, i) => { if (near.has(i) || s.queued || !s.key) whole[i] = s; });
         const ways = songs.length <= LONG ? [{ ...base, songs }] : [{ ...base, whole, keys: songs.map((s) => s.key) }, { ...base, whole, keys: songs.map((s, i) => (i in whole ? s.key : 0)) }];
-        if (!ways.some((kept) => write(sessionStorage, SONGS, kept))) write(sessionStorage, SONGS, null);
+        const put = (store, name) => ways.some((way) => write(store, name, way)) || write(store, name, null);
+        put(sessionStorage, SONGS);
+        if (kept) put(localStorage, KEPT);
+        due = !kept;
       }
-      write(sessionStorage, AT, { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left });
+      const now = { at, time: time(), playing: !paused(), shuffle, repeat, ts: Date.now(), count, left, user };
+      write(sessionStorage, AT, now);
+      if (kept) write(localStorage, KEPT_AT, now);
     };
+    // the other tabs: the one that starts to play pauses them, and the queue kept for later is its own from then on.
+    // So it is with a tab whose queue changes, unless another one plays (that one says "mine")
+    const tabs = "BroadcastChannel" in window ? new BroadcastChannel("echolot:player") : null;
+    const claim = (what) => { const had = owner; owner = true; tabs?.postMessage(what); if (!had) keep(true); };
+    const changed = () => { owner = true; tabs?.postMessage("changed"); keep(true); tell("queue"); };
+    tabs?.addEventListener("message", ({ data }) => {
+      if (data === "out") return player.close();  // (logged out)
+      owner = false;
+      if (data === "playing" && song()) player.pause();
+      else if (data === "changed" && song() && !paused()) claim("mine");
+    });
     const prune = (gone) => {
       const moved = new Map(), left = [];
       songs.forEach((s, i) => { if (!gone(s) || i === order[at]) { moved.set(i, left.length); left.push(s); } });
       if (left.length === songs.length) return;
       const now = moved.get(order[at]);
       order = order.filter((i) => moved.has(i)).map((i) => moved.get(i));
-      songs = left;
+      left.forEach((s, i) => { songs[i] = s; });  // (the same array: a refill on its way knows it)
+      songs.length = left.length;
       at = Math.max(order.indexOf(now), 0);
     };
     const refill = (key) => {
@@ -353,6 +376,7 @@
     const load = (play, time = 0) => {
       const s = song();
       if (!s) return;
+      delete s.queued;  // (it waits no more)
       const by = s.kind === "soundcloud" ? sc : audio;
       asked = { play, time };
       good = { name: "", time: 0 };  // (the same song again, as with repeat: not where it ended)
@@ -457,19 +481,22 @@
       return [first, ...next, ...rest];
     };
     // Play next and Add to queue (static/songmenu.js): right after the song, or after the others put there. They go
-    // into the songs where they play (`queued`), so they stay next across shuffle and reloads
+    // into the songs where they play (`queued`), so they stay next across shuffle, reloads and another choice of song
     const queuedNext = () => { let n = 0; while (songs[order[at + 1 + n]]?.queued) n += 1; return n; };
+    const queuedOnes = (to = order.length) => order.slice(at + 1, to).map((i) => songs[i]).filter((s) => s.queued);
+    const slot = (fresh, step = 0) => {  // these songs after the song, or `step` songs later
+      const where = order[at + step] + 1, n = fresh.length;
+      songs.splice(where, 0, ...fresh);
+      order = order.map((i) => (i >= where ? i + n : i));
+      order.splice(at + step + 1, 0, ...fresh.map((_, i) => where + i));
+    };
     const insert = (entries, soon) => {
       const fresh = [...(entries || [])].map((e) => ({ ...e, queued: true }));  // (copies: a framed page's may go)
       if (!fresh.length) return;
       if (!song()) return player.play(fresh, 0, "", "");
-      const ended = !pending && media === audio && audio.ended, n = fresh.length, step = soon ? 0 : queuedNext();
-      const where = order[at + step] + 1;  // (in the songs: after the song, or the last one put there)
-      songs.splice(where, 0, ...fresh);
-      order = order.map((i) => (i >= where ? i + n : i));
-      order.splice(at + step + 1, 0, ...fresh.map((_, i) => where + i));
-      keep(true);
-      tell("queue");
+      const ended = !pending && media === audio && audio.ended;
+      slot(fresh, soon ? 0 : queuedNext());
+      changed();
       if (ended) player.forth();
       else ahead();
     };
@@ -640,14 +667,27 @@
       },
       small: (url) => small(url).then((made) => made.src),  // the song's picture, as a small copy
       play(queue, start, title, key) {
-        songs = queue; from = title || ""; list = key || ""; failed = 0;
+        const mine = queuedOnes();
+        songs = [...queue]; from = title || ""; list = key || ""; failed = 0;
         order = shuffle ? mix(start) : songs.map((_, i) => i);
         at = shuffle ? 0 : start;
+        slot(mine);
         keep(true);
         load(true);
       },
       playNext(entries) { insert(entries, true); },
       enqueue(entries) { insert(entries, false); },
+      drop(index) {  // one upcoming song out of the queue
+        const gone = songs[index];
+        prune((s) => s === gone);
+        changed();
+        ahead();
+      },
+      clear() {  // the queued ones: the list plays on
+        prune((s) => s.queued);
+        changed();
+        ahead();
+      },
       toggle() { if (song()) paused() ? player.resume() : player.pause(); },
       resume() {
         if (!song() || !paused()) return;
@@ -678,7 +718,16 @@
         at -= 1;
         load(true);
       },
-      jump(index) { const to = order.indexOf(index); if (to >= 0) { at = to; load(true); } },
+      jump(index) {
+        const to = order.indexOf(index);
+        if (to < 0) return;
+        const passed = queuedOnes(to);  // (queued before it: they play after it)
+        at = to;
+        prune((s) => passed.includes(s));
+        slot(passed);
+        load(true);
+        if (passed.length) changed();
+      },
       seek(seconds) {
         const end = !pending && Number.isFinite(media.duration) ? media.duration : song()?.length || 0;
         if (!end) return;
@@ -696,11 +745,10 @@
         const now = order[at], next = order.slice(at + 1, at + 1 + queuedNext());  // (those put in the queue stay next)
         order = shuffle ? mix(now, next) : songs.map((_, i) => i);
         at = shuffle ? 0 : now;
-        keep(true);
-        tell("queue");
+        changed();
       },
-      repeat() { repeat = !repeat; keep(false); tell(); },
-      close() {
+      repeat() { repeat = { "": "all", all: "one", one: "" }[repeat]; keep(false); tell(); ahead(); },
+      close(out = false) {  // (out: the user logs out, so no tab plays on)
         if (stage()?.open) stage().close();
         for (const timer of [settle, retry, stall]) clearTimeout(timer);
         pending = false; held = false; lost = null; cut = false;
@@ -710,13 +758,17 @@
         media = audio;
         songs = []; order = []; at = -1;
         keep(false);
+        for (const name of [KEPT, KEPT_AT]) write(localStorage, name, null);
+        owner = false;
+        tabs?.postMessage(out === true ? "out" : "changed");  // (one that plays keeps its queue)
         position();
         tell("song");
       },
-      stage(open) {
+      stage(open, panel = "") {
         const dialog = stage(), show = open ?? !dialog.open;
         if (show && !dialog.open && media === audio) { dialog.showModal(); draw(); tell(); }
         else if (!show && dialog.open) dialog.close();
+        if (panel && dialog.open) tell("panel", panel);
       },
       drawn: () => view?.stats() ?? null,  // (for the console)
       feel: () => (song() ? feel(song()) : Promise.resolve({})),
@@ -743,6 +795,8 @@
       // a framed page has loaded: from the first one on, the frame is the window
       shown(win) {
         if (!frame || win !== frame.contentWindow) return;
+        const theirs = win.document.getElementById("playbar")?.dataset.user;
+        if (theirs && theirs !== user) return location.replace(win.location.href);  // (another user logged in, in another tab: this queue is not theirs)
         clearTimeout(waiting);
         if (!framed) {
           others.forEach((a) => a.pause());  // (the first page's own player, as Review's, goes with the page)
@@ -755,21 +809,23 @@
           history.pushState({ framed: true }, "", win.location.href);
           if (!stage()?.open) win.focus();
         } else history.replaceState({ framed: true }, "", win.location.href);
-        document.title = win.document.title;
+        named = win.document.title;
+        titled();
       },
     };
 
     const on = (name, fn) => { for (const m of [...decks, sc]) m.addEventListener(name, (e) => { if (m === media) fn(e); }); };  // (the one that plays)
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
-    on("ended", () => { if (!quiet()) player.forth(); });
-    on("playing", () => { failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
+    const over = () => (repeat === "one" ? load(true) : player.forth());
+    on("ended", () => { if (!quiet()) over(); });
+    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
       // stray bytes after a file's last sound are an error to the browser: the song is over, not broken
       const length = (Number.isFinite(media.duration) && media.duration) || s.length;
       if (media === audio && audio.error?.code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
-        if (at + 1 < order.length || repeat) return player.forth();
+        if (at + 1 < order.length || repeat) return over();
         asked = { play: false, time: 0 };
         put(s, false, 0);
         return tell();
@@ -817,6 +873,11 @@
       for (const [name, fn] of Object.entries(act)) { try { navigator.mediaSession.setActionHandler(name, fn); } catch (e) {} }
     }
 
+    // the tab names the song while it plays, else the page
+    let named = document.title;
+    const titled = () => { document.title = song() && !paused() ? `${song().title} · ${by(song())}` : named; };
+    heard.add((what) => { if (what !== "time") titled(); });
+
     // plays (web/listening): a library song is told to Navidrome as playing now, and as played once half of it or
     // 4 min was heard (seeks and pauses left out, never a song under 30 s). count.told: 1 playing now, 2 played
     (() => {
@@ -850,17 +911,23 @@
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     loud();
-    const resume = () => {  // what played before this page, on if it just played
-      const kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
+    // what played before this page, on if it just played. A new tab: the queue kept from an earlier one, paused
+    const resume = () => {
+      let kept = read(sessionStorage, SONGS), was = read(sessionStorage, AT);
+      const here = !!kept && !!was && (was.user ?? user) === user;  // (kept before an update: no user)
+      if (!here) [kept, was] = [read(localStorage, KEPT), read(localStorage, KEPT_AT)];
+      if (!here && (was?.user !== user || Date.now() - was.ts > KEPT_MS)) return;
       const stub = (key) => ({ key, title: "", artist: "", length: 0, quality: "", v: "", stub: true });  // (refill brings it)
       const all = kept?.songs || kept?.keys?.map((key, i) => kept.whole?.[i] || stub(key));
       if (!all?.length || !was) return;
-      songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = !!was.repeat;
+      if (!here) for (const s of all) delete s.liked;  // (asked again: it may have changed since)
+      songs = all; from = kept.from || ""; list = kept.list || ""; shuffle = !!was.shuffle; repeat = was.repeat === true ? "all" : was.repeat || "";  // (true: kept before Repeat one)
       order = shuffle && kept.order?.length === songs.length ? kept.order : songs.map((_, i) => i);
       at = Math.min(Math.max(was.at | 0, 0), order.length - 1);
+      for (const i of order.slice(0, at + 1)) delete songs[i].queued;
       prune((s) => s.stub && (!s.key || !list));  // (not kept, or no list to ask)
-      load(!!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
-      if (song() && was.count?.name === id(song())) count = { ...count, ...was.count };
+      load(here && !!was.playing && !!was.left && Date.now() - was.ts < AGAIN_MS, was.time || 0);  // (a duplicated tab gets a copy of this: the song plays on in the first one)
+      if (here && song() && was.count?.name === id(song())) count = { ...count, ...was.count };
       if (songs.some((s) => s.stub)) refill(list);
     };
     resume();
@@ -1087,30 +1154,55 @@
     const s = P.state();
     if (!s.song) return;
     const left = P.left(), next = P.next(NEXT_SHOWN), more = left - next.length, seconds = P.next(left).reduce((sum, song) => sum + (song.length || 0), 0);
-    const row = (song, here) => {
-      const li = make("li", here ? "here" : ""), item = make(here ? "div" : "button", "stage-song"), cover = make("span", "stage-song-cover", "♫");
+    const drawn = new Map([...queue.querySelectorAll("img")].map((img) => [img.getAttribute("src"), img]));  // (taken over: no flicker)
+    const art = (src) => {
+      const had = drawn.get(src);
+      drawn.delete(src);
+      if (had) return had;
       const img = Object.assign(document.createElement("img"), { alt: "", loading: "lazy", decoding: "async" });
       img.addEventListener("error", () => img.remove());
-      if (picture(song)) { img.src = picture(song); cover.append(img); }
+      img.src = src;
+      return img;
+    };
+    const row = (song, here) => {
+      const li = make("li", here ? "here" : ""), item = make(here ? "div" : "button", "stage-song"), cover = make("span", "stage-song-cover", "♫");
+      if (picture(song)) cover.append(art(picture(song)));
       if (here) cover.append(Object.assign(make("span", "bars"), { innerHTML: "<i></i><i></i><i></i>" }));
       else { item.type = "button"; item.dataset.jump = song.index; item.title = "Play"; }
       const names = make("span", "stage-song-names");
       names.append(make("span", "stage-song-title", song.title), make("span", "stage-song-artist", by(song)));
       item.append(cover, names, make("span", "num stage-song-length", song.length ? mmss(song.length) : ""));
       li.append(item);
+      if (!here) {
+        const drop = Object.assign(make("button", "icon-button stage-song-drop"), { type: "button", title: "Remove from the queue" });
+        drop.dataset.drop = song.index;
+        drop.setAttribute("aria-label", `Remove ${song.title} from the queue`);
+        drop.append(queue.querySelector("template").content.cloneNode(true));
+        li.append(drop);
+      }
       return li;
     };
     const list = (songs, here) => { const ol = make("ol"); ol.append(...songs.map((song) => row(song, here))); return ol; };
-    const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", "Now playing"), list([s.song], true)];
+    const body = queue.querySelector('[data-show="queue-list"]'), parts = [make("p", "stage-queue-label", s.repeat === "one" ? "Now playing, on repeat" : "Now playing"), list([s.song], true)];
     const other = next.findIndex((song) => !song.queued), mine = other < 0 ? next.length : other;
-    if (mine) parts.push(make("p", "stage-queue-label", "Next in queue"), list(next.slice(0, mine), false));
+    if (mine) {
+      const label = make("p", "stage-queue-label", "Next in queue"), clear = Object.assign(make("button", "link", "Clear"), { type: "button", title: "Take out the songs you queued" });
+      clear.dataset.player = "queue-clear";
+      label.append(clear);
+      parts.push(label, list(next.slice(0, mine), false));
+    }
     if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
-    if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
+    if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat === "all" && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
     if (more > 0) parts.push(make("p", "stage-queue-more", `and ${more.toLocaleString("en")} more`));
     body.replaceChildren(...parts);
     if (top) body.scrollTop = 0;
     const count = left ? `${left.toLocaleString("en")} ${left === 1 ? "song" : "songs"}${seconds ? ` · ${span(seconds)}` : ""}` : "";
     queue.querySelector('[data-show="queue-count"]').textContent = count;
+  };
+  const edit = (button, change) => {  // the queue, from its panel: the focus stays where it was in the list
+    const rows = () => [...queue.querySelectorAll("[data-drop]")], n = Math.max(rows().indexOf(button), 0);
+    change();
+    (rows()[n] || rows()[n - 1] || stage.querySelector('.stage-side [data-player="queue"]'))?.focus({ preventScroll: true });
   };
   const open = (name) => {  // a panel ("": none). Focus in a closing one goes back to its button
     const had = PANELS.find((n) => n !== name && panel(n)?.contains(document.activeElement));
@@ -1198,7 +1290,12 @@
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
         all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
-        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
+        all(".playbar-menu").forEach((b) => {  // (its menu: static/songmenu.js)
+          b.hidden = elsewhere;
+          Object.assign(b.dataset, { songMenu: song.key || "", title: song.title, artist: by(song) });
+          b.setAttribute("aria-label", `More for ${song.title}`);
+        });
+        all('[data-player="stage"], [data-player="up-next"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
@@ -1232,7 +1329,12 @@
       all('[data-player="toggle"]').forEach((b) => b.setAttribute("aria-label", s.paused ? "Play" : "Pause"));
       all('[data-player="mute"]').forEach((b) => { b.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"); b.title = `${s.muted ? "Unmute" : "Mute"} (M)`; });
       all('[data-player="shuffle"]').forEach((b) => b.setAttribute("aria-pressed", String(s.shuffle)));
-      all('[data-player="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(s.repeat)));
+      all('[data-player="repeat"]').forEach((b) => {
+        b.dataset.repeat = s.repeat;
+        b.setAttribute("aria-pressed", String(!!s.repeat));
+        b.title = { all: "Repeat all", one: "Repeat one" }[s.repeat] || "Repeat";
+        b.setAttribute("aria-label", b.title);
+      });
       all('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });  // (nothing after it)
       all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
@@ -1347,6 +1449,7 @@
     if (stage && !above && stage.open !== onStage && (onStage = stage.open)) wake();  // (the stage opens: its controls rest from then on)
     if (stage?.classList.contains("idle") && P.state().paused) wake();  // (it pauses: they come back)
     if (what === "song") told();
+    if (what === "panel") return above ? undefined : open(detail);  // (the line in the frame opens it on the window's stage)
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);
     window.toast?.(detail, "error");
@@ -1366,6 +1469,13 @@
   }
 
   let asking = 0;
+  const fetched = async (list, song = "") => {  // a list's songs from the server, or one song
+    const r = await fetch(`/player/queue?${new URLSearchParams({ list, song })}`, { headers: { Accept: "application/json" } });
+    const found = await r.json().catch(() => ({}));
+    if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
+    return found;
+  };
+  const unplayed = (e) => window.toast?.(e.said || "That did not play. Try it again.", "error");  // (not the browser's words for a failed request)
   const start = async (el) => {
     const s = P.state(), d = el.dataset, mine = ++asking;  // (of two clicks whose queues come in at once, the later one plays)
     if (d.playerSrc) {  // a song from elsewhere (Search): its preview, or SoundCloud's player
@@ -1378,24 +1488,32 @@
     if (s.song && (key ? s.song.key === key && (!list || s.list === list) : s.list === list)) return P.toggle();  // (its song, or its list: it pauses)
     P.prime();
     try {
-      const r = await fetch(`/player/queue?${new URLSearchParams({ list, song: key })}`, { headers: { Accept: "application/json" } });
-      const found = await r.json().catch(() => ({}));
-      if (mine !== asking) return;
-      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
-      P.play(found.songs, found.start, found.title, list);
-    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }  // (not the browser's words for a failed request)
+      const found = await fetched(list, key);
+      if (mine === asking) P.play(found.songs, found.start, found.title, list);
+    } catch (e) { if (mine === asking) unplayed(e); }
   };
   const shuffled = async (list) => {  // a list's songs in a random order, from a random one
     const mine = ++asking;
     P.prime();
     try {
-      const r = await fetch(`/player/queue?${new URLSearchParams({ list })}`, { headers: { Accept: "application/json" } });
-      const found = await r.json().catch(() => ({}));
+      const found = await fetched(list);
       if (mine !== asking) return;
-      if (!r.ok || !found.songs?.length) throw Object.assign(new Error(), { said: typeof found.detail === "string" ? found.detail : "" });
       P.play(found.songs, Math.floor(Math.random() * found.songs.length), found.title, list);
       if (!P.state().shuffle) P.shuffle();  // (the song stays, the rest comes in a random order)
-    } catch (e) { window.toast?.(e.said || "That did not play. Try it again.", "error"); }
+    } catch (e) { if (mine === asking) unplayed(e); }
+  };
+  const QUEUE_MOST = 1000;  // songs of a list that go into the queue at once
+  const queued = async (list, soon) => {  // a whole list into the queue. Nothing plays yet: it plays, as with Play
+    const idle = !P.state().song, mine = idle ? ++asking : 0;
+    if (idle) P.prime();
+    try {
+      const found = await fetched(list), songs = found.songs.slice(0, QUEUE_MOST), n = songs.length;
+      if (idle) return mine === asking && P.play(found.songs, 0, found.title, list);
+      if (soon) P.playNext(songs);
+      else P.enqueue(songs);
+      const which = `${n < found.songs.length ? "The first " : ""}${n.toLocaleString("en")} ${n === 1 ? "song" : "songs"}`;
+      window.toast?.(soon ? `${which} ${n === 1 ? "plays" : "play"} next.` : `${which} added to the queue.`);
+    } catch (e) { if (!idle || mine === asking) unplayed(e); }
   };
   const full = () => {  // the page fills the screen: a dialog cannot
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1409,8 +1527,12 @@
       if (wide.matches) P.listen?.();
       return shuffled(mixed.dataset.shuffle);
     }
+    const whole = e.target.closest?.("[data-queue-list]");
+    if (whole) return queued(whole.dataset.queueList, whole.dataset.when === "next");
     const jump = e.target.closest?.("[data-jump]");
     if (jump) return P.jump(Number(jump.dataset.jump));
+    const drop = e.target.closest?.("[data-drop]");
+    if (drop) return edit(drop, () => P.drop(Number(drop.dataset.drop)));
     if (stage?.open && opened() && !e.target.closest?.(".stage-panel, button, input, select, a, label")) return open("");  // (a click beside a panel closes it, not one on a control)
     const button = e.target.closest?.("[data-player]"), act = button?.dataset.player;
     if (!act && stage?.open && e.target.matches?.(".stage-ui, .stage-canvas")) return P.poke("tap");  // (a tap on the picture)
@@ -1426,6 +1548,8 @@
     else if (act === "close") P.close();
     else if (act === "like") heart.toggle();
     else if (act === "about" && song && !song.key) { if (song.page) window.open(song.page, "_blank", "noopener"); }  // (a song from elsewhere: its page)
+    else if (act === "up-next") P.stage(true, "queue");
+    else if (act === "queue-clear") edit(button, () => P.clear());
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
@@ -1434,6 +1558,9 @@
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
+  });
+  document.addEventListener("submit", (e) => {  // (Log out: the queue goes with the user)
+    if (e.target.getAttribute("action") === "/logout") P.close(true);
   });
   document.addEventListener("input", (e) => {
     const range = e.target.closest?.("input[data-player]");
@@ -1465,19 +1592,22 @@
     document.addEventListener(name, () => setTimeout(() => { if (seeking) { hint(seeking, null); seeking = false; paint("time"); } }));
   }
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
-  // keys while nothing is typed: Space, ← →, Shift+← →, M and V. On the stage also ↑ ↓, F, N, P, T and L
+  // keys while nothing is typed (listed in _player.html #shortcuts): ?, Space, ← →, Shift with an arrow, M and V. On
+  // the stage also ↑ ↓, F, N, P, T, L and Y
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !P.state().song) return;
+    if (!e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;  // (no key: a field the browser fills in)
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
-    const dialog = !staged && !!document.querySelector("dialog[open]:not(.stage)");  // (a dialog over the page keeps its keys)
-    const busy = e.target.matches?.("button, a, summary, input, label") || dialog;
+    const dialog = !!document.querySelector("dialog[open]:not(.stage)");  // (a dialog over the page or the stage keeps its keys)
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (key === " " && !typing && (staged || !busy)) {
+    if (key === "?" && !typing && !dialog) { e.preventDefault(); return document.getElementById("shortcuts")?.showModal(); }
+    if (!P.state().song) return;
+    const busy = !staged && e.target.matches?.("button, a, summary, input, label");
+    if (key === " " && !typing && !busy && !dialog) {
       e.preventDefault();
       const other = staged ? null : [...others].find((a) => !a.paused);  // (a download in Review that plays stops first)
       return other ? other.pause() : P.toggle();
     }
-    if (key === "v" && !typing && !e.repeat && (staged || !document.querySelector("dialog[open]"))) return P.stage();
+    if (key === "v" && !typing && !e.repeat && !dialog) return P.stage();
     if (typing || dialog) return;
     const s = P.state(), slider = e.target.matches?.("input, [role=slider], [role=tab], [role=option], [role=menuitem]");  // (a control that takes the arrows)
     if ((key === "ArrowLeft" || key === "ArrowRight") && !slider) {
@@ -1485,16 +1615,18 @@
       if (e.shiftKey) return key === "ArrowLeft" ? P.back() : P.forth();
       return P.seek(s.time + (key === "ArrowLeft" ? -10 : 10));
     }
-    if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
-    if (!staged) return;
-    if ((key === "ArrowUp" || key === "ArrowDown") && !slider) {
+    if ((key === "ArrowUp" || key === "ArrowDown") && !slider && (staged || e.shiftKey)) {  // (on a page they scroll)
       e.preventDefault();
       P.volume((s.muted ? 0 : s.level) + (key === "ArrowUp" ? 0.1 : -0.1));
-      say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
+      if (staged) say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
+      return;
     }
-    else if (key === "f") full();
+    if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
+    if (!staged) return;
+    if (key === "f") full();
     else if (key === "n") P.forth();
     else if (key === "p") P.back();
+    else if (key === "y" && s.song.key) lyrics.toggle();
     else if (key === "l") {  // L: the next piece in the middle, whatever the song (the fountain's: from a theme back to it)
       if (P.visual().theme) changed({ theme: "" });
       say(LOOKS[P.look()] || "");

@@ -1,0 +1,15 @@
+{# Play and Shuffle of the Library's songs, Liked and Recently played, for the songs as the filter now shows them (the
+   rows' queue) #}
+{% from "_icons.html" import icon %}
+<span class="lib-play">
+  <button type="button" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
+  <button type="button" data-shuffle="{{ queue }}"{% if not found %} disabled{% endif %} title="Play them in a random order">{{ icon('shuffle', 14) }} Shuffle</button>
+</span>
+<script>
+  document.addEventListener("htmx:afterSwap", (e) => {
+    if (e.target.id !== "library-rows") return;
+    const first = e.target.querySelector("[data-player-list]"), [play, shuffle] = document.querySelectorAll(".lib-play button");
+    play.disabled = shuffle.disabled = !first;
+    if (first) play.dataset.playerList = shuffle.dataset.shuffle = first.dataset.playerList;
+  });
+</script>
