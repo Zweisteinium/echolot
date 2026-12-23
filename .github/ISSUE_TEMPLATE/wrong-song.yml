@@ -1,0 +1,23 @@
+name: A wrong song
+description: Echolot took another song or version, or turned down the right one
+labels: [matching]
+body:
+  - type: input
+    id: wanted
+    attributes:
+      label: The song of the playlist
+      placeholder: Artist – Title, and its link
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: The file Echolot took or turned down
+      placeholder: Its name, and where it came from
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What the song's page says about it
+      description: Click the song. The panel shows how the names, the length and the sound compared.

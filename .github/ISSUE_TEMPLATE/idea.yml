@@ -1,0 +1,11 @@
+name: An idea
+description: Something Echolot should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: The situation helps more than the solution. The roadmap in the README shows what is planned.
+    validations:
+      required: true
