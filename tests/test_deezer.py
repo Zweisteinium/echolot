@@ -33,6 +33,10 @@ def test_links() -> None:
         sources.parse_url("https://www.deezer.com/en/album/302127")
     with pytest.raises(ConfigError, match="Short Deezer links"):
         sources.parse_url("https://link.deezer.com/s/30abcd")
+    for text in ("[Artist] Title", "https://[x"):  # (no link: said so, not a crash)
+        assert deezer.full_link(text) == text
+        with pytest.raises(sources.ConfigError, match="Not a playlist link"):
+            sources.parse_url(text)
     assert (
         deezer.profile_id("https://www.deezer.com/fr/profile/1234567") == "1234567" and deezer.profile_id("42") == "42"
     )

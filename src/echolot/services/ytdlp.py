@@ -78,15 +78,18 @@ class YtDlp:
 
     # ------------------------------------------------------------ SoundCloud lists
 
-    def listing(self, url: str, stop: threading.Event) -> tuple[list[tuple[str, str]] | None, dict[str, Any]]:
+    def listing(
+        self, url: str, stop: threading.Event, empty: bool = False
+    ) -> tuple[list[tuple[str, str]] | None, dict[str, Any]]:
         """(id, url) of a SoundCloud list's tracks in order, and its info; None if listing failed. Liked sets
-        are left out (follow a set as its own list). SoundCloud answers bursts with 429 or an empty page."""
+        are left out (follow a set as its own list). SoundCloud answers bursts with 429 or an empty page: asked
+        again, unless the list is known to be `empty`."""
         for attempt in range(6):
             r = self.run(["--flat-playlist", "-J", url], stop, 600)
             if r.returncode == 0:
                 info = json.loads(r.stdout)
                 entries = [e for e in info.get("entries") or [] if e and e.get("id")]
-                if entries:
+                if entries or empty:
                     tracks = [
                         (str(e["id"]), e.get("url") or "") for e in entries if "/sets/" not in (e.get("url") or "")
                     ]

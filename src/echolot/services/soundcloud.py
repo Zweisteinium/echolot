@@ -5,6 +5,7 @@ with the login's refresh token, as the browser does.
 
 import base64
 import datetime
+import http.client
 import json
 import logging
 import math
@@ -129,7 +130,7 @@ def renew(token: str, refresh: str) -> tuple[str, str]:
         if e.code in (400, 401):  # {"error": "invalid_grant"}
             raise Refused("SoundCloud refused the refresh token (used already, copied wrong or logged out).") from e
         raise SoundCloudError(f"SoundCloud: HTTP {e.code} renewing the token") from e
-    except (OSError, TimeoutError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise SoundCloudError(f"SoundCloud not reachable: {e}") from e
     if not (isinstance(d, dict) and d.get("access_token") and d.get("refresh_token")):
         raise SoundCloudError("SoundCloud answered without a new token.")
@@ -154,7 +155,7 @@ def _get(token: str, path: str) -> Any:
         if e.code in (401, 403):
             raise SoundCloudError("SoundCloud refused the token (expired or copied wrong).") from e
         raise SoundCloudError(f"SoundCloud: HTTP {e.code}") from e
-    except (OSError, TimeoutError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise SoundCloudError(f"SoundCloud not reachable: {e}") from e
 
 

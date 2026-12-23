@@ -6,6 +6,7 @@ from their embed (embedded).
 """
 
 import base64
+import http.client
 import json
 import logging
 import re
@@ -176,7 +177,7 @@ def embedded(pid: str) -> dict[str, Any]:
         entity = page["state"]["data"]["entity"]
     except urllib.error.HTTPError as e:
         raise (SpotifyNotFound(GONE) if e.code == 404 else SpotifyError(f"Spotify: HTTP {e.code}")) from e
-    except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+    except (OSError, ValueError, AttributeError, KeyError, TypeError, http.client.HTTPException) as e:
         raise SpotifyError(f"Spotify's embed not readable: {e}") from e
     uris = [str(t.get("uri") or "") for t in entity.get("trackList") or []]
     image = (((entity.get("coverArt") or {}).get("sources") or [{}])[0] or {}).get("url")
@@ -227,6 +228,8 @@ def _post_token(creds: Credentials, form: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             detail = body[:200]
         raise SpotifyError(f"Spotify refused: {detail or e.code}") from e
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise SpotifyError(f"Spotify not reachable: {e}") from e
 
 
 def authorize_url(client_id: str, redirect_uri: str, state: str) -> str:
@@ -337,7 +340,7 @@ class Spotify:
                     log.info("spotify: this app gets %s results a request at most", CAPPED)
                     continue
                 raise SpotifyError(f"Spotify: HTTP {e.code} for {url.split('?')[0]}") from e
-            except (OSError, TimeoutError) as e:
+            except (OSError, ValueError, http.client.HTTPException) as e:  # (also an answer cut off or no JSON)
                 if attempt == 5:
                     raise SpotifyError(f"Spotify not reachable: {e}") from e
                 time.sleep(5 * (attempt + 1))

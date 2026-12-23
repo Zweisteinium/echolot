@@ -22,6 +22,7 @@ come as uploaded where the site keeps that (largest), and a file's picture that 
 """
 
 import datetime
+import http.client
 import json
 import logging
 import re
@@ -90,8 +91,11 @@ def forget_done(data: Path, rel: str) -> None:
 
 
 def download(url: str) -> bytes:
-    with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
-        return r.read()
+    try:
+        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+            return r.read()
+    except http.client.HTTPException as e:  # (cut off; callers know OSError)
+        raise OSError(f"{url}: {e!r}") from e
 
 
 def largest(url: str) -> bytes:

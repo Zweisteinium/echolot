@@ -4,6 +4,7 @@ uses the native API (/api): users, songs, playlist owners. Hearts are given and 
 in USER_HEADER, which Navidrome trusts from Echolot's address alone (ND_EXTAUTH_TRUSTEDSOURCES; Echolot never
 forwards a request's headers)."""
 
+import http.client
 import json
 import os
 import sqlite3
@@ -45,7 +46,7 @@ def _post_login(url: str, name: str, password: str) -> dict[str, Any] | None:
         if e.code == 401:
             return None
         raise NavidromeError(f"Navidrome answered HTTP {e.code}") from e
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise NavidromeError(f"Navidrome not reachable: {e}") from e
     if not isinstance(data, dict) or not isinstance(data.get("username"), str) or not data["username"]:
         raise NavidromeError("Navidrome's answer has no user name")
@@ -66,7 +67,7 @@ def reachable(url: str) -> bool:
     try:
         with urllib.request.urlopen(url.rstrip("/") + "/ping", timeout=5) as r:
             return r.status == 200
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return False
 
 
@@ -103,7 +104,7 @@ class Service:
                 if e.code == 401 and not fresh:
                     continue  # the login ran out: once more with a new one
                 raise NavidromeError(f"Navidrome: {method} {path}: HTTP {e.code}") from e
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, http.client.HTTPException) as e:
                 raise NavidromeError(f"Navidrome not reachable: {e}") from e
         raise NavidromeError("unreachable")
 
@@ -154,7 +155,7 @@ def as_user(url: str, user: str, method: str, params: list[tuple[str, str]] | No
             answer = json.load(r)["subsonic-response"]
     except urllib.error.HTTPError as e:
         raise NavidromeError(f"Navidrome: {method}: HTTP {e.code}") from e
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:
         raise NavidromeError(f"Navidrome not reachable: {e}") from e
     if answer.get("status") != "ok":
         error = answer.get("error") or {}
@@ -181,7 +182,7 @@ class Listener:
                 data = json.load(r)
         except urllib.error.HTTPError as e:  # (401: the header not trusted, or no such user)
             raise NavidromeError(UNTRUSTED if e.code == 401 else f"Navidrome: songs: HTTP {e.code}") from e
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise NavidromeError(f"Navidrome not reachable: {e}") from e
         return data if isinstance(data, list) else []
 

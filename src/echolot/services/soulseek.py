@@ -4,6 +4,7 @@ Echolot sends its search settings (SEARCH) with every job, in the shape of eithe
 """
 
 import contextlib
+import http.client
 import json
 import os
 import secrets
@@ -149,14 +150,16 @@ class Daemon:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read()
+            return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
             if e.code == 404 and path.startswith("/api/jobs/"):
                 raise Lost(f"{method} {path}: unknown job") from e
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"{method} {path}: HTTP {e.code} {detail}") from e
-        except (OSError, TimeoutError) as e:
+        except ValueError as e:  # (a web page: another service at this address)
+            raise DaemonError(f"No Sockseek daemon answers at {self.url}. Check its address.") from e
+        except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"Sockseek daemon at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
-        return json.loads(raw) if raw else None
 
     def status(self) -> dict[str, Any]:
         """{ready, state, version, started}; ready: logged in to Soulseek."""

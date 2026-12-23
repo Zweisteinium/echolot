@@ -2,6 +2,7 @@
 a personal token (discogs.com, Settings, Developers; kept in the vault as TOKEN); Discogs allows 60 requests a
 minute with one, so requests are PAUSE apart. Nothing is ever submitted: Discogs' API cannot add releases."""
 
+import http.client
 import json
 import re
 import time
@@ -65,7 +66,7 @@ def _get(token: str, path: str, **query: Any) -> dict[str, Any]:
             if e.code == 429:
                 raise Refused("Discogs: too many requests") from e
             raise DiscogsError(f"Discogs: HTTP {e.code}") from e
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise DiscogsError(f"Discogs not reachable: {e}") from e
     raise DiscogsError("Discogs: no answer")
 

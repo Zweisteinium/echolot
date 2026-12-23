@@ -1,6 +1,7 @@
 """The size of a picture on the web, read from its first bytes (JPEG, PNG, WebP): no image library, and no need
 to download a large picture whole."""
 
+import http.client
 import struct
 import urllib.request
 
@@ -14,7 +15,7 @@ def size(url: str) -> tuple[int, int] | None:
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=TIMEOUT) as r:
             return dimensions(r.read(HEAD))
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 

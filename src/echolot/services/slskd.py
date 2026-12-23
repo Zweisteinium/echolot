@@ -8,6 +8,7 @@ after two (Sockseek's fails-to-downrank 1, fails-to-ignore 2).
 """
 
 import contextlib
+import http.client
 import json
 import os
 import re
@@ -87,7 +88,9 @@ class Slskd:
                 self._token = json.loads(r.read()).get("token") or ""
         except urllib.error.HTTPError as e:
             raise DaemonError(f"slskd refused the login of {self.user!r} (HTTP {e.code})") from e
-        except (OSError, TimeoutError) as e:
+        except ValueError as e:  # (a web page: another service at this address)
+            raise DaemonError(f"No slskd answers at {self.url}. Check its address.") from e
+        except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
 
     def _call(self, method: str, path: str, body: object = None, again: bool = True, busy: int = 0) -> Any:
@@ -103,6 +106,7 @@ class Slskd:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read()
+            return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
             if e.code == 401 and self.user and again:  # the session ran out: log in again
                 self._token = ""
@@ -114,9 +118,10 @@ class Slskd:
                 raise Lost(f"{method} {path}: not found") from e
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"slskd {method} {path}: HTTP {e.code} {detail}") from e
-        except (OSError, TimeoutError) as e:
+        except ValueError as e:  # (a web page: another service at this address)
+            raise DaemonError(f"No slskd answers at {self.url}. Check its address.") from e
+        except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
-        return json.loads(raw) if raw else None
 
     # ------------------------------------------------------------ the calls of soulseek.Daemon
 

@@ -4,6 +4,7 @@ followed artists, library/artists). Deezer takes no new apps (since 2025), so a 
 private one answers like a deleted one. Deezer allows about 50 requests per 5 s per address: requests keep GAP
 apart, and an answer of too many requests waits and asks again."""
 
+import http.client
 import json
 import re
 import time
@@ -60,13 +61,16 @@ def profile_id(url: str) -> str | None:
 
 def full_link(url: str) -> str:
     """A share link of the app (link.deezer.com/s/…) as the deezer.com link it leads to; others as they are."""
-    parsed = urllib.parse.urlparse(url.strip() if "://" in url else "https://" + url.strip())
+    try:
+        parsed = urllib.parse.urlparse(url.strip() if "://" in url else "https://" + url.strip())
+    except ValueError:  # ("[Artist] Title", no link at all)
+        return url
     if parsed.hostname not in SHORT_HOSTS:
         return url
     try:
         with urllib.request.urlopen(urllib.request.Request(parsed.geturl(), headers=HEADERS), timeout=15) as r:
             return r.geturl()
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         raise DeezerError(f"The share link did not open ({e}).") from e
 
 
@@ -76,7 +80,7 @@ def _get(url: str) -> dict[str, Any]:
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=30) as r:
                 data = json.load(r)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise DeezerError(f"Deezer did not answer ({e}).") from e
         error = data.get("error") if isinstance(data, dict) else None
         if not error:

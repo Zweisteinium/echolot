@@ -4,6 +4,7 @@ artist and a Spotify artist are one (artists.musicbrainz). It allows a request a
 itself (USER_AGENT), so requests are PAUSE apart; when busy it answers 503, and the request is made again after its
 Retry-After, TRIES times at most."""
 
+import http.client
 import json
 import time
 import urllib.error
@@ -41,7 +42,7 @@ def _get(path: str, query: list[tuple[str, str]]) -> dict[str, Any] | None:
             if e.code != 503:
                 raise MusicBrainzError(f"MusicBrainz: HTTP {e.code}") from e
             time.sleep(_after(e.headers.get("Retry-After")))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise MusicBrainzError(f"MusicBrainz not reachable: {e}") from e
     raise MusicBrainzError("MusicBrainz is busy")
 

@@ -2,6 +2,7 @@
 (__NEXT_DATA__; robots.txt allows them), asked as Echolot, PAUSE apart. A refusal (403, 429) or a page without
 its data is Refused: Echolot does not get around a bot check."""
 
+import http.client
 import json
 import re
 import urllib.error
@@ -41,7 +42,7 @@ def _queries(url: str) -> list[dict[str, Any]]:
         if e.code in (403, 429):
             raise Refused(f"Beatport refused (HTTP {e.code})") from e
         raise BeatportError(f"Beatport: HTTP {e.code}") from e
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise BeatportError(f"Beatport not reachable: {e}") from e
     m = DATA.search(text)
     if not m:

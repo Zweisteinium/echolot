@@ -138,3 +138,13 @@ def test_an_artists_picture_is_the_smallest_wide_enough() -> None:
     assert spotify.picture(images) == "https://i.scdn.co/320"
     assert spotify.picture(images[1:2]) == "https://i.scdn.co/160" and spotify.picture([]) is None
     assert spotify._artist({"id": "a", "images": images})["picture"] == "https://i.scdn.co/320"
+
+
+def test_an_answer_cut_off_or_no_json_is_asked_again(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spotify.time, "sleep", lambda s: None)
+    bodies = [b"<html>busy</html>", b'{"id": "m', b'{"id": "me"}']
+    monkeypatch.setattr(spotify.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(bodies.pop(0)))
+    assert client.get("/me") == {"id": "me"}
+    monkeypatch.setattr(spotify.urllib.request, "urlopen", lambda req, timeout=0: io.BytesIO(b"<html>busy</html>"))
+    with pytest.raises(spotify.SpotifyError, match="not reachable"):
+        client.get("/me")

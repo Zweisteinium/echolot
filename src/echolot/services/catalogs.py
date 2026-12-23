@@ -2,6 +2,7 @@
 Apple Music (the iTunes Search API, about 20 per minute: callers cache). Each returns discover.Hit, best first;
 CatalogError when it can't answer. An artist's releases on Apple Music too (artist pages)."""
 
+import http.client
 import json
 import re
 import urllib.error
@@ -26,7 +27,7 @@ def _get(url: str) -> Any:
             return json.load(r)
     except urllib.error.HTTPError as e:
         raise CatalogError(f"HTTP {e.code}") from e
-    except (OSError, TimeoutError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise CatalogError(f"not reachable: {e}") from e
 
 
@@ -96,7 +97,7 @@ def apple_picture(page: str) -> str | None:
     try:
         with urllib.request.urlopen(urllib.request.Request(page, headers=UA), timeout=TIMEOUT) as r:
             html = r.read(400_000).decode("utf-8", "replace")
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise CatalogError(f"not reachable: {e}") from e
     found = re.search(r'<meta property="og:image" content="([^"]+)"', html)
     return found.group(1) if found and "mzstatic.com" in found.group(1) else None
