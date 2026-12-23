@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from echolot import db
 from echolot.config import Settings
 from echolot.settings import auth, options
-from echolot.web import create_app
+from echolot.web import access, create_app
 
 HTML = {"accept": "text/html"}
 
@@ -506,3 +506,10 @@ def test_the_first_navidrome_admin_is_offered_as_the_service_account(
         con.close()
     assert offer not in client.get("/search", headers=HTML).text
     assert offer not in boss().get("/search", headers=HTML).text  # there is one now
+
+
+def test_a_songs_artists_open_for_every_user(app, login: Callable[..., TestClient]) -> None:
+    """The names under each song and in the player's line lead to their pages."""
+    viewer = login(app, "guest", admin=False)
+    assert viewer.get("/artists/named", params={"name": "Artist A"}, headers=HTML).status_code == 200
+    assert ("GET", "/artists/named/follow") in access.USER

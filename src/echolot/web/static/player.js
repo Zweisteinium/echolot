@@ -355,8 +355,8 @@
       if (!s) return;
       const by = s.kind === "soundcloud" ? sc : audio;
       asked = { play, time };
-      for (const timer of [settle, retry, stall]) clearTimeout(timer);
       good = { name: "", time: 0 };  // (the same song again, as with repeat: not where it ended)
+      for (const timer of [settle, retry, stall]) clearTimeout(timer);
       current?.stop.abort();  // (the song before's copy, asked for a jump in it)
       current = null;
       pending = false; held = false; starving = false; lost = null; tries = 0;
@@ -858,7 +858,7 @@
       if (songs.some((s) => s.stub)) refill(list);
     };
     resume();
-    addEventListener("pagehide", () => keep(false));
+    addEventListener("pagehide", () => keep(false, true));
     addEventListener("pageshow", (e) => { if (e.persisted && !framed) resume(); });
 
     // the page frame: links and forms of this page open in it
