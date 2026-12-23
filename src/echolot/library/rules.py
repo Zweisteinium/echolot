@@ -27,7 +27,10 @@ _LETTERS = str.maketrans(
 
 def fold(s: str | None) -> str:
     """Lower case without accents (ø -> o); other scripts stay (an ASCII fold would erase "СВЕТЛАНА")."""
-    s = unicodedata.normalize("NFKD", (s or "").translate(_LETTERS))
+    s = (s or "").translate(_LETTERS)
+    if s.isascii():  # (most names: nothing to take apart)
+        return s.lower()
+    s = unicodedata.normalize("NFKD", s)
     return "".join(c for c in s if not unicodedata.combining(c)).casefold()
 
 
