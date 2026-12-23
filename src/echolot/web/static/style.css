@@ -1532,6 +1532,7 @@ a.get-box:hover { text-decoration: none; filter: brightness(1.12); }
 .artist-steps:has(input[value="all"]:checked) :is(.for-main, .for-own) { display: none; }
 .named-follow { display: grid; gap: 0.3rem; }
 .named-follow .pl-actions { margin: 0; padding: 0; }
+.named-follow .follow { flex: none; }  /* (as wide for each, however long their facts are) */
 .named-follow .steps { flex: 0 1 auto; }
 .disco { scroll-margin-top: 1rem; }
 .disco-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; min-width: 0; }

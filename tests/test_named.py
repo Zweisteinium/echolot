@@ -37,7 +37,8 @@ def client(settings: Settings, login: Callable[..., TestClient]) -> TestClient:
 
 @pytest.fixture
 def deezer_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
-    """Deezer's answers: the artists a search finds, each artist's top songs (by id), the requests asked."""
+    """Deezer's answers: the artists a search finds, each artist's top songs (by id), whom it credits with each
+    recording (by ISRC), the requests asked."""
     found: dict[str, list] = {"artists": [], "asked": []}
 
     def top(aid: str) -> list[dict]:
@@ -46,6 +47,10 @@ def deezer_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
 
     monkeypatch.setattr(deezer, "search_artists", lambda q, limit=10: list(found["artists"]))
     monkeypatch.setattr(deezer, "top", top)
+    monkeypatch.setattr(
+        deezer, "credits", lambda isrc: [{"id": a["id"], "name": a["name"]} for a in found.get(isrc, [])]
+    )
+    monkeypatch.setattr(deezer, "artist", lambda aid: artist(aid))
     discover_page._artist_cache.clear()
     return found
 
@@ -53,10 +58,38 @@ def deezer_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
 def test_only_the_one_their_songs_prove_counts(deezer_of: dict) -> None:
     """A namesake counts when its top songs share theirs (any version), and no other's do."""
     deezer_of |= {"7": ["First Song (Radio Edit)", "Else"], "8": ["Other"], "9": ["First Song"]}
-    assert named.identify([artist("7"), artist("8")], ["First Song"])["id"] == "7"
-    assert named.identify([artist("8")], ["First Song"]) is None
-    assert named.identify([artist("7"), artist("9")], ["First Song"]) is None  # (two alike: none)
-    assert named.identify([artist("7")], ["First Song", "Second", "Third"]) is None  # (two shared where there are)
+    assert named.identify("Artist A", [artist("7"), artist("8")], ["First Song"])["id"] == "7"
+    assert named.identify("Artist A", [artist("8")], ["First Song"]) is None
+    assert named.identify("Artist A", [artist("7"), artist("9")], ["First Song"]) is None  # (two alike: none)
+    assert (
+        named.identify("Artist A", [artist("7")], ["First Song", "Second", "Third"]) is None
+    )  # (two shared where there are)
+
+
+def test_the_recordings_tell_where_the_titles_leave_it_open(deezer_of: dict) -> None:
+    """Whom Deezer credits with their recordings: with no song among the top ones, beside a double that holds one of
+    their songs, and one the search did not find. Never a double of a better known one, nor two alike."""
+    known, double = artist("7") | {"fans": 900}, artist("8") | {"fans": 3}
+    deezer_of |= {"I1": [artist("7"), artist("5", "Someone")], "I2": [artist("8")], "I3": [artist("6", "ARTIST A")]}
+    assert named.identify("Artist A", [known, double], ["Rare"], ["I1"]) == known
+    assert named.identify("Artist A", [known, double], ["Rare"], ["I3"])["id"] == "6"
+    assert named.identify("Artist A", [known, double], ["Rare"], ["I1", "I2"]) is None
+    assert named.identify("Artist A", [known, double], ["Rare"], ["unknown"]) is None
+    deezer_of |= {"7": ["Hit"], "8": ["Hit"]}
+    assert named.identify("Artist A", [known, double], ["Hit"], ["I1"]) == known
+    assert named.identify("Artist A", [known, double], ["Hit"], ["I2"]) is None
+
+
+def test_a_far_better_known_one_stands_before_the_others(client: TestClient, deezer_of: dict) -> None:
+    """Without proof: the best known first, the others folded only beside one far ahead of them."""
+    few, many = artist("7") | {"fans": 8}, artist("8") | {"fans": 18_423}
+    deezer_of["artists"] = [few, many]
+    part = client.get("/artists/named/follow", params={"name": "Artist A"}).text
+    assert part.index("artist:deezer:8") < part.index("1 more of this name") < part.index("artist:deezer:7")
+    discover_page._artist_cache.clear()
+    deezer_of["artists"] = [few, many | {"fans": 90}]
+    part = client.get("/artists/named/follow", params={"name": "Artist A"}).text
+    assert "Deezer has 2 artists of this name." in part and "more of this name" not in part
 
 
 def test_their_page_asks_once_and_shows_them(client: TestClient, settings: Settings, deezer_of: dict) -> None:
@@ -76,14 +109,14 @@ def test_their_page_asks_once_and_shows_them(client: TestClient, settings: Setti
 
 
 def test_no_proof_is_remembered_and_asked_again_later(client: TestClient, settings: Settings, deezer_of: dict) -> None:
-    """Without proof every namesake stays offered and no picture shows, until 30 days later."""
+    """Without proof every namesake stays offered and no picture shows, until a day later."""
     deezer_of |= {"artists": [artist("7"), artist("8")], "7": ["Else"]}
     part = client.get("/artists/named/follow", params={"name": "Artist A"}).text
     assert "Deezer has 2 artists of this name." in part and "<img" not in part
     client.get("/artists/named/follow", params={"name": "Artist A"})
     assert len(deezer_of["asked"]) == 2
     con = db.connect(settings.db_path)
-    old = (datetime.datetime.now() - datetime.timedelta(days=31)).isoformat(timespec="seconds")
+    old = (datetime.datetime.now() - datetime.timedelta(days=2)).isoformat(timespec="seconds")
     with con:
         con.execute("UPDATE named_artists SET checked = ?", (old,))
     con.close()

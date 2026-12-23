@@ -11,7 +11,9 @@ from echolot.services import deezer
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
-PER_RUN = 10  # artists a run asks about (each a search and a request per namesake: 2 to 6)
+PER_RUN = (
+    10  # artists a run asks about (each a search and a request per namesake, and 5 more where those leave it open)
+)
 BREATH = 1.0  # s between two artists, beside Deezer's own pace (deezer.GAP)
 
 
@@ -25,7 +27,7 @@ def run(run: "Run") -> str:
             run.say(f"{run.of(n, len(todo))}: {a['name']}", n - 1, len(todo))
             try:
                 candidates = artists.namesakes(a["name"], deezer.search_artists(a["name"]))
-                found = named.look_up(con, a["name"], candidates, a["titles"])
+                found = named.look_up(con, a["name"], candidates, a["titles"], a["isrcs"])
             except deezer.DeezerError as e:
                 run.note(f"Deezer did not answer ({e}): the rest waits for the next run")
                 break

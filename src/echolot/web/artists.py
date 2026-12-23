@@ -178,30 +178,42 @@ def _theirs(
 @router.get("/artists/named/follow", response_class=HTMLResponse)
 def named_follow(request: Request, con: DB, name: str = "") -> HTMLResponse:
     """The artists of that name on Deezer, as Search finds them, to follow (the page's answer is the followed
-    artist's page): the one their songs there prove (library/named, asked now unless known; their picture goes to
-    the page too), else one, several Echolot can't tell apart, none, or why Deezer did not answer."""
+    artist's page): the one their songs prove (library/named, asked now unless known; their picture goes to the page
+    too), else those of that name, the best known first and the others folded beside a far better known one
+    (_far_ahead), none, or why Deezer did not answer."""
     error, proven = "", None
     try:
         found = artists.namesakes(name, discover.find_artists(con, request.state.user.id, name))
         proven = _proven(con, name, found)
         if proven:
             found = [a for a in found if a["id"] == proven["id"]] or [deezer.artist(proven["id"])]
+        found.sort(key=lambda a: -(a["fans"] or 0))
     except FAILED as e:
         found, error = [], str(e)
     state, pictures = _state(request, con), artists.pictures(con, [a["id"] for a in found])
     cards = [sources_page._card(discover._artist_card(a, pictures), state) for a in found]
     picture = proven and proven.get("picture")
-    out = {"cards": cards, "error": error, "picture": picture, "proven": proven and proven["id"]}
+    out = {"cards": cards, "shown": 1 if _far_ahead(found) else len(cards), "error": error, "picture": picture}
+    out["proven"] = proven and proven["id"]
     return page(request, "_artist_named_follow.html", **out)
 
 
+def _far_ahead(found: list[dict[str, Any]]) -> bool:
+    """Whether the first of the artists of a name is so much better known than the next that it is most likely the
+    one meant (18,423 fans and 8)."""
+    first, second = ([a["fans"] or 0 for a in found] + [0, 0])[:2]
+    return first >= 100 and first >= 20 * second
+
+
 def _proven(con: sqlite3.Connection, name: str, found: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The artist on Deezer their library songs prove (library/named.look_up): as found within the last 30 days,
-    else asked now. None: no proof."""
+    """The artist on Deezer their library songs prove (library/named.look_up): as found lately (named.fresh), else
+    asked now. None: no proof."""
     if known := named_artists.fresh(con, rules.artist_key(name)):
         return {"id": known["deezer_id"], "picture": known["picture"]} if known["deezer_id"] else None
-    titles = [s["title"] for s in stats.by_artist(con, None, name)]
-    return named_artists.look_up(con, name, found, titles)
+    songs = stats.by_artist(con, None, name)
+    sql = "SELECT DISTINCT isrc FROM songs WHERE isrc > '' AND file IN (SELECT value FROM json_each(?)) ORDER BY isrc"
+    isrcs = [r[0] for r in con.execute(sql, (json.dumps([s["file"] for s in songs]),))]
+    return named_artists.look_up(con, name, found, [s["title"] for s in songs], isrcs)
 
 
 @router.get("/artists/{aid}", response_class=HTMLResponse)

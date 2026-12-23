@@ -255,6 +255,15 @@ def credited(t: dict[str, Any]) -> list[str]:
     return sorted(names, key=lambda n: n != main)
 
 
+def credits(isrc: str) -> list[dict[str, str]]:
+    """The artists Deezer credits with the recording of an ISRC (id, name). Empty if it does not know the ISRC."""
+    try:
+        t = _get(f"{API}/track/isrc:{urllib.parse.quote(isrc)}")
+    except NoData:
+        return []
+    return [{"id": str(a["id"]), "name": a.get("name") or ""} for a in t.get("contributors") or []]
+
+
 def by_isrc(isrc: str) -> dict[str, Any] | None:
     """The song of an ISRC on one of its releases (Deezer's pick), with that whole release as its album:
     record_type, artist (its main artist), nb_tracks, cover_xl. None if Deezer does not know the ISRC."""
