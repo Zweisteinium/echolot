@@ -246,7 +246,7 @@ def test_it_goes_on_after_a_pause_and_stops_when_deleted(
     export_id = _ask(con, "opus:256")
     job = _job(settings)
     job.give_way.set()
-    assert exports.run(job) == "gave way" and job.left == 1  # (paused before it began)
+    assert exports.run(job) == "1 left" and job.left == 1  # (paused before it began)
     monkeypatch.setattr(exports.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10**12, 0, 10**12))
     job = _job(settings)
 

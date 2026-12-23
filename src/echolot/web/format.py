@@ -235,8 +235,7 @@ def facts(line: str | None, step: str = "") -> list[Fact]:
     two outcomes. Clauses split at "; ", head and rest at ": "; a part is counts only if every ", " piece is
     one (song names stay text). A leading head equal to the step name is dropped (the tile shows it)."""
     out = []
-    line = (line or "").replace("gave way, ", "made way for a more urgent job, ")  # (the jobs' own word for it)
-    for clause in line.split("; "):
+    for clause in (line or "").split("; "):
         head, colon, rest = clause.partition(": ")
         for part in (head, rest) if colon else (head,):
             pieces = [_fact(p) for p in part.split(", ")]

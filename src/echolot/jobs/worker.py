@@ -149,7 +149,7 @@ class Run:
 
     def gave_way(self) -> str:
         """The summary's tail of a run that gave way."""
-        return f"; gave way, {self.left} left" if self.left else ""
+        return f"; {self.left} left" if self.left else ""
 
     def note(self, line: str) -> None:
         """A line for the run's live log on the jobs page."""

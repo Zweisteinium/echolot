@@ -584,7 +584,7 @@ def test_a_run_that_gives_way_leaves_the_rest(run: Run, monkeypatch: pytest.Monk
     rows = missing(run) * 3
     message = acquire._search(run, rows, "search")
     assert len(rows) > 1 and len(FakeDaemon.searches) == 1
-    assert run.left == len(rows) - 1 and message.endswith(f"; gave way, {run.left} left")
+    assert run.left == len(rows) - 1 and message.endswith(f"; {run.left} left")
 
 
 def test_a_soundcloud_songs_flac_waits_for_review(run: Run) -> None:
@@ -954,7 +954,7 @@ def test_a_search_by_hand_that_gives_way_goes_on_where_it_was(run: Run, monkeypa
     run.trigger = "manual"
     message = acquire.fallback(run)
     total = len(searched) + run.left
-    assert len(searched) == 2 and run.left == total - 2 and message.endswith(f"gave way, {run.left} left")
+    assert len(searched) == 2 and run.left == total - 2 and message.endswith(f"; {run.left} left")
     assert run.handled == set(searched)
 
     again = Run(BY_NAME["fallback"], run.settings, run.vault, "manual")  # as worker.resume builds it

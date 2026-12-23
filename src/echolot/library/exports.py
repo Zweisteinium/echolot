@@ -447,7 +447,7 @@ def run(job: "Run") -> str:
             job.left = 1  # (it goes on after the pause: Worker.resume)
     finally:
         BUSY.clear()
-    return "; ".join(made) or ("gave way" if job.left else "nothing waits")
+    return "; ".join(made) or ("1 left" if job.left else "nothing waits")
 
 
 def make(job: "Run", export_id: int) -> str:
