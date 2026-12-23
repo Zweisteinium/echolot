@@ -4,7 +4,8 @@ checks, tags and embedded covers.
 prepare(), which every download goes through:
   1. the codec must match the extension, else Rejected; a FLAC must decode without errors and as long as its
      header says, else Damaged
-  2. a FLAC mutagen cannot read (junk before the header) is remuxed, else re-encoded
+  2. a FLAC mutagen cannot read (junk before the header) is remuxed, else re-encoded; stray bytes after its
+     last frame are cut (cut_tail)
   3. WAV, AIFF and ALAC become FLAC (exact_flac)
   4. FLAC above 48 kHz becomes 44.1 or 48 kHz, 24 bit (inaudible, half the size), unless keep_hires
   5. the spectrum check: a lossless file with an encoder's low-pass edge is fake (made from lossy); an edge
@@ -28,6 +29,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from echolot.library import frames
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +180,49 @@ def damage(path: Path) -> str:
     return ""
 
 
+TAIL = 200_000  # bytes read before the last frame's longest: more than the stray ones seen (some 5 KB)
+
+
+def cut_tail(path: Path) -> bool:
+    """Cut the stray bytes after a FLAC's last frame, on which Chrome ends the song some 2.5 s early. Everything
+    before them stays as it is, and only when the audio then has the MD5 its header names: else, and for a
+    clean file, nothing changes. A tag after the audio stays."""
+    from mutagen.flac import FLAC
+
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        info, (_, end) = FLAC(path).info, _stream_bytes(path)
+        if not info.total_samples or not info.md5_signature or info.bits_per_sample not in (16, 24):
+            return False
+        with open(path, "rb") as f:
+            start = f.seek(max(end - max(info.max_framesize, 65536) - TAIL, 0))
+            data, tag = f.read(end - start), f.read()
+        ends = frames.last_ends(data, info.total_samples, info.min_blocksize)
+        if len(data) in ends:
+            return False
+        for cut in ends:
+            shutil.copyfile(path, tmp)
+            os.truncate(tmp, start + cut)
+            if _pcm_md5(tmp, info.bits_per_sample) == f"{info.md5_signature:032x}":
+                with open(tmp, "ab") as f:
+                    f.write(tag)
+                tmp.replace(path)
+                log.info("%s: %s stray bytes after its audio cut", path.name, len(data) - cut)
+                return True
+    except Exception as e:  # (the file stays as it came: it plays, but for its end in Chrome)
+        log.warning("%s: bytes after its audio not looked at: %s", path.name, e)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return False
+
+
+def _pcm_md5(path: Path, bits: int) -> str:
+    """MD5 of a FLAC's decoded samples, as STREAMINFO has it; "" if it does not decode without errors."""
+    r = _run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", f"pcm_s{bits}le", "-f", "md5", "-"])
+    said = r.stdout.decode(errors="replace").strip()
+    return said.removeprefix("MD5=") if r.returncode == 0 and not r.stderr else ""
+
+
 def _to_flac(src: Path, dest: Path, *extra: str) -> bool:
     """src's first audio stream encoded (or copied) into dest as FLAC, with the tags; False if that failed."""
     tmp = dest.with_name(dest.name + ".tmp")
@@ -264,6 +310,8 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
     if not (repaired or _to_flac(path, path, "-c", "copy") or _to_flac(path, path, "-c:a", "flac")):
         path.unlink(missing_ok=True)
         raise Rejected("unreadable FLAC")
+    if ext == "flac":
+        cut_tail(path)
     if ext in ("wav", "aiff", "aif") or (ext == "m4a" and codec == "alac"):
         path = exact_flac(path, codec)
         ext = path.suffix.lower().lstrip(".")

@@ -1,6 +1,7 @@
 """Filing into the library (filing.py) and applying review decisions (review.py), on real files."""
 
 import datetime
+import random
 import shutil
 import sqlite3
 import subprocess
@@ -815,6 +816,24 @@ def test_a_damaged_or_cut_off_flac_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(audio.Damaged):
         audio.prepare(tmp_path / "overwritten.flac")
     assert not (tmp_path / "overwritten.flac").exists()  # rejected downloads are deleted
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.parametrize("sample", ["s16", "s32"])
+def test_stray_bytes_after_the_last_frame_are_cut(tmp_path: Path, sample: str) -> None:
+    """The file is then byte for byte the one without them, a tag after them stays (as do zeros, which hurt
+    no player), and a file whose audio is not what its header says is left as it came."""
+    good, file = tmp_path / "good.flac", tmp_path / "file.flac"
+    noise = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=3:a=0.4:seed=7", "-ac", "2"]
+    subprocess.run([*noise, "-c:a", "flac", "-sample_fmt", sample, str(good)], check=True)
+    data, stray, tag = good.read_bytes(), random.Random(1).randbytes(3000), b"TAG" + b"x" * 125
+    for after, kept in ((b"", b""), (stray, b""), (stray + tag, tag), (b"\0" * 64, b"\0" * 64), (tag, tag)):
+        file.write_bytes(data + after)
+        assert audio.cut_tail(file) == (after != kept) and file.read_bytes() == data + kept
+    other = data[:26] + bytes(16 * [1]) + data[42:]  # (another MD5 in the header)
+    file.write_bytes(other + stray)
+    assert not audio.cut_tail(file) and file.read_bytes() == other + stray
+    assert [p.name for p in tmp_path.iterdir() if p.suffix == ".tmp"] == []
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
