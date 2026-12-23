@@ -57,6 +57,14 @@ def test_login_with_navidrome_and_logout(app) -> None:
     con.close()
 
 
+def test_first_login_says_where_the_account_comes_from(bare_settings, login: Callable[..., TestClient]) -> None:
+    """Until somebody logged in, the login page sends a newcomer to Navidrome."""
+    app = create_app(bare_settings)
+    assert "Create your account in Navidrome first" in TestClient(app).get("/login").text
+    login(app)
+    assert "Create your account in Navidrome first" not in TestClient(app).get("/login").text
+
+
 def test_navidrome_down_or_unknown(app, monkeypatch: pytest.MonkeyPatch) -> None:
     from echolot.services import navidrome
 

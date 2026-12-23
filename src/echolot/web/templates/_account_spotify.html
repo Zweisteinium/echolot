@@ -22,7 +22,7 @@
   {% if s.spotify.app %}
   <p class="muted">Your admin set up a Spotify app. Connect your account to it.</p>
   <ol class="steps">
-    <li>Ask an admin to add your Spotify account's name and email under <b>User Management</b> in the app. An app takes up to 5 accounts.</li>
+    <li>Ask an admin to add your Spotify account's name and email under <b>User Management</b> in the app. An app takes its owner and up to 5 others.</li>
     <li>Log in to Spotify and allow access. Echolot keeps the login, encrypted.
       <form method="post" action="/accounts/spotify/login" target="_top">{{ csrf_input }}<button class="primary">Connect Spotify</button></form>
       {% if not automatic %}
@@ -44,7 +44,7 @@
     <li>Give it any name, for example <i>Echolot</i>. Add this address under <b>Redirect URIs</b> and tick <b>Web API</b>.
       <div class="copy-row"><input id="redirect" type="text" value="{{ redirect_uri }}" readonly aria-label="Redirect URI"><button type="button" data-copy="#redirect">Copy</button></div>
       <span class="muted small">{% if automatic %}Spotify sends you back here after the login.{% else %}Spotify takes only https addresses or 127.0.0.1. After the login your browser shows an error page. That is expected: copy its address into step 5.{% endif %}</span></li>
-    <li>For each other user, add their Spotify account's name and email under <b>User Management</b>. They need no Premium. Up to 5 accounts.</li>
+    <li>For each other user, add their Spotify account's name and email under <b>User Management</b>. Up to 5 others, and they need no Premium.</li>
     <li>In the app's <b>Settings</b>, copy the <b>Client ID</b> and the <b>Client secret</b>.
       <form method="post" action="/accounts/spotify/app" class="stack narrow-form">{{ csrf_input }}
         <label>Client ID <input type="text" name="client_id" value="{{ s.spotify.client_id }}" autocomplete="off" required></label>

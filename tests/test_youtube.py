@@ -36,7 +36,7 @@ def test_links() -> None:
         assert sources.parse_url(link) == ("youtube", URL)
     for link, why in (
         ("https://www.youtube.com/playlist?list=LL", "your liked videos"),
-        ("https://music.youtube.com/playlist?list=LM", "That is your Liked Music. Sync it under Playlists"),
+        ("https://music.youtube.com/playlist?list=LM", "That is your Liked Music. Sync it on the Sync page"),
         ("https://www.youtube.com/watch?v=abc&list=RDabc", "Mix"),
         ("https://www.youtube.com/watch?v=abc", "playlist link"),
     ):

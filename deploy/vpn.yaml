@@ -1,6 +1,7 @@
 # Optional: Soulseek through a VPN, so peers don't see your IP address. The Sockseek daemon joins gluetun's
 # network. Echolot stays outside and still reaches it as sockseek:5031. Turn it on in .env with
-# COMPOSE_FILE=compose.yaml:vpn.yaml. The settings per provider are in github.com/qdm12/gluetun-wiki.
+# COMPOSE_FILE=compose.yaml:vpn.yaml. The settings per provider are in github.com/qdm12/gluetun-wiki. One that is
+# not below, such as OPENVPN_USER, goes into a compose.override.yaml (docs/setup.md).
 #
 # With a provider that forwards a port (ProtonVPN, PIA and others), peers behind a firewall can connect too.
 services:

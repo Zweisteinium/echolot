@@ -64,30 +64,46 @@ wrong recording or a broken file.
 
 ## Get started
 
-You need Docker with Compose, and a music folder with enough space: a song in FLAC takes about 30 MB, so 10,000 songs
-take about 300 GB. For Spotify playlists, one person needs Premium to create Echolot's Spotify app.
+You need Docker with Compose, and a music folder that exists and has enough space: a song in FLAC takes about 30 MB,
+so 10,000 songs take about 300 GB. For Spotify playlists, one person needs Premium to create Echolot's Spotify app.
 
 ```sh
 git clone --depth 1 https://github.com/Zweisteinium/echolot.git
 cd echolot/deploy
 cp .env.example .env
-nano .env    # MUSIC: your music folder. PUID and PGID: its owner (id -u, id -g)
+nano .env    # MUSIC: your music folder. PUID, PGID: its owner (id -u, id -g)
 mkdir -p data/echolot data/sockseek data/navidrome
 docker compose up -d
 ```
 
-Create the first account in Navidrome at `http://<host>:4533`, then log in to Echolot at `http://<host>:8490`
-with it. Everyone else logs in with their own Navidrome account too. Echolot creates its Soulseek account by
-itself. Soulseek shows your IP address to other users. To hide it behind a VPN, see Setups.
+1. Open Navidrome at `http://<host>:4533` and create the first account.
+2. Log in to Echolot at `http://<host>:8490` with it, and click **Use my account**.
+3. Search for a song, press Enter and click **Download**. Once it is in, it plays under Recently added on Home.
+4. On the **Sync** page, connect your accounts, or paste the link of a public playlist from YouTube, SoundCloud or
+   Deezer.
+
+Echolot creates its Soulseek account by itself. Soulseek shows your IP address to other users. To hide it, set up
+[a VPN for Soulseek](docs/setup.md#through-a-vpn) before the first start.
+
+The **[setup guide](docs/setup.md)** has the rest:
+[sources](docs/setup.md#sources) ·
+[a library you already have](docs/setup.md#a-library-you-already-have) ·
+[your own Navidrome](docs/setup.md#with-a-navidrome-you-already-run) ·
+[access from outside](docs/setup.md#access-from-outside) ·
+[users](docs/setup.md#users) ·
+[backup](docs/setup.md#backup-and-restore) ·
+[updates](docs/setup.md#update-and-go-back) ·
+[when something doesn't work](docs/setup.md#when-something-doesnt-work) ·
+[configuration](docs/setup.md#configuration)
 
 > **Status:** beta. Echolot runs every day on a library of over 15,000 songs. Expect the odd rough edge until 1.0.
 
 ## What it does
 
 - **Syncs your playlists.** Spotify playlists and liked songs, SoundCloud likes and sets, YouTube Music playlists and
-  Liked Music, public Deezer playlists and Loved Tracks. New songs arrive within minutes. From your YouTube and
-  SoundCloud likes, Echolot takes the songs and asks you about memes and long sets. You can leave out any song of
-  any playlist.
+  Liked Music, public Deezer playlists and Loved Tracks. New songs on Spotify and SoundCloud are noticed within
+  minutes, on Deezer and YouTube within half an hour. From your YouTube and SoundCloud likes, Echolot takes the
+  songs and asks you about memes and long sets. You can leave out any song of any playlist.
 - **Finds every song.** It searches Soulseek, preferring FLAC, then YouTube and SoundCloud. You can also upload
   files yourself, or record songs from Spotify with [Mitschnitt](https://github.com/Zweisteinium/mitschnitt).
 - **Gets the free downloads.** Many artists give their tracks away on Bandcamp, Hypeddit or Dropbox. When a
@@ -205,139 +221,6 @@ Echolot is built with help from AI: Claude writes much of the code. Its author d
 and tests the checks against real recordings. The sound check's thresholds in
 [When is a file the song?](#how-it-works) come from such measurements.
 
-## Accounts
-
-**Spotify.** One person creates a developer app with a Premium account. It is free, takes two minutes, and the
-Sync page has the steps. The app serves its owner and up to five others, whom the owner adds in its User
-Management. Only the owner needs Premium (see Spotify's
-[access tiers](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers)). Spotify's
-own playlists (This Is, editorial) are read from their public page, which may cut a long one short. Spotify may
-withhold playlists by other people: copy their songs into one of yours.
-
-**SoundCloud.** SoundCloud hands out no app keys, so Echolot uses two cookies of a browser login. The Sync
-page shows where to find them. Log in from a private window and close it without logging out. Echolot renews the
-login every day.
-
-**YouTube Music.** Public playlists need nothing: sync one by its link. Your library, private playlists and Liked
-Music (as YouTube Likes) need the cookie of a browser login. Copy it from a private window in Firefox. Chrome and
-Edge may tie a login to the computer, and a copy of such a login ends within hours. The cookie logs in to the whole
-Google account, so Echolot keeps it encrypted and only reads with it. Liked Music also lists every music video you
-liked on YouTube, unless you turn off "Show your liked music from YouTube" in YouTube Music's settings.
-
-**Deezer.** Deezer takes no new apps, so there is no login. Paste the link of your public profile on the
-Sync page. Its public playlists show there, Loved Tracks as Deezer Likes.
-
-**Which songs.** YouTube Likes takes releases, official videos, remixes, bootlegs and live versions, and asks you
-about the rest on the playlist's page: memes, talks, DJ sets over 12 minutes. SoundCloud Likes takes uploads up to
-12 minutes and asks about longer ones. Each YouTube or SoundCloud playlist can change this under **Which songs**.
-
-## Setups
-
-<details>
-<summary><b>Genres and BPM from the audio</b></summary>
-
-Optional and off by default. An extra container hears each file with audio models and Echolot stores what it
-heard: the genre, the tempo, and how the song feels second by second, which the player's visualizer draws from.
-Add `sense.yaml` to `COMPOSE_FILE` in `.env` (`COMPOSE_FILE=compose.yaml:sense.yaml`), create `data/sense`, and
-start as usual. Then switch it on under Server settings, Genres and BPM:
-
-- **Standard** gives each song the style the model hears most, one of the 400 that Discogs names.
-- **Full** runs Echolot's pipeline on top. It needs its model file `genres.npz` in Echolot's data folder.
-- **BPM** counts each song's tempo.
-
-The models are [Essentia's](https://essentia.upf.edu/models.html), from the Music Technology Group in Barcelona.
-Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 360 MB,
-once you accept that licence in the settings. A file takes about 40 s of one CPU core and 1.7 GB of memory while
-it is heard, and each file is heard once, right after it arrives. The container runs on 64-bit Intel
-and AMD machines only.
-</details>
-
-<details>
-<summary><b>With a Navidrome you already run</b></summary>
-
-Set `NAVIDROME_URL` in `.env`, and turn off the bundled Navidrome in a `compose.override.yaml` next to
-`compose.yaml`. Compose reads that file by itself, and `git pull` leaves it alone:
-
-```yaml
-services:
-  navidrome:
-    profiles: [disabled]
-```
-
-Give Echolot its own folder inside Navidrome's music folder, for example `MUSIC=/srv/music/echolot` when
-Navidrome reads `/srv/music`. Echolot puts a `.ndignore` into its `inbox/`, so Navidrome skips the downloads.
-With Navidrome 0.58 or later you can add that folder as a second library instead. Songs you already have in your
-own library will show up twice.
-
-Navidrome has to import playlists (`ND_AUTOIMPORTPLAYLISTS`, on by default). It imports them all as its first
-admin's, and Echolot then hands each one to its user. Echolot never touches playlists it didn't write.
-
-For the hearts, Navidrome has to let Echolot act as each user. Set `ND_EXTAUTH_USERHEADER=X-Echolot-User` and
-`ND_EXTAUTH_TRUSTEDSOURCES` to Echolot's address as Navidrome sees it, and nothing else. Never trust the address
-of a reverse proxy or a Docker gateway there, because other people's requests come from it too. Put both on a
-Docker network of their own with Echolot at a fixed address, as the bundled `compose.yaml` does.
-</details>
-
-<details>
-<summary><b>With a music library you already have</b></summary>
-
-Echolot keeps its own files in `tracks/` and can read a library you already have beside it, without ever
-changing it. The library goes into a folder of the music folder, read-only for Echolot. Mount it there in a
-`compose.override.yaml`, for Navidrome too if it lies elsewhere:
-
-```yaml
-services:
-  echolot:
-    volumes:
-      - /srv/music/library:/music/library:ro
-  navidrome:
-    volumes:
-      - /srv/music/library:/music/library:ro
-```
-
-Then enter the folder, `library` here, under **Server settings → Your library**. The Your library job reads its
-files by their tags right away and then every hour. A song of your playlists found there is not downloaded. It is
-matched as strictly as Echolot's own files: by artist, title, version and length, or by ISRC. Choose what
-happens to such a song:
-
-- **Play from there:** its playlists play your file, and its heart goes to it. For a lossy one, Echolot still
-  looks for a FLAC and keeps that in its own folder.
-- **Copy in:** Echolot copies it into `tracks/` and keeps it like a download, with its names, tags, covers,
-  lyrics and FLAC upgrades. Your file stays as it is. While Navidrome reads both folders, such a song shows
-  twice.
-
-Songs on none of your playlists stay where they are. Echolot keeps the songs of your playlists.
-</details>
-
-<details>
-<summary><b>Soulseek through a VPN</b></summary>
-
-Soulseek peers see your IP address. In `.env`, uncomment `COMPOSE_FILE` and the VPN lines, fill them in and
-start as usual. [gluetun](https://github.com/qdm12/gluetun) (`vpn.yaml`) then carries the Soulseek traffic.
-YouTube and SoundCloud stay on your own connection, as they don't like VPNs. With a provider that forwards a
-port, peers behind a firewall can send to you too. If you have a `compose.override.yaml`, add it to
-`COMPOSE_FILE` as well.
-</details>
-
-<details>
-<summary><b>slskd as the Soulseek client</b></summary>
-
-[slskd](https://github.com/slskd/slskd) is a full Soulseek client. It shares, so fewer peers turn you down. In
-**Server settings → Soulseek**, choose slskd and enter its address, its web login or an API key, and its
-downloads folder as Echolot sees it. That folder has to be on Echolot's music volume (`MUSIC/inbox/slskd` is a
-good place), and slskd has to run as your `PUID:PGID`, or Echolot can't move the files it downloads. Share some
-music in slskd: Echolot's `tracks/`, read-only, does the job. The bundled daemon is then unused.
-</details>
-
-<details>
-<summary><b>Behind a reverse proxy</b></summary>
-
-Set `FORWARDED_ALLOW_IPS` in `.env` to the proxy's address, so Echolot trusts the proxy's headers. Over https,
-the Spotify login comes back to Echolot by itself. Over plain http you paste one address back, and the Sync page
-shows where.
-</details>
-
-
 ## How it works
 
 <p align="center">
@@ -382,91 +265,6 @@ shows where.
   recording. Up to 0.7 it is another one, which sends even an exact name to review. A file tagged with the song's ISRC
   counts as the recording.
 </details>
-
-## Configuration
-
-Every setting has a default, and nearly all are in the web app under **Server settings**. `echolot.yml` exports
-all playlists and settings for a second install, without passwords or tokens, so back up `data/` too. `.env` only has
-the basics:
-
-| Variable | Default | |
-|---|---|---|
-| `MUSIC` | required | your music folder |
-| `PUID`, `PGID` | `1000` | the user and group the containers run as |
-| `TZ` | `UTC` | your time zone, for the job times |
-| `ECHOLOT_PORT`, `NAVIDROME_PORT` | `8490`, `4533` | the ports on the host |
-| `NAVIDROME_URL` | the bundled one | your own Navidrome |
-| `HEARTS_NET` | `10.253.53` | the network of Echolot and the bundled Navidrome (`.0/29`), if that one is taken |
-| `VPN_*`, `WIREGUARD_PRIVATE_KEY`, `SERVER_COUNTRIES` | | only with `vpn.yaml`, see the [gluetun wiki](https://github.com/qdm12/gluetun-wiki) |
-
-<details>
-<summary><b>What the Echolot container reads</b></summary>
-
-`compose.yaml` sets the first ones for you. Set others in `compose.override.yaml`, under the `echolot` service's
-`environment:`.
-
-| Variable | Default | |
-|---|---|---|
-| `ECHOLOT_LIBRARY_DIR` | `/music/tracks` | the library. It must end in `tracks`, with `inbox/` and `playlists/` next to it. |
-| `ECHOLOT_DAEMON_DIR` | `/daemon` | where Echolot writes the Soulseek daemon's login |
-| `ECHOLOT_NAVIDROME_URL` | `http://navidrome:4533` | Navidrome's address, unless Server settings has another |
-| `ECHOLOT_DATA_DIR` | `/data` | the database and Echolot's own files |
-| `ECHOLOT_SECRET_KEY`, `ECHOLOT_SECRET_KEY_FILE` | | the key for stored passwords and tokens. Without one, Echolot creates `secret.key` in its data folder, so a backup of `data/` holds both. Set it before the first start: a new key can't read what the old one stored. |
-| `ECHOLOT_WORKER` | `on` | `on`: the web server starts the jobs in a process of their own and starts it again if it stops. `off`: no jobs, for a test copy, or run them apart with `echolot worker`. |
-| `ECHOLOT_LOSSPRINT` | `on` | `on`: lossprint and the spectrum check decide together on every FLAC. `off`: the spectrum check alone. |
-| `ECHOLOT_HOST`, `ECHOLOT_PORT` | `0.0.0.0`, `8490` | where it listens inside the container. `ECHOLOT_PORT` in `.env` is the host's port. |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | the reverse proxy whose `X-Forwarded-*` headers count |
-</details>
-
-## Running it
-
-- **Jobs** run on their schedule from **Server settings**, which warns when one runs so often that a service may
-  block Echolot, or so seldom that songs wait. The **Jobs** page starts, stops and pauses them.
-- **History** lists everything filed and rejected. `docker compose logs echolot` has the details.
-- **Users** are Navidrome's accounts. Navidrome admins are admins here too, and the **Users** page gives others
-  more rights. Locked out: `docker compose exec echolot echolot user admin <name>`.
-- **Backups:** `data/` and your music folder. Stop Echolot first for a clean copy. Echolot backs up its database
-  itself before every update that changes it.
-- **A music folder half gone**, such as a disk not mounted, is not taken as deleted: the library job keeps the
-  last scan until the files are back. If you removed that many files on purpose:
-  `docker compose exec echolot echolot library rescan --accept-missing`.
-- **Soulseek's server** bans a client for 30 minutes when it searches too often. Echolot keeps to 34 searches
-  every 220 seconds, so a long playlist takes a while.
-- **Updates:** read the release notes, then in `deploy/`: `git pull && docker compose up -d`.
-
-<details>
-<summary><b>The jobs and their defaults</b></summary>
-
-| Job | Default | What it does |
-|---|---|---|
-| Spotify playlists | every 3 min | reads the playlists that changed |
-| New SoundCloud songs | every 5 min | reads the playlists that changed and downloads new songs |
-| Deezer playlists | every 15 min | reads the playlists that changed |
-| YouTube playlists | every 30 min | reads each playlist in full |
-| New songs search | after Spotify, YouTube and Deezer playlists | the library first, then Soulseek |
-| YouTube & SoundCloud search | every 2 h | the songs Soulseek lacks |
-| Missing songs | 20:00, weekends also 15:00 | Soulseek again for songs found nowhere |
-| FLAC upgrade | 14:00 and 20:30 | FLAC-only searches for lossy songs |
-| Availability check | 05:30 | whether your songs still play on Spotify and SoundCloud |
-| Library upkeep | every 5 min | rescans the files, applies review decisions, writes the Navidrome playlists |
-| Your library | every hour | reads your own library, off until a folder is set |
-| Lyrics | every hour | lyrics from LRCLIB for the files that have none |
-| Bandcamp offers | after New SoundCloud songs | new songs' Bandcamp prices and free downloads |
-| FLAC upgrade for all songs, Covers, Lossy check | off | started by hand |
-</details>
-
-## API and metrics
-
-Scripts use an admin's API token from **Your account**: `Authorization: Bearer <token>`. `/api/docs` describes
-the API.
-
-| Endpoint | Returns |
-|---|---|
-| `GET /metrics` | the library, songs and playlists for Prometheus, with a token or without one if Server settings allows it |
-| `GET /api/stats`, `/api/stats/history?metric=…` | the latest hourly numbers, and one of them over time |
-| `GET /api/stats/downloads?days=30` | filed and rejected per day, source and format |
-| `GET /api/jobs`, `POST /jobs/<name>/run` | the jobs, and starting one |
-| `GET /api/config`, `PUT /api/config` | everything as `echolot.yml` |
 
 ## Development
 
