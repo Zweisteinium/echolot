@@ -1254,6 +1254,7 @@
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
   document.addEventListener("htmx:afterSwap", () => rows(P.state()));
   above?.shown(window);
+  for (const [on, name] of [[document, "htmx:replacedInHistory"], [window, "hashchange"]]) on.addEventListener(name, () => above?.shown(window));  // (a filter: the window's address follows, for a reload or a copied link)
   paint();
 
   for (const img of all('[data-show="cover"]')) {
