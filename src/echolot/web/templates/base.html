@@ -9,12 +9,13 @@
   <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
-  {# the player (static/player.js): its line has its room before the page is drawn; a page without the menu (the
+  {# the player (static/player.js): its line, and the queue beside the page, have their room before the page is drawn; a page without the menu (the
      login) leaves the player's frame for the whole window and forgets the tab's queue, so the next user does not get
      it. The one kept for a later tab names its user #}
   <script>try {
     {% if user %}const kept = window.top === window && JSON.parse(localStorage.getItem("echolot:player:kept:at") || "null");
     if (sessionStorage.getItem("echolot:player") || kept?.user === "{{ user.id }}") document.documentElement.classList.add("has-player");
+    if (sessionStorage.getItem("echolot:queue") && matchMedia("(min-width: 1280px)").matches) document.documentElement.classList.add("queue-open");
     {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
     else { sessionStorage.removeItem("echolot:player"); sessionStorage.removeItem("echolot:player:at"); }{% endif %}
   } catch (e) {}</script>
@@ -43,6 +44,7 @@
         {{ item('/', 'Home', 'home', 'home') }}
         {{ item('/library', 'Library', 'library', 'library') }}
         {{ item('/artists', 'Artists', 'artist', 'artists', counts.get('artist_asks'), true) }}
+        <button type="button" class="nav-queue" data-player="up-next" data-sheet-close aria-expanded="false" aria-controls="queue-side">{{ icon('queue', 20) }}<span class="label">Queue</span></button>
         <p class="side-group">Your turn</p><span class="side-group-rule" aria-hidden="true"></span>
         {% if user.can('review') %}{{ item('/review', 'Review', 'check', 'review', waiting, true) }}{% endif %}
         {{ item('/missing', 'Missing', 'search-off', 'missing', counts.get('missing')) }}

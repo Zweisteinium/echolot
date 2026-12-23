@@ -151,7 +151,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'id="playbar"' in page.text and 'id="stage"' in page.text and "/static/player.js?v=" in page.text
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
-    assert page.text.count('data-player="up-next"') == 1  # the line's Queue key
+    assert page.text.count('data-player="up-next"') == 3  # the line's Queue key, the menu's, the queue's Close
     assert page.text.count('class="icon-button playbar-menu" data-song-menu=""') == 1  # and the song's menu
     assert page.text.count('data-dialog="shortcuts"') == 1 and '<dialog id="shortcuts"' in page.text
     assert 'data-themes="/static/themes.js?v=' in page.text and 'data-festival="/static/festival.js?v=' in page.text
@@ -251,3 +251,12 @@ def test_a_library_file_always_plays(settings: Settings, login: Callable[..., Te
     assert panel.status_code == 200 and "First Song" in panel.text
     for wrong in ("Nobody/Nobody - Nothing.flac", "../outside.flac", ""):
         assert guest.get("/player/audio", params={"song": stats.FILE + wrong}).status_code == 404
+
+
+def test_the_queue_opens_beside_every_page(client: TestClient) -> None:
+    """The line's key opens the queue beside the page, without the visualizer; its rows move by drag or arrow keys."""
+    for url in ("/", "/library", f"/lists/{LIKES}"):
+        page = client.get(url).text
+        assert page.count('id="queue-side"') == 1 and 'id="queue-keys"' in page and "drag-handle" in page
+    source = (Path(player.__file__).parent / "static" / "player.js").read_text()
+    assert 'act === "up-next") openSide()' in source and "P.move(" in source

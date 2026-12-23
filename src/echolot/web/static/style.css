@@ -2002,7 +2002,7 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .playbar .icon-button, .stage .icon-button { width: var(--h); height: var(--h); border-radius: 50%; }
 .playbar-keys .icon-button { width: 2rem; height: 2rem; }
 .playbar-keys .player-toggle { margin: 0 0.15rem; }
-:is(.playbar, .stage) .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"] { color: var(--accent); }  /* (one accent: the heart too) */
+:is(.playbar, .stage) .icon-button[aria-pressed="true"], .stage .icon-button[aria-expanded="true"], .playbar [data-player="up-next"][aria-expanded="true"] { color: var(--accent); }  /* (one accent: the heart too) */
 .playbar-seek, .stage-seek { position: relative; gap: 0.6rem; min-width: 0; }
 .playbar-seek { width: 100%; }
 .playbar-seek .num, .stage-seek .num { min-width: 2.4rem; }
@@ -2152,9 +2152,37 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-queue-label { margin: 0.55rem 0.6rem 0.25rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
 .stage-queue-label:has(button) { display: flex; justify-content: space-between; margin-right: 0.5rem; }
 .stage-queue-label .link { font-size: inherit; }
-.stage-queue-body li { display: grid; grid-template-columns: minmax(0, 1fr) var(--h-sm); align-items: center; }
-.stage .stage-song-drop:not(:hover, :focus-visible) { color: var(--muted); }
-@media (hover: hover) { .stage-queue-body li:not(:hover, :has(:focus-visible)) .stage-song-drop { opacity: 0; } }
+.stage-queue-body li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; border-radius: var(--radius-sm); }
+.stage-queue-body .icon-button { width: 1.6rem; height: var(--h-sm); }
+.stage-queue-body .icon-button:not(:hover, :focus-visible) { color: var(--muted); }
+@media (hover: hover) {  /* (a row's buttons take its length's place under the pointer) */
+  .stage-queue-body li { position: relative; grid-template-columns: minmax(0, 1fr); }
+  .stage-queue-body li > .icon-button { position: absolute; right: 0.3rem; }
+  .stage-queue-body li > .stage-song-drop { right: 1.9rem; }
+  .stage-queue-body li:not(:hover, .dragging, :has(:focus-visible)) > .icon-button { opacity: 0; }
+  .stage-queue-body li[data-index]:is(:hover, .dragging, :has(:focus-visible)) .stage-song-length { visibility: hidden; }
+  .stage-queue-body li[data-index]:is(:hover, .dragging, :has(:focus-visible)) .stage-song { grid-template-columns: 2.5rem minmax(0, 1fr) 3.2rem; }
+}
+.stage-queue-body li.dragging .stage-song { background: none; }
+.stage-queue-body li.dragging { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px solid var(--accent); outline-offset: -1px; }
+html.queue-dragging, html.queue-dragging * { cursor: grabbing !important; user-select: none; }
+/* the queue beside the page, over the line and as high as the window leaves: a wide window gives it its own room at the
+   page's right, a narrower one lays it over the page, a phone over all of it. Its rows are the stage's */
+.queue-side { display: none; --queue: 21rem; }
+html.has-player.queue-open .queue-side { position: fixed; z-index: 42; display: flex; flex-direction: column; top: 1.6rem;
+  right: max(2rem, (100vw - var(--side) - var(--page)) / 2 + 2rem); bottom: calc(var(--playbar) + 0.75rem); width: var(--queue); max-width: calc(100vw - 1rem);
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--lift); }
+.queue-side .stage-panel-head { align-items: center; gap: 0.6rem; margin: 0; padding: 0.7rem 0.6rem 0.35rem 1rem; }
+.queue-side h2 { margin: 0; font-size: var(--fs-md); }
+.queue-side .stage-panel-head .num { flex: 1; text-align: left; }
+.queue-side .stage-queue-body { flex: 1; }
+.queue-side .stage-song-cover { background: var(--track); }
+.queue-side button.stage-song:is(:hover, :focus-visible) { background: var(--track); }
+@media (min-width: 1280px) {
+  html.has-player.queue-open main { padding-right: calc(2rem + 21rem + 1.25rem); }
+  html.has-player.queue-open .queue-side { box-shadow: none; background: var(--surface); }
+}
+.nav-queue { display: none; }
 .stage-queue-empty, .stage-queue-more { margin: 0.4rem 0.6rem 0.2rem; color: var(--muted); font-size: var(--fs-sm); }
 .stage-song { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; width: 100%; height: auto;
   padding: 0.3rem 0.5rem 0.3rem 0.3rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-weight: 400;
@@ -2710,6 +2738,12 @@ dialog.modal.box.shortcuts { width: min(44rem, calc(100vw - 2rem)); }
 @container playbar (width <= 52rem) { .playbar-quality { display: none; } }
 @container playbar (width <= 50rem) { .playbar-menu { display: none; } }
 @container playbar (width <= 42rem) { .playbar [data-player="up-next"] { display: none; } }
+.nav-queue { align-items: center; gap: 0.7rem; height: var(--h); padding: 0 1.35rem; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 500; text-align: left; }
+.nav-queue:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+@media (max-width: 960px) { html.has-player .nav-queue { display: flex; } }  /* (then the menu has it) */
+@media (max-width: 720px) {
+  html.has-player.queue-open .queue-side { top: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; bottom: calc(8.4rem + env(safe-area-inset-bottom)); }
+}
 @media (max-width: 720px) {  /* (a phone: the key beside play) */
   .playbar-visual { display: none; }
   .playbar-visual-narrow { display: inline-flex; }

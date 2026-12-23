@@ -19,9 +19,9 @@ def page(settings: Settings, login: Callable[..., TestClient]) -> str:
 
 
 def test_the_visualizer_key_opens_the_stage(page: str) -> None:
-    bar = page[page.index('id="playbar"') : page.index('<dialog class="stage"')]
+    bar = page[page.index('id="playbar"') : page.index('id="queue-side" aria-label')]
     assert bar.count('data-player="stage"') == 3  # (the key wide, on a phone, and the cover)
-    assert 'data-player="visualizer"' not in bar and bar.count("aria-expanded") == 1  # (the song's menu)
+    assert 'data-player="visualizer"' not in bar and bar.count("aria-expanded") == 2  # (the song's menu, the queue)
     assert "panel" not in bar and "chevron-down" not in bar and "seek-wave" not in bar and "dialog" not in bar
 
 

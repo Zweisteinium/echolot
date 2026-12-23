@@ -12,7 +12,7 @@
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
   const AGAIN_MS = 20000;    // a song that played this recently goes on after a reload
-  const NEXT_SHOWN = 40;     // songs the stage lists as up next
+  const NEXT_SHOWN = 40;     // songs the queue lists as up next
   const BURST_MS = 700;      // a skip this soon after the last one is one of several in a row…
   const SETTLE_MS = 350;     // …and the song they end on loads once no other came for this long
   const AHEAD_S = 10;        // seconds loaded ahead before the next song loads on the spare deck
@@ -683,6 +683,23 @@
         changed();
         ahead();
       },
+      // an upcoming song to another place among them (0: right after the song). Between songs put in the queue it is
+      // one of them (`mine`: also after the last of those)
+      move(index, to, mine = !!songs[index]?.queued) {
+        const was = order.indexOf(index), s = songs[index], place = Math.min(Math.max(to, 0), order.length - at - 2);
+        if (was <= at || (place === was - at - 1 && mine === !!s.queued)) return;
+        order.splice(was, 1);
+        const waiting = queuedNext();
+        order.splice(at + 1 + place, 0, index);
+        if (place < waiting || (place === waiting && mine)) s.queued = true;
+        else delete s.queued;
+        if (!shuffle) {  // (the list itself changes: `order` counts up)
+          order.map((i) => songs[i]).forEach((moved, i) => { songs[i] = moved; });  // (the same array, as in prune)
+          order = songs.map((_, i) => i);
+        }
+        changed();
+        ahead();
+      },
       clear() {  // the queued ones: the list plays on
         prune((s) => s.queued);
         changed();
@@ -1147,11 +1164,26 @@
     }
   };
   if (track && !above && "ResizeObserver" in window) new ResizeObserver(() => waveform()).observe(track);
-  const queue = panel("queue");
+  // the queue, beside the page (static, #queue-side) and as the stage's panel: the same list, drawn into each that shows
+  const queue = panel("queue"), side = document.getElementById("queue-side"), QUEUE = "echolot:queue";
+  const beside = matchMedia("(min-width: 1280px)");  // (it has its own room there and stays open from page to page: style.css)
+  const sideOpen = () => !!side && html.classList.contains("queue-open") && html.classList.contains("has-player");
+  const lists = () => [queue && !queue.hidden && !above ? queue : null, sideOpen() && (above || !P.state().framed) ? side : null].filter(Boolean);
+  const openSide = (on = !sideOpen()) => {
+    const had = !on && side.contains(document.activeElement);
+    html.classList.toggle("queue-open", on);
+    write(sessionStorage, QUEUE, on || null);
+    all('[data-player="up-next"][aria-controls]').forEach((b) => b.setAttribute("aria-expanded", String(on)));
+    if (on) upNext(true);
+    if (had) [...all('[data-player="up-next"][aria-controls]')].find((b) => b.offsetParent)?.focus();
+  };
   const span = (s) => (s >= 36000 ? `${Math.round(s / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
   const make = (tag, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
   const upNext = (top = false) => {
-    if (!queue || queue.hidden) return;
+    if (dragged) return void (dragged.late = true);  // (drawn once the song is let go)
+    for (const box of lists()) drawQueue(box, top);
+  };
+  const drawQueue = (queue, top) => {
     const s = P.state();
     if (!s.song) return;
     const left = P.left(), next = P.next(NEXT_SHOWN), more = left - next.length, seconds = P.next(left).reduce((sum, song) => sum + (song.length || 0), 0);
@@ -1175,11 +1207,14 @@
       item.append(cover, names, make("span", "num stage-song-length", song.length ? mmss(song.length) : ""));
       li.append(item);
       if (!here) {
-        const drop = Object.assign(make("button", "icon-button stage-song-drop"), { type: "button", title: "Remove from the queue" });
+        li.dataset.index = song.index;
+        li.append(document.getElementById("queue-keys").content.cloneNode(true));
+        const [, drop, handle] = li.children;
+        drop.title = "Remove from the queue";
         drop.dataset.drop = song.index;
         drop.setAttribute("aria-label", `Remove ${song.title} from the queue`);
-        drop.append(queue.querySelector("template").content.cloneNode(true));
-        li.append(drop);
+        handle.setAttribute("aria-label", `Move ${song.title} in the queue`);
+        if (!P.move) handle.remove();  // (an engine from before a deploy)
       }
       return li;
     };
@@ -1190,9 +1225,11 @@
       const label = make("p", "stage-queue-label", "Next in queue"), clear = Object.assign(make("button", "link", "Clear"), { type: "button", title: "Take out the songs you queued" });
       clear.dataset.player = "queue-clear";
       label.append(clear);
-      parts.push(label, list(next.slice(0, mine), false));
+      const ol = list(next.slice(0, mine), false);
+      ol.dataset.mine = "";
+      parts.push(label, ol);
     }
-    if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
+    if (next.length > mine) parts.push(make("p", "stage-queue-label", `${mine ? "Then" : "Next"}${s.from ? ` from ${s.from}` : ""}${s.shuffle ? ", shuffled" : ""}`), list(next.slice(mine), false));
     if (!next.length) parts.push(make("p", "stage-queue-empty", s.repeat === "all" && s.count > 1 ? "After this song the list starts over." : "Nothing plays after this song. Add songs with the ⋯ beside them, or play a playlist."));
     if (more > 0) parts.push(make("p", "stage-queue-more", `and ${more.toLocaleString("en")} more`));
     body.replaceChildren(...parts);
@@ -1201,10 +1238,73 @@
     queue.querySelector('[data-show="queue-count"]').textContent = count;
   };
   const edit = (button, change) => {  // the queue, from its panel: the focus stays where it was in the list
-    const rows = () => [...queue.querySelectorAll("[data-drop]")], n = Math.max(rows().indexOf(button), 0);
+    const box = button.closest(".queue-side, .stage-queue"), rows = () => [...box.querySelectorAll("[data-drop]")], n = Math.max(rows().indexOf(button), 0);
     change();
-    (rows()[n] || rows()[n - 1] || stage.querySelector('.stage-side [data-player="queue"]'))?.focus({ preventScroll: true });
+    (rows()[n] || rows()[n - 1] || (box === side ? side.querySelector('[data-player="up-next"]') : stage.querySelector('.stage-side [data-player="queue"]')))?.focus({ preventScroll: true });
   };
+  // the order: a row dragged by its handle, or anywhere with a mouse, or moved by the arrow keys on its handle
+  let dragged = null;  // { li, box, id, y, began, late }
+  const places = (box) => [...box.querySelectorAll("li[data-index]")];
+  const place = (y) => {  // the dragged row goes where the pointer is, into either list
+    const { li, box } = dragged, over = places(box).filter((el) => el !== li).find((el) => { const r = el.getBoundingClientRect(); return y >= r.top && y <= r.bottom; });
+    if (!over) return;
+    const r = over.getBoundingClientRect();
+    if (y < r.top + r.height / 2) over.before(li); else over.after(li);
+  };
+  const scroll = () => {  // near the list's top or bottom it scrolls along
+    if (!dragged?.began) return;
+    const body = dragged.box.querySelector(".stage-queue-body"), r = body.getBoundingClientRect(), y = dragged.y, edge = 40;
+    const by = y < r.top + edge ? y - r.top - edge : y > r.bottom - edge ? y - r.bottom + edge : 0;
+    if (by) { body.scrollTop += Math.max(-12, Math.min(12, by / 3)); place(y); }
+    requestAnimationFrame(scroll);
+  };
+  const letGo = (keep) => {
+    const was = dragged;
+    if (!was) return;
+    dragged = null;
+    if (!was.began) return;
+    was.li.classList.remove("dragging");
+    html.classList.remove("queue-dragging");
+    addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });  // (the drag's own click plays nothing)
+    // (another song began meanwhile: the places have changed, and the dragged one may play)
+    const still = P.state().at === was.at && P.next(NEXT_SHOWN).some((s) => s.index === Number(was.li.dataset.index));
+    if (keep && still) P.move(Number(was.li.dataset.index), places(was.box).indexOf(was.li), "mine" in was.li.parentElement.dataset);
+    upNext();
+  };
+  for (const box of [queue, side]) {
+    if (!box || !P.move) continue;
+    box.addEventListener("pointerdown", (e) => {
+      const li = e.target.closest("li[data-index]"), handle = e.target.closest(".drag-handle");
+      if (!li || e.button || dragged || (!handle && (e.pointerType !== "mouse" || e.target.closest("[data-drop]")))) return;
+      if (handle) e.preventDefault();
+      dragged = { li, box, id: e.pointerId, y: e.clientY, from: e.clientY, at: P.state().at, began: false, late: false };
+    });
+    box.addEventListener("dragstart", (e) => e.preventDefault());  // (a cover is no picture to drag out)
+    box.addEventListener("keydown", (e) => {
+      const li = e.target.closest(".drag-handle")?.closest("li");
+      if (!li || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();  // (on the stage they are the volume)
+      const n = places(box).indexOf(li) + (e.key === "ArrowUp" ? -1 : 1);
+      if (n < 0 || n >= places(box).length) return;
+      P.move(Number(li.dataset.index), n);
+      places(box)[n]?.querySelector(".drag-handle")?.focus();
+    });
+  }
+  addEventListener("pointermove", (e) => {
+    if (!dragged || e.pointerId !== dragged.id) return;
+    dragged.y = e.clientY;
+    if (!dragged.began) {
+      if (Math.abs(e.clientY - dragged.from) < 5) return;
+      dragged.began = true;
+      dragged.li.classList.add("dragging");
+      html.classList.add("queue-dragging");
+      requestAnimationFrame(scroll);
+    }
+    place(e.clientY);
+  });
+  addEventListener("pointerup", (e) => { if (e.pointerId === dragged?.id) letGo(true); });
+  addEventListener("pointercancel", (e) => { if (e.pointerId === dragged?.id) letGo(false); });
   const open = (name) => {  // a panel ("": none). Focus in a closing one goes back to its button
     const had = PANELS.find((n) => n !== name && panel(n)?.contains(document.activeElement));
     for (const n of PANELS) {
@@ -1254,6 +1354,7 @@
         .then((r) => r.json().catch(() => ({})).then((said) => {
           if (!r.ok) throw Object.assign(said, { status: r.status });
           P.liked(key, !!said.liked, true);
+          if (said.still) window.toast?.(`Unliked here. Still liked on ${said.still}.`);
           try { window.top.dispatchEvent(new CustomEvent("echolot:liked", { detail: { song: key, liked: !!said.liked } })); } catch (e) {}  // (a song's menu hears of it)
         }))
         .catch((e) => {
@@ -1267,7 +1368,7 @@
   const paint = (what = "state") => {
     const s = P.state(), song = s.song;
     html.classList.toggle("has-player", !!song);
-    if (!song) { drawn = null; return rows(s); }
+    if (!song) { drawn = null; side?.querySelector(".stage-queue-body").replaceChildren(); return rows(s); }
     if (what !== "time") {
       if (drawn !== id(song)) {
         drawn = id(song);
@@ -1296,7 +1397,7 @@
           Object.assign(b.dataset, { songMenu: song.key || "", title: song.title, artist: by(song) });
           b.setAttribute("aria-label", `More for ${song.title}`);
         });
-        all('[data-player="stage"], [data-player="up-next"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
+        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });  // (the visualizer cannot hear SoundCloud's player)
         P.feel().then((f) => {  // what a model heard in it, where one has: its genre, tempo and key
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
@@ -1456,6 +1557,7 @@
     window.toast?.(detail, "error");
   };
 
+  all('[data-player="up-next"][aria-controls]').forEach((b) => b.setAttribute("aria-expanded", String(html.classList.contains("queue-open"))));
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
@@ -1549,7 +1651,7 @@
     else if (act === "close") P.close();
     else if (act === "like") heart.toggle();
     else if (act === "about" && song && !song.key) { if (song.page) window.open(song.page, "_blank", "noopener"); }  // (a song from elsewhere: its page)
-    else if (act === "up-next") P.stage(true, "queue");
+    else if (act === "up-next") openSide();
     else if (act === "queue-clear") edit(button, () => P.clear());
     else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();  // (a phone: the names open the stage)
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
@@ -1593,7 +1695,7 @@
     document.addEventListener(name, () => setTimeout(() => { if (seeking) { hint(seeking, null); seeking = false; paint("time"); } }));
   }
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
-  // keys while nothing is typed (listed in _player.html #shortcuts): ?, Space, ← →, Shift with an arrow, M and V. On
+  // keys while nothing is typed (listed in _player.html #shortcuts): ?, Space, ← →, Shift with an arrow, M, V and Q. On
   // the stage also ↑ ↓, F, N, P, T, L and Y
   document.addEventListener("keydown", (e) => {
     if (!e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;  // (no key: a field the browser fills in)
@@ -1622,6 +1724,8 @@
       if (staged) say(`Volume ${Math.round(100 * P.state().level)} %`, 1500);
       return;
     }
+    if (key === "q" && !e.repeat) return staged ? open(opened() === "queue" ? "" : "queue") : openSide();
+    if (key === "Escape" && !staged && sideOpen() && !beside.matches) return openSide(false);
     if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
     if (!staged) return;
     if (key === "f") full();

@@ -28,7 +28,7 @@ def test_the_sidebar_and_the_tab_bar(settings, login) -> None:
     bar's Your turn is Review for those who may review, else Missing, and the sheet leaves out the tabs' pages."""
     app = create_app(settings)
     html = login(app).get("/missing").text
-    names = [label or group for label, group in labels(html)]
+    names = [name for label, group in labels(html) if (name := label or group) != "Queue"]  # (while a song plays)
     assert names[:4] == ["Home", "Library", "Artists", "Your turn"] and names[-6:-5] == ["Status"]
     assert names[4:6] == ["Review", "Missing"] and names[-7] == "Sync" and "Search" not in names
     assert names[-5:] == ["Quality", "Jobs", "History", "Changes", "Availability"]

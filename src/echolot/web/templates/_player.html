@@ -60,12 +60,18 @@
   </div>
   <div class="playbar-more">
     {{ heart(18) }}
-    <button type="button" class="icon-button" data-player="up-next" aria-label="Queue" title="Queue">{{ icon('queue', 18) }}</button>
+    <button type="button" class="icon-button" data-player="up-next" aria-expanded="false" aria-controls="queue-side" aria-label="Queue" title="Queue (Q)" aria-keyshortcuts="Q">{{ icon('queue', 18) }}</button>
     <button type="button" class="playbar-quality num" data-show="rate" popovertarget="quality-menu" aria-haspopup="menu" title="Streaming quality" hidden></button>
     {{ volume() }}
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
+{# the queue beside the page (player.js upNext, which draws the stage's too): open from page to page until closed #}
+<aside class="queue-side" id="queue-side" aria-label="Queue">
+  <div class="stage-panel-head"><h2>Queue</h2><span class="muted small num" data-show="queue-count"></span><button type="button" class="icon-button" data-player="up-next" aria-label="Close the queue" title="Close (Q)">{{ icon('close', 18) }}</button></div>
+  <div class="stage-queue-body" data-show="queue-list"></div>
+</aside>
+<template id="queue-keys"><button type="button" class="icon-button stage-song-drop">{{ icon('close', 14) }}</button><button type="button" class="icon-button drag-handle" title="Drag, or use the arrow keys, to move it">{{ icon('drag', 16) }}</button></template>
 <div class="pop-menu quality-menu" id="quality-menu" popover role="menu" aria-label="Streaming quality">
   {% for value, label, hint in rates %}<button type="button" role="menuitemradio" aria-checked="false" data-player="rate" data-rate="{{ value }}" popovertarget="quality-menu" popovertargetaction="hide">{{ icon('check', 18) }}<span><b>{{ label }}</b><span>{{ hint }}</span></span></button>{% endfor %}
 </div>
@@ -123,7 +129,6 @@
     <section class="stage-panel stage-queue" id="stage-queue" data-show="queue" aria-label="Queue" hidden>
       <div class="stage-panel-head"><h3>Queue</h3><span class="muted small num" data-show="queue-count"></span></div>
       <div class="stage-queue-body" data-show="queue-list"></div>
-      <template>{{ icon('close', 14) }}</template>
     </section>
     {# the song's lyrics (player.js lyrics), over the picture and under the panels #}
     <section class="stage-lyrics" data-show="lyrics" aria-label="Lyrics" hidden><div class="stage-lyrics-body"></div></section>
@@ -148,7 +153,7 @@
 <dialog id="shortcuts" class="modal box shortcuts" data-light aria-labelledby="shortcuts-title">
   <div class="shortcuts-head"><h2 id="shortcuts-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><button type="button" class="icon-button" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button></div>
   <div class="shortcuts-parts">
-    <section>{{ shortcuts('Everywhere', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('V', 'Visualizer'), ('/', 'Search'), ('?', 'These shortcuts')]) }}</section>
+    <section>{{ shortcuts('Everywhere', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('V', 'Visualizer'), ('Q', 'Queue'), ('/', 'Search'), ('?', 'These shortcuts')]) }}</section>
     <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('P N', 'Previous or next song'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Esc', 'Close')]) }}</section>
     {% if user.can('review') %}<section>{{ shortcuts('Review', [('J K', 'Next or previous download'), ('Space', 'Play the download'), ('P C N', 'Perfect, close or no match')]) }}</section>{% endif %}
   </div>
