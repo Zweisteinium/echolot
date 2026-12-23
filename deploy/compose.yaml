@@ -34,7 +34,7 @@ services:
     restart: unless-stopped
 
   sockseek:                               # searches and downloads on Soulseek, for Echolot only
-    image: lordlayer/echolot-sockseek:febfba1-2  # Sockseek 3.0.6, or build it with build: ./sockseek
+    image: lordlayer/echolot-sockseek:baaf223-1  # Sockseek 3.1.0, or build it with build: ./sockseek
     user: *user
     init: true
     environment:
