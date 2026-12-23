@@ -7,6 +7,7 @@
 {# a playlist's icon, as its page has it (web/playlist.KINDS): its source's, Echolot's mark for the user's own #}
 {% macro list_icon(p, size) -%}
 {%- if p.service in ('local', 'discover') %}{{ icon('echolot', size) }}
+{%- elif p.service == 'combined' %}{{ icon('combine', size) }}
 {%- else %}{{ use(p.service if p.service in ICONS else 'playlist', size) }}{% endif -%}
 {%- endmacro %}
 
@@ -26,10 +27,10 @@
 {# a playlist as a cover with its name and facts, the Library's and Search's (groups: stats.GROUPS, the names of
    their sources; whose: the users who follow it, when the page shows everyone's) #}
 {% macro playlist_card(p, groups, whose='', order=0) -%}
-{%- set synced = 'unreleased songs' if p.service == 'local' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
+{%- set synced = 'unreleased songs' if p.service == 'local' else p.parts ~ ' playlist' ~ ('s' if p.parts != 1) if p.service == 'combined' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
 <article class="lib-card" data-grp="{{ p.grp }}" data-name="{{ p.title|lower }}" data-size="{{ p.songs }}" data-order="{{ order }}">
   <a class="lib-link" href="/lists/{{ p.key }}">
-    <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>
+    <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ 'Combined playlist' if p.service == 'combined' else groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>
     <span class="lib-name" title="{{ p.title }}">{{ p.title }}</span>
     <span class="lib-meta"{% if whose and synced %} title="{{ synced|sentence }}"{% endif %}><span class="nowrap">{{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span>{% if whose %} · {{ whose }}{% elif synced %} · <span class="nowrap">{{ synced }}</span>{% endif %}</span>
   </a>

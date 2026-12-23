@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from echolot.library import audio, catalog, playlists, tagging
+from echolot.library import audio, catalog, combined, playlists, tagging
 from echolot.library.rules import clean_name
 from echolot.settings import options
 from echolot.settings.vault import Vault
@@ -205,8 +205,7 @@ class Entry:
 
 SONGS = (
     "SELECT s.key, s.artist, s.title, s.length, f.path, f.size, f.mtime, f.duration, f.kbps, f.quality "
-    "FROM list_songs ls JOIN songs s ON s.key = ls.song_key JOIN files f ON f.path = s.file "
-    "WHERE ls.list_key = ? ORDER BY ls.position"
+    "FROM {} ls JOIN songs s ON s.key = ls.song_key JOIN files f ON f.path = s.file ORDER BY ls.position"
 )
 WAITING = "SELECT id FROM exports WHERE state IN ('waiting', 'running') ORDER BY id"
 RUNNING = "UPDATE exports SET state = 'running', plan = ?, songs = ?, started = coalesce(started, ?) WHERE id = ?"
@@ -246,7 +245,8 @@ def plan(con: sqlite3.Connection, key: str, preset: str) -> list[Entry]:
     """The list's songs in the library, in its order, each file once."""
     name, quality = parse(preset)
     seen: set[str] = set()
-    rows = [r for r in con.execute(SONGS, (key,)) if not (r["path"] in seen or seen.add(r["path"]))]
+    table, arg = combined.rows(con, key)
+    rows = [r for r in con.execute(SONGS.format(table), (arg,)) if not (r["path"] in seen or seen.add(r["path"]))]
     width = max(2, len(str(len(rows))))
     out = []
     for n, r in enumerate(rows, 1):

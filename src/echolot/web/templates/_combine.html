@@ -1,0 +1,88 @@
+{# a combined playlist's form (web/combined, library/combined): its name, the playlists in it, whether it stays in sync
+   or is a copy, its order. lst: the one it changes, none for a new one -#}
+{% from "_icons.html" import icon -%}
+{% set copied = lst and lst.copied -%}
+{% if lists|length < 2 and not lst %}
+<p class="muted">It takes two playlists or more. Sync some first, then combine them here.</p>
+<div class="dialog-actions"><button type="button" data-close>Cancel</button><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a></div>
+{% else %}
+<form method="post" action="/playlists/combine" class="combine" id="combine-form">{{ csrf_input }}{% if lst %}<input type="hidden" name="key" value="{{ lst.key }}">{% endif %}
+  {% if not lst %}<p class="muted small">Several playlists as one, each song once.</p>{% endif %}
+  <input type="text" name="name" value="{{ lst.title if lst }}" maxlength="80" required aria-label="Name" placeholder="Name" class="wide-input" autocomplete="off">
+  <fieldset class="combine-pick"><legend>Playlists <span class="muted" data-count aria-live="polite"></span></legend>
+    {% if find %}<input type="search" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off" data-find>{% endif %}
+    <div class="combine-lists">
+      {% for r in lists %}
+      {% set service = r.service if r.service in ('spotify', 'soundcloud', 'youtube', 'deezer', 'artist') else 'echolot' %}
+      <label class="combine-row" data-name="{{ r.title|lower }} {{ service|source|lower }}" data-title="{{ r.title }}"><input type="checkbox" name="list" value="{{ r.key }}" data-songs="{{ r.songs }}"{% if r.picked %} checked{% endif %}>
+        <span class="row-cover" aria-hidden="true">{{ icon(service, 16) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}</span>
+        <span class="combine-text"><span class="combine-name">{{ r.title }}</span>
+          <span class="muted small">{% if r.kept and not r.followed %}Not synced any more, its songs stay{% else %}{{ 'Your own' if r.service in ('local', 'discover') else 'Artist' if r.service == 'artist' else r.service|source }} · {{ r.songs|num }} song{{ 's' if r.songs != 1 }}{% endif %}</span></span>
+        <span class="combine-nr" aria-hidden="true"></span></label>
+      {% endfor %}
+      <p class="muted small" data-none hidden>No playlist of that name.</p>
+    </div>
+  </fieldset>
+  <div class="combine-how">
+    <span class="segmented" role="radiogroup" aria-label="Songs">
+      <label><input type="radio" name="mode" value="sync"{% if not copied %} checked{% endif %}> In sync</label>
+      <label><input type="radio" name="mode" value="copy"{% if copied %} checked{% endif %}> Copy</label>
+    </span>
+    <select name="arrange" aria-label="Order">{% for value, label in arrange.items() %}<option value="{{ value }}"{% if lst and lst.arrange == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </div>
+  <p class="hint" data-mode="sync"{% if copied %} hidden{% endif %}>Songs that come or go in its playlists come or go here too.</p>
+  <p class="hint" data-mode="copy"{% if not copied %} hidden{% endif %}>{{ 'It keeps the songs it has.' if copied else 'It keeps the songs its playlists have now.' }}</p>
+  <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">{{ 'Save' if lst else 'Create' }}</button></div>
+</form>
+<script>
+  // the playlists in the order they are picked (One after another goes by it, and shows it), found by name, counted;
+  // a name from the words their names share until one is typed; an error is said beside the form as it is
+  (() => {
+    const form = document.getElementById("combine-form"), name = form.elements.name;
+    const boxes = [...form.querySelectorAll("input[name=list]")], rows = [...form.querySelectorAll(".combine-row")];
+    const typed = form.closest("dialog").dataset.name;
+    let picked = boxes.filter((b) => b.checked), own = !!(name.value ||= typed || "");
+    const shared = () => {
+      const words = picked.map((b) => b.closest("label").dataset.title.split(/\s+/));
+      const others = words.slice(1).map((w) => w.map((x) => x.toLowerCase()));
+      return (words[0] || []).filter((w) => /[\p{L}\p{N}]/u.test(w) && others.every((o) => o.includes(w.toLowerCase()))).join(" ");
+    };
+    const show = () => {
+      const songs = picked.reduce((n, b) => n + Number(b.dataset.songs), 0);
+      form.querySelector("[data-count]").textContent = picked.length > 1 ? `· ${picked.length} with ${songs.toLocaleString("en")} songs`
+        : form.elements.key ? "" : "· pick two or more";
+      form.querySelector(".combine-lists").classList.toggle("numbered", form.elements.arrange.value === "blocks");
+      for (const b of boxes) b.closest("label").querySelector(".combine-nr").textContent = picked.indexOf(b) + 1 || "";
+      for (const p of form.querySelectorAll("p[data-mode]")) p.hidden = p.dataset.mode !== form.elements.mode.value;
+      if (!own) name.value = picked.length > 1 ? shared() : "";
+    };
+    name.addEventListener("input", () => { own = !!name.value; });
+    form.addEventListener("change", (e) => {
+      if (e.target.name === "list") picked = e.target.checked ? [...picked, e.target] : picked.filter((b) => b !== e.target);
+      show();
+    });
+    form.querySelector("[data-find]")?.addEventListener("input", (e) => {
+      const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+      for (const row of rows) row.hidden = !words.every((w) => row.dataset.name.includes(w));
+      form.querySelector("[data-none]").hidden = rows.some((r) => !r.hidden);
+    });
+    form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-find]")) e.preventDefault(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const data = new FormData(form), go = form.querySelector("button.primary");
+      data.delete("list");
+      for (const b of picked) data.append("list", b.value);
+      go.disabled = true;
+      try {
+        const r = await fetch(form.action, { method: "POST", body: data, headers: { Accept: "application/json" } });
+        const said = await r.json().catch(() => ({}));
+        if (r.ok) return location.assign(said.href);
+        window.toast?.(typeof said.detail === "string" ? said.detail : "That did not work. Try it again.", "error");
+      } catch (err) { window.toast?.("Echolot did not answer. Try it again.", "error"); }
+      go.disabled = false;
+    });
+    show();
+    (own ? form.querySelector("[data-find]") : name)?.focus({ preventScroll: true });
+  })();
+</script>
+{% endif %}

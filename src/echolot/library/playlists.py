@@ -1,8 +1,8 @@
 """The playlist files the music server reads, each user's in their folder (<music>/playlists/<user>/):
-one .m3u per list they follow as a playlist, in list order, pointing at each song's best library copy,
-with the list's cover beside it (<name>.jpg/png). A list two users follow as a playlist is two files: a
-Navidrome playlist has one owner (sync_owners gives each file's playlist to its user). What songs left a
-list, and why, the changes record (jobs/availability).
+one .m3u per list they follow as a playlist, and per combined playlist of theirs (library/combined), in list
+order, pointing at each song's best library copy, with the list's cover beside it (<name>.jpg/png). A list two
+users follow as a playlist is two files: a Navidrome playlist has one owner (sync_owners gives each file's
+playlist to its user). What songs left a list, and why, the changes record (jobs/availability).
 
 File names come from the list keys (sources.Source.name) and never change: the music server would take a
 renamed file for a new playlist. Files Echolot wrote (meta playlist_files) whose list is gone or shown no
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot import db
-from echolot.library import catalog
+from echolot.library import catalog, combined
 from echolot.library.rules import clean_name
 from echolot.settings import sources
 
@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static"  # Echolot's own covers (/static/...)
 OURS = re.compile(
     r"^(?:spotify-[A-Za-z0-9]+|soundcloud-[a-z0-9-]+|youtube-[\w-]+|deezer-[0-9]+|Spotify Liked Songs|"
-    r"SoundCloud Likes|YouTube Likes|echolot-wished|echolot-unreleased-[0-9a-f]+)"
+    r"SoundCloud Likes|YouTube Likes|echolot-wished|echolot-unreleased-[0-9a-f]+|echolot-combined-[0-9a-f]+)"
     r"\.(?:m3u|jpg|png)$"
 )
 
@@ -100,35 +100,41 @@ def user_folders(con: sqlite3.Connection) -> dict[int, str]:
 
 
 # a list's files in its order: each song's best copy, as catalog.match_songs found it (the upkeep's step before)
-FILES = "SELECT s.file FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE list_key = ? ORDER BY position"
+FILES = "SELECT s.file FROM {} ls JOIN songs s ON s.key = ls.song_key ORDER BY ls.position"
+
+
+def _shown(con: sqlite3.Connection, folders: dict[int, str]) -> list[tuple[int, str, sqlite3.Row]]:
+    """(user, file name without its extension, its row) of every playlist the music server shows, each user's in
+    order: the lists they follow, then their combined playlists."""
+    lists = {r["key"]: r for r in con.execute("SELECT * FROM lists")}
+    out = []
+    for uid in folders:  # (not the lists nobody owns yet, nor those of an account gone from Navidrome)
+        for s in sources.user_lists(con, uid):
+            if (row := lists.get(s.key)) is not None and s.playlist:
+                out.append((uid, clean_name(s.name), row))
+        out += [(uid, f"echolot-{r['key'].replace(':', '-')}", r) for r in combined.of(con, uid) if r["playlist"]]
+    return out
 
 
 def write(con: sqlite3.Connection, folder: Path) -> str:
     """Write every playlist that changed, each user's in their folder; delete the files of lists no
     longer shown."""
     folder.mkdir(parents=True, exist_ok=True)
-    lists = {r["key"]: r for r in con.execute("SELECT * FROM lists")}
     folders = user_folders(con)
     keep: set[str] = set()  # relative to the folder: <user>/<name>.<ext>
     missing: dict[str, int] = {}
     written = 0
-    for uid in sources.owners(con):
-        if uid not in folders:
-            continue  # the lists nobody owns yet, or an account gone from Navidrome
+    for uid, name, row in _shown(con, folders):
         mine = folder / folders[uid]
-        for s in sources.user_lists(con, uid):
-            row = lists.get(s.key)
-            name = clean_name(s.name)
-            if not row or not s.playlist:
-                continue
-            keep.update(f"{folders[uid]}/{name}.{e}" for e in ("m3u", "jpg", "png"))
-            if not row["fetched"]:  # not listed yet: its old files stay
-                continue
-            mine.mkdir(exist_ok=True)
-            files = [r["file"] for r in con.execute(FILES, (s.key,))]
-            written += _m3u(mine, name, row["title"], [f for f in files if f])
-            missing[f"{folders[uid]}/{name}.m3u"] = files.count(None)
-            _cover(con, mine, name, s.key, row["cover_url"], row["cover_file"])
+        keep.update(f"{folders[uid]}/{name}.{e}" for e in ("m3u", "jpg", "png"))
+        if not row["fetched"]:  # not listed yet: its old files stay
+            continue
+        mine.mkdir(exist_ok=True)
+        table, arg = combined.rows(con, row["key"])
+        files = [r["file"] for r in con.execute(FILES.format(table), (arg,))]
+        written += _m3u(mine, name, row["title"], [f for f in files if f])
+        missing[f"{folders[uid]}/{name}.m3u"] = files.count(None)
+        _cover(con, mine, name, row["key"], row["cover_url"], row["cover_file"])
     if not keep:  # no list to show: nothing is deleted (a missing configuration must not empty the folder)
         return f"{written} playlists written"
     ours = set(json.loads(db.get_meta(con, "playlist_files", "[]")))
@@ -156,6 +162,9 @@ def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
     lost = f"{missing} song{'' if missing == 1 else 's'} missing" if missing else ""
     if row["service"] == sources.WISHED:
         return " · ".join(p for p in ("Songs you hearted before Echolot had them", "fetched by Echolot", lost) if p)
+    if row["service"] == combined.SERVICE:
+        kind = "Copy of several playlists" if row["copied"] else "Several playlists as one"
+        return " · ".join(p for p in (kind, "made in Echolot", lost) if p)
     if row["service"] == catalog.LOCAL:
         return " · ".join(p for p in ("Your playlist", "made in Echolot", lost) if p)
     creator = row["creator"]
@@ -170,15 +179,8 @@ def comment(row: sqlite3.Row, owner: str = "", missing: int = 0) -> str:
 
 def _files(con: sqlite3.Connection) -> dict[str, tuple[sqlite3.Row, int]]:
     """Each playlist file Echolot writes (<user>/<name>.m3u, as write names them): its list's row and user."""
-    lists = {r["key"]: r for r in con.execute("SELECT * FROM lists")}
-    folders, out = user_folders(con), {}
-    for uid in sources.owners(con):
-        if uid not in folders:
-            continue
-        for s in sources.user_lists(con, uid):
-            if (row := lists.get(s.key)) is not None and s.playlist:
-                out[f"{folders[uid]}/{clean_name(s.name)}.m3u"] = row, uid
-    return out
+    folders = user_folders(con)
+    return {f"{folders[uid]}/{name}.m3u": (row, uid) for uid, name, row in _shown(con, folders)}
 
 
 def comments(con: sqlite3.Connection) -> dict[str, str]:

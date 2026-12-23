@@ -26,7 +26,7 @@ from echolot import db
 from echolot.jobs import acquire, availability
 from echolot.jobs.acquire import finish
 from echolot.library import artists as followed
-from echolot.library import audio, catalog, existing, filing, recordings, rules, spotify_links, tagging, takes
+from echolot.library import audio, catalog, combined, existing, filing, recordings, rules, spotify_links, tagging, takes
 from echolot.library.filing import Want
 from echolot.services import deezer as deezer_api
 from echolot.services import musicbrainz, spotify, ytdlp
@@ -56,6 +56,7 @@ def sync_table(con: sqlite3.Connection) -> None:
     srcs = sources.followed(con)  # once each, as its oldest follower has it
     keys = [s.key for s in srcs]
     with con:
+        combined.settle(con)  # (a playlist nobody syncs any more: its songs are still there to keep)
         for n, s in enumerate(srcs):
             con.execute(
                 "INSERT INTO lists (key, service, title, url, position, playlist, fetched) "
@@ -116,6 +117,7 @@ def _store(
             "fetched = 1, fetched_at = ?, creator = coalesce(?, creator) WHERE key = ?",
             (s.title or title, cover, snapshot, datetime.datetime.now().isoformat(timespec="seconds"), creator, s.key),
         )
+        combined.settle(con)  # (one synced again follows again in the combined playlists it is in)
 
 
 HELD = "SELECT song_key, added, 0 FROM list_held WHERE list_key = ?"  # (a list's songs it does not take)

@@ -1,0 +1,14 @@
+{# the dialog of a combined playlist's form on a playlist's page (web/combined): [data-combine] opens it with what
+   its query says, a new one with this playlist (first) or the one it edits (key) #}
+<dialog id="combine-dialog" class="modal box" data-light aria-labelledby="combine-title">
+  <h2 id="combine-title">{{ 'Edit the playlist' if joined else 'New combined playlist' }}</h2>
+  <div id="combine-body"><p class="muted small">Loading your playlists…</p></div>
+</dialog>
+<script>
+  document.addEventListener("click", (e) => {
+    const opener = e.target.closest("[data-combine]");
+    if (!opener) return;
+    document.getElementById("combine-dialog").showModal();
+    htmx.ajax("GET", `/playlists/combine${opener.dataset.combine}`, "#combine-body");
+  });
+</script>
