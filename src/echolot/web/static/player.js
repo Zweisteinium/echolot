@@ -580,12 +580,13 @@
     })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
     let themeWanted = "";
-    const themed = (name) => {  // static/themes.js or festival.js, loaded the first time a theme of it is chosen
+    const themed = (name) => {  // static/themes.js, or festival.js with its landscapes (places.js), loaded the first time a theme of it is chosen
       themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
       view.theme(name);
-      import(name === "festival" ? stage().dataset.festival : stage().dataset.themes).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
+      const { festival, places, themes } = stage().dataset, code = name === "festival" ? Promise.all([import(festival), import(places)]).then(([module, land]) => module.dressed(land)) : import(themes);
+      code.then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
@@ -825,7 +826,7 @@
         write(localStorage, LOOK, all[looked] || null);
         return view.force(all[looked]);
       },
-      visual(choice) {  // {theme, style, colour, own, turn, spiral}
+      visual(choice) {  // {theme, style, colour, own, turn, spiral, place}
         if (choice) write(localStorage, VISUAL, choice);
         const kept = visuals();
         if (choice && view) { view.want(kept); themed(kept.theme); }
@@ -1087,6 +1088,7 @@
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
     visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks are the fountain's)
+    visual.querySelector('[data-for="place"]').hidden = visual.elements.theme.value !== "festival";
     visual.querySelector('[data-for="turn"]').hidden = !["", "festival"].includes(visual.elements.theme.value);  // (Festival: how far you drift and its figure turns)
     visual.querySelector('[data-for="spiral"]').hidden = !["", "pulse", "festival"].includes(visual.elements.theme.value);  // (the fountain's rings, Pulse's whirls, the turn through the fourth dimension)
     for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {
@@ -1102,6 +1104,7 @@
     const v = P.visual(), own = v.own?.length ? v.own : null;
     pick(visual.elements.theme, v.theme || "");  // (a theme that is no more: the fountain)
     visual.elements.look.value = v.look || "";
+    visual.elements.place.value = v.place || "";
     pick(visual.elements.style, v.style || "");
     pick(visual.elements.colour, v.colour || "cover");
     visual.elements.turn.value = v.turn ?? 1;
@@ -1110,7 +1113,7 @@
     shades();
   };
   const choose = () => {
-    P.visual({ theme: visual.elements.theme.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), turn: Number(visual.elements.turn.value), spiral: Number(visual.elements.spiral.value) });
+    P.visual({ theme: visual.elements.theme.value, place: visual.elements.place.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), turn: Number(visual.elements.turn.value), spiral: Number(visual.elements.spiral.value) });
     shades();
   };
   const changed = (change) => { const { look, ...kept } = P.visual(); P.visual({ ...kept, ...change }); fill(); };  // (a key's change)
@@ -1768,7 +1771,12 @@
     else if (key === "n") P.forth();
     else if (key === "p") P.back();
     else if (key === "y" && s.song.key) lyrics.toggle();
-    else if (key === "l") {  // L: the next piece in the middle, whatever the song (the fountain's: from a theme back to it)
+    else if (key === "l" && P.visual().theme === "festival") {  // L: the festival's next place
+      const places = [...visual.elements.place.options], to = places[(places.findIndex((o) => o.value === (P.visual().place || "")) + 1) % places.length];
+      changed({ place: to.value });
+      say(to.textContent);
+    }
+    else if (key === "l") {  // or the next piece in the middle, whatever the song (the fountain's: from another theme back to it)
       if (P.visual().theme) changed({ theme: "" });
       say(LOOKS[P.look()] || "");
       fill();
