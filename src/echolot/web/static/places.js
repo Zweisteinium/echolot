@@ -532,8 +532,8 @@ void main() {
   vec3 mid = eye.xyz + ahead.xyz * box.z * 0.42, at = r * box + wind * t + vec3(sin(t * (0.5 + s) + s * 40.0), 0.6 * sin(t * (0.7 + 0.6 * s) + s * 70.0), cos(t * (0.4 + s) + s * 20.0)) * (u_mote.x < 1.5 ? 1.6 : 0.5);
   at.xz = mod(at.xz - mid.xz, box.xz) + mid.xz - 0.5 * box.xz; at.y = mod(at.y, box.y) + 0.3;
   vec4 P = view * vec4(at, 1.0); float far = max(P.w, 0.1), metres = u_mote.x < 1.5 ? 0.07 : u_mote.x < 2.5 ? 0.035 + 0.03 * s : 0.022, px = metres * size.y / (up.w * far), least = 1.4 * ahead.w, much = min(px * px / (least * least), 1.0) * smoothstep(0.6, 3.0, far) * smoothstep(box.z, box.z * 0.6, far);
-  vec3 wash = mix(a.rgb, b.rgb, s) * (0.35 + 0.8 * beat.y + 0.5 * sound.x) * rig.x + hot.rgb * rig.y + above.rgb * 3.0;
-  v_light = (u_mote.x < 1.5 ? mix(vec3(0.75, 1.0, 0.25), lead.rgb, 0.25) * 2.2 * pow(max(sin(t * (0.5 + 0.9 * s) + s * 90.0), 0.0), 6.0) : u_mote.x < 2.5 ? (wash * 0.8 + u_day.rgb * 0.5 + 0.05) : (wash * 0.35 + u_day.rgb * 0.9) * (0.5 + 0.5 * sin(t * (1.0 + 2.0 * s) + s * 50.0))) * much * u_mote.y;
+  vec3 wash = mix(a.rgb, b.rgb, s) * (0.65 + 0.2 * beat.y + 0.4 * sound.x) * rig.x + hot.rgb * rig.y * 0.4 + above.rgb * 3.0;
+  v_light = (u_mote.x < 1.5 ? mix(vec3(0.75, 1.0, 0.25), lead.rgb, 0.25) * 2.2 * pow(max(sin(t * (0.5 + 0.9 * s) + s * 90.0), 0.0), 6.0) : u_mote.x < 2.5 ? (wash * 0.5 + u_day.rgb * 0.5 + 0.05) : (wash * 0.35 + u_day.rgb * 0.9) * (0.5 + 0.5 * sin(t * (1.0 + 2.0 * s) + s * 50.0))) * much * u_mote.y;
   gl_PointSize = clamp(px, least, 9.0 * ahead.w) * 1.8; gl_Position = P;
 }`;
   const MOTE_LIGHT = `#version 300 es
