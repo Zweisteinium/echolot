@@ -3,8 +3,10 @@ data (services/sense, library/sense, jobs/genres)."""
 
 import base64
 import http.server
+import importlib.util
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
@@ -27,6 +29,7 @@ from echolot.settings import options
 from echolot.settings.vault import Vault
 from echolot.web import create_app
 
+ROOT = Path(__file__).parent.parent
 FIRST, SECOND, TUNE = (
     "Artist A/Artist A - First Song.mp3",
     "Artist B/Artist B - Second Song.flac",
@@ -789,3 +792,38 @@ def test_a_songs_panel_shows_its_genre_and_tempo(
     job.run(start(settings))
     panel = client.get("/song", params={"key": "spotify:s1"}).text
     assert "<dt>Genre</dt><dd>Trance</dd>" in panel and "<dt>Tempo</dt><dd>138 BPM" in panel
+
+
+def test_container_workers_end_without_work(monkeypatch):
+    """deploy/sense/sense.py: a worker that died is replaced, one without work ends, and the next file gets a new one."""
+    spec = importlib.util.spec_from_file_location("sense_server", ROOT / "deploy/sense/sense.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    made = []
+
+    class Worker:
+        def __init__(self):
+            self.up, self.since = True, time.monotonic()
+            made.append(self)
+
+        def alive(self):
+            return self.up
+
+        def ask(self, job):
+            return None if job == "deadly" else {"status": 200, "body": job}
+
+        def stop(self):
+            self.up = False
+
+    monkeypatch.setattr(server, "Worker", Worker)
+    monkeypatch.setattr(server, "IDLE", 0.05)
+    pool = server.Pool(1)
+    assert pool.ask("a")["body"] == "a" and pool.ask("b")["body"] == "b" and len(made) == 1
+    assert pool.ask("deadly") is None and pool.made == 0 and not made[0].up
+    assert pool.ask("c")["body"] == "c" and len(made) == 2
+    threading.Thread(target=pool.rest, daemon=True).start()
+    until = time.monotonic() + 5
+    while made[1].up and time.monotonic() < until:
+        time.sleep(0.01)
+    assert not made[1].up and pool.made == 0 and pool.idle == []
+    assert pool.ask("d")["body"] == "d" and len(made) == 3

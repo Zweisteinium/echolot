@@ -36,6 +36,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 ### Improved
 
 - Pages use the width of a large screen.
+- The container for genres and BPM is twice as fast and takes a sixth of the memory, and almost none without work. It
+  hears the same as before.
 - The pages stay quick with 100,000 songs. The jobs run in a process of their own, so they no longer slow the pages.
 - Review understands names written another way. A setting decides whether other versions are shown or turned down.
 - Fewer jobs to think about. Only those that look for something new have a schedule. The rest start by themselves when

@@ -263,9 +263,10 @@ on 64-bit Intel and AMD machines only. The visualizer works without it too, by l
 - **BPM** counts each song's tempo.
 
 The models are [Essentia's](https://essentia.upf.edu/models.html), from the Music Technology Group in Barcelona.
-Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 360 MB,
-once you accept that license. A file takes about 40 s of one CPU core and 1.7 GB of memory while
-it is heard, and each file is heard once, right after it arrives.
+Their weights are CC BY-NC-SA 4.0, so they are not in the image: the container downloads them, about 370 MB,
+once you accept that license. A file takes about 20 s of one CPU core and 250 MB of memory while it is heard. The
+models' own 350 MB are file cache that all workers share. Each file is heard once, right after it arrives. Without work
+the container takes 15 MB.
 
 ## Backup and restore
 
