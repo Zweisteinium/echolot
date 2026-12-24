@@ -304,9 +304,10 @@ const follow = (now, to, dt, rise, fall) => now + (to - now) * (1 - Math.exp(-dt
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 
 // what the song is doing right now, from the engine's analysers: read once a frame into the same arrays
-function listener(ears) {
-  const { all, left, right, ctx } = ears, hz = ctx.sampleRate / all.fftSize;
+function listener(ears, hearing) {
+  const { all, left, right, tape, ctx } = ears, hz = ctx.sampleRate / all.fftSize;
   const dB = new Float32Array(all.frequencyBinCount), sideL = new Float32Array(left.fftSize), sideR = new Float32Array(right.fftSize);
+  const ear = tape && hearing ? hearing.create(ctx.sampleRate) : null, newest = ear && new Float32Array(tape.fftSize);
   const from = new Float32Array(COLS), to = new Float32Array(COLS), tilt = new Float32Array(COLS), raw = new Float32Array(COLS);
   for (let c = 0; c < COLS; c++) {
     from[c] = (F_LOW * (F_HIGH / F_LOW) ** (c / COLS)) / hz;
@@ -326,7 +327,8 @@ function listener(ears) {
     levels: new Float32Array(COLS), bands: new Float32Array(8), wave: new Float32Array(2 * WAVE), raw, left: sideL, right: sideR,
     struck: new Float32Array(COLS), leads: new Float32Array(COLS), lead: 0, leadAt: 0, held: 0, sub: 0,  // (sub: the lows below 90 Hz as loud as they are, not ranged)
     wide: new Float32Array(WIDE),
-    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, jump: 0, punch: 0, burst: 0, beat: false, sparked: false,
+    low: 0, mid: 0, high: 0, loud: 0, peak: 0, bright: 0.4, full: 0.3, lean: 0, kick: 0, spark: 0, punch: 0, burst: 0, beat: false, sparked: false,
+    ear, hits: ear ? ear.hits : [],  // (static/ear.js: the drums hit since the last frame, each {lane: 0 kick, 1 snare, 2 hi-hat, t, v}, and the beat's pulse)
   };
   // the layers: what holds a note (a voice, keys, pads, the bass line) against what strikes (the drums), much as
   // harmonic-percussive separation splits them. A column's middle over its last HOLD frames is what it holds. A hit
@@ -347,10 +349,9 @@ function listener(ears) {
     return Math.min(x / 0.4, 1) * Math.min(Math.max((x - top + reach) / reach, 0), 1) ** 1.6;  // (and a band far below the loudest stays small)
   };
   let ceiling = 0.3, lowWas = 0, highWas = 0, lowFlux = 0, highFlux = 0, sinceKick = 1, sinceSpark = 1;
-  // for the beat's clock (static/feel.js): how much louder the lows just got, by amplitude. There a kick stands far
-  // above the bass around it, which it does not in decibels
+  // how loud the lows are, by amplitude: there a kick stands far above the bass around it, which it does not in decibels
   const THUMP = [Math.max(1, Math.round(30 / hz)), Math.round(150 / hz) + 1];
-  let thumpWas = 0, thumpTop = 0.002, thumpFar = 0.002;
+  let thumpFar = 0.002;
   // for a ring's highlight (feel.js: accent): how far the lows (punch) and the whole spectrum (burst) rose over the
   // last 40 ms, from their lowest in that time. Whatever the frame rate: a kick's rise spans several frames at 120 Hz
   const RISE = 0.04, PAST = 12, thumps = new Float32Array(PAST), spectra = new Float32Array(PAST * COLS), stamps = new Float64Array(PAST).fill(-1);
@@ -360,9 +361,6 @@ function listener(ears) {
     let power = 0;
     for (let i = THUMP[0]; i < THUMP[1]; i++) power += 10 ** (dB[i] / 10);
     const thump = Math.sqrt(power);
-    thumpTop = Math.max(thumpTop * Math.exp(-dt / 8), thump, 0.002);
-    heard.jump = Math.max(thump - thumpWas, 0) / thumpTop;
-    thumpWas = thump;
     ticks += dt;
     let least = thump, burst = 0;
     lowest.set(raw);
@@ -391,7 +389,8 @@ function listener(ears) {
     for (let i = 1; i < side.length - 3 * WAVE; i++) if (side[i - 1] < 0 && side[i] >= 0) return i;
     return 0;
   };
-  heard.listen = (dt) => {
+  heard.listen = (dt, clock) => {
+    if (ear) { tape.getFloatTimeDomainData(newest); ear.listen(newest, ctx.currentTime, clock.time || 0, !clock.paused); }
     all.getFloatFrequencyData(dB);
     left.getFloatTimeDomainData(sideL);
     right.getFloatTimeDomainData(sideR);
@@ -518,7 +517,7 @@ const multiply = (out, a, b) => {
 export function create(canvas, ears, parts) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!gl) return null;
-  const heard = listener(ears), calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const heard = listener(ears, parts.ear), calm = matchMedia("(prefers-reduced-motion: reduce)");
   const accents = {  // (as hex: read from a property itself it would still be its light and dark pair)
     getPropertyValue(name) {
       canvas.style.color = `var(${name})`;
@@ -711,8 +710,8 @@ export function create(canvas, ears, parts) {
     drawn = true;
     if (ms < 250) pace(ms);  // (a longer gap is a hidden tab or a stall, not a slow drawing)
     fit();
-    heard.listen(dt);
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
+    heard.listen(dt, clock);
     feel.step(dt, clock);
     if (theme && !made[theme]) {  // (a theme's drawing is made the first time it is shown)
       try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) { console.error(e); broken.add(theme); theme = next = ""; }
