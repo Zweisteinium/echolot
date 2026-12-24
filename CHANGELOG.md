@@ -29,7 +29,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - **Setup guide.** It shows after the first login what works and what is still missing.
 - **Notifications.** Through ntfy or a webhook, when a job keeps failing, a login ends or the disk fills up.
 - **Even volume.** Loud and quiet songs play equally loud.
-- **On your phone.** Echolot installs to the home screen like an app.
+- **On your phone.** Echolot installs to the home screen like an app. Swipe a song to the left to play it next, or to
+  the right to add it to the queue.
 - **Genres and BPM.** Optional. An extra container hears each file's genre and tempo from the sound itself.
 
 ### Improved

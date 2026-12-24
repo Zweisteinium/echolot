@@ -2,7 +2,7 @@
 // data-title and data-artist) opens it under itself. One menu for the page, filled for the song: Play next and Add
 // to queue (the player's engine, static/player.js: the window's above when this page is in the player's frame),
 // Add to playlist (the user's own, or a new one), Go to artist, Like (Navidrome's star: POST /player/like) and
-// About this song (the song panel). What it needs of a song is asked as the pointer or the focus reaches its ⋯.
+// About this song (the song panel). On a touch screen a swipe over a song's row queues it too. What it needs of a song is asked as the pointer or the focus reaches its ⋯.
 // It follows the ARIA menu button pattern: ↑ ↓ Home End move, → opens a part, ← or Esc goes back, Tab or a click
 // beside it closes it, and the focus goes back to the ⋯.
 (() => {
@@ -220,6 +220,72 @@
       say(done.said);
     } catch (err) { say(err.said || "That did not work. Try it again.", "error"); }
   });
+
+  // ---- a swipe over a song's row: to the left it plays next, to the right it goes to the end of the queue. The strip
+  // the row leaves free says which, and fills once letting go does it. (style.css: a row's cells leave the browser only
+  // the scrolling up and down)
+  const FAR = 72, SLOP = 12, EDGE = 24;  // px: a swipe that counts, one that is meant, the screen's edges (the phone's own Back)
+  const strip = Object.assign(document.createElement("div"), { className: "swipe-strip", ariaHidden: "true" });
+  let swipe = null;
+  const settle = (row) => {
+    strip.remove();
+    if (!row) return;
+    const done = () => { row.style.transform = row.style.transition = ""; document.documentElement.classList.remove("swiping"); };
+    row.style.transition = "transform 0.18s ease-out";
+    row.style.transform = "translateX(0)";
+    setTimeout(() => { if (swipe?.row !== row) done(); }, 200);
+  };
+  const drag = (dx) => {
+    const { row, box } = swipe, by = Math.abs(dx), soon = dx < 0, armed = by >= FAR;
+    const wide = Math.min(by, FAR) + Math.max(by - FAR, 0) * 0.25;  // (past the point it follows more slowly)
+    if (soon !== swipe.soon) {
+      swipe.soon = soon;
+      strip.replaceChildren(item(soon ? "next" : "queue").querySelector("svg").cloneNode(true), Object.assign(document.createElement("span"), { textContent: soon ? "Next" : "Queue" }));
+    }
+    if (armed && !swipe.armed && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(10);
+    swipe.armed = armed;
+    row.style.transition = "none";
+    row.style.transform = `translateX(${soon ? -wide : wide}px)`;
+    Object.assign(strip.style, { top: `${box.top}px`, height: `${box.height}px`, width: `${wide}px`, left: `${soon ? box.right - wide : box.left}px` });
+    strip.classList.toggle("armed", armed);
+    if (!strip.isConnected) document.body.append(strip);
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (swipe) { if (swipe.on) settle(swipe.row); swipe = null; return; }  // (a second finger: no swipe)
+    if (e.pointerType !== "touch" || e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
+    const row = e.target.closest?.("tr, li"), button = row?.querySelector("[data-song-menu]");
+    if (button && !e.target.closest(".drag-handle, input, select")) swipe = { id: e.pointerId, row, button, x: e.clientX, y: e.clientY, on: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== swipe?.id) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (!swipe.on) {
+      if (Math.abs(dy) > SLOP && Math.abs(dy) >= Math.abs(dx)) { swipe = null; return; }
+      if (Math.abs(dx) < SLOP) return;
+      swipe.on = true;
+      swipe.x += Math.sign(dx) * SLOP;  // (the row starts from where it lies)
+      swipe.box = swipe.row.getBoundingClientRect();
+      document.documentElement.classList.add("swiping");
+      ask(swipe.button.dataset.songMenu);
+      return drag(Math.sign(dx));
+    }
+    drag(dx || 1);
+  });
+  const lift = (e, let_go) => {
+    if (e.pointerId !== swipe?.id) return;
+    const { on, row, button, armed, soon } = swipe;
+    swipe = null;
+    if (!on) return;
+    const swallow = (c) => { c.preventDefault(); c.stopPropagation(); };  // (the swipe is no tap on the row)
+    addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", swallow, { capture: true }), 60);
+    settle(row);
+    const d = button.dataset;
+    if (let_go && armed) queue({ title: d.title || "", ...ask(d.songMenu) }, soon);
+  };
+  document.addEventListener("pointerup", (e) => lift(e, true));
+  document.addEventListener("pointercancel", (e) => lift(e, false));
+
   menu.addEventListener("keydown", (e) => {
     const typing = e.target.matches("input");
     if (typing && e.key === "Escape") {  // (the name's field: back to New playlist)

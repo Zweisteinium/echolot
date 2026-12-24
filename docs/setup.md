@@ -236,6 +236,8 @@ Safari's share menu, or **Install app** in Chrome's menu. Chrome offers that ove
 [Access from outside](#access-from-outside). For music without a connection, take a Subsonic app: it plays the same
 library through Navidrome.
 
+In a playlist, swipe a song to the left to play it next, or to the right to add it to the queue.
+
 ## Notifications
 
 Echolot can tell you when something needs you: a job that failed three times in a row, a Soulseek or other login that

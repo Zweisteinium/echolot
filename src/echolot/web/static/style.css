@@ -2791,6 +2791,12 @@ dialog.modal.box.shortcuts { width: min(44rem, calc(100vw - 2rem)); }
 @container playbar (width <= 52rem) { .playbar-quality { display: none; } }
 @container playbar (width <= 50rem) { .playbar-menu { display: none; } }
 @container playbar (width <= 42rem) { .playbar [data-player="up-next"] { display: none; } }
+/* ==== a swipe over a song's row queues it (static/songmenu.js) ==== */
+:is(tr, li):has([data-song-menu]) > * { touch-action: pan-y pinch-zoom; }  /* (a row itself takes no touch-action) */
+html.swiping main { overflow-x: clip; }
+.swipe-strip { position: fixed; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 0.1rem; overflow: hidden; border-radius: var(--radius-sm);
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: var(--fs-xs); font-weight: 600; line-height: 1.2; pointer-events: none; }
+.swipe-strip.armed { color: var(--bg); background: var(--accent); }
 /* ==== the equalizer (static/eq.js): a menu of the line, or a panel of the stage ==== */
 [data-show="eq-key"].on .icon { color: var(--accent); }
 @container playbar (width <= 58rem) { .playbar-eq { display: none; } }  /* (wider, the names keep 7rem beside it. The stage always has it) */
