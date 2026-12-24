@@ -367,137 +367,22 @@ const camelot = (key) => {  // "G minor" → [6, "A"]: the wheel DJs mix by (nei
   const minor = m[2].toLowerCase() === "minor", major = minor ? (PITCH[m[1]] + 3) % 12 : PITCH[m[1]];
   return [((major * 7 + 8) % 12) || 12, minor ? "A" : "B"];
 };
-// the drums as they are hit: a kick, a snare or a hi-hat only where the sound says it is one (not a note, a voice or a
-// bass line). A hit is sound that is new in its band and soon fades: some 80 ms on it is made sure, and drawn where it
-// began. A kick is new and broad from 70 to 150 Hz, loud there and louder than the mids. A snare's crack (1 to 5 kHz) is
-// broad, its highs no stronger, and its body (150 to 400 Hz) fades with it. A hi-hat is new above 7 kHz and fades fast.
-// Snares and hi-hats count only in a groove: a kick within 2 s, or hi-hats at an even pace (a voice's t and s come
-// unevenly). Measured on stems of 7 songs, against the old lanes: no drum at all 5 % of the hits (was 23 to 35 %).
-// Each frame: the hits made sure since the last ({lane, t, v}, in the same array each time)
-function drummer(heard, now) {
-  const T = { kick: 0.1, kickLoud: -0.12, kickOver: 0.05, kickWide: 0.7, kickFade: -0.03, kickBeat: 0.14, snare: 0.1, snareWide: 0.55, snareTop: 1.2, snareFade: -0.1, snareBody: -0.06, hat: 0.12, hatMid: 1.3, hatFade: -0.18 };
-  const COLS = heard.raw.length, col = (hz) => Math.round((COLS * Math.log(hz / 36)) / Math.log(15000 / 36));  // (the listener's columns: 36 Hz to 15 kHz)
-  const BANDS = [[36, 70], [70, 150], [150, 400], [400, 1000], [1000, 5000], [7000, 15000]].map(([a, b]) => [col(a), Math.min(col(b), COLS)]);
-  // (in seconds, whatever the frame rate: new is above the middle of the last 0.15 s, a hit is made sure 0.075 s on)
-  const KICK = 1, BODY = 2, MID = 3, CRACK = 4, AIR = 5, HOLD = 0.155, SURE = 0.075, KEEP = 24, LATE = 0.035, LANES = [[0, KICK, T.kick], [1, CRACK, T.snare], [2, AIR, T.hat]];
-  const past = new Float32Array(KEEP * COLS), when = new Float64Array(KEEP).fill(-9), slots = new Int32Array(KEEP), sorter = new Float32Array(KEEP), fresh = new Float32Array(COLS);
-  const rows = (n) => Array.from({ length: n }, () => new Float32Array(BANDS.length));
-  const level = rows(KEEP), broad = rows(KEEP), news = rows(2), loudest = new Float32Array(BANDS.length), rising = new Uint8Array(BANDS.length);
-  const waiting = [], last = [-9, -9, -9], ticks = [], out = [];
-  let frame = 0, kickAt = -9, was = 0, clock = 0;
-  return (dt, t) => {
-    const raw = heard.raw, here = frame % KEEP, ago = (n) => (frame - n + KEEP * 4) % KEEP;
-    out.length = 0;
-    if (t < was - 0.5) { last.fill(-9); kickAt = -9; ticks.length = 0; waiting.length = 0; }  // (played from further back)
-    was = t; clock += dt;
-    let held = 0;
-    for (let k = 0; k < KEEP; k++) if (k !== here && clock - when[k] < HOLD) slots[held++] = k;
-    for (let c = 0; c < COLS; c++) {  // (new: above the middle of the last frames)
-      for (let j = 0; j < held; j++) {  // (in order as they come: a few values)
-        const v = past[slots[j] * COLS + c];
-        let i = j;
-        for (; i > 0 && sorter[i - 1] > v; i--) sorter[i] = sorter[i - 1];
-        sorter[i] = v;
-      }
-      fresh[c] = Math.max(raw[c] - (held ? sorter[held >> 1] : 0), 0);
-    }
-    past.set(raw, here * COLS);
-    when[here] = clock;
-    const lv = level[here], br = broad[here], nw = news[frame % 2], before = news[(frame + 1) % 2];
-    for (let i = 0; i < BANDS.length; i++) {
-      const [a, b] = BANDS[i];
-      let sum = 0, sumNew = 0, many = 0;
-      for (let c = a; c < b; c++) { sum += raw[c]; sumNew += fresh[c]; many += fresh[c] > 0.1 ? 1 : 0; }
-      lv[i] = sum / (b - a); nw[i] = sumNew / (b - a); br[i] = many / (b - a);
-      loudest[i] = Math.max(lv[i], loudest[i] - dt * 0.03);  // (the band's loud level lately, falling 1.5 dB a second)
-    }
-    // a band's new sound at its top, a frame ago: a hit's moment (the sound began some 35 ms before), to be made sure
-    for (const [lane, band, least] of LANES) {
-      if (rising[band] && nw[band] < before[band] && before[band] >= least && t - last[lane] > 0.09) {
-        const at = t - dt - LATE, pos = now.beat.pos - (t - at) / now.beat.period, ph = pos - Math.floor(pos);
-        const onBeat = now.beat.lock > 0.5 && Math.min(ph, 1 - ph) < 0.1;
-        waiting.push({ lane, at: frame - 1, t: at, punch: before[band], wide: broad[ago(1)].slice(), lv: level[ago(1)].slice(), news: before.slice(), onBeat });
-        last[lane] = t;
-      }
-      rising[band] = nw[band] > before[band] ? 1 : 0;
-    }
-    // made sure a moment on: how far each band has fallen from the hit
-    while (waiting.length && clock - when[waiting[0].at % KEEP] >= SURE) {
-      const w = waiting.shift(), groove = w.t - kickAt < 2;
-      const fall = (band) => lv[band] - Math.max(w.lv[band], level[(w.at + 1) % KEEP][band]);
-      let ok = false;
-      if (w.lane === 0) {
-        const low = w.lv[KICK] - loudest[KICK] >= T.kickLoud && w.lv[KICK] - w.lv[MID] >= T.kickOver && w.wide[KICK] >= T.kickWide;
-        ok = low && (fall(BODY) <= T.kickFade || (w.onBeat && w.punch >= T.kickBeat));
-        if (ok) kickAt = w.t;
-      } else if (w.lane === 1) {
-        ok = groove && w.wide[CRACK] >= T.snareWide && w.news[AIR] <= T.snareTop * w.punch && fall(CRACK) <= T.snareFade && fall(BODY) <= T.snareBody;
-      } else if (w.news[CRACK] <= T.hatMid * w.punch && fall(AIR) <= T.hatFade) {
-        ticks.push(w.t);
-        if (ticks.length > 4) ticks.shift();
-        const gaps = [1, 2, 3].map((i) => ticks[i] - ticks[i - 1]);
-        ok = groove || (ticks.length === 4 && w.t - ticks[0] < 2 && Math.max(...gaps) < 1.25 * Math.min(...gaps));
-      }
-      if (ok) out.push({ lane: w.lane, t: w.t, v: Math.min(w.punch * 4, 1) });
-    }
-    frame += 1;
-    return out;
-  };
-}
-// the tempo shown, in whole beats a minute: the song's own (the one by its title: its saved feel) unless the kicks keep
-// clearly another. Half or double the tempo is the same tempo, and the figure holds within 1.5 beats a minute, so the
-// beat's small wobbles do not show. Each frame, with the newest kick's time (or null): what to show (0: nothing yet)
+// the tempo shown, in whole beats a minute: the song's own (the one by its title: its saved feel), unless the beat heard is
+// surely another for a while. Half or double the tempo is the same tempo, and the figure holds within 1.5 beats a minute,
+// so the beat's small wobbles do not show. Each frame: what to show (0: nothing yet)
 function pace(now) {
-  const kicks = [], up = (x) => (x < 80 ? x * 2 : x);  // (kicks on every other beat: the beat is twice as fast)
   const fold = (a, b) => { let r = a / b; while (r > Math.SQRT2) r /= 2; while (r < Math.SQRT1_2) r *= 2; return r; };
-  const near = (a, b) => Math.abs(fold(a, b) - 1);
-  // (kicks in a pattern that repeats can fit a beat 2/3 to 5/6 of the real one: a tempo that changes rarely lands on that)
-  const pattern = (a, b) => [2 / 3, 3 / 4, 4 / 5, 5 / 6, 6 / 5, 5 / 4, 4 / 3].some((q) => Math.abs(fold(a, b) / q - 1) < 0.006);
-  let song = null, promised = 0, shown = 0, live = 0, liveAt = -99, last = 0, times = 0;
-  // the kicks' beat: the longest one the last three gaps are whole multiples of, then back in time as long as the kicks
-  // keep on it, made exact on the way (a line through their times)
-  const hear = () => {
-    const n = kicks.length, end = kicks[n - 1];
-    if (n < 4) return 0;
-    let unit = 0;
-    for (let i = n - 3; i < n; i++) for (const u of [kicks[i] - kicks[i - 1], (kicks[i] - kicks[i - 1]) / 2]) {
-      if (u < 0.25 || u > 1.2 || u <= unit) continue;
-      let all = true;
-      for (let j = n - 3; j < n; j++) { const r = (kicks[j] - kicks[j - 1]) / u; if (r < 0.5 || Math.abs(r - Math.round(r)) > 0.07) all = false; }
-      if (all) unit = u;
-    }
-    if (!unit) return 0;
-    let m = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, misses = 0;
-    for (let i = n - 1; i >= 0 && misses < 2; i--) {
-      const back = end - kicks[i], k = Math.round(back / unit);
-      if (Math.abs(back / unit - k) > 0.1) { misses += 1; continue; }
-      m += 1; sx += k; sy += back; sxx += k * k; sxy += k * back;
-      if (m >= 3) unit = (m * sxy - sx * sy) / (m * sxx - sx * sx);
-    }
-    return m >= 4 ? up(60 / unit) : 0;
-  };
-  return (t, kick) => {
+  let song = null, promised = 0, shown = 0, other = 0;
+  return (dt) => {
     if (song !== now.song) {
-      song = now.song; promised = 0; shown = 0; live = 0; liveAt = -99; kicks.length = 0; last = 0; times = 0;
+      song = now.song; promised = 0; shown = 0; other = 0;
       const s = song;
       Promise.resolve(s?.saved).then((f) => { if (song === s) promised = f?.bpm || 0; }).catch(() => {});
     }
-    if (kick != null && kicks.length && kick < kicks[kicks.length - 1]) kicks.length = 0;  // (played from further back)
-    while (kicks.length && t - kicks[0] > 12) kicks.shift();
-    if (kick != null) {
-      kicks.push(kick);
-      const heard = hear();
-      times = heard && last && near(heard, last) < 0.02 ? times + 1 : heard ? 1 : 0;  // (a tempo once two readings in a row agree on it)
-      last = heard;
-      if (times >= 2) { live = heard; liveAt = t; }
-    }
-    if (t - liveAt > 45) live = 0;  // (no kicks that long: back to the song's own)
-    const beat = now.beat, own = promised || now.info?.bpm || (beat.known || beat.lock > 0.4 ? beat.bpm : 0);
-    const aim = live && (!own || (near(live, own) >= 0.04 && !pattern(live, own))) ? live : own;
-    if (!aim) return (shown = 0);
-    if (aim === own && promised) return (shown = Math.round(promised));
-    if (!shown || near(aim, shown) >= 0.04) shown = Math.round(aim);
-    else if (Math.abs(shown * fold(aim, shown) - shown) > 1.5) shown = Math.round(shown * fold(aim, shown));
+    const { bpm, lock } = now.beat, heard = lock > 0.6 ? bpm : 0;
+    if (heard) other = promised && Math.abs(fold(heard, promised) - 1) > 0.04 ? other + dt : 0;
+    if (promised && other < 8) return (shown = Math.round(promised));
+    if (heard && (!shown || Math.abs(shown * fold(heard, shown) - shown) > 1.5)) shown = Math.round(shown ? (Math.abs(fold(heard, shown) - 1) < 0.04 ? shown * fold(heard, shown) : heard) : heard);
     return shown;
   };
 }
@@ -566,11 +451,11 @@ function lab(kit) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, COLS, ROWS, 0, gl.RED, gl.FLOAT, new Float32Array(COLS * ROWS));
   for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   const matrix = new Float32Array(16), peaks = new Float32Array(COLS), heardAt = new Float32Array(600), events = [], lanes = [];
-  const traces = Array.from({ length: 3 }, () => new Float32Array(512)), drums = drummer(heard, now), tempo = pace(now), room = chrome(kit);  // (the scope's last three frames)
+  const traces = Array.from({ length: 3 }, () => new Float32Array(512)), tempo = pace(now), room = chrome(kit);  // (the scope's last three frames)
   const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"], held = [{ v: -90, at: 0 }, { v: -90, at: 0 }];
   const TICKS = [100, 1000, 10000].map((hz) => Math.log(hz / 20) / Math.log(1000));  // (where 100 Hz, 1 kHz and 10 kHz are on the spectrum)
   const shows = { dial: 0, spectrum: 0, drums: 0, key: 0 };  // (how much each part that may not fit shows)
-  let order = MOODS.slice(), sorted = 0, head = 0, rowAt = 0, alarm = 0, lastPart = -1, locked = false, built = 0, song = null, known = null, songAge = 0;
+  let order = MOODS.slice(), sorted = 0, head = 0, rowAt = 0, alarm = 0, lastPart = -1, locked = false, counted = false, numbered = false, built = 0, song = null, known = null, songAge = 0;
   let rmsL = -90, rmsR = -90, corr = 0, shortTerm = -90;
   const note = (t, what) => { events.unshift({ t, what }); events.length = Math.min(events.length, 4); };
   const clock = (t) => { const m = Math.floor(t / 60), sec = Math.floor(t - 60 * m); return `${m}:${sec < 10 ? "0" : ""}${sec}`; };
@@ -581,7 +466,11 @@ function lab(kit) {
       const { W, H, clock: c } = f, dt = f.real ?? f.dt, { w, h } = text.fit(), g = text.g, k = W / Math.max(w, 1), p = now.palette, t = c.time || 0;
       const beat = now.beat, info = now.info, curves = now.curves, length = info?.length || c.length || 0, accent = p.a, hot = p.hot, warn = p.warm;
       // the song's build, its drop and where in the bar it is (feel.js): read here only
-      const build = now.tension, dropped = now.dropped, inBar = beat.inBar;
+      const build = now.tension, dropped = now.dropped;
+      // (the beat as it sounds: the clock runs a little behind it. Counted only while the ear knows it, and the bar's place too)
+      const pos = beat.pos + beat.late / beat.period, first = beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0;
+      const sure = beat.lock > (counted ? 0.4 : 0.6), placed = sure && beat.placed > (numbered ? 0.4 : 0.6), inBar = (((Math.floor(pos) - first) % beat.bar) + beat.bar) % beat.bar;
+      counted = sure; numbered = placed;
       // what happened: a new song, a part, a build, the drop, the beat found
       if (song !== now.song) { song = now.song; known = null; songAge = 0; events.length = 0; lastPart = -1; heardAt.fill(0); }
       songAge += dt;
@@ -592,10 +481,8 @@ function lab(kit) {
       if (build > 0.5 && !built) { built = 1; note(t, "Build"); } else if (build < 0.2) built = 0;
       if (beat.lock > 0.6 && !locked) { locked = true; note(t, "Beat locked"); } else if (beat.lock < 0.3) locked = false;
       alarm *= Math.exp(-dt / 0.8);
-      // the drums where the sound says they are hit. The newest kick also times the tempo
-      let kick = null;
-      for (const e of drums(dt, t)) { lanes.push({ t: e.t, lane: e.lane, v: e.v }); if (e.lane === 0) kick = e.t; }
-      const bpm = tempo(t, kick);
+      for (const e of heard.hits) lanes.push({ t: e.t, lane: e.lane, v: e.v });
+      const bpm = tempo(dt);
       // levels and the stereo field from the samples: loudness (RMS), the peaks held half a second, then falling
       let l2 = 0, r2 = 0, lr = 0, pl = 0, pr = 0;
       const n = heard.left.length;
@@ -687,9 +574,8 @@ function lab(kit) {
       }
       const R = Math.max(dialRoom / 2 / 1.28, 1), cy = dialTop + dialRoom / 2, dialOn = fits("dial", R >= 36);
       write(cx, bpmY, bpm ? String(bpm) : "–", 0.95, "center", big, 300, hot);
-      const cam = camelot(info?.key), sure = beat.known || beat.lock > 0.4;
-      const first = beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0, bar = Math.max(1, Math.floor((beat.count - first) / beat.bar) + 1);
-      const said = [bpm ? "BPM" : "Finding the beat", bpm && sure ? `bar ${bar} · beat ${inBar + 1} of ${beat.bar}` : "", bpm && cam ? `${cam[0]}${cam[1]}` : ""];
+      const cam = camelot(info?.key), bar = Math.max(1, Math.floor((Math.floor(pos) - first) / beat.bar) + 1);
+      const said = [bpm ? "BPM" : "", placed ? `bar ${bar} · beat ${inBar + 1} of ${beat.bar}` : sure ? "finding the bar" : bpm ? "finding the beat" : "Finding the beat", bpm && cam ? `${cam[0]}${cam[1]}` : ""];
       write(cx, bpmY + 20, said.filter(Boolean).join(" · "), 0.55, "center", 11, 400, null, wide ? w - 2 * side - 4 * m : low ? w * 0.48 - m : w - 2 * m);
       if (dialOn > 0) {  // (the dial: left out where there is no room for it)
         const ink = (colour, a, width) => pen.ink(colour, a * dialOn, width);
@@ -703,9 +589,9 @@ function lab(kit) {
           ink(hot, 1.2, 1.6); spoke(cx, cy, at * TAU, R * 0.9, R * 1.27);
         } else { ink(dim, 0.28, 1); arc(cx, cy, R, 0, TAU, 96); }
         for (let i = 0; i < 60; i++) { const long = i % 5 === 0; ink(dim, long ? 0.38 : 0.16, 1); spoke(cx, cy, (i / 60) * TAU, R * 0.92, R * (long ? 0.86 : 0.895)); }
-        const steps = 4 * beat.bar, step = Math.floor(((inBar + clamp(beat.pos - Math.floor(beat.pos))) / beat.bar) * steps) % steps;
-        for (let i = 0; i < steps; i++) {  // the bar's sixteen steps, the one now lit
-          const on = i === step && beat.lock > 0.3, down = i % 4 === 0;
+        const steps = 4 * beat.bar, step = Math.floor(((inBar + clamp(pos - Math.floor(pos))) / beat.bar) * steps) % steps;
+        for (let i = 0; i < steps; i++) {  // the bar's sixteen steps, the one now lit (on each beat alike while the bar's first is not known)
+          const on = sure && (placed ? i === step : i % 4 === step % 4), down = i % 4 === 0;
           ink(on ? (down ? hot : accent) : dim, on ? 1.4 : down ? 0.34 : 0.14, on ? 3 : 2);
           arc(cx, cy, R * 0.78, (i / steps) * TAU + 0.03, ((i + 1) / steps) * TAU - 0.03, 4);
         }
@@ -758,10 +644,10 @@ function lab(kit) {
         const d = drumBox, lx = d.x + 58, lw = d.w - 62;  // (the lanes, after their names)
         corners(d.x, d.y, d.w, d.h, drumsOn);
         write(d.x, d.y - 9, "Drums · 2 bars", 0.55 * drumsOn);
-        if (beat.lock > 0.3) for (let b = Math.ceil((t - span - beat.anchor) / beat.period); ; b++) {
-          const bt = beat.anchor + b * beat.period, x = lx + lw * (1 - (t - bt) / span);
+        if (sure) for (let b = Math.ceil((t - span - beat.anchor) / beat.period); ; b++) {
+          const bt = beat.anchor - beat.late + b * beat.period, x = lx + lw * (1 - (t - bt) / span);
           if (bt > t) break;
-          pen.ink(dim, (beat.down != null && Math.round((bt - beat.down) / beat.period) % beat.bar === 0 ? 0.32 : 0.1) * drumsOn, 1).at(x, d.y + 4, 0).to(x, d.y + d.h - 4, 0);
+          pen.ink(dim, (placed && (b - first) % beat.bar === 0 ? 0.32 : 0.1) * drumsOn, 1).at(x, d.y + 4, 0).to(x, d.y + d.h - 4, 0);
         }
         const gap = (d.h - 6) / 3;
         ["Kick", "Snare", "Hi-hat"].forEach((name, i) => write(d.x + 6, d.y + 3 + gap * (i + 0.5) + 4, name, 0.35 * drumsOn));

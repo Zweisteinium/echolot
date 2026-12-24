@@ -151,6 +151,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'id="playbar"' in page.text and 'id="stage"' in page.text and "/static/player.js?v=" in page.text
     assert 'data-visualizer="/static/visualizer.js?v=' in page.text
     assert 'data-feel="/static/feel.js?v=' in page.text and 'data-figures="/static/figures.js?v=' in page.text
+    assert 'data-ear="/static/ear.js?v=' in page.text
     assert page.text.count('data-player="up-next"') == 3  # the line's Queue key, the menu's, the queue's Close
     assert page.text.count('class="icon-button playbar-menu" data-song-menu=""') == 1  # and the song's menu
     assert page.text.count('data-dialog="shortcuts"') == 1 and '<dialog id="shortcuts"' in page.text

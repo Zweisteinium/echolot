@@ -17,7 +17,7 @@ READ = """
 import { readFileSync } from "node:fs";
 const open = (name, more) => import("data:text/javascript;base64," + Buffer.from(readFileSync(process.argv[1] + "/" + name, "utf8") + more).toString("base64"));
 const { MOVES, STAND, ORIGINALS, act, struck, swing } = await open("figures.js", "\\nexport { MOVES, STAND, ORIGINALS, act, struck, swing };");
-const { create, SCORES, LAG } = await open("feel.js", "\\nexport { SCORES, LAG };");
+const { create, SCORES, LAG } = await open("feel.js", "\\nexport const LAG = clockAhead + LATE;\\nexport { SCORES };");
 const LIMBS = [["hlx", "hly", "hlz"], ["hrx", "hry", "hrz"], ["flx", "fly", "flz"], ["frx", "fry", "frz"]], STEP = 1 / 64, leaps = {}, moving = [];
 const pose = (name, b) => { const T = { ...STAND }; MOVES[name](T, b, 0.8, { bar: 0, r: 0 }, Infinity); return T; };
 const gone = (P, Q) => Math.max(...LIMBS.map((limb) => Math.hypot(...limb.map((k) => P[k] - Q[k]))));
