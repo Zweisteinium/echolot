@@ -24,7 +24,7 @@
     <span class="look-name">Pages</span>
     <span class="segmented" role="radiogroup" aria-label="Pages">{% for value, label in schemes.items() %}<label><input type="radio" name="scheme" value="{{ value }}"{% if user.scheme == value %} checked{% endif %}>{{ label }}</label>{% endfor %}</span>
     <span class="look-name">Accent</span>
-    <span class="swatches" role="radiogroup" aria-label="Accent">{% for value, label in accents.items() %}<label class="swatch swatch-{{ value or 'blue' }}" title="{{ label }}"><input type="radio" name="accent" value="{{ value }}" aria-label="{{ label }}"{% if user.accent == value %} checked{% endif %}></label>{% endfor %}</span>
+    <span class="accents" role="radiogroup" aria-label="Accent">{% for value, label in accents.items() %}<label class="accent-dot accent-{{ value or 'blue' }}" title="{{ label }}"><input type="radio" name="accent" value="{{ value }}" aria-label="{{ label }}"{% if user.accent == value %} checked{% endif %}></label>{% endfor %}</span>
     <noscript><button>Save</button></noscript>
   </form>
   <script>

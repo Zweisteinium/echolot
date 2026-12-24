@@ -60,15 +60,15 @@
 /* what a user chose in their account: light or dark whatever the device says, another accent (settings/auth ACCENTS) */
 :root[data-scheme="light"] { color-scheme: light; }
 :root[data-scheme="dark"] { color-scheme: dark; }
-.swatch-blue { --accent: light-dark(#1f6bcf, #6aa9f2); --accent-2: light-dark(#1a8f9c, #3fc1c9); }
-:root[data-accent="teal"], .swatch-teal { --accent: light-dark(#027c7c, #5dc1c0); --accent-2: light-dark(#468a68, #88c8a5); }
-:root[data-accent="green"], .swatch-green { --accent: light-dark(#11813c, #73c385); --accent-2: light-dark(#018d82, #5ccdc0); }
-:root[data-accent="amber"], .swatch-amber { --accent: light-dark(#8e6201, #d4a558); --accent-2: light-dark(#ac6641, #eba480); }
-:root[data-accent="orange"], .swatch-orange { --accent: light-dark(#a94e00, #ee9561); --accent-2: light-dark(#a36e09, #e1ad60); }
-:root[data-accent="red"], .swatch-red { --accent: light-dark(#ba3535, #fc867f); --accent-2: light-dark(#b85e22, #f89e6a); }
-:root[data-accent="pink"], .swatch-pink { --accent: light-dark(#b03576, #f285b7); --accent-2: light-dark(#9062b8, #cda1f7); }
-:root[data-accent="violet"], .swatch-violet { --accent: light-dark(#7252c3, #b29cfe); --accent-2: light-dark(#377cc8, #82bbfe); }
-:root[data-accent="gray"], .swatch-gray { --accent: light-dark(#666c75, #a9aeb6); --accent-2: light-dark(#767b81, #b3b8bf); }
+.accent-blue { --accent: light-dark(#1f6bcf, #6aa9f2); --accent-2: light-dark(#1a8f9c, #3fc1c9); }
+:root[data-accent="teal"], .accent-teal { --accent: light-dark(#027c7c, #5dc1c0); --accent-2: light-dark(#468a68, #88c8a5); }
+:root[data-accent="green"], .accent-green { --accent: light-dark(#11813c, #73c385); --accent-2: light-dark(#018d82, #5ccdc0); }
+:root[data-accent="amber"], .accent-amber { --accent: light-dark(#8e6201, #d4a558); --accent-2: light-dark(#ac6641, #eba480); }
+:root[data-accent="orange"], .accent-orange { --accent: light-dark(#a94e00, #ee9561); --accent-2: light-dark(#a36e09, #e1ad60); }
+:root[data-accent="red"], .accent-red { --accent: light-dark(#ba3535, #fc867f); --accent-2: light-dark(#b85e22, #f89e6a); }
+:root[data-accent="pink"], .accent-pink { --accent: light-dark(#b03576, #f285b7); --accent-2: light-dark(#9062b8, #cda1f7); }
+:root[data-accent="violet"], .accent-violet { --accent: light-dark(#7252c3, #b29cfe); --accent-2: light-dark(#377cc8, #82bbfe); }
+:root[data-accent="gray"], .accent-gray { --accent: light-dark(#666c75, #a9aeb6); --accent-2: light-dark(#767b81, #b3b8bf); }
 :root[data-accent] {
   --glow: color-mix(in oklab, var(--accent) 18%, var(--bg));
   --side-1: color-mix(in oklab, var(--accent) 12%, var(--bg)); --side-2: color-mix(in oklab, var(--accent) 3%, var(--bg));
@@ -542,13 +542,13 @@ input[type="file"]::file-selector-button:hover { border-color: var(--muted); }
 :is(.seg, .segmented) label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .look { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 0.75rem 1.25rem; }
 .look-name { color: var(--muted); font-size: var(--fs-sm); }
-.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.swatch { position: relative; width: var(--h-sm); height: var(--h-sm); border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+.accents { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.accent-dot { position: relative; width: var(--h-sm); height: var(--h-sm); border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2));
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px transparent; transition: box-shadow 0.15s; }
-.swatch:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border); }
-.swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
-.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
-.swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.accent-dot:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border); }
+.accent-dot:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.accent-dot:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
+.accent-dot input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .seg .icon { vertical-align: -2px; }
 .segmented.small-seg { height: var(--h-sm); }
 .segmented.small-seg label { padding: 0 0.6rem; font-size: var(--fs-xs); }
