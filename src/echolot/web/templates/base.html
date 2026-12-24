@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if user and user.scheme %} data-scheme="{{ user.scheme }}"{% endif %}{% if user and user.accent %} data-accent="{{ user.accent }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,8 +8,9 @@
   <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="48x48">
   <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
   <link rel="manifest" href="{{ asset('manifest.json') }}">
-  <meta name="theme-color" content="#0b0f15" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+  {% set scheme = user.scheme if user else '' %}
+  {% if scheme != 'light' %}<meta name="theme-color" content="#0b0f15"{% if not scheme %} media="(prefers-color-scheme: dark)"{% endif %}>{% endif %}
+  {% if scheme != 'dark' %}<meta name="theme-color" content="#f3f5f8"{% if not scheme %} media="(prefers-color-scheme: light)"{% endif %}>{% endif %}
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
   {# the player (static/player.js): its line, and the queue beside the page, have their room before the page is drawn; a page without the menu (the

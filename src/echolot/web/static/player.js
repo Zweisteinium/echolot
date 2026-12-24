@@ -1184,13 +1184,18 @@
     const W = Math.round(box.width * px), H = Math.round(box.height * px), drawn = `${name} ${W}x${H}`;
     if (!W || !H || track.dataset.drawn === drawn) return;
     track.dataset.drawn = drawn;
-    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1);
+    const bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1);
+    const accents = ["--accent", "--accent-2"].map((name) => {
+      track.style.color = `var(${name})`;
+      return getComputedStyle(track).color;
+    });
+    track.style.color = "";
     for (const canvas of [base, played]) {
       canvas.width = W;
       canvas.height = H;
       const g = canvas.getContext("2d"), ink = g.createLinearGradient(0, 0, W, 0);
-      ink.addColorStop(0, css.getPropertyValue("--accent").trim() || "#6aa6f5");
-      ink.addColorStop(1, css.getPropertyValue("--accent-2").trim() || "#3fc2c9");
+      ink.addColorStop(0, accents[0]);
+      ink.addColorStop(1, accents[1]);
       g.fillStyle = canvas === base ? "rgba(255, 255, 255, 0.3)" : ink;
       for (let i = 0; i < n; i++) {
         const from = Math.floor((i * levels.length) / n), to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / n));

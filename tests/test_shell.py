@@ -3,11 +3,13 @@
 
 import difflib
 import re
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from echolot import db
+from echolot import db, web
 from echolot.library import discover
+from echolot.settings import auth
 from echolot.web import create_app
 
 SOURCE = "user_id, key, service, url, position, added"  # (a list followed)
@@ -142,3 +144,20 @@ def test_typo_bounds_change_no_match() -> None:
 def test_quick_search_answers_without_a_login(settings) -> None:
     r = TestClient(create_app(settings)).get("/search/quick", params={"q": "first"}, follow_redirects=False)
     assert r.status_code in (303, 401) and "First Song" not in r.text
+
+
+def test_each_user_chooses_light_or_dark_and_an_accent(settings, login) -> None:
+    client = login(create_app(settings))
+    assert '<html lang="en">' in client.get("/account").text
+    client.post("/account/look", data={"scheme": "dark", "accent": "violet"})
+    page = client.get("/account").text
+    assert '<html lang="en" data-scheme="dark" data-accent="violet">' in page and 'media="(prefers' not in page
+    client.post("/account/look", data={"scheme": "neon", "accent": ""})  # (no such choice: nothing changes)
+    assert 'data-scheme="dark"' in client.get("/account").text
+    client.post("/account/look", data={"scheme": "", "accent": ""})
+    assert '<html lang="en">' in client.get("/account").text
+
+
+def test_every_accent_has_its_colours() -> None:
+    style = (Path(web.__file__).parent / "static" / "style.css").read_text()
+    assert all(f'data-accent="{a}"' in style for a in auth.ACCENTS if a)

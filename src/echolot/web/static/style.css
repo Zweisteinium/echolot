@@ -11,34 +11,34 @@
 
 /* ------------------------------------------------------------------ tokens */
 :root {
-  --bg: #f3f5f8;             /* the page, a shade below the cards */
-  --glow: #dde9f8;           /* the deep-sea glow at the top of the page */
-  --surface: #ffffff;        /* panels: on the page's own level, set apart by their tone alone, not raised */
-  --raised: #ffffff;         /* what floats above the page: menus, dialogs, toasts, tooltips, the player */
+  --bg: light-dark(#f3f5f8, #0b0f15);             /* the page, a shade below the cards */
+  --glow: light-dark(#dde9f8, #0f2440);           /* the deep-sea glow at the top of the page */
+  --surface: light-dark(#ffffff, #13171d);        /* panels: on the page's own level, set apart by their tone alone, not raised */
+  --raised: light-dark(#ffffff, #191e26);         /* what floats above the page: menus, dialogs, toasts, tooltips, the player */
   --edge: transparent;       /* a panel's edge: none (its border is there for a state: a running job, an offer) */
-  --text: #171b22;
-  --muted: #5b6473;
-  --border: #e2e5ea;
+  --text: light-dark(#171b22, #e6e9ee);
+  --muted: light-dark(#5b6473, #949dab);
+  --border: light-dark(#e2e5ea, #252b35);
   --rule: color-mix(in srgb, var(--border) 45%, transparent);  /* the lines between a list's rows: faint */
-  --track: #eef0f3;          /* fills: bar tracks, hovered rows, segmented controls */
-  --accent: #1f6bcf;
-  --accent-2: #1a8f9c;       /* teal: beside the accent in gradients, the echo of a running job */
+  --track: light-dark(#eef0f3, #1c2129);          /* fills: bar tracks, hovered rows, segmented controls */
+  --accent: light-dark(#1f6bcf, #6aa9f2);
+  --accent-2: light-dark(#1a8f9c, #3fc1c9);       /* teal: beside the accent in gradients, the echo of a running job */
   --brand: linear-gradient(90deg, var(--accent), var(--accent-2));
-  --side-1: #e8f0fa; --side-2: #f1f4f8;  /* the sidebar's sea, top to bottom */
-  --chart-a: #174ea6; --chart-b: #1f6bcf; --chart-c: #2ba3b4;  /* the graph line: blue into teal */
-  --chart-d: #7a5af0;        /* a second line beside it: violet */
-  --lift: 0 10px 30px -12px rgb(16 24 40 / 0.28);  /* only what floats: menus, dialogs, toasts, the player */
-  --accent-text: #ffffff;
-  --ok: #1a7f37;
-  --warn: #9a6700;
-  --bad: #c9302d;
+  --side-1: light-dark(#e8f0fa, #0f1d30); --side-2: light-dark(#f1f4f8, #0b1017);  /* the sidebar's sea, top to bottom */
+  --chart-a: light-dark(#174ea6, #8cc0ff); --chart-b: light-dark(#1f6bcf, #6aa9f2); --chart-c: light-dark(#2ba3b4, #3fc1c9);  /* the graph line: blue into teal */
+  --chart-d: light-dark(#7a5af0, #a996ff);        /* a second line beside it: violet */
+  --lift: 0 12px 32px -12px light-dark(rgb(16 24 40 / 0.28), rgb(0 0 0 / 0.7));  /* only what floats: menus, dialogs, toasts, the player */
+  --accent-text: light-dark(#ffffff, #0b0f15);
+  --ok: light-dark(#1a7f37, #3fb950);
+  --warn: light-dark(#9a6700, #d29922);
+  --bad: light-dark(#c9302d, #ec5b57);
 
-  --q-lossless: #006129;     /* FLAC */
-  --q-fake: #3b7b1f;         /* fake FLAC (made from lossy): its badge, striped */
-  --q-lossy-high: #759000;   /* lossy, high (catalog.LIMITS) */
-  --q-lossy-mid: #c39900;    /* lossy, medium */
-  --q-lossy-low: #f99f55;    /* lossy, low */
-  --q-missing: #c9302d;
+  --q-lossless: light-dark(#006129, #218a45);     /* FLAC */
+  --q-fake: light-dark(#3b7b1f, #579e3c);         /* fake FLAC (made from lossy): its badge, striped */
+  --q-lossy-high: light-dark(#759000, #8ead20);   /* lossy, high (catalog.LIMITS) */
+  --q-lossy-mid: light-dark(#c39900, #d9af21);    /* lossy, medium */
+  --q-lossy-low: light-dark(#f99f55, #ffb66d);    /* lossy, low */
+  --q-missing: light-dark(#c9302d, #ec5b57);
 
   --fs-2xs: 0.6875rem; --fs-xs: 0.75rem; --fs-sm: 0.8125rem; --fs-md: 0.875rem; --fs-lg: 1rem; --fs-xl: 1.25rem; --fs-2xl: 1.75rem;
   --fs-3xl: 2.25rem;
@@ -57,33 +57,22 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0f15;
-    --glow: #0f2440;
-    --surface: #13171d;      /* a breath above the page: 4.5 % white over it (oklab) */
-    --raised: #191e26;
-    --text: #e6e9ee;
-    --muted: #949dab;
-    --border: #252b35;
-    --track: #1c2129;
-    --accent: #6aa9f2;
-    --accent-2: #3fc1c9;
-    --side-1: #0f1d30; --side-2: #0b1017;
-    --chart-a: #8cc0ff; --chart-b: #6aa9f2; --chart-c: #3fc1c9; --chart-d: #a996ff;
-    --lift: 0 14px 36px -12px rgb(0 0 0 / 0.7);
-    --accent-text: #0b0f15;
-    --ok: #3fb950;
-    --warn: #d29922;
-    --bad: #ec5b57;
-
-    --q-lossless: #218a45;
-    --q-fake: #579e3c;
-    --q-lossy-high: #8ead20;
-    --q-lossy-mid: #d9af21;
-    --q-lossy-low: #ffb66d;
-    --q-missing: #ec5b57;
-  }
+/* what a user chose in their account: light or dark whatever the device says, another accent (settings/auth ACCENTS) */
+:root[data-scheme="light"] { color-scheme: light; }
+:root[data-scheme="dark"] { color-scheme: dark; }
+.swatch-blue { --accent: light-dark(#1f6bcf, #6aa9f2); --accent-2: light-dark(#1a8f9c, #3fc1c9); }
+:root[data-accent="teal"], .swatch-teal { --accent: light-dark(#027c7c, #5dc1c0); --accent-2: light-dark(#468a68, #88c8a5); }
+:root[data-accent="green"], .swatch-green { --accent: light-dark(#11813c, #73c385); --accent-2: light-dark(#018d82, #5ccdc0); }
+:root[data-accent="amber"], .swatch-amber { --accent: light-dark(#8e6201, #d4a558); --accent-2: light-dark(#ac6641, #eba480); }
+:root[data-accent="orange"], .swatch-orange { --accent: light-dark(#a94e00, #ee9561); --accent-2: light-dark(#a36e09, #e1ad60); }
+:root[data-accent="red"], .swatch-red { --accent: light-dark(#ba3535, #fc867f); --accent-2: light-dark(#b85e22, #f89e6a); }
+:root[data-accent="pink"], .swatch-pink { --accent: light-dark(#b03576, #f285b7); --accent-2: light-dark(#9062b8, #cda1f7); }
+:root[data-accent="violet"], .swatch-violet { --accent: light-dark(#7252c3, #b29cfe); --accent-2: light-dark(#377cc8, #82bbfe); }
+:root[data-accent="gray"], .swatch-gray { --accent: light-dark(#666c75, #a9aeb6); --accent-2: light-dark(#767b81, #b3b8bf); }
+:root[data-accent] {
+  --glow: color-mix(in oklab, var(--accent) 18%, var(--bg));
+  --side-1: color-mix(in oklab, var(--accent) 12%, var(--bg)); --side-2: color-mix(in oklab, var(--accent) 3%, var(--bg));
+  --chart-a: color-mix(in oklab, var(--accent) 80%, var(--text)); --chart-b: var(--accent); --chart-c: var(--accent-2);
 }
 
 /* ------------------------------------------------------------------ base */
@@ -551,6 +540,15 @@ input[type="file"]::file-selector-button:hover { border-color: var(--muted); }
 :is(.seg, .segmented) label:has(input:checked), .view-switch button[aria-pressed="true"], .tabs a[aria-current] {
   color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.08); }
 :is(.seg, .segmented) label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.look { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 0.75rem 1.25rem; }
+.look-name { color: var(--muted); font-size: var(--fs-sm); }
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.swatch { position: relative; width: var(--h-sm); height: var(--h-sm); border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px transparent; transition: box-shadow 0.15s; }
+.swatch:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border); }
+.swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
+.swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .seg .icon { vertical-align: -2px; }
 .segmented.small-seg { height: var(--h-sm); }
 .segmented.small-seg label { padding: 0 0.6rem; font-size: var(--fs-xs); }
@@ -2118,7 +2116,7 @@ html.framing #page-frame.loading { opacity: 0; pointer-events: none; }
 /* the stage: the whole window, dark like deep water in either theme, as the visualizer's light adds up on it */
 dialog.stage { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0;
   border: 0; overflow: hidden; background: #04070d; color: #e6e9ee; color-scheme: dark;
-  --text: #e6e9ee; --muted: #9aa4b2; --accent: #6aa9f2; --accent-2: #3fc1c9; --accent-text: #0b0f15; --track: rgb(255 255 255 / 0.16);
+  --text: #e6e9ee; --muted: #9aa4b2; --accent-text: #0b0f15; --track: rgb(255 255 255 / 0.16);
   --border: rgb(255 255 255 / 0.18); --surface: rgb(255 255 255 / 0.08); }
 dialog.stage:not([open]) { display: none; }
 html:has(dialog.stage[open]) { overflow: hidden; scrollbar-gutter: auto; }  /* (no scrollbar of the page beside the stage) */

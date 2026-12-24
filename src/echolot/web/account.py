@@ -19,10 +19,8 @@ def _account_page(request: Request, con: sqlite3.Connection, **extra: Any) -> HT
     tokens = auth.tokens(con, user)
     devices = recording.devices(con, user.id) if user.can("upload") else []
     base = str(request.base_url).rstrip("/")
-    perms = auth.PERMISSIONS
-    return page(
-        request, "account.html", nav="account", tokens=tokens, permissions=perms, devices=devices, base=base, **extra
-    )
+    extra |= {"permissions": auth.PERMISSIONS, "schemes": auth.SCHEMES, "accents": auth.ACCENTS}
+    return page(request, "account.html", nav="account", tokens=tokens, devices=devices, base=base, **extra)
 
 
 @router.get("/account", response_class=HTMLResponse)
@@ -47,6 +45,18 @@ def account_view(request: Request, con: DB, view: Annotated[str, Form()]) -> Red
     except auth.AuthError as err:
         return back(_same_page(request), error=str(err))
     return back(_same_page(request))
+
+
+@router.post("/account/look")
+def account_look(
+    request: Request, con: DB, scheme: Annotated[str, Form()] = "", accent: Annotated[str, Form()] = ""
+) -> Response:
+    """Light or dark, and the accent colour: saved as picked (the page shows it at once: account.html)."""
+    try:
+        auth.set_look(con, request.state.user, scheme, accent)
+    except auth.AuthError as err:
+        return back("/account", error=str(err))
+    return Response(status_code=204) if request.headers.get("hx-request") else back("/account", ok="Saved.")
 
 
 def _same_page(request: Request) -> str:

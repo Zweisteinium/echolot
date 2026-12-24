@@ -27,7 +27,10 @@ PERMISSIONS = {  # grantable to non-admins, for their own songs and lists
     "run": "Run jobs: check their playlists and search their missing songs now",
 }
 VIEWS = ("mine", "everyone")
-USER_COLUMNS = "u.id, u.name, u.admin, u.navidrome_admin, u.permissions, u.view"
+SCHEMES = {"": "Auto", "light": "Light", "dark": "Dark"}  # users.scheme
+ACCENTS = {"": "Blue"}  # users.accent; their colours: style.css
+ACCENTS |= {c: c.title() for c in ("teal", "green", "amber", "orange", "red", "pink", "violet", "gray")}
+USER_COLUMNS = "u.id, u.name, u.admin, u.navidrome_admin, u.permissions, u.view, u.scheme, u.accent"
 
 
 class AuthError(ValueError):
@@ -49,6 +52,8 @@ class User:
     permissions: frozenset[str] = field(default_factory=frozenset)
     view: str = "mine"  # an admin's pages: mine or everyone
     navidrome_admin: bool = False  # also gives and takes admin rights
+    scheme: str = ""  # their pages are light or dark ('': as their device is)
+    accent: str = ""  # and their accent colour ('': blue)
 
     def can(self, permission: str) -> bool:
         return self.admin or permission in self.permissions
@@ -63,7 +68,8 @@ def _user(row: sqlite3.Row) -> User:
     perms = frozenset(p for p in (row["permissions"] or "").split(",") if p in PERMISSIONS)
     view = row["view"] if row["view"] in VIEWS else "mine"
     nd_admin = bool(row["navidrome_admin"])
-    return User(row["id"], row["name"], bool(row["admin"]) or nd_admin, perms, view, nd_admin)
+    look = {"scheme": row["scheme"], "accent": row["accent"]}
+    return User(row["id"], row["name"], bool(row["admin"]) or nd_admin, perms, view, nd_admin, **look)
 
 
 def get_user(con: sqlite3.Connection, name: str) -> User | None:
@@ -121,6 +127,14 @@ def set_view(con: sqlite3.Connection, user: User, view: str) -> None:
         raise AuthError("The view is mine or everyone.")
     with con:
         con.execute("UPDATE users SET view = ? WHERE id = ?", (view, user.id))
+
+
+def set_look(con: sqlite3.Connection, user: User, scheme: str, accent: str) -> None:
+    """Light or dark pages and their accent colour ('': as the device is, blue)."""
+    if scheme not in SCHEMES or accent not in ACCENTS:
+        raise AuthError("Unknown choice.")
+    with con:
+        con.execute("UPDATE users SET scheme = ?, accent = ? WHERE id = ?", (scheme, accent, user.id))
 
 
 def end_sessions(con: sqlite3.Connection, user_id: int) -> int:
