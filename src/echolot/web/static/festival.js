@@ -31,6 +31,7 @@ const kicked = (heard, now) => (now.beat.lock > 0.5 ? now.beat.hit && (now.hush 
 // than this, so at most three a second, and never brighter than FLASH_MOST, so never a white screen. The limits for people with
 // photosensitive epilepsy (WCAG 2.3.1). The strobes in a roll go faster only from place to place, each a small one
 const FLASH_GAP = 0.334, FLASH_MOST = 0.75;
+const FLIGHT = 24;  // seconds the view stays with the figure in a break
 const HARD = 0.75;                   // a drop this strong may start a pit (now.drop, feel.js: 0 to 1)
 
 const STAGE = 46;                    // metres from the crowd's middle to the stage
@@ -1484,7 +1485,7 @@ function festival(kit, LAND, SHADES) {
   for (let i = 0; i < JETS; i++) for (const set of jets) set.set([(i / (JETS - 1) - 0.5) * 38, 3.2, -STAGE + 8], 4 * i);
   let head = 0, scroll = 0, time = 0, pos = 0, pace = 2, held = 0, bar = 0, section = 0, part = -1, song = null, cue = "", play = { aim: 0, gate: 7, laser: 3, paint: 0, blades: 0, film: 0, wall: 0, view: 0 }, sweep = 0, turnAt = 0, pastAt = 0, pastRow = 0;
   let kick = 0, snare = 0, hat = 0, flash = 0, flashed = 9, midWas = 0, midLately = 0, sinceSnare = 9, sinceDrop = 99, step = 0, strobe = 0, open = 0.6, inside = 0, black = 0, burst = 0, paperAge = 99, shellNext = 0, shellAt = 0;
-  let kindA = 0, kindB = 0, morph = 0, peaks = 0.1, drawnIn = 0, close = 0, viewed = 99, lead = "dance", seen = false, blinked = 9, roll = 0, building = 0, sinceBeat = 0, time_ = 0;  // (sinceBeat: in bars. time_: since the song began)
+  let kindA = 0, kindB = 0, morph = 0, peaks = 0.1, drawnIn = 0, close = 0, viewed = 99, lead = "dance", seen = false, blinked = 9, roll = 0, building = 0, sinceBeat = 0, lull = 0, time_ = 0;  // (sinceBeat: in bars. time_: since the song began)
   const vec = (name, x, y, z, w) => { const o = slot[name]; frame[o] = x; frame[o + 1] = y; frame[o + 2] = z; frame[o + 3] = w; };
   const spring = (i, to, dt, took) => {  // critically damped, as a lamp's motors move it: it never overshoots
     const w = 2 / took, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k), off = way[i] - to, t = (speed[i] + w * off) * dt;
@@ -1558,7 +1559,7 @@ function festival(kit, LAND, SHADES) {
     if (hit || ran) { step += 1; strobe = Math.max(strobe, (hit ? 0.5 + 0.5 * snare : 0.35 + 0.65 * T) * (0.35 + 0.65 * I)); }
     strobe *= Math.exp(-dt / 0.06);
     // the dark before a drop: the last beat before a saved part that a build leads to, or a sudden quiet in a build
-    sinceBeat = heard.kick > 0.6 && now.hush < 0.8 ? 0 : sinceBeat + dt / (4 * beat.period);
+    sinceBeat = (heard.kick > 0.6 && now.hush < 0.8) || f.clock.paused ? 0 : sinceBeat + dt / (4 * beat.period);
     time_ = song === now.song ? time_ + dt : 0;
     peaks = Math.max(peaks * Math.exp(-dt / 3), heard.peak);
     const dark = T > 0.45 && ((left > 0 && left < 1.02 * beat.period) || heard.peak < 0.3 * peaks) ? 1 : 0;
@@ -1594,7 +1595,10 @@ function festival(kit, LAND, SHADES) {
       shellNext = sinceDrop < 2 ? 0.16 : pace > 0 ? 1 / pace : 0.5;
     }
     // the picture as a whole: into the figure in a break, back out as a build grows. Hands go up for both, and the drop
-    const lively = clamp(1.4 * show.jump * 3), away = clamp(Math.max((now.hush - 0.35) * 2.2, sinceBeat - 1.5)) * (1 - ease(T * 1.7)) * clamp(time_ / 12);
+    // (a break is a while, not for ever: in a long one the stage comes back between two such flights. A paused song is none)
+    const lively = clamp(1.4 * show.jump * 3), quiet = clamp(Math.max((now.hush - 0.35) * 2.2, sinceBeat - 1.5));
+    lull = quiet > 0.1 && !f.clock.paused ? lull + dt : 0;
+    const away = lull % (FLIGHT + 40) < FLIGHT && !f.clock.paused ? quiet * (1 - ease(T * 1.7)) * clamp(time_ / 12) : 0;
     const journey = mood === "mid" && phrase % 4 === 3 ? 0.55 * ease(((bar % 8) + frac(pos / 4)) * 0.5) * ease((8 - (bar % 8) - frac(pos / 4)) * 0.7) : 0;
     drawnIn = follow(drawnIn, Math.max(away * (0.55 + 0.45 * lively), journey, 0.28 * show.water) * (1 - black), dt, 1.6, T > 0.3 || now.dropped ? 0.8 : 1.5);
     inside = follow(inside, drawnIn, dt, 1.6, T > 0.3 || now.dropped ? 0.8 : 1.5);  // (in two steps: it never starts at once)

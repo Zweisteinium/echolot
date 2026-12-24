@@ -26,6 +26,7 @@ const F_LOW = 36, F_HIGH = 15000;    // Hz: the spectrum's ends
 const WIDE = 80;                     // columns from 20 Hz to 20 kHz, all the ears have: the Lab theme's spectrum (themes.js)
 const FLOOR = -70, RANGE = 50;       // dB: a level's zero and its span
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
+const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canvas
 const QUALITY = { late: 22, fine: 17.5, least: 0.5, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
 // What the picture is made of, per piece in the middle (LOOKS: what differs from BASE). The song's feel moves
 // some of it further (scene()), and every value follows its aim over a second or two.
@@ -531,7 +532,7 @@ export function create(canvas, ears, parts) {
   const feel = parts.feel.create(heard, accents), now = feel.now, figures = parts.figures.create();
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
-  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
+  let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = parts.scale ?? 1, slow = 0, quick = 0, hold = parts.scale ? 3600 : 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, place = "", mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
@@ -716,13 +717,23 @@ export function create(canvas, ears, parts) {
     heard.listen(dt, clock);
     feel.step(dt, clock);
     if (theme && !made[theme]) {  // (a theme's drawing is made the first time it is shown)
-      try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) { console.error(e); broken.add(theme); theme = next = ""; }
+      try { made[theme] = homes[theme].THEMES[theme](kit); } catch (e) {
+        if (gl.isContextLost()) return;  // (not the theme's fault: it is made again once the drawing is back)
+        fail(e);
+      }
     }
     if (theme) {  // a theme draws instead of the fountain, into the same sheet, with the same glow
       strokes = 0;
       pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
-      const much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale });  // (real: for measures)
+      let much = null;
+      try {
+        much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale });  // (real: for measures)
+        faults = 0;
+      } catch (e) {
+        if (!gl.isContextLost() && ++faults >= FAULTS) fail(e);  // (one bad frame is left out, a theme that can't go on goes)
+        return;
+      }
       return much === null ? undefined : shine(much ?? 1);  // (null: it has put the picture on the screen itself)
     }
     scene(dt);
@@ -908,8 +919,16 @@ export function create(canvas, ears, parts) {
     },
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
-  let theme = "", next = "", made = {}, drawn = false;  // (next: the theme wanted, shown as soon as it is ready)
+  let theme = "", next = "", asked = "", made = {}, drawn = false, faults = 0;  // (next: the theme wanted, shown as soon as it is ready)
   const homes = {}, broken = new Set();  // theme -> its module; those this graphics card can't draw
+  const FAULTS = 10;  // frames in a row a theme may fail to draw
+  const fail = (e) => {  // this theme can't be drawn here: the fountain instead
+    console.error(e);
+    broken.add(theme);
+    try { made[theme]?.hide?.(); } catch (e2) {}
+    delete made[theme];
+    theme = next = ""; faults = 0;
+  };
   // whether a theme can be shown without a halt: one of many programs (its module's SHADERS) has them built beside the
   // picture before it, where the browser can do that. One more each frame: some drivers stop for each
   const ready = (name) => {
@@ -924,14 +943,42 @@ export function create(canvas, ears, parts) {
   let wanted = false;  // (the stage is open: a lost drawing comes back by itself, but only then)
   const start = () => {
     wanted = true;
-    if (frame || gl.isContextLost()) return;
+    if (gl.isContextLost()) return await_();
+    if (frame) return;
     try { if (!draws) build(); } catch (e) { console.error(e); draws = null; return; }
     last = 0; drawn = false;
     frame = requestAnimationFrame(draw);
   };
   const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(frame); frame = 0; draws = null; begun.clear(); Object.values(made).forEach((m) => m.hide?.()); made = {}; });
-  canvas.addEventListener("webglcontextrestored", () => { broken.clear(); if (wanted) start(); });
+  // The browser may take the drawing away: the graphics driver restarted, a laptop woke up, or it was too much at once.
+  // Mostly it gives it back after a moment, and all is made again, a theme beside the dark picture as when it is
+  // chosen (ready) and a little smaller. If it does not, the player puts a new canvas in this one's place (parts.gone)
+  let rescue = 0;
+  const await_ = () => {
+    clearTimeout(rescue);
+    rescue = setTimeout(() => {
+      if (!wanted || !gl.isContextLost()) return;
+      if (document.hidden) await_();
+      else parts.gone?.();
+    }, BACK_MS);
+  };
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    cancelAnimationFrame(frame);
+    frame = 0; draws = null;
+    canvas.style.visibility = "hidden";  // (browsers show a lost canvas white)
+    begun.clear();
+    for (const m of Object.values(made)) try { m.hide?.(); } catch (e2) {}
+    made = {}; theme = "";
+    scale = Math.max(QUALITY.least, scale * 0.7); hold = 3600;
+    if (wanted) { await_(); parts.fallen?.(next); }
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    clearTimeout(rescue);
+    canvas.style.visibility = "";
+    broken.clear();
+    if (wanted) start();
+  });
   return {
     start, stop,
     song: (info) => feel.song(info),                        // what plays now: its names, its picture's address, its saved feel
@@ -946,6 +993,8 @@ export function create(canvas, ears, parts) {
     },
     theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain (""). Named first without its module while that loads
       if (module) homes[name] = module;
+      if (name !== asked) broken.delete(name);  // (chosen again: another try)
+      asked = name;
       next = name && !broken.has(name) && (!homes[name] || name in homes[name].THEMES) ? name : "";
       return next;
     },

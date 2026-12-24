@@ -589,6 +589,33 @@
       const { festival, places, themes } = stage().dataset, code = name === "festival" ? Promise.all([import(festival), import(places)]).then(([module, land]) => module.dressed(land)) : import(themes);
       code.then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
+    // the graphics card gave the drawing up (visualizer.js). A theme it does so with twice within minutes is too much
+    // for it: the fountain from then on, until it is chosen again
+    const falls = [], RENEW_MS = [0, 5000, 20000, 60000];
+    let renewed = 0, renewing = 0;
+    const fallen = (name) => {
+      const now = performance.now();
+      falls.push({ name, at: now });
+      if (!name || falls.filter((f) => f.name === name && now - f.at < 180000).length < 2) return;
+      falls.length = 0;
+      player.visual({ ...visuals(), theme: "" });
+      tell("word", `${name[0].toUpperCase()}${name.slice(1)} is too much for this graphics card right now, so Fountain plays instead.`);
+    };
+    const gone = () => {  // and did not come back: a new canvas, and later another
+      clearTimeout(renewing);
+      if (renewed >= RENEW_MS.length) return tell("word", "The graphics card does not draw any more. Reload the page to see the visualizer. The music plays on.");
+      renewing = setTimeout(() => {
+        const old = stage()?.querySelector("canvas");
+        if (!old || !stage().open) return void (renewed = 0);
+        view?.stop();
+        view = making = null;
+        const fresh = old.cloneNode();
+        fresh.removeAttribute("style");
+        old.replaceWith(fresh);
+        draw();
+      }, RENEW_MS[renewed++]);
+      setTimeout(() => { renewed = 0; }, 300000);
+    };
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
       try {
@@ -597,7 +624,7 @@
           // (without its ear it still draws, only the beat and the drums by ear are missing)
           const ear = () => import(dialog.dataset.ear).catch(() => null);
           making ??= Promise.all([...["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])), ear()]).then(([visualizer, feeling, figures, hearing]) => {
-            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing });
+            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, scale: renewed ? 0.7 : undefined });
             const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;
             if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
             view?.want(visuals());
@@ -605,8 +632,10 @@
             show();
           });
           await making;
+          if (!view) making = null;  // (asked again with the next opening)
         }
         if (view && dialog.open) view.start();
+        else if (ears && !view && renewed && dialog.open) gone();
         else if (ears && !view) tell("word", "This browser can't draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
       } catch (e) { making = null; console.error(e); }
     };
