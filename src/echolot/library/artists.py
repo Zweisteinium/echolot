@@ -30,8 +30,12 @@ Deezer files artists of one name as one (its "Mixed Feelings" holds a 1976 soul 
 singer and two dance acts, 2026-12), so the same artist on Spotify vouches for its songs (checks): a release of
 theirs Spotify lists for them (the same barcode), or a recording Spotify credits them on (its ISRC, the only way
 for others' releases, whose names repeat). Of a release of theirs in another edition than Spotify's, the bonus
-songs count too once it vouches for half of it (_same_release). The rest waits for the user's choice ('doubt'). Their songs on Spotify
-that Deezer's search by their name missed are looked for by title (unknown). Their artist on Spotify is the one a
+songs count too once it vouches for half of it (_same_release). Of the rest Spotify mostly credits another profile
+of their name, so what is asked is who that profile is, not whose each song is (verdicts): a small one sharing
+other artists with theirs is a second profile of theirs and its songs count; one with releases of its own is
+someone else and its songs stay out ('namesake'); only one that could be either waits for the user's choice
+('doubt'), which then holds for all its songs. Measured 2026-12 on 11 followed artists: of 94 songs that waited 4
+still do, one for each profile. Their songs on Spotify that Deezer's search by their name missed are looked for by title (unknown). Their artist on Spotify is the one a
 user follows there, one pasted, or the one of their name sharing the most releases with Deezer's (best). Spotify
 keeps namesakes apart where Deezer and Apple Music do not. Without a Spotify app nothing is checked. MusicBrainz,
 whose editors link each artist to their pages elsewhere, checks one found by their name (musicbrainz): when it
@@ -45,6 +49,7 @@ the lists' songs (only_artists)."""
 import json
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -615,13 +620,16 @@ def doubts(
     appearances: Iterable[Mapping[str, Any]],
     theirs: Sequence[Mapping[str, Any]] | None,
     isrcs: Mapping[str, bool],
+    judged: Mapping[str, str] | None = None,
+    clean: bool = False,
 ) -> dict[str, str]:
     """The songs on Deezer of a followed artist that their artist on Spotify does not vouch for, by song key:
     doubt (Spotify could not confirm it: maybe a namesake's), or wait (its recording not looked up there yet). It
     vouches for the songs of a release of theirs (artist_releases rows) that `theirs` lists (their releases there;
     None: no artist there, all doubted), for those of a recording Spotify credits them on (`isrcs`: ISRC ->
     whether, as looked up) and for those of the same ISRC as a song it vouches for. A release it vouches for half
-    of is theirs as a whole (_same_release), by these alone: what counts with one release vouches for no other."""
+    of is theirs as a whole (_same_release), by these alone: what counts with one release vouches for no other.
+    `judged` says of a recording not theirs why it is held (verdicts), `clean` that a song without an ISRC counts."""
     if theirs is None:
         isrcs = {}
     sure = {isrc for isrc, credited in isrcs.items() if credited}
@@ -639,24 +647,136 @@ def doubts(
     # (others' releases have names like "Techno 2026": their songs by ISRC only)
     for x in [*appearances, *(x for songs in unlisted for x in songs)]:
         isrc = recordings.isrc_key(x["isrc"])
-        if isrc not in clear and song_key(x) not in keys:
-            out[song_key(x)] = "wait" if theirs is not None and isrc and isrc not in isrcs else "doubt"
+        if isrc in clear or song_key(x) in keys or (clean and not isrc):
+            continue
+        unasked = theirs is not None and isrc and isrc not in isrcs
+        out[song_key(x)] = "wait" if unasked else (judged or {}).get(isrc, "doubt")
     return out
 
 
 def checks(con: sqlite3.Connection, artist_id: str) -> dict[str, str]:
     """A followed artist's songs on Deezer their artist on Spotify does not vouch for (doubts), by song key: all
-    wait before it was looked for (or its releases read); none without a Spotify app."""
+    wait before it was looked for (or its releases read); none without a Spotify app, or when Spotify has no
+    artist of their name."""
     cfg = settings(con, artist_id)
-    if cfg["sp_how"] == "off":
+    if cfg["sp_how"] in ("off", "absent"):
         return {}
     releases, appearances = _deezer_songs(con, artist_id)
     if cfg["sp_how"] is None or (cfg["sp_id"] and cfg["sp_releases"] is None):
         songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
         return dict.fromkeys(map(song_key, songs), "wait")
     theirs = json.loads(cfg["sp_releases"]) if cfg["sp_id"] and not disputed(cfg) else None
-    rows = con.execute("SELECT isrc, theirs FROM artist_isrcs WHERE artist = ?", (artist_id,))
-    return doubts(releases, appearances, theirs, {r[0]: bool(r[1]) for r in rows})
+    if theirs is None:
+        return doubts(releases, appearances, None, {})
+    asked = {r["isrc"]: bool(r["theirs"]) for r in _asked(con, artist_id)}
+    songs = [x for r in releases for x in json.loads(r["songs"])] + appearances
+    judged, clean = _judged(con, artist_id, cfg, songs)
+    asked |= {isrc: True for isrc, why in judged.items() if not why}
+    left = doubts(releases, appearances, theirs, asked, judged)
+    waits = "wait" in left.values()
+    clean = clean and not waits and 2 * len(left) <= len(set(map(song_key, songs)))  # (else it may be another's page)
+    for isrc in [i for i, why in judged.items() if why == LOOSE]:  # (told by the page, once all of it was looked at)
+        judged[isrc], asked[isrc] = "wait" if waits else "doubt", clean
+    return doubts(releases, appearances, theirs, asked, judged, clean)
+
+
+def _asked(con: sqlite3.Connection, artist_id: str) -> list[sqlite3.Row]:
+    return con.execute("SELECT isrc, theirs, credits FROM artist_isrcs WHERE artist = ?", (artist_id,)).fetchall()
+
+
+VARIOUS = "0LyfQWJT6nXafLPZqxe9Of"  # Spotify's "Various Artists": sharing it says nothing
+OWN = 2  # releases of its own: a profile with as many is an artist of its own, not a stray second one
+LOOSE = "loose"  # a recording Spotify lacks, or credits nobody of their name on
+
+
+def spelled(name: str) -> str:
+    """A name as written but for its case: "Sköne" is not "Skone"."""
+    return " ".join(unicodedata.normalize("NFC", name).casefold().split())
+
+
+def verdict(same_spelling: bool, linked: bool, own: int, guest: bool) -> str:
+    """Who another profile of a followed artist's name on Spotify is: '' (theirs too), namesake (someone else) or
+    doubt (either). `linked`: an artist credited with it is also credited with theirs; `own`: its own releases;
+    `guest`: its songs here are others' that feature it."""
+    if linked:
+        return "" if own < OWN else "doubt"
+    stray = own == 0 or (guest and own < OWN)
+    return "doubt" if same_spelling and stray else "namesake"
+
+
+def namesakes_of(cfg: Mapping[str, Any], credits: str | None) -> dict[str, str]:
+    """The profiles (id: name) of a followed artist's name but not theirs among those credited on a recording
+    (artist_isrcs.credits)."""
+    who = rules.artist_key(cfg["sp_name"] or cfg["name"])
+    found = json.loads(credits or "{}")
+    return {i: n for i, n in found.items() if i != cfg["sp_id"] and rules.artist_key(n) == who}
+
+
+def _judged(
+    con: sqlite3.Connection, artist_id: str, cfg: Mapping[str, Any], songs: Sequence[Mapping[str, Any]]
+) -> tuple[dict[str, str], bool]:
+    """Why each recording Spotify does not credit a followed artist on is held, by ISRC ('': it counts, LOOSE:
+    nobody of their name is credited), and whether their page on Deezer is theirs alone, as far as Spotify and
+    MusicBrainz tell. Each profile of their name is judged once for all its songs here (verdict), or by the
+    choices made for them when these agree."""
+    rows = _asked(con, artist_id)
+    who, known = rules.artist_key(cfg["sp_name"] or cfg["name"]), {VARIOUS, cfg["sp_id"]}
+    known = {i for r in json.loads(cfg["sp_releases"] or "[]") for i in r.get("with") or []} - known
+    known |= {i for r in rows if r["theirs"] for i in json.loads(r["credits"] or "{}")} - {VARIOUS, cfg["sp_id"]}
+    chosen = dict(con.execute("SELECT song_key, choice FROM list_choices WHERE list_key = ?", (key_of(artist_id),)))
+    own = dict(con.execute("SELECT id, own FROM spotify_profiles").fetchall())
+    here: dict[str, list[Mapping[str, Any]]] = {}
+    for x in songs:
+        here.setdefault(recordings.isrc_key(x["isrc"]), []).append(x)
+    others = {r["isrc"]: json.loads(r["credits"] or "{}") for r in rows if not r["theirs"] and r["isrc"] in here}
+    profiles: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        for i, name in namesakes_of(cfg, r["credits"]).items() if r["isrc"] in others else ():
+            p = profiles.setdefault(i, {"name": name, "with": set(), "songs": []})
+            p["with"] |= others[r["isrc"]].keys()
+            p["songs"] += here[r["isrc"]]
+    said = {}
+    for i, p in profiles.items():
+        choices = {chosen[k] for x in p["songs"] if (k := song_key(x)) in chosen}
+        guest = all(rules.artist_key(x["artist"]) != who for x in p["songs"])
+        same = spelled(p["name"]) == spelled(cfg["sp_name"] or cfg["name"])
+        said[i] = verdict(same, bool(p["with"] & known), own[i], guest) if i in own else "wait"
+        if choices == {"keep"}:
+            said[i] = ""
+        elif choices == {"out"} and said[i] == "doubt":
+            said[i] = "namesake"
+    clean = "namesake" not in said.values() and cfg["mb_how"] != "several"
+    apart = {i for p, why in said.items() if why == "namesake" for i in profiles[p]["with"]} - known - {VARIOUS}
+    out = {}
+    for isrc, credits in others.items():
+        whys = {said[i] for i in credits if i in said}
+        if whys:  # (two profiles of the name on one recording: the better one counts)
+            out[isrc] = next(w for w in ("", "wait", "doubt", "namesake") if w in whys)
+        elif credits.keys() & known:
+            out[isrc] = ""
+        elif credits.keys() & apart:  # (someone else's company)
+            out[isrc] = "namesake"
+        else:  # (credited to others only: theirs at most as a guest Spotify leaves out)
+            by_them = credits and any(rules.artist_key(x["artist"]) == who for x in here[isrc])
+            out[isrc] = "wait" if "wait" in said.values() else "doubt" if by_them else LOOSE
+    return out, clean
+
+
+def to_judge(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]:
+    """The other profiles of a followed artist's name on Spotify whose count of own releases was never read, or
+    not since `stale` (a date)."""
+    cfg = settings(con, artist_id)
+    found = {i for r in _asked(con, artist_id) if not r["theirs"] for i in namesakes_of(cfg, r["credits"])}
+    read = {r[0] for r in con.execute("SELECT id FROM spotify_profiles WHERE read >= ?", (stale,))}
+    return sorted(found - read)
+
+
+def other_profiles(con: sqlite3.Connection, artist_id: str) -> dict[str, tuple[str, str]]:
+    """The other profile of a followed artist's name (id, name) Spotify credits on each of their recordings that
+    is not theirs, by ISRC."""
+    cfg = settings(con, artist_id)
+    named = {r["isrc"]: namesakes_of(cfg, r["credits"]) for r in _asked(con, artist_id) if not r["theirs"]}
+    return {isrc: next(iter(found.items())) for isrc, found in named.items() if found}
 
 
 def to_look_up(con: sqlite3.Connection, artist_id: str, stale: str) -> list[str]:

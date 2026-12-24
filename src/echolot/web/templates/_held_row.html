@@ -12,13 +12,13 @@
     {% if yt %}<img class="held-thumb" src="https://i.ytimg.com/vi/{{ vid }}/mqdefault.jpg" alt="" loading="lazy">{% endif %}
     <div class="held-text">
       <div class="held-name">{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener" title="Open it on {{ r.service|source }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</div>
-      <div class="muted small">{{ r.length|mmss }}{% if r.file %} · in the library{% endif %}{% if r.why == 'out' %} · left out by you{% elif r.why == 'skip' %} · {{ 'left out by the choice of songs' if lst.service == 'artist' else "left out by the playlist's rule" }}{% endif %}
+      <div class="muted small">{{ r.length|mmss }}{% if r.file %} · in the library{% endif %}{% if r.why == 'namesake' %} · by another artist of this name{% elif r.why == 'out' %} · left out by you{% elif r.why == 'skip' %} · {{ 'left out by the choice of songs' if lst.service == 'artist' else "left out by the playlist's rule" }}{% endif %}
         {%- if r.why in ('long', 'unreleased') %} · <button type="button" class="link" data-held-find aria-expanded="false">Have it already?</button>{% endif %}</div>
     </div>
     <form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
       <input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ r.key }}">
-      {% if r.why in ('out', 'skip') %}<button name="choice" value="keep">Take it</button>
-      {% else %}<button name="choice" value="keep" class="primary">Keep</button><button name="choice" value="out">Leave out</button>{% endif %}
+      {% if r.why in ('out', 'skip', 'namesake') %}<button name="choice" value="keep">Take it</button>
+      {% elif not asked_once %}<button name="choice" value="keep" class="primary">Keep</button><button name="choice" value="out">Leave out</button>{% endif %}
     </form>
   </div>
   {% if r.why in ('long', 'unreleased') %}

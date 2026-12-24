@@ -167,6 +167,7 @@ def _read_named(run: "Run", con: sqlite3.Connection, aid: str, name: str) -> boo
 
 
 ISRCS_PER_RUN = 200  # recordings of an artist looked up on Spotify per run at most (the rest wait for the next)
+PROFILE_READ = datetime.timedelta(days=30)  # another profile's releases are counted again this often
 MB_READ = datetime.timedelta(days=30)  # what MusicBrainz says of a followed artist is asked again this often
 
 
@@ -192,7 +193,8 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
         with con:
             followed.save_settings(con, aid, sp_how="off")
         return "", cfg["sp_how"] != "off"
-    kept = f"sp:{cfg['sp_id']}:{cfg['sp_count']}" if cfg["sp_id"] else "sp" if cfg["sp_how"] == "none" else ""
+    kept = "sp" if cfg["sp_how"] in ("none", "absent") else ""
+    kept = f"sp:{cfg['sp_id']}:{cfg['sp_count']}" if cfg["sp_id"] else kept
     changed = cfg["sp_how"] == "off"
     try:
         if not cfg["sp_id"] and (cfg["sp_how"] in (None, "off") or full):
@@ -202,6 +204,8 @@ def _artist_spotify(run: "Run", con: sqlite3.Connection, aid: str, name: str, fu
                     found, how = sp.artist(linked), "musicbrainz"
             facts = {"sp_id": found["id"], "sp_name": found["name"], "sp_how": how} if found else {"sp_how": "none"}
             facts |= {"sp_picture": found["picture"] or ""} if found else {}
+            if found is None and not followed.namesakes(name, sp.search_artists(name, limit=10)):
+                facts["sp_how"] = "absent"  # (nobody there to check them against)
             with con:
                 followed.save_settings(con, aid, **(dict.fromkeys(followed.SPOTIFY) | facts))
             changed |= cfg["sp_id"] != (found and found["id"]) or cfg["sp_how"] != facts["sp_how"]
@@ -279,7 +283,8 @@ def _find_artist(con: sqlite3.Connection, sp: spotify.Spotify, aid: str, name: s
 
 def _look_up(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify, aid: str, name: str, artist: str) -> bool:
     """Look up on Spotify whether it credits their `artist` on the recordings no release vouches for, ISRCS_PER_RUN
-    at most (artist_isrcs; one found not theirs again after FULL_READ). True if any was."""
+    at most (artist_isrcs; one found not theirs again after FULL_READ), and how many releases of their own the
+    other profiles of their name have that it credits instead (spotify_profiles). True if any was."""
     today = datetime.date.today()
     left = lambda: followed.to_look_up(con, aid, (today - FULL_READ).isoformat())  # noqa: E731
     todo, asked = left(), 0
@@ -287,12 +292,20 @@ def _look_up(run: "Run", con: sqlite3.Connection, sp: spotify.Spotify, aid: str,
         asked += 1
         if asked > 1 or len(todo) > 1:
             run.say(f"{name}: songs checked on Spotify, {asked} of {asked + len(todo) - 1}")
-        theirs = artist in sp.credited(todo[0])
+        credits = sp.credited(todo[0])
+        theirs = artist in credits
         with con:
-            row = (aid, todo[0], int(theirs), today.isoformat())
-            con.execute("INSERT OR REPLACE INTO artist_isrcs (artist, isrc, theirs, checked) VALUES (?, ?, ?, ?)", row)
+            row = (aid, todo[0], int(theirs), today.isoformat(), json.dumps(credits, ensure_ascii=False))
+            sql = "INSERT OR REPLACE INTO artist_isrcs (artist, isrc, theirs, checked, credits) VALUES (?, ?, ?, ?, ?)"
+            con.execute(sql, row)
         todo = left() if theirs else todo[1:]  # (the rest of its release may count with it now: artists.doubts)
-    return asked > 0
+    others = followed.to_judge(con, aid, (today - PROFILE_READ).isoformat())
+    for profile in others:
+        own = sp.own_total(profile)
+        with con:
+            row = (profile, own, today.isoformat())
+            con.execute("INSERT OR REPLACE INTO spotify_profiles (id, own, read) VALUES (?, ?, ?)", row)
+    return asked > 0 or bool(others)
 
 
 def _artist_uploads(run: "Run", con: sqlite3.Connection, aid: str, name: str, full: bool) -> tuple[str, bool]:
