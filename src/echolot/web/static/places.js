@@ -391,7 +391,7 @@ float starry(vec3 d, float n, float much) {
 vec3 rich(vec3 c) { return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c * vec3(1.05, 0.90, 1.16), 1.38), 0.0); }  // (the eye sees a low sun's colours stronger than they are)
 vec3 air(float t, float e) { return rich(textureLod(u_fall, vec2(t / 6.2832 + 0.5, sqrt(clamp(e, 0.0, 1.5708) / 1.5708)), 0.0).rgb); }
 vec3 dome() { return 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb; }  // (what the sky sends down)
-vec3 stagelight(float x) { return (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(x + beat.x * 0.2)) * (0.4 + 1.2 * beat.y + 0.6 * sound.x) * rig.x + hot.rgb * rig.y * 2.0); }
+vec3 stagelight(float x) { return (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(x + beat.x * 0.2)) * (0.75 + 0.45 * beat.y + 0.5 * sound.x) * rig.x + hot.rgb * rig.y * 0.9); }  // (a soft pulse: snow and sand throw it back over much of the picture)
 // all that is above the ground in a direction: the air's light, stars, the planet, polar lights and clouds, the land and what grows
 vec3 world(vec3 d, vec3 from) {
   float t = atan(d.x, -d.z), flat_ = max(length(d.xz), 1e-4), e = asin(clamp(d.y, -1.0, 1.0)), night = exp(-28.0 * dot(textureLod(u_fall, vec2(t / 6.2832 + 0.5, 0.5), 3.0).rgb, vec3(0.3, 0.6, 0.1)));
@@ -450,7 +450,7 @@ vec3 world(vec3 d, vec3 from) {
     vec4 skin = textureLod(u_near, q, fine_), lit = textureLod(u_nearlit, q, fine_);
     if (skin.a > 0.004) {
       skin.rgb /= skin.a; lit /= skin.a; vec3 root = skin.rgb * skin.rgb; float sees = smoothstep(-0.01, 0.05, u_sun.y + 0.02 * high), foot = exp(-high * 2.2);
-      vec3 grows = root * (sun_ * lit.g * sees * 1.2 + sky_ * lit.b * 1.4 + stagelight(turn * 6.0) * lit.r * lit.b * (0.45 + 1.3 * foot)) + (lit.b > 0.985 ? root * 1.6 * (0.35 + 1.4 * beat.y + 0.8 * sound.x) : vec3(0.0));
+      vec3 grows = root * (sun_ * lit.g * sees * 1.2 + sky_ * lit.b * 1.4 + stagelight(turn * 6.0) * lit.r * lit.b * (0.40 + 0.9 * foot)) + (lit.b > 0.985 ? root * 1.6 * (0.35 + 1.4 * beat.y + 0.8 * sound.x) : vec3(0.0));
       c = mix(c, mix(grows, haze, lit.a), skin.a * shown);
     }
   }
@@ -513,7 +513,7 @@ void main() {
       float grazing = mix(0.10, 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0)), front = exp(-max(g.z + ${STAGE - 4}.0, 0.0) * 0.045) * smoothstep(-${STAGE + 14}.0, -${STAGE - 2}.0, g.z) * exp(-g.x * g.x * 0.0011), lies = clamp(dot(n, toward) * 1.5, 0.0, 1.6);
       vec3 sky_ = dome() * 1.3 + above.rgb * 2.0;
       vec3 sunny = u_day.rgb * clamp(dot(n, normalize(vec3(u_sun.x, max(u_sun.y, 0.03) + 0.05, u_sun.z))) * 1.3, 0.0, 1.0) * smoothstep(0.0, 0.05, u_sun.y);
-      vec3 lit = stagelight(g.x * 0.09) * front * lies * 0.34 + pooled(g, n) * 2.2 + sky_ * (0.6 + 0.4 * n.y) + sunny;
+      vec3 lit = stagelight(g.x * 0.09) * front * lies * 0.34 + pooled(g, n) * mix(2.2, 1.1, smoothstep(0.12, 0.45, u_soil.g)) + sky_ * (0.6 + 0.4 * n.y) + sunny;
       c = root * (1.0 - 0.45 * puddle) * lit + seen * grazing * mix(0.5 * (0.4 + u_soil.w), 1.6, puddle) + spark * (stagelight(g.x * 0.09) + sky_ * 6.0 + u_day.rgb) * 1.5;
       if (k > 62.0) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k));
       else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-k * 0.0035));
@@ -629,7 +629,7 @@ export const PLACES = {
   ocean: { land: "isles", seed: 1, mist: [0.00032, 200, 22000], air: 0.18, sun: { way: -0.55, from: 9, to: 17, moon: true, light: [0.18, 0.21, 0.26], size: 0.028 }, sky: [0.9, 1, 1.05, 2.0, 1.3], stars: 1, aurora: 0.95, clouds: 0.46, water: 2, soil: [0.115, 0.080, 0.055, 0.85], deep: [0.006, 0.030, 0.048, 1.0], ground: DECK, mote: [0, 0, 0] },
   desert: { land: "desert", mist: [0.00007, 150, 38000], air: 0.06, sun: { way: -0.66, from: 4.2, to: -5.5, light: [1.0, 0.90, 0.78], size: 0.011 }, sky: [1.0, 0.95, 0.9, 7.0, 2.4], stars: 1.25, aurora: 0.55, clouds: 0.30, soil: [0.27, 0.165, 0.090, 0.06], ground: SAND, mote: [3, 0.8, 1.4],
     grow: function* (g, much) { g.around(Math.round(26 * much), 58, 104, (x, z) => g.cactus(x, z, g.between(5, 15)), { gap: 0.40 }); yield; g.around(Math.round(120 * much), 56, 92, (x, z) => g.grass(x, z, g.between(0.7, 1.7), [0.22, 0.17, 0.075], 18)); yield; g.around(Math.round(40 * much), 58, 90, (x, z) => g.tuft([x, 0.5, z], g.between(0.7, 1.4), 70, 0.4, [0.13, 0.125, 0.065])); } },
-  winter: { land: "winter", mist: [0.00070, 140, 24000], air: 0.35, sun: { way: 0.66, from: 11, to: 19, moon: true, light: [0.21, 0.25, 0.32], size: 0.021 }, sky: [1, 1, 1.05, 2.0, 1.0], stars: 1.15, aurora: 1.35, clouds: 0.20, soil: [0.44, 0.49, 0.56, 0.5], ground: SNOW, mote: [2, 1, 0.7],
+  winter: { land: "winter", mist: [0.00070, 140, 24000], air: 0.35, sun: { way: 0.66, from: 11, to: 19, moon: true, light: [0.21, 0.25, 0.32], size: 0.021 }, sky: [1, 1, 1.05, 2.0, 1.0], stars: 1.15, aurora: 1.35, clouds: 0.20, soil: [0.34, 0.385, 0.45, 0.4], ground: SNOW, mote: [2, 1, 0.7],
     grow: function* (g, much) { g.around(Math.round(52 * much), 58, 106, (x, z) => g.fir(x, z, g.between(18, 40), 0.62), { gap: 0.40 }); yield; g.around(Math.round(34 * much), 57, 76, (x, z) => g.fir(x, z, g.between(6, 15), 0.75), { gap: 0.36 }); } },
   space: { land: "moon", mist: [0, 100, 1e7], air: 0, sun: { way: -0.95, from: 21, to: 27, light: [0.95, 0.92, 0.88], size: 0.008 }, sky: [1, 1, 1, 0, 0], stars: 2.4, aurora: 0.40, clouds: 0, nebula: 0.55, orb: { way: 0.60, high: 23, size: 0.23, skin: [0.62, 0.42, 0.30], ring: 1 }, soil: [0.115, 0.112, 0.112, 0.25], ground: DUST, mote: [0, 0, 0],
     grow: function* (g, much) { g.around(Math.round(46 * much), 58, 100, (x, z) => g.crystal(x, z, g.between(1.6, 9.5)), { gap: 0.34 }); } },
