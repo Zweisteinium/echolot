@@ -99,7 +99,7 @@
   const LOOKS = [
     ["festival", "Festival", "A night in front of the main stage", "High Technologic Beat Explosion", 46],
     ["", "Fountain", "A figure that dances on rising waves", "Everything Is Groovy", 0],
-    ["pulse", "Pulse", "Ink drops that open on the beat", "Night Owl", 48],
+    ["fluid", "Fluid", "Ink in water that flows with the beat", "Night Owl", 48],
     ["lab", "Lab", "The song in figures and meters", "Juglar Street", 8],
   ];
   const looks = () => {

@@ -519,7 +519,15 @@ export function create(canvas, ears, parts) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!gl) return null;
   const heard = listener(ears), calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const feel = parts.feel.create(heard, getComputedStyle(canvas)), now = feel.now, figures = parts.figures.create();
+  const accents = {  // (as hex: read from a property itself it would still be its light and dark pair)
+    getPropertyValue(name) {
+      canvas.style.color = `var(${name})`;
+      const [r, g, b] = getComputedStyle(canvas).color.match(/\d+/g);
+      canvas.style.color = "";
+      return `#${[r, g, b].map((v) => (+v).toString(16).padStart(2, "0")).join("")}`;
+    },
+  };
+  const feel = parts.feel.create(heard, accents), now = feel.now, figures = parts.figures.create();
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;

@@ -13,7 +13,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 78
+VERSION = 79
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -252,8 +252,14 @@ CREATE TABLE artist_isrcs (         -- whether Spotify credits a followed artist
     isrc TEXT NOT NULL,             -- as recordings.isrc_key
     theirs INTEGER NOT NULL,        -- 1: Spotify credits them on it; 0: it doesn't, or has no such recording
     checked TEXT NOT NULL,          -- YYYY-MM-DD
+    credits TEXT,                   -- JSON: the artists Spotify credits on it, id: name
     PRIMARY KEY (artist, isrc)
 );
+CREATE TABLE spotify_profiles (     -- other profiles on Spotify of a followed artist's name (library/artists.verdict)
+    id TEXT PRIMARY KEY,
+    own INTEGER NOT NULL,           -- how many releases it has as its own
+    read TEXT NOT NULL              -- YYYY-MM-DD
+) WITHOUT ROWID;
 CREATE TABLE artist_suggestions (   -- artists a user follows on Spotify, offered to follow here one by one
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     spotify_id TEXT NOT NULL,
@@ -512,7 +518,9 @@ CREATE TABLE users (               -- Navidrome's accounts that logged in (Navid
     permissions TEXT NOT NULL DEFAULT '',   -- what a user who is no admin may do besides their own: 'review,run,upload'
     view TEXT NOT NULL DEFAULT 'mine',      -- an admin's pages: mine or everyone
     disabled INTEGER NOT NULL DEFAULT 0,    -- gone from Navidrome: no login, sessions and tokens ended
-    soundcloud_user TEXT NOT NULL DEFAULT ''  -- whose likes their SoundCloud likes are
+    soundcloud_user TEXT NOT NULL DEFAULT '',  -- whose likes their SoundCloud likes are
+    scheme TEXT NOT NULL DEFAULT '',        -- the pages' look: light or dark ('': as their device is)
+    accent TEXT NOT NULL DEFAULT ''         -- and its accent colour (settings/auth.ACCENTS; '': blue)
 );
 CREATE TABLE sessions (             -- browser logins
     id TEXT PRIMARY KEY,            -- SHA-256 of the cookie value
@@ -1061,6 +1069,16 @@ MIGRATIONS = {
         "INSERT INTO settings (section, value, updated) SELECT 'files', '{\"lyrics\": false}', datetime('now') FROM settings "
         "WHERE section = 'schedule' AND json_type(value, '$.lyrics') = 'null' ON CONFLICT (section) DO UPDATE SET "
         "value = json_set(value, '$.lyrics', json('false'))",
+    ],
+    79: [  # whom Spotify credits on a followed artist's songs instead of them: those not theirs are looked up again, and
+        # who is on their own releases. And each user's light or dark pages and accent colour
+        "ALTER TABLE artist_isrcs ADD COLUMN credits TEXT",
+        "DELETE FROM artist_isrcs WHERE NOT theirs",
+        "UPDATE artist_settings SET sp_read = NULL",
+        "CREATE TABLE IF NOT EXISTS spotify_profiles (id TEXT PRIMARY KEY, own INTEGER NOT NULL, read TEXT NOT NULL) "
+        "WITHOUT ROWID",
+        "ALTER TABLE users ADD COLUMN scheme TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN accent TEXT NOT NULL DEFAULT ''",
     ],
 }
 

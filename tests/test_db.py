@@ -25,7 +25,11 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V77 = (  # schema 77
+V78 = (  # schema 78
+    "ALTER TABLE artist_isrcs DROP COLUMN credits; DROP TABLE spotify_profiles; "
+    "ALTER TABLE users DROP COLUMN scheme; ALTER TABLE users DROP COLUMN accent; "
+)
+V77 = V78 + (  # schema 77
     "ALTER TABLE lossy_sourced ADD COLUMN master INTEGER NOT NULL DEFAULT 0; ALTER TABLE snapshots RENAME TO s77; "
     "CREATE TABLE snapshots (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', value REAL NOT NULL, "
     "PRIMARY KEY (ts, metric, key)) WITHOUT ROWID; INSERT INTO snapshots SELECT * FROM s77; DROP TABLE s77; "
@@ -153,7 +157,8 @@ def test_the_local_accounts_go(tmp_path: Path) -> None:
     con = db.connect(path)
     con.executescript(
         "DROP TABLE users; "
-        f"CREATE TABLE users ({V12_USERS}, source TEXT NOT NULL DEFAULT 'local', admin INTEGER NOT NULL DEFAULT 1); "
+        f"CREATE TABLE users ({V12_USERS}, source TEXT NOT NULL DEFAULT 'local', admin INTEGER NOT NULL DEFAULT 1, "
+        "scheme TEXT, accent TEXT); "  # (for V78 to drop)
         "INSERT INTO users (id, name, password, created) VALUES (1, 'admin', 'scrypt$x', '2026-09-29'); "
         "INSERT INTO users (id, name, password, created, source, admin) VALUES (2, 'david', '', '2026-10-02', 'navidrome', 1); "
         "INSERT INTO sessions VALUES ('s1', 1, 'c', 'now', '2099-01-01', 'now'), ('s2', 2, 'c', 'now', '2099-01-01', 'now'); "
@@ -320,7 +325,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V77} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V78} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -567,7 +572,7 @@ def test_followed_artists_get_their_artist_on_spotify(tmp_path: Path) -> None:
     db.init(path)
     con = db.connect(path)
     assert {"upc"} <= columns(con, "artist_releases")
-    assert {"artist", "isrc", "theirs", "checked"} == columns(con, "artist_isrcs")
+    assert {"artist", "isrc", "theirs", "checked", "credits"} == columns(con, "artist_isrcs")
     got = {r[0]: tuple(r[1:]) for r in con.execute("SELECT artist, sp_id, sp_name, sp_how FROM artist_settings")}
     assert got == {"7": ("sp7", "MIXED FEELINGS", "follow"), "8": (None, None, None)}
     con.close()
@@ -891,4 +896,24 @@ def test_lyrics_switched_off_on_the_schedule_stay_off(tmp_path: Path, stored: st
     ]
     assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'snapshots_metric'").fetchone()
     assert [r[0] for r in con.execute("SELECT name FROM jobs")] == ["covers"]
+    con.close()
+
+
+def test_songs_credited_to_others_are_looked_up_again(tmp_path: Path) -> None:
+    """Schema 79: a recording found not theirs before Echolot kept whom Spotify credits is asked again, and who is
+    on their own releases. Pages stay as the device is, in blue."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V78} PRAGMA user_version = 78;")
+    with con:
+        con.execute("INSERT INTO users (name, created) VALUES ('nova', 't')")
+        con.execute("INSERT INTO artist_isrcs VALUES ('1', 'A', 1, '2026-12-01'), ('1', 'B', 0, '2026-12-01')")
+        con.execute("INSERT INTO artist_settings (artist, sp_read) VALUES ('1', '2026-12-01')")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert [tuple(r) for r in con.execute("SELECT isrc, credits FROM artist_isrcs")] == [("A", None)]
+    assert con.execute("SELECT sp_read FROM artist_settings").fetchone()[0] is None
+    assert tuple(con.execute("SELECT scheme, accent FROM users").fetchone()) == ("", "")
     con.close()

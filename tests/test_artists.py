@@ -278,9 +278,9 @@ def test_a_release_is_looked_up_until_half_of_it_is_theirs(settings: Settings) -
     asked: list[str] = []
 
     class Catalog:
-        def credited(self, isrc: str) -> set[str]:
+        def credited(self, isrc: str) -> dict[str, str]:
             asked.append(isrc)
-            return set() if isrc == "SE2" else {SPOTIFY_ID}
+            return {} if isrc == "SE2" else {SPOTIFY_ID: "AVICII"}
 
     run = Run(BY_NAME["artists"], settings, Vault.from_env(settings.data_dir, {}), "manual")
     assert job._look_up(run, con, Catalog(), AID, "Avicii", SPOTIFY_ID) is True
@@ -597,7 +597,8 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     Spotify credits them on that Deezer's search by their name missed is looked for by its title (a namesake's
     of that title stays out). A recording found not theirs is looked up again a week on; nothing is looked up
     twice before."""
-    credits: dict[str, set[str]] = {"SE3": {SPOTIFY_ID}, "SE4": {"someone"}, "SE20": {SPOTIFY_ID}}
+    theirs = {SPOTIFY_ID: "AVICII"}
+    credits: dict[str, dict[str, str]] = {"SE3": theirs, "SE4": {"someone": "Someone"}, "SE20": theirs}
     asked: list[str] = []
 
     class Catalog(AppSpotify):
@@ -607,9 +608,9 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
             club = {"title": "Club Night 2026", "released": "2026-01-09", "kind": "appears_on", "upc": "88"}
             return [levels, true, club | {"songs": ["Nights (Avicii Edit)", "Lonely"]}]
 
-        def credited(self, isrc: str) -> set[str]:
+        def credited(self, isrc: str) -> dict[str, str]:
             asked.append(isrc)
-            return credits.get(isrc, set())
+            return credits.get(isrc, {})
 
     monkeypatch.setattr(job.spotify, "Spotify", Catalog)
     base = {"artist": "Avicii", "length": 210, "position": 1, "disc": 1, "album": "Club Night 2026"}
@@ -629,22 +630,82 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     assert (cfg["sp_id"], cfg["sp_name"], cfg["sp_how"]) == (SPOTIFY_ID, "AVICII", "follow")
     assert run_artists(settings)[0].startswith("1 playlist, 1 changed")
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
-    assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:20", "deezer:3", "deezer:1"]  # (True's: credit)
+    assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:20", "deezer:3", "deezer:1", "deezer:5"]
     held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
-    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt", "deezer:5": "doubt"}
+    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt"}  # (5: no namesake about)
     assert sorted(asked) == ["SE20", "SE3", "SE4"] and sorted(api["asked"]) == ["20", "21"]
-    assert takes.asks(con, 1, artists=True) == 2 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
+    assert takes.asks(con, 1, artists=True) == 1 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
     cover = con.execute("SELECT cover_url FROM lists WHERE key = ?", (KEY,)).fetchone()[0]
     assert cover == artists.settings(con, AID)["sp_picture"] == f"https://i.scdn.co/image/{SPOTIFY_ID}"
     page = client.get(f"/lists/{KEY}").text
     assert "Spotify could not confirm that these songs are theirs." in page and "True · 2013" in page
-    assert "Early · 2008" in page
     assert run_artists(settings)[0] == "1 playlist, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
-    credits["SE4"] = {SPOTIFY_ID}  # (Spotify credits them now)
+    credits["SE4"] = theirs  # (Spotify credits them now)
     with con:
         con.execute("UPDATE artist_isrcs SET checked = '2020-01-01' WHERE NOT theirs")
     assert run_artists(settings)[0].startswith("1 playlist, 1 changed") and asked[3:] == ["SE4"]
     assert "deezer:4" in [r[0] for r in con.execute(listed, (KEY,))]
+    con.close()
+
+
+@pytest.mark.parametrize(
+    ("same_spelling", "linked", "own", "guest", "why"),
+    [
+        (True, True, 0, True, ""),  # a stray second profile of theirs: it shares others with them
+        (False, True, 1, False, ""),
+        (True, True, 9, False, "doubt"),  # one with releases of its own that shares others: either
+        (True, False, 0, False, "doubt"),
+        (True, False, 1, True, "doubt"),
+        (True, False, 1, False, "namesake"),
+        (False, False, 0, True, "namesake"),  # "Skone" is not "Sköne"
+        (True, False, 40, True, "namesake"),
+    ],
+)
+def test_who_another_profile_of_the_name_is(same_spelling: bool, linked: bool, own: int, guest: bool, why: str) -> None:
+    assert artists.verdict(same_spelling, linked, own, guest) == why
+
+
+def test_songs_of_other_profiles_are_decided_by_profile(settings: Settings, api: dict) -> None:
+    """Songs Spotify credits to another profile of their name: a namesake's stay out without a question, a second
+    profile's of theirs come in, and an answer for one song of a profile holds for its others."""
+    con = db.connect(settings.db_path)
+    song = {"artist": "Avicii", "length": 200, "position": 1, "disc": 1}
+    rows = {"1": ("Own", "A1"), "2": ("Rap", "B1"), "3": ("Rap 2", "B2"), "4": ("Second", "C1")}
+    rows |= {"5": ("Open", "D1"), "6": ("Open 2", "D2"), "7": ("Their crew", "E1"), "8": ("Unknown", "F1")}
+    with con:
+        for n, (title, isrc) in rows.items():
+            songs = json.dumps([song | {"id": n, "title": title, "isrc": isrc}])
+            row = (AID, f"r{n}", title, "single", "2020-01-01", songs, f"u{n}")
+            sql = "INSERT INTO artist_releases (artist, release, title, kind, released, songs, upc) VALUES "
+            con.execute(sql + "(?, ?, ?, ?, ?, ?, ?)", row)
+        listed = [{"title": "Own", "released": "2020-01-01", "kind": "single", "upc": "u1", "with": ["friend"]}]
+        artists.save_settings(con, AID, sp_id="me", sp_name="Avicii", sp_how="found", sp_releases=json.dumps(listed))
+        credits = {"B1": {"rap": "Avicii", "crew": "Crew"}, "B2": {"rap": "Avicii"}, "E1": {"crew": "Crew"}}
+        credits |= {"C1": {"second": "Avicii", "friend": "Friend"}, "F1": {}}
+        credits |= {"D1": {"open": "Avicii"}, "D2": {"open": "Avicii"}}
+        sql = "INSERT INTO artist_isrcs (artist, isrc, theirs, checked, credits) VALUES (?, ?, 0, '2026-01-01', ?)"
+        con.executemany(sql, [(AID, isrc, json.dumps(c)) for isrc, c in credits.items()])
+    assert artists.to_judge(con, AID, "2026-01-01") == ["open", "rap", "second"]
+    assert set(artists.checks(con, AID).values()) == {"wait"}  # (until those profiles were looked at)
+    with con:
+        own = [("rap", 40), ("second", 1), ("open", 0)]
+        con.executemany("INSERT INTO spotify_profiles VALUES (?, ?, '2026-01-01')", own)
+    assert artists.to_judge(con, AID, "2026-01-01") == []
+    found = {"deezer:2": "namesake", "deezer:3": "namesake", "deezer:7": "namesake"}
+    asks = {"deezer:5": "doubt", "deezer:6": "doubt", "deezer:8": "doubt"}  # (8: Spotify lacks it, and namesakes exist)
+    assert artists.checks(con, AID) == found | asks
+    assert artists.other_profiles(con, AID)["D1"] == ("open", "Avicii")
+    choose = "INSERT OR REPLACE INTO list_choices (list_key, song_key, choice, at) VALUES (?, 'deezer:5', ?, 't')"
+    with con:
+        con.execute(choose, (KEY, "keep"))
+    assert artists.checks(con, AID) == found | {"deezer:8": "doubt"}
+    with con:
+        con.execute(choose, (KEY, "out"))
+    assert artists.checks(con, AID)["deezer:6"] == "namesake"
+    with con:  # (nobody else of the name about: what Spotify lacks is theirs)
+        con.execute("DELETE FROM artist_isrcs WHERE isrc NOT IN ('C1', 'F1')")
+        con.execute("DELETE FROM artist_releases WHERE release IN ('r2', 'r3', 'r5', 'r6', 'r7')")
+    assert artists.checks(con, AID) == {}
     con.close()
 
 
@@ -865,8 +926,11 @@ class AppSpotify:
     def release_total(self, artist_id: str) -> int:
         return len(self.artist_releases(artist_id))
 
-    def credited(self, isrc: str) -> set[str]:
-        return set()
+    def credited(self, isrc: str) -> dict[str, str]:
+        return {}
+
+    def own_total(self, artist_id: str) -> int:
+        return 0
 
 
 APPLE = [("True", "2013-09-13", "album"), ("Levels", "2011-10-28", "single"), ("Hey", "2014-01-01", "single")]
@@ -919,7 +983,8 @@ def test_musicbrainz_checks_their_artist_on_spotify(
     run_artists(settings)
     assert artists.settings(con, AID)["mb_how"] == "same"
     page = client.get(f"/artists/{AID}").text
-    assert ", as MusicBrainz links them. <a" in page and "MusicBrainz</a> confirms it. The rest waits for you." in page
+    assert ", as MusicBrainz links them. <a" in page
+    assert "MusicBrainz</a> confirms it. Songs of others with this name stay out." in page
     mb["fail"] = True
     with con:
         con.execute("UPDATE artist_settings SET mb_read = '2020-01-01'")
@@ -1028,7 +1093,7 @@ def test_an_artists_page(
     page = client.get(f"/artists/{AID}").text
     assert f'<img src="https://i.scdn.co/image/{SPOTIFY_ID}"' in page
     assert "Only you follow them" in page and "Guest" in page and 'id="settings-dialog"' in page
-    assert "1 waits for you" in page  # (First: on Early, which Spotify does not list for them)
+    assert "waits for you" not in page  # (First, on Early, which Spotify does not list: nobody else has the name)
     assert (
         f'Spotify lists for <a href="https://open.spotify.com/artist/{SPOTIFY_ID}"' in page
         and "AVICII</a> come in." in page
@@ -1068,7 +1133,10 @@ def test_an_artists_page(
     assert "That is no link to an artist on Spotify." in answer and artists.settings(con, AID)["sp_id"] == SPOTIFY_ID
     link = {"set": "spotify", "link": "https://open.spotify.com/artist/s2"}
     answer = client.post(f"/artists/{AID}/settings", data=link, headers=htmx).text
-    assert ", as pasted. The rest waits for you." in answer and (artists.settings(con, AID)["sp_how"]) == "link"
+    assert (
+        ", as pasted. Songs of others with this name stay out." in answer
+        and (artists.settings(con, AID)["sp_how"]) == "link"
+    )
     assert (
         "artists" in app.state.worker.requested
         and not con.execute("SELECT 1 FROM list_songs WHERE list_key = ?", (KEY,)).fetchone()
@@ -1077,7 +1145,9 @@ def test_an_artists_page(
     assert "5 wait for you" in client.get(f"/artists/{AID}").text
     client.post(f"/artists/{AID}/settings", data={"set": "spotify"})
     run_artists(settings)  # (looked for again: Avicii's)
-    assert artists.settings(con, AID)["sp_id"] == SPOTIFY_ID and "1 waits for you" in client.get(f"/artists/{AID}").text
+    assert (
+        artists.settings(con, AID)["sp_id"] == SPOTIFY_ID and "waits for you" not in client.get(f"/artists/{AID}").text
+    )
     assert client.post(f"/artists/{AID}/settings", data={"set": "x"}).status_code == 400
     list_page = client.get(f"/lists/{KEY}").text
     assert f'href="/artists/{AID}"' in list_page

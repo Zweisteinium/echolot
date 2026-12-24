@@ -18,6 +18,25 @@
   {% endif %}
 </section>
 
+<section class="card" id="look">
+  <h2>Look</h2>
+  <form class="look" method="post" action="/account/look" hx-post="/account/look" hx-trigger="change" hx-swap="none">{{ csrf_input }}
+    <span class="look-name">Pages</span>
+    <span class="segmented" role="radiogroup" aria-label="Pages">{% for value, label in schemes.items() %}<label><input type="radio" name="scheme" value="{{ value }}"{% if user.scheme == value %} checked{% endif %}>{{ label }}</label>{% endfor %}</span>
+    <span class="look-name">Accent</span>
+    <span class="accents" role="radiogroup" aria-label="Accent">{% for value, label in accents.items() %}<label class="accent-dot accent-{{ value or 'blue' }}" title="{{ label }}"><input type="radio" name="accent" value="{{ value }}" aria-label="{{ label }}"{% if user.accent == value %} checked{% endif %}></label>{% endfor %}</span>
+    <noscript><button>Save</button></noscript>
+  </form>
+  <script>
+    document.querySelector(".look").addEventListener("change", ({ target }) => {  // (shown at once, in the player's page around this one too)
+      for (const page of new Set([document, window.top.document])) {
+        if (target.value) page.documentElement.dataset[target.name] = target.value;
+        else delete page.documentElement.dataset[target.name];
+      }
+    });
+  </script>
+</section>
+
 <section class="card" id="app">
   <h2>On your phone</h2>
   <p class="lead">Echolot can sit on your home screen like an app. Open it in the phone's browser, then choose <strong>Install app</strong> or <strong>Add to Home Screen</strong> in the browser's menu.{% if request.url.scheme != 'https' %} Android needs https for that.{% endif %}</p>

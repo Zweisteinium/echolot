@@ -18,7 +18,7 @@
     <td class="song-cell"><div class="song-name"><span class="row-title">{{ r.title|breakable }}{% if r.own %}{{ song_more(r.own.key, r.own.title, r.own.artist) }}{% endif %}</span>
       <span class="muted small{{ ' show-narrow' if not credits }}">{% if credits %}{{ credit_links(r.artist, r.own.artists if r.own else none) }}{% endif %}<span class="show-narrow nowrap">{{ ' · ' if credits }}{{ r.length|mmss }}</span></span></div></td>
     <td class="num muted hide-narrow">{{ r.length|mmss }}</td>
-    <td class="row-action">{% if may and r.at and not r.own and r.place in ('skip', 'out', 'doubt') %}<form class="inline-form" method="post" action="{{ choose }}" hx-post="{{ choose }}" hx-target="closest .release-songs" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="song" value="{{ r.at }}"><button name="choice" value="keep" class="small-button" title="It comes into the library">Take it</button></form>{% endif %}</td>
+    <td class="row-action">{% if may and r.at and not r.own and r.place in ('skip', 'out', 'doubt', 'namesake') %}<form class="inline-form" method="post" action="{{ choose }}" hx-post="{{ choose }}" hx-target="closest .release-songs" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="song" value="{{ r.at }}"><button name="choice" value="keep" class="small-button" title="It comes into the library">Take it</button></form>{% endif %}</td>
     <td class="quality-cell">{% if r.own %}{{ quality(r.own.quality, r.own.kbps) }}{% elif r.offer %}{{ get_action(r.offer) }}{% elif r.state %}<span class="pill{{ ' ' ~ r.state.tone ~ '-pill' if r.state.tone }}" title="{{ r.state.hint }}">{{ r.state.text }}</span>{% endif %}</td>
   </tr>
   {% endfor %}

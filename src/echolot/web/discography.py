@@ -185,6 +185,7 @@ def _held(place: str | None, may: bool) -> dict[str, str] | None:
         "doubt": ("warn", "Waits for you" if may else "Not confirmed", DOUBT),
         "wait": ("", "Being checked", "Echolot asks Spotify whether this song is theirs."),
         "skip": ("", "Not taken", "The choice of songs leaves it out."),
+        "namesake": ("", "Another artist", "Spotify credits it to another artist of this name."),
         "out": ("", "Left out", "Someone who follows them left it out."),
         discography.NEW: ("", "Comes next", "It is sorted with the next run."),
     }

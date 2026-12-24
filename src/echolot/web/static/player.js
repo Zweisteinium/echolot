@@ -37,7 +37,7 @@
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };  // (false: full)
   const csrf = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
-  const visuals = () => { const v = read(localStorage, VISUAL) || {}; return v.theme === "telemetry" ? { ...v, theme: "lab" } : v; };  // (Lab was called Telemetry)
+  const visuals = () => { const v = read(localStorage, VISUAL) || {}; const now = { telemetry: "lab", pulse: "fluid" }[v.theme]; return now ? { ...v, theme: now } : v; };  // (what Lab and Fluid were called)
   // where a song's sound, cover, waveform and so on come from (files: the website's demo has them as files, tools/site)
   const address = (song, what) => song.files?.[what] || `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
   const by = (song) => (song.credit ? song.credit.map(([text]) => text).join("") : song.artist);  // its artists (web/format.credit)
@@ -1090,7 +1090,7 @@
     visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });  // (the looks are the fountain's)
     visual.querySelector('[data-for="place"]').hidden = visual.elements.theme.value !== "festival";
     visual.querySelector('[data-for="turn"]').hidden = !["", "festival"].includes(visual.elements.theme.value);  // (Festival: how far you drift and its figure turns)
-    visual.querySelector('[data-for="spiral"]').hidden = !["", "pulse", "festival"].includes(visual.elements.theme.value);  // (the fountain's rings, Pulse's whirls, the turn through the fourth dimension)
+    visual.querySelector('[data-for="spiral"]').hidden = !["", "fluid", "festival"].includes(visual.elements.theme.value);  // (the fountain's rings, Fluid's whirls, the turn through the fourth dimension)
     for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {
       const range = visual.elements[name];
       range.style.setProperty("--v", `${50 * range.value}%`);
@@ -1184,13 +1184,18 @@
     const W = Math.round(box.width * px), H = Math.round(box.height * px), drawn = `${name} ${W}x${H}`;
     if (!W || !H || track.dataset.drawn === drawn) return;
     track.dataset.drawn = drawn;
-    const css = getComputedStyle(html), bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1);
+    const bar = 3 * px, gap = 2 * px, n = Math.max(Math.floor((W + gap) / (bar + gap)), 1);
+    const accents = ["--accent", "--accent-2"].map((name) => {
+      track.style.color = `var(${name})`;
+      return getComputedStyle(track).color;
+    });
+    track.style.color = "";
     for (const canvas of [base, played]) {
       canvas.width = W;
       canvas.height = H;
       const g = canvas.getContext("2d"), ink = g.createLinearGradient(0, 0, W, 0);
-      ink.addColorStop(0, css.getPropertyValue("--accent").trim() || "#6aa6f5");
-      ink.addColorStop(1, css.getPropertyValue("--accent-2").trim() || "#3fc2c9");
+      ink.addColorStop(0, accents[0]);
+      ink.addColorStop(1, accents[1]);
       g.fillStyle = canvas === base ? "rgba(255, 255, 255, 0.3)" : ink;
       for (let i = 0; i < n; i++) {
         const from = Math.floor((i * levels.length) / n), to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / n));

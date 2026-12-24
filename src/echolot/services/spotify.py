@@ -96,10 +96,11 @@ ARTIST_ID = re.compile(r"[0-9A-Za-z]{22}")  # a Spotify artist's id
 ALBUMS = 20  # releases one request for their barcodes asks for at most (Spotify's limit)
 
 
-def _release(a: dict[str, Any], upc: str, songs: list[str]) -> dict[str, Any]:
-    """A release as artist_releases gives it."""
+def _release(a: dict[str, Any], codes: dict, songs: dict, others: dict) -> dict[str, Any]:
+    """A release as artist_releases gives it; the rest by the release's id."""
     out = {"title": a.get("name") or "", "released": a.get("release_date") or None}
-    return out | {"kind": a.get("album_group") or "", "upc": upc, "songs": songs}
+    facts = {"upc": codes.get(a["id"], ""), "songs": songs.get(a["id"], []), "with": others.get(a["id"], [])}
+    return out | {"kind": a.get("album_group") or ""} | facts
 
 
 def _ids(track: dict[str, Any]) -> set[str]:
@@ -494,11 +495,13 @@ class Spotify:
 
     def artist_releases(self, artist_id: str, upcs: bool = True) -> list[dict[str, Any]]:
         """An artist's releases, others' with them on too (RELEASE_KINDS): title, released (as precise as Spotify
-        knows), kind, upc and songs (the titles crediting them). Without `upcs` the upc is '' and songs are []
+        knows), kind, upc, songs (the titles crediting them) and with (the ids of the artists credited on these
+        beside them). Without `upcs` the upc is '' and the lists are empty
         (with: one more request per ALBUMS releases, and per 50 songs more on one)."""
         found = [a for a in self.pages(f"/artists/{artist_id}/albums?include_groups={GROUPS}&limit=50") if a.get("id")]
         codes: dict[str, str] = {}
         songs: dict[str, list[str]] = {}
+        others: dict[str, list[str]] = {}
         for n in range(0, len(found) if upcs else 0, ALBUMS):
             for a in self.get(f"/albums?ids={','.join(a['id'] for a in found[n : n + ALBUMS])}").get("albums") or []:
                 if not a:
@@ -506,20 +509,26 @@ class Spotify:
                 tracks = a.get("tracks") or {}
                 items = (tracks.get("items") or []) + (self.pages(tracks["next"]) if tracks.get("next") else [])
                 codes[a["id"]] = (a.get("external_ids") or {}).get("upc") or ""
-                songs[a["id"]] = [t.get("name") or "" for t in items if artist_id in _ids(t)]
-        return [_release(a, codes.get(a["id"], ""), songs.get(a["id"], [])) for a in found]
+                theirs = [t for t in items if artist_id in _ids(t)]
+                songs[a["id"]] = [t.get("name") or "" for t in theirs]
+                others[a["id"]] = sorted({i for t in theirs for i in _ids(t)} - {artist_id})
+        return [_release(a, codes, songs, others) for a in found]
 
     def release_total(self, artist_id: str) -> int:
         """How many releases artist_releases would list (one request)."""
         return int(self.get(f"/artists/{artist_id}/albums?include_groups={GROUPS}&limit=1").get("total") or 0)
 
-    def credited(self, isrc: str) -> set[str]:
-        """The ids of the artists Spotify credits on the recording `isrc`, on any of its releases (none: it has no
+    def own_total(self, artist_id: str) -> int:
+        """How many releases an artist has as their own, without others' they are on (one request)."""
+        return int(self.get(f"/artists/{artist_id}/albums?include_groups=album,single&limit=1").get("total") or 0)
+
+    def credited(self, isrc: str) -> dict[str, str]:
+        """The artists (id: name) Spotify credits on the recording `isrc`, on any of its releases (none: it has no
         such recording)."""
         url = f"/search?q={urllib.parse.quote(f'isrc:{isrc}')}&type=track&limit=10"
         items = (self.get(url).get("tracks") or {}).get("items") or []
         same = [t for t in items if ((t.get("external_ids") or {}).get("isrc") or "").upper() == isrc.upper()]
-        return {i for t in same for i in _ids(t)}
+        return {a["id"]: a.get("name") or "" for t in same for a in t.get("artists") or [] if a.get("id")}
 
     def artist_image(self, artist_id: str) -> str | None:
         return ((self.get(f"/artists/{artist_id}").get("images") or [{}])[0] or {}).get("url")

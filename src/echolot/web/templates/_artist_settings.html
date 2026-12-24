@@ -31,13 +31,14 @@
     <span class="setting-name"><span class="setting-icon" aria-hidden="true">{{ icon('spotify', 18) }}</span>Checked on Spotify</span>
     <span class="hint">{% if settings.sp_id and disputed %}{{ brainz }} knows {{ theirs }} on Spotify as another artist, so each release waits for you.
       {%- elif settings.sp_id %}Releases and songs that Spotify lists for {{ theirs }} come in{{ {'follow': ', the artist followed there', 'link': ', as pasted', 'musicbrainz': ', as MusicBrainz links them'}.get(sp, '') }}.
-      {%- if mb == 'same' %} {{ brainz }} confirms it.{% elif mb == 'apart' %} {{ brainz }} knows them as another artist.{% elif mb == 'several' %} {{ brainz }} says Deezer files namesakes with them.{% endif %} The rest waits for you.
+      {%- if mb == 'same' %} {{ brainz }} confirms it.{% elif mb == 'apart' %} {{ brainz }} knows them as another artist.{% elif mb == 'several' %} {{ brainz }} says Deezer files namesakes with them.{% endif %} Songs of others with this name stay out.
+      {%- elif sp == 'absent' %}Spotify has no artist of their name. Echolot takes their releases as Deezer lists them.
       {%- elif sp == 'none' %}No Spotify artist of their name shares their releases, so each one waits for you.
       {%- elif sp == 'off' %}Echolot takes their releases as Deezer lists them. A Spotify app under Accounts lets it check them.
       {%- else %}Their releases are checked on Spotify with the next run.{% endif %}</span>
   </div>
   {% if may and sp != 'off' %}<details class="setting-more"{% if sp == 'none' or disputed %} open{% endif %}>
-    <summary>{{ 'Paste their Spotify link' if sp == 'none' else 'Another Spotify artist?' }}</summary>
+    <summary>{{ 'Paste their Spotify link' if sp in ('none', 'absent') else 'Another Spotify artist?' }}</summary>
     {% if settings.mb_spotify %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}
       <input type="hidden" name="set" value="spotify"><input type="hidden" name="via" value="musicbrainz">
       <input type="hidden" name="link" value="https://open.spotify.com/artist/{{ settings.mb_spotify }}">

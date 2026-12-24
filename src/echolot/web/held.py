@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from echolot import db
 from echolot.jobs import lists
 from echolot.jobs.soundcloud import READ_AGAIN
-from echolot.library import artists, combined, takes
+from echolot.library import artists, combined, recordings, takes
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
 
@@ -38,19 +38,28 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     long = "Long videos" if lst["service"] == "youtube" else "Long uploads"
     labels = {"long": long, "unreleased": "No release found"}
     groups = [(why, label, [r for r in asked if r["why"] == why]) for why, label in labels.items()]
-    releases: dict[tuple[str, str], list[sqlite3.Row]] = {}  # (an artist's songs Spotify does not vouch for)
-    for r in (r for r in asked if r["why"] == "doubt"):
-        releases.setdefault((r["album"] or "", (r["released"] or "")[:4]), []).append(r)
+    doubted = [r for r in asked if r["why"] == "doubt"]  # an artist's songs Spotify does not vouch for:
+    # by the profile of their name it credits instead (one question), else by release
+    profiles = artists.other_profiles(con, artists.artist_of(lst["key"]) or "") if doubted else {}
+    others: dict[tuple[str, str], list[sqlite3.Row]] = {}
+    releases: dict[tuple[str, str], list[sqlite3.Row]] = {}
+    for r in doubted:
+        if other := profiles.get(recordings.isrc_key(r["isrc"])):
+            others.setdefault(other, []).append(r)
+        else:
+            releases.setdefault((r["album"] or "", (r["released"] or "")[:4]), []).append(r)
     groups += [("doubt", " · ".join(filter(None, name)) or "Other", rows) for name, rows in releases.items()]
+    asks = [{"id": i, "name": name, "rows": rows} for (i, name), rows in others.items()]
     index = cache.get(con, takes.title_index) if any(r["service"] == "youtube" for r in asked) else {}
     out = {"held_groups": [g for g in groups if g[2]], "asked": len(asked), "rule": takes.rule_of(con, lst["key"])}
+    out["profiles"] = asks
     out["maybe"] = {r["key"]: takes.maybe_same(index, r) for r in asked if r["service"] == "youtube"}
     left = [r for r in rows if r["why"] in takes.LEFT_OUT]
     shown = len(left) if request.query_params.get("left") == "all" else LEFT_SHOWN
     out["left_out"], out["left_total"] = left[:shown], len(left)
     out["checking"] = sum(1 for r in rows if r["why"] == takes.WAIT)
     asked_for = request.query_params.get("left") == "all" or request.method == "POST"  # (Show all, or a choice in it)
-    out["left_open"] = not out["held_groups"] and (lst["service"] != artists.SERVICE or asked_for)  # theirs first
+    out["left_open"] = not asked and (lst["service"] != artists.SERVICE or asked_for)  # theirs first
     out["has_rule"], out["default_rule"] = takes.sorted_by_rule(lst["key"]), takes.default(lst["key"])
     return out
 

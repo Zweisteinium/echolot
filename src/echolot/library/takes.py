@@ -29,7 +29,7 @@ UPLOADS = ("youtube", "soundcloud")  # services whose lists hold uploads
 TAKES = ("songs", "strict", "all")  # songs, asking about the rest; songs only; everything
 LONGEST = 12  # minutes: the longest song, by default
 ASKED = ("long", "unreleased", "doubt")  # list_held.why of the songs waiting for a choice (doubt: artists.checks)
-LEFT_OUT = ("out", "skip")  # left out by a choice, by the list's rule
+LEFT_OUT = ("out", "skip", "namesake")  # left out by a choice, by the list's rule, as another artist's of the name
 WAIT = "wait"  # not judged yet (Deezer did not answer): at the list's next read
 KINDS = ("release", "official", "version", "known", "upload")  # song_uploads.kind; upload: none of the others
 VERSIONS = re.compile(
@@ -188,7 +188,7 @@ def asks(con: sqlite3.Connection, uid: int, artists: bool = False) -> int:
 def held(con: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
     """A list's held songs in its order, with what the page shows of each."""
     return con.execute(
-        "SELECT h.position, h.why, s.key, s.service, s.artist, s.title, s.album, s.released, s.length, s.url, s.file, "
+        "SELECT h.position, h.why, s.key, s.service, s.artist, s.title, s.album, s.released, s.length, s.url, s.file, s.isrc, "
         "u.video_title, u.kind AS upload FROM list_held h JOIN songs s ON s.key = h.song_key "
         "LEFT JOIN song_uploads u ON u.song_key = s.key WHERE h.list_key = ? ORDER BY h.position",
         (key,),
