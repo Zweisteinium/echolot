@@ -20,23 +20,28 @@ import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
 const opened = code + "\\nexport { STEPS, TOYS, FRAMES, COUNT };";
 const module = await import("data:text/javascript;base64," + Buffer.from(opened).toString("base64"));
-const { FIGURES, SHOWS, DANCES, STEPS, TOYS, FRAMES, COUNT, suits, posed } = module, figures = {}, leaps = {};
+const { FIGURES, SHOWS, DANCES, STEPS, TOYS, FRAMES, COUNT, suits, posed, bake, rate } = module, figures = {}, leaps = {};
 for (const [name, edges] of Object.entries(FIGURES)) {
   const ends = edges().flat(), away = ends.map((p) => Math.abs(Math.hypot(...p) - 1));
   figures[name] = [ends.length / 2, Math.max(...away)];
 }
-for (const [name, dance] of Object.entries(DANCES)) {
-  const poses = [];
-  for (let f = 0; f <= FRAMES; f++) poses.push(posed(dance(((f % FRAMES) / FRAMES) * COUNT)));
+const BEAT = 60 / 128, falls = {};
+for (const name of Object.keys(DANCES)) {
+  const beat = BEAT / rate(name, BEAT), poses = bake(name, beat), step = (COUNT * beat) / FRAMES;
   const gone = (f, j) => Math.hypot(...[0, 1, 2].map((k) => poses[f][j][k] - poses[f - 1][j][k]));
   leaps[name] = Math.max(...poses.slice(1).flatMap((pose, f) => pose.map((_, j) => gone(f + 1, j))));
+  // how the hips speed up while both feet are off the floor (the toes stay under 5 cm on it), in m/s2
+  const off = (f) => [15, 16].every((j) => poses[f][j][1] > 0.05), high = (f) => poses[f][0][1];
+  falls[name] = [];
+  for (let f = 2; f < FRAMES - 1; f++) if ([f - 1, f, f + 1].every(off)) falls[name].push((high(f + 1) - 2 * high(f) + high(f - 1)) / step ** 2);
 }
+const rates = Object.fromEntries([200, 128, 50].map((bpm) => [bpm, rate("pogo", 60 / bpm)]));
 const HIPS = 0, STANDS = [14, 11];  // (the ankle that stands while the other foot is up)
 const weight = Object.fromEntries(["goa", "shuffle", "stomp", "hakken", "kicks", "skank"].map((name) => [name, [0.5, 1.5].map((b, k) => { const p = posed(DANCES[name](b)); return Math.abs(p[HIPS][0] - p[STANDS[k]][0]); })]));
 const limit = (name) => Number(code.match(new RegExp(name + " = ([0-9.]+)"))[1]);
 const calm = suits({}, { relaxed: 1, party: 0, dance: 0 }), hard = suits({ hard: 1 }, { relaxed: 0, party: 1, dance: 1 });
 const steps = [...Object.values(STEPS), ...Object.values(TOYS).map(([, list]) => list)].flat();
-console.log(JSON.stringify({ figures, leaps, weight, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
+console.log(JSON.stringify({ figures, leaps, falls, rates, weight, steps, shows: SHOWS, calm, hard, gap: limit("FLASH_GAP"), most: limit("FLASH_MOST") }));
 """
 
 
@@ -70,6 +75,17 @@ def test_every_dance_is_known_and_no_limb_jumps(festival: dict) -> None:
     leaps = festival["leaps"]
     assert set(festival["steps"]) <= set(leaps)
     assert all(leap is not None and leap < 0.3 for leap in leaps.values())  # (metres in a sixteenth of a beat)
+
+
+def test_who_jumps_falls_as_things_fall(festival: dict) -> None:
+    falls = festival["falls"]
+    for name in ("pogo", "hopper", "pump", "leap", "star", "jumpstyle"):
+        assert falls[name], name
+        assert all(abs(fall + 9.81) < 0.5 for fall in falls[name]), name
+
+
+def test_a_dance_goes_at_half_the_beat_where_it_would_be_too_fast(festival: dict) -> None:
+    assert festival["rates"] == {"200": 0.5, "128": 1, "50": 2}
 
 
 def test_large_flashes_stay_within_three_a_second_and_below_white(festival: dict) -> None:
