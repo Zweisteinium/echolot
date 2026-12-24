@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from starlette.concurrency import run_in_threadpool
 
 from echolot.library import audio, existing, loudness, lyrics, sense, transcode
+from echolot.services import autoeq
 from echolot.web import cache, listening, stats, stream, wishes
 from echolot.web.common import DB
 from echolot.web.format import credit
@@ -36,6 +37,7 @@ KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's a
 LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
 SAVED = {"Cache-Control": "private, max-age=31536000, immutable"}  # a file by its address with its version (`v`)
 BRIEF = {"Cache-Control": "private, max-age=600"}
+NO_PHONES = "The headphone list is not available right now. Try again later."
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
@@ -397,3 +399,23 @@ def song_lyrics(request: Request, con: DB, song: str) -> JSONResponse:
     without), no lines where it has none (library/lyrics.lines). Kept briefly: the Lyrics job may write some."""
     synced, lines = lyrics.lines(audio.read_lyrics(_file(request, con, song)) or "")
     return JSONResponse({"synced": synced, "lines": lines}, headers=BRIEF)
+
+
+@router.get("/player/headphones")
+def headphones(q: Annotated[str, Query(max_length=80)] = "") -> JSONResponse:
+    """The headphones AutoEq has a correction for, by name, for the equalizer (static/eq.js)."""
+    try:
+        return JSONResponse(autoeq.search(q), headers=BRIEF)
+    except autoeq.AutoEqError as e:
+        raise HTTPException(503, NO_PHONES) from e
+
+
+@router.get("/player/headphones/filters")
+def headphone_filters(id: Annotated[str, Query(max_length=300)]) -> JSONResponse:
+    try:
+        found = autoeq.filters(id)
+    except autoeq.AutoEqError as e:
+        raise HTTPException(503, NO_PHONES) from e
+    if found is None:
+        raise HTTPException(404, "These headphones are not in the list any more. Search again.")
+    return JSONResponse({"filters": found}, headers=BRIEF)

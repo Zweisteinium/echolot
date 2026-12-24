@@ -116,6 +116,8 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/player/feel"),
     ("GET", "/player/wave"),
     ("GET", "/player/lyrics"),
+    ("GET", "/player/headphones"),
+    ("GET", "/player/headphones/filters"),
     ("GET", "/songs/menu"),  # (a song's menu, the user's own playlists: web/songmenu, web/unreleased)
     ("POST", "/playlists/new"),
     ("POST", "/playlists/add"),

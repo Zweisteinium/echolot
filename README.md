@@ -126,7 +126,8 @@ database before it changes it.
 - **Keeps what disappears.** Songs taken down at their source stay in your library.
 - **Plays in the browser.** Home, the Library and every playlist play right in Echolot, and the music goes on
   while you browse, with synced lyrics, a queue you can reorder and a visualizer that moves with the song. Loud songs
-  play as loud as the others. Away from home it streams Opus at 160 kbps, less on a slow line.
+  play as loud as the others, and an equalizer knows 6,000 headphones. Away from home it streams Opus at 160 kbps,
+  less on a slow line.
 - **Plays everywhere.** Every playlist also becomes a [Navidrome](https://www.navidrome.org) playlist for its user.
   Likes show as hearts, and the lyrics come along. Any Subsonic app plays them on your phone or computer.
 
@@ -143,6 +144,7 @@ database before it changes it.
 | Unreleased music | A friend's songs or an edit deleted everywhere else, kept with the audio untouched in playlists of their own. |
 | Buy | Lossy SoundCloud songs with their Bandcamp price and their free downloads. |
 | Lyrics | From [LRCLIB](https://lrclib.net), synced where available, only when they surely belong to the song. |
+| Equalizer | Ten bands, presets and your own, and corrections for 6,000 headphones from [AutoEq](https://github.com/jaakkopasanen/AutoEq). |
 | Tags | Players show Echolot's names, cover and lyrics. A file's other tags are kept, cleaned or reset to the release, and its original tags stay saved. |
 | Downloads | A playlist as a zip with a playlist file, tags and covers, in Opus 256k or the format you pick. Split into 4 GB parts for FAT32 sticks, and shared by a link that works without login. |
 | Search | A field on every page finds the songs, artists and playlists of your library. The Search page also finds any song on Deezer, Apple Music or SoundCloud and downloads it. |

@@ -62,6 +62,7 @@
     {{ heart(18) }}
     <button type="button" class="icon-button" data-player="up-next" aria-expanded="false" aria-controls="queue-side" aria-label="Queue" title="Queue (Q)" aria-keyshortcuts="Q">{{ icon('queue', 18) }}</button>
     <button type="button" class="playbar-quality num" data-show="rate" popovertarget="quality-menu" aria-haspopup="menu" title="Streaming quality" hidden></button>
+    <button type="button" class="icon-button playbar-eq" data-show="eq-key" popovertarget="eq-menu" aria-label="Equalizer" title="Equalizer (E)" aria-keyshortcuts="E">{{ icon('equalizer', 18) }}</button>
     {{ volume() }}
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
@@ -75,7 +76,27 @@
 <div class="pop-menu quality-menu" id="quality-menu" popover role="menu" aria-label="Streaming quality">
   {% for value, label, hint in rates %}<button type="button" role="menuitemradio" aria-checked="false" data-player="rate" data-rate="{{ value }}" popovertarget="quality-menu" popovertargetaction="hide">{{ icon('check', 18) }}<span><b>{{ label }}</b><span>{{ hint }}</span></span></button>{% endfor %}
 </div>
-<dialog class="stage" id="stage" aria-label="Now playing" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}" data-ear="{{ asset('ear.js') }}" data-themes="{{ asset('themes.js') }}" data-festival="{{ asset('festival.js') }}" data-places="{{ asset('places.js') }}">
+{# the equalizer (static/eq.js): one form, in this menu or in the stage's panel, whichever opened last. The ten sliders
+   stand on the curve they draw #}
+<div class="pop-menu eq-menu" id="eq-menu" popover aria-label="Equalizer">
+  <form class="eq" id="eq" aria-label="Equalizer" autocomplete="off">
+    <div class="eq-head"><h3>Equalizer</h3><label class="switch" title="Turn the equalizer on or off"><input type="checkbox" name="on" role="switch" aria-label="Equalizer"><span class="switch-track"></span></label></div>
+    <div class="eq-preset">
+      <select name="preset" aria-label="Preset"></select>
+      <button type="button" data-eq="save" title="Keep these bands as a preset" hidden>Save</button>
+      <button type="button" data-eq="delete" title="Delete this preset" hidden>Delete</button>
+    </div>
+    <div class="eq-preset" data-eq="naming" hidden><input type="text" name="name" maxlength="40" placeholder="Name" aria-label="Name of the preset"><button class="primary">Save</button></div>
+    <div class="eq-bands">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="eq-zero" d="M0 50H100"/><path class="eq-fill" data-eq="fill"/><path class="eq-phones-line" data-eq="phones-line"/><path class="eq-line" data-eq="line"/></svg>
+      {% for hz in '31 62 125 250 500 1k 2k 4k 8k 16k'.split() %}<label title="Double-click for 0"><output class="num">0</output><input type="range" name="band" min="-12" max="12" step="0.5" value="0" aria-label="{{ hz }} Hz"><span class="num muted">{{ hz }}</span></label>{% endfor %}
+    </div>
+    <div class="eq-phones" data-eq="find"><input type="search" name="phones" maxlength="80" placeholder="Find your headphones" aria-label="Find your headphones"><div class="eq-found" data-eq="found" aria-live="polite"></div></div>
+    <div class="eq-phones eq-chosen" data-eq="phones" hidden>{{ icon('headphones', 18) }}<span><b data-eq="phones-name"></b><span class="muted small" data-eq="phones-by"></span></span><button type="button" class="icon-button" data-eq="phones-drop" aria-label="Remove the headphones" title="Remove the headphones">{{ icon('close', 16) }}</button></div>
+    <p class="muted small eq-hint" data-eq="hint"></p>
+  </form>
+</div>
+<dialog class="stage" id="stage" aria-label="Now playing" data-equalizer="{{ asset('eq.js') }}" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}" data-ear="{{ asset('ear.js') }}" data-themes="{{ asset('themes.js') }}" data-festival="{{ asset('festival.js') }}" data-places="{{ asset('places.js') }}">
   <canvas class="stage-canvas" aria-hidden="true"></canvas>
   <div class="stage-ui">
     <div class="stage-top">
@@ -85,11 +106,12 @@
         <button type="button" class="icon-button stage-narrow" data-player="lyrics" aria-pressed="false" aria-label="Lyrics" title="Lyrics (Y)" aria-keyshortcuts="Y">{{ icon('lyrics', 20) }}</button>
         <button type="button" class="icon-button stage-narrow" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button>
         <button type="button" class="icon-button" data-player="visual" aria-expanded="false" aria-controls="stage-visual" aria-label="Visualization" title="Visualization (T: next theme, L: next look)">{{ icon('palette', 20) }}</button>
+        <button type="button" class="icon-button" data-player="eq" data-show="eq-key" aria-expanded="false" aria-controls="stage-eq" aria-label="Equalizer" title="Equalizer (E)" aria-keyshortcuts="E">{{ icon('equalizer', 20) }}</button>
         <button type="button" class="icon-button" data-player="settings" aria-expanded="false" aria-controls="stage-settings" aria-label="Player settings" title="Player settings">{{ icon('tune', 20) }}</button>
         <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
       </div>
     </div>
-    {# the panels, one at a time (player.js): the visualization, the player's settings and the queue #}
+    {# the panels, one at a time (player.js): the visualization, the equalizer, the player's settings and the queue #}
     <form class="stage-panel stage-visual" id="stage-visual" data-show="visual" aria-label="Visualization" hidden>
       <div class="stage-panel-head"><h3>Visualization</h3></div>
       <fieldset class="stage-themes"><legend class="sr-only">Theme</legend>
@@ -132,6 +154,7 @@
       </select></label>
       <p class="muted small stage-hint" data-show="quality-hint"></p>
     </form>
+    <section class="stage-panel stage-eq" id="stage-eq" data-show="eq" aria-label="Equalizer" hidden></section>
     <section class="stage-panel stage-queue" id="stage-queue" data-show="queue" aria-label="Queue" hidden>
       <div class="stage-panel-head"><h3>Queue</h3><span class="muted small num" data-show="queue-count"></span></div>
       <div class="stage-queue-body" data-show="queue-list"></div>
@@ -159,7 +182,7 @@
 <dialog id="shortcuts" class="modal box shortcuts" data-light aria-labelledby="shortcuts-title">
   <div class="shortcuts-head"><h2 id="shortcuts-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><button type="button" class="icon-button" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button></div>
   <div class="shortcuts-parts">
-    <section>{{ shortcuts('Everywhere', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('V', 'Visualizer'), ('Q', 'Queue'), ('/', 'Search'), ('?', 'These shortcuts')]) }}</section>
+    <section>{{ shortcuts('Everywhere', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('V', 'Visualizer'), ('Q', 'Queue'), ('E', 'Equalizer'), ('/', 'Search'), ('?', 'These shortcuts')]) }}</section>
     <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('P N', 'Previous or next song'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Esc', 'Close')]) }}</section>
     {% if user.can('review') %}<section>{{ shortcuts('Review', [('J K', 'Next or previous download'), ('Space', 'Play the download'), ('P C N', 'Perfect, close or no match')]) }}</section>{% endif %}
   </div>

@@ -7,7 +7,7 @@
 // sessionStorage. The queue is kept in localStorage too, for the next tab, and one tab plays at a time.
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the stage's settings
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
@@ -554,6 +554,20 @@
       ctx.addEventListener("statechange", () => { if (ctx.state !== "running" && !audio.paused) ctx.resume().catch(() => {}); });
       return graph;
     };
+    // the equalizer (static/eq.js), between the songs and the volume: what the visualizer hears stays as it is. Not on an
+    // iPhone, where a song that goes through it stops with the screen off
+    let equalizer = null, bending = null;
+    const equalizing = () => !apple && !!read(localStorage, EQ)?.on;
+    const bend = () => {
+      if (!graph || !equalizer || !(bending || equalizing())) return;
+      bending ??= equalizer.attach(graph.ctx, graph.into, graph.gain);
+      bending(equalizer.state());
+    };
+    const equalize = async () => {
+      if (equalizing()) equalizer ??= await import(stage().dataset.equalizer);
+      if (equalizing() && !joined.has(audio) && !audio.paused && navigator.userActivation?.hasBeenActive) await listen();  // (it played bare)
+      bend();
+    };
     const join = (deck) => {
       if (joined.has(deck)) return;
       graph.ctx.createMediaElementSource(deck).connect(graph.into);
@@ -563,8 +577,9 @@
     // A deck joined while it plays falls silent for a moment. So both join before a song starts, once a click allows
     // it. Not on a phone, where the bare audio element plays on best with the screen off
     const attend = () => {
-      if (joined.size || handheld || !navigator.userActivation?.hasBeenActive || !decks.every((deck) => deck.paused) || !tap()) return;
+      if (joined.size || (handheld && !equalizing()) || !navigator.userActivation?.hasBeenActive || !decks.every((deck) => deck.paused) || !tap()) return;
       decks.forEach(join);
+      bend();
       graph.ctx.resume().catch(() => {});
     };
     // for the visualizer: a song that plays already (after a reload, on a phone) goes on from the deck that joined
@@ -577,6 +592,7 @@
         await cross(holds.get(audio));
       }
       decks.forEach(join);
+      bend();
       return graph;
     })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
@@ -817,6 +833,7 @@
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
       mute() { muted = !muted; loud(); tell(); },
       even() { loud(); },  // (the setting changed)
+      equalize: () => (apple ? null : equalize().catch((e) => console.error(e))),  // (the choice changed: static/eq.js)
       shuffle() {
         shuffle = !shuffle;
         const now = order[at], next = order.slice(at + 1, at + 1 + queuedNext());  // (those put in the queue stay next)
@@ -897,7 +914,7 @@
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (a click's priming, or no song)
     const over = () => (repeat === "one" ? load(true) : player.forth());
     on("ended", () => { if (!quiet()) over(); });
-    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); });
+    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
@@ -1110,7 +1127,7 @@
     }
   };
   // the stage's panels, one at a time
-  const PANELS = ["visual", "settings", "queue"];
+  const PANELS = ["visual", "eq", "settings", "queue"];
   const panel = (name) => stage?.querySelector(`[data-show="${name}"]`);
   const opened = () => PANELS.find((name) => panel(name)?.hidden === false) || "";
   const pick = (radios, value) => { const all = [...radios]; (all.find((r) => r.value === value) || all[0]).checked = true; };  // (else the first)
@@ -1154,6 +1171,24 @@
     if (e.target.name === "look") P.look(e.target.value);
     else choose();
   });
+  // the equalizer's form: in the line's menu, or in the stage's panel. Its script loads with the first opening
+  const eqForm = document.getElementById("eq"), eqMenu = document.getElementById("eq-menu"), eqKeys = () => all('[data-show="eq-key"]');
+  const eqMark = () => eqKeys().forEach((b) => b.classList.toggle("on", !!read(localStorage, EQ)?.on));
+  let eqDraw = null, eqLoads = null;
+  const equal = (box) => {
+    if (!eqForm) return;
+    if (!box.contains(eqForm)) box.append(eqForm);
+    const away = () => (P.state().song?.kind === "soundcloud" ? "SoundCloud’s own player does not go through the equalizer." : "");
+    eqLoads ??= import(stage.dataset.equalizer).then((eq) => { eqDraw = eq.mount(eqForm, () => { P.equalize(); eqMark(); }, away); }, (e) => { eqLoads = null; console.error(e); });
+    eqDraw?.();
+  };
+  if (!P.equalize || apple) eqKeys().forEach((b) => b.remove());  // (or an engine from before a deploy)
+  else {
+    eqMenu?.addEventListener("beforetoggle", (e) => { if (e.newState === "open") equal(eqMenu); });
+    addEventListener("storage", (e) => { if (e.key === EQ) { eqMark(); eqDraw?.(); if (!above) P.equalize(); } });  // (chosen in another tab, or a framed page)
+    eqMark();
+    if (!above) P.equalize();
+  }
   const settings = panel("settings");
   const tune = () => {
     const t = setup();
@@ -1391,6 +1426,7 @@
     upNext(true);
     fill();
     tune();
+    if (name === "eq") equal(panel("eq"));
   };
   // the song's heart (web/listening): a click shows at once and is taken back if Navidrome does not take it
   const heart = (() => {
@@ -1801,6 +1837,11 @@
       return;
     }
     if (key === "q" && !e.repeat) return staged ? open(opened() === "queue" ? "" : "queue") : openSide();
+    if (key === "e" && !e.repeat && eqKeys().length && !(staged && word.endsWith("cub"))) {  // (cubes, see below)
+      if (staged) open(opened() === "eq" ? "" : "eq");
+      else if ([...eqKeys()].some((b) => b.offsetParent && b.matches("[popovertarget]"))) eqMenu.togglePopover();
+      return;
+    }
     if (key === "Escape" && !staged && sideOpen() && !beside.matches) return openSide(false);
     if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
     if (!staged) return;

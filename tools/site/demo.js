@@ -163,6 +163,7 @@
     const url = typeof input === "string" ? input : input.url;
     if (!url.startsWith("/")) return ask(input, init);
     if (url.startsWith("/player/queue")) return queue(url);
+    if (url.startsWith("/player/headphones")) return Promise.resolve(answer({ detail: "The demo has no headphone list. Yours knows 6,000." }, 404));
     if ((init.method || "GET").toUpperCase() !== "GET") return Promise.resolve(new Response(null, { status: 204 }));
     return url.startsWith("/search/quick") ? quick(url, init) : ask("_x/" + name(url), init);
   };
