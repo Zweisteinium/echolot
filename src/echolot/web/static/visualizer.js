@@ -523,7 +523,7 @@ export function create(canvas, ears, parts) {
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = 1, slow = 0, quick = 0, hold = 0, spent = 16, wide = false;
-  let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, place = "", mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
   const levels = new Float32Array(COLS), loudest = new Float32Array(COLS), hardest = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
@@ -713,7 +713,7 @@ export function create(canvas, ears, parts) {
       strokes = 0;
       pen.fade = 1; pen.shake = 0; pen.lit = 1; pen.wide = 1;
       kit.screen();
-      const much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, fine: scale });  // (real: for measures)
+      const much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale });  // (real: for measures)
       return much === null ? undefined : shine(much ?? 1);  // (null: it has put the picture on the screen itself)
     }
     scene(dt);
@@ -892,6 +892,11 @@ export function create(canvas, ears, parts) {
   };
   const kit = {
     gl, canvas, heard, now, pen, program, flush, COLS, perspective, lookAt, multiply, wide: () => wide,
+    begin(vertex, light) {  // builds a program beside the picture, true once it is there (program)
+      const key = vertex + light, beside = gl.getExtension("KHR_parallel_shader_compile");
+      if (!begun.has(key)) { begun.set(key, begin(vertex, light)); return !beside; }
+      return !beside || gl.getProgramParameter(begun.get(key).p, beside.COMPLETION_STATUS_KHR);
+    },
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
   let theme = "", next = "", made = {}, drawn = false;  // (next: the theme wanted, shown as soon as it is ready)
@@ -927,6 +932,7 @@ export function create(canvas, ears, parts) {
       const asked = Number(choice.turn ?? 1), twisted = Number(choice.spiral ?? 1);
       turn = Number.isFinite(asked) ? clamp(asked, 0, 2) : 1;
       spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
+      place = choice.place || "";                            // (where the festival is: places.js)
       feel.want(choice);
     },
     theme(name, module) {                                   // a whole other scene (themes.js or festival.js: `module`), or the fountain (""). Named first without its module while that loads

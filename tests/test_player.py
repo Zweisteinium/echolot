@@ -155,6 +155,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert page.text.count('class="icon-button playbar-menu" data-song-menu=""') == 1  # and the song's menu
     assert page.text.count('data-dialog="shortcuts"') == 1 and '<dialog id="shortcuts"' in page.text
     assert 'data-themes="/static/themes.js?v=' in page.text and 'data-festival="/static/festival.js?v=' in page.text
+    assert 'data-places="/static/places.js?v=' in page.text
     themes = re.findall(r'<input type="radio" name="theme" value="(\w*)">', page.text)
     assert themes == ["", "pulse", "lab", "festival"]  # (T goes through them in this order)
     assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head

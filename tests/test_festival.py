@@ -13,7 +13,8 @@ from echolot import web
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
-FESTIVAL = Path(web.__file__).parent / "static" / "festival.js"
+STATIC = Path(web.__file__).parent / "static"
+FESTIVAL, PLACES = STATIC / "festival.js", STATIC / "places.js"
 READ = """
 import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
@@ -99,5 +100,22 @@ def test_the_weight_is_over_the_foot_that_stands(festival: dict) -> None:
 def test_every_program_is_named_for_building_it_early() -> None:
     code = FESTIVAL.read_text()
     used = set(re.findall(r"(?:program|mesh)\(([A-Z_]+), ([A-Z_]+)", code))
-    named = set(re.findall(r"\[([A-Z_]+), ([A-Z_]+)\]", code.partition("export const SHADERS")[2]))
+    named = set(re.findall(r"\[([A-Z_]+), ([A-Z_]+)\]", code.partition("\nconst SHADERS")[2]))
     assert used and used == named
+
+
+def test_every_place_can_be_chosen_and_has_its_land(festival: dict) -> None:
+    code = PLACES.read_text()
+    told = "console.log(JSON.stringify({ places: PLACES, suits: SUITS, programs: dressed('', '', '', 34) }));"
+    ran = subprocess.run(["node", "--input-type=module", "-e", code + told], capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    read = json.loads(ran.stdout)
+    lands = set(re.findall(r"(\w+): \d", re.search(r"const LANDS = \{(.*?)\}", code)[1]))
+    assert {place["land"] for place in read["places"].values()} <= lands
+    assert read["suits"].keys() == festival["shows"].keys()  # (where each kind of show is danced)
+    assert {name for places in read["suits"].values() for name in places} == set(read["places"])
+    used = re.findall(r"\bD\.(\w+)\.", code) + re.findall(r"scene_\.D\.(\w+)", FESTIVAL.read_text())
+    assert set(used) == set(read["programs"])  # (each is built early)
+    page = (STATIC.parent / "templates" / "_player.html").read_text()
+    select = page.partition('<select name="place">')[2].partition("</select>")[0]
+    assert re.findall(r'value="(\w*)"', select) == ["", *read["places"]]

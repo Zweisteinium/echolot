@@ -116,17 +116,19 @@ uniform vec2 u_sheet, u_keep;     // (how much of the last picture stays, this f
 uniform sampler3D u_smoke;
 uniform sampler2D u_was;
 uniform vec4 u_from[${GLOWS}], u_glow[${GLOWS}];  // where each light is and how far it reaches, its colour
+uniform vec4 u_sun, u_day;         // the sun or the moon (places.js)
 out vec4 o;
 void main() {
   vec2 p = gl_FragCoord.xy / u_sheet * 2.0 - 1.0;
   vec3 d = normalize(ahead.xyz + right.xyz * p.x * right.w + up.xyz * p.y * up.w), sum = vec3(0.0);
   float seen = 1.0, end = min(d.y < -0.001 ? eye.y / -d.y : 90.0, 90.0), shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + u_keep.y), last = 1.0;
+  float to = max(dot(d, u_sun.xyz), 0.0); vec3 dawn = u_day.rgb * (0.10 + 0.9 * pow(to, 6.0) + 3.0 * pow(to, 40.0)) * smoothstep(-0.02, 0.05, u_sun.y);
   for (int i = 0; i < ${MARCH}; i++) {
     float k = (float(i) + shift) / ${MARCH}.0, t = 1.0 + (end - 1.0) * k * (0.4 + 0.6 * k), step_ = t - last;
     vec3 at = eye.xyz + d * t, drift = vec3(eye.w * 0.35, -eye.w * 0.1, eye.w * 0.2);
     float cloud = textureLod(u_smoke, (at + drift) * 0.031, 0.0).r * 0.65 + textureLod(u_smoke, (at + drift * 1.7) * 0.083, 0.0).r * 0.35;
     float dense = (0.35 + 1.3 * smoothstep(0.42, 0.80, cloud)) * exp(-max(at.y, 0.0) / 9.0) * 0.0034;
-    vec3 light = vec3(0.0);
+    vec3 light = dawn;
     for (int k2 = 0; k2 < ${GLOWS}; k2++) { vec3 to = u_from[k2].xyz - at; light += u_glow[k2].rgb / (1.0 + dot(to, to) / (u_from[k2].w * u_from[k2].w)); }
     sum += light * dense * step_ * seen;
     seen *= exp(-dense * step_ * 0.5);
@@ -149,52 +151,6 @@ void main() {  // a smaller sheet drawn larger, with a grain that hides its grad
   o = vec4(max(c + (fract(sin(dot(gl_FragCoord.xy + u_grain, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 170.0, 0.0), 0.0);
 }`;
 
-// ---- the sky and the ground: stars, and a wet floor that shows the stage upside down (u_mirror: all that shines, drawn
-// once more from below the floor), clear in its puddles and blurred where it is rough, with the lights that wander over
-// it. Before a calm show it is still water
-const SKY = `${HEAD}${POOLED}
-uniform sampler2D u_mirror;
-uniform sampler3D u_smoke;
-out vec4 o;
-float starry(vec3 d, float n, float much) {
-  vec2 q = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0))) * n, id = floor(q), f = fract(q) - 0.5;
-  float h = hash(id), own = hash(id + 7.3);
-  if (h > much) return 0.0;
-  vec2 off = f - 0.7 * (vec2(hash(id + 1.7), hash(id + 3.1)) - 0.5);
-  float px = max(n * up.w * 2.0 / size.y * 0.9, 0.022);
-  return exp(-dot(off, off) / (px * px)) * (0.15 + 1.6 * own * own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
-}
-void main() {
-  vec2 p = gl_FragCoord.xy / size.xy * 2.0 - 1.0;
-  vec3 d = normalize(ahead.xyz + right.xyz * p.x * right.w + up.xyz * p.y * up.w), c;
-  float turn = atan(d.x, -d.z), hill = 0.015 + 0.05 * textureLod(u_smoke, vec3(turn * 0.35, 0.2, 0.7), 0.0).r + 0.010 * textureLod(u_smoke, vec3(turn * 2.1, 0.4, 0.1), 0.0).r;
-  if (eye.y < 0.0) d.y = abs(d.y);                                                          // (seen in the floor there is only sky)
-  if (d.y > 0.0) {
-    c = mix(above.rgb * 1.2, below.rgb * 0.6, smoothstep(0.0, 0.6, d.y));
-    float band = d.x * 0.62 + d.y * 0.7 + d.z * 0.35, milky = exp(-band * band * 14.0);
-    float milk = textureLod(u_smoke, d * 1.3, 0.0).r * 0.6 + textureLod(u_smoke, d * 3.1, 0.0).r * 0.4;
-    float clear = mix(0.35, 1.3, max(max(show.x, show.y), mood.w)) * (1.0 - 0.6 * mood.x * (1.0 - show.x));  // (a bright show outshines the stars)
-    c += (milky * smoothstep(0.35, 0.8, milk) * 0.05 * mix(above.rgb * 8.0, hot.rgb, 0.4)) * clear;
-    c += hot.rgb * (starry(d, 30.0, 0.04 + 0.12 * milky) + 0.55 * starry(d, 67.0, 0.06 + 0.3 * milky)) * clear * smoothstep(0.02, 0.2, d.y);
-    c = mix(c, below.rgb * 0.5 + (above.rgb + a.rgb * 0.006 * rig.x) * exp(-d.y * 40.0), smoothstep(0.0015, -0.0015, d.y - hill));  // (hills far off, a glow at their feet)
-  } else {
-    float k = eye.y / max(-d.y, 1e-3), calm = show.y, away = exp(-k * 0.012);
-    vec3 g = eye.xyz + d * k;
-    float w1 = textureLod(u_smoke, vec3(g.xz * vec2(0.055, 0.075), 0.3 + calm * eye.w * 0.05), 0.0).r, w2 = textureLod(u_smoke, vec3(g.zx * vec2(0.42, 0.33), calm * eye.w * 0.09), 0.0).r, w3 = textureLod(u_smoke, vec3(g.xz * 2.7, 0.6), 0.0).r;
-    float wet = mix(mix(smoothstep(0.42, 0.62, w1 + 0.12 * (w2 - 0.5)), 0.4, smoothstep(30.0, 60.0, k)), 1.0, calm), grit = mix(0.6 + 0.8 * w3, 1.0, smoothstep(12.0, 45.0, k));
-    vec2 uv = gl_FragCoord.xy / size.xy + (vec2(w2, w1) - 0.5) * mix(vec2(0.012, 0.05) * (1.15 - wet), vec2(0.02, 0.06) + 0.06 * sound.x, calm) * smoothstep(0.0, 0.10, -d.y);
-    float rough = mix(3.6, 0.6, wet);
-    vec3 seen = vec3(0.0);
-    for (int i = -2; i <= 2; i++) seen += textureLod(u_mirror, uv + vec2(0.0, float(i) * mix(0.030, 0.006, wet)), rough).rgb * (3.0 - abs(float(i))) / 9.0;  // (rough ground stretches what it mirrors)
-    float grazing = mix(0.10, 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0));
-    vec3 ground = vec3(0.045, 0.047, 0.052) * grit * (1.0 - 0.45 * wet);
-    float near = exp(-max(g.z + ${STAGE - 4}.0, 0.0) * 0.045) * smoothstep(-${STAGE + 14}.0, -${STAGE - 2}.0, g.z);
-    vec3 light = mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(g.x * 0.09 + beat.x * 0.2)) * (0.4 + 1.2 * beat.y + 0.6 * sound.x) * rig.x * near * 0.8 + hot.rgb * rig.y * near * 2.0;
-    c = ground * (light + pooled(g, vec3(0.0, 1.0, 0.0)) * 2.2 + above.rgb * 2.0) * (1.0 - calm) + seen * grazing * mix(0.5, 1.6, wet);
-    c = mix(below.rgb * 0.5 + above.rgb + a.rgb * 0.006 * rig.x, c, away);
-  }
-  o = vec4(c, 1.0);
-}`;
 // ---- the stage's surfaces: blades, screens, the desk, speakers and strobes, each a rectangle in the room
 const BLADE = 0, SCREEN = 1, DARK = 2, STROBE = 3, FRONT = 4, TUBE = 5, TRUSS = 6, WALL = 7;
 const PANEL = `${HEAD}${SOUND}
@@ -386,6 +342,7 @@ void main() {
     light *= mix(1.0, 1.5 * smoothstep(0.52, 0.22, length(dot_)), seen);
   }
   light = min(light, v_is.x > 2.5 && v_is.x < 3.5 ? 12.0 : 5.0) * (v_is.x < 0.5 ? 0.35 + 0.65 * there : there);
+  if (v_is.x > 0.5 && v_is.x < 1.5 || v_is.x > 6.5) there *= mix(v_is.x > 6.5 ? 0.42 : 0.30, 1.0, smoothstep(0.0, 0.45, dot(light, vec3(0.3, 0.55, 0.15))));  // (a mesh of lights: where they are dark, the land behind shows through)
   o = u_only > 0.0 ? vec4(light * cover * u_only, 0.0) : vec4((body * there + light) * cover, cover * there);
 }`;
 
@@ -498,37 +455,6 @@ void main() {
   float side = smoothstep(0.0, 0.03, v_fan.x) * smoothstep(1.0, 0.97, v_fan.x), near = length(v_at - eye.xyz);
   o = vec4(v_light.rgb * (0.10 + 1.25 * wisp * wisp) * rays * side * (1.0 - v_fan.y) / (0.25 + 2.5 * v_fan.y) * smoothstep(1.0, 9.0, near), 0.0);
 }`;
-// the melody as a curtain of light in the sky: its lower edge as high as the note, older notes further out
-const CURTAIN = 160;
-const AURORA = `${HEAD}${SOUND}
-in vec2 a_corner;
-in float a_piece;
-uniform float u_much;
-uniform sampler3D u_smoke;
-out vec3 v_at;                  // along, up, how strong
-flat out float v_side;
-void main() {
-  float k = (floor(a_piece * 0.5) + a_corner.x) / ${CURTAIN / 2}.0, side = mod(a_piece, 2.0) * 2.0 - 1.0;
-  vec4 v = vec4(0.0);
-  for (int i = 0; i < 9; i++) v += voice(k * 100.0 + float(i) * 2.0) / 9.0;                 // (each note glides into the next)
-  float x = side * (3.0 + 95.0 * k), fold = textureLod(u_smoke, vec3(x * 0.011, eye.w * 0.012, 0.3), 0.0).r - 0.5;
-  float foot = 25.0 + 15.0 * v.r + 14.0 * fold + 9.0 * k, tall = 17.0 + 15.0 * v.g;
-  float high = a_corner.y * 0.5 + 0.5;
-  v_at = vec3(x, high, u_much * (0.10 + 0.75 * v.g) * smoothstep(-0.02, 0.10, k) * smoothstep(1.0, 0.55, k));
-  v_side = side;
-  gl_Position = view * vec4(x, foot + high * tall, -${STAGE + 34}.0 - 30.0 * fold + 18.0 * k * k, 1.0);
-}`;
-const AURORA_LIGHT = `${HEAD}
-uniform sampler3D u_smoke;
-in vec3 v_at;
-flat in float v_side;
-out vec4 o;
-void main() {
-  float ray = textureLod(u_smoke, vec3(v_at.x * 0.09, v_at.y * 0.05, eye.w * 0.06 + v_side), 0.0).r, fine = textureLod(u_smoke, vec3(v_at.x * 0.33, 0.2, eye.w * 0.1), 0.0).r;
-  float up_ = smoothstep(0.0, 0.16, v_at.y) * exp(-v_at.y * 2.6) * smoothstep(1.0, 0.6, v_at.y);
-  o = vec4(mix(lead.rgb, a.rgb, smoothstep(0.05, 0.75, v_at.y)) * up_ * (0.25 + 1.0 * smoothstep(0.3, 0.8, 0.6 * ray + 0.4 * fine)) * v_at.z * 0.5, 0.0);
-}`;
-
 // ---- the figure in four dimensions: its edges lie on the hypersphere, are turned there and projected into the room
 const EDGE = `${HEAD}${RIBBON}
 uniform highp sampler2D u_cells;    // two rows a figure: where each edge begins and ends
@@ -682,6 +608,8 @@ void main() {
 const CROWD_LIGHT = `${HEAD}${POOLED}
 in vec3 v_norm, v_at, v_own;
 flat in vec3 v_is;
+uniform vec4 u_sun, u_day;      // the sun or the moon, and the sky's light (places.js)
+uniform sampler2D u_fall;
 out vec4 o;
 vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
 void main() {
@@ -704,7 +632,9 @@ void main() {
   float back = max(dot(n, stage_) * 0.85 + 0.15, 0.0), rim = pow(1.0 - max(dot(n, look), 0.0), 3.0) * smoothstep(-0.3, 0.5, dot(n, stage_) + 0.4 * n.y);
   vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
   vec3 light = wash * near * back * 1.5 + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
-  vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * wash * near * rim * 1.1;
+  vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
+  light += open_ * (0.8 + 0.5 * n.y) + sun_ * max(dot(n, u_sun.xyz) * 0.8 + 0.1, 0.0) * low;
+  vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * (wash * near + sun_ * 1.6) * rim * 1.1;
   if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
   if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
   if (kind > ${STICK}.5) {  // (the toys, in colours that glow under black light)
@@ -1314,7 +1244,7 @@ const stage = () => {
 };
 // where you may float and look: always over their heads, the stage before you and the crowd a strip at your feet. The
 // view glides from one to the next in some twelve seconds, never faster: the beat moves the lights, not your head
-const VIEWS = [[0, 6.6, 9, 0, 15.5], [-10, 5.6, 4, 2.5, 15.5], [6, 9.5, 11, 0, 14.5], [9, 5.2, -1, -2, 17], [15, 7.5, 5, -3, 15], [-4, 13, 10, 0, 13.5], [-16, 8, 6, 3, 15], [2, 4.6, 2, 0, 17], [-5, 4.4, -3, 3, 11.5], [8, 5.2, -6, -2, 11]];
+const VIEWS = [[0, 8.4, 16, 0, 16.5], [-12, 7, 13, 3, 16.5], [8, 12, 18, 0, 15.5], [9, 5.2, -1, -2, 17], [18, 8.5, 12, -4, 16.5], [-4, 15, 17, 0, 14.5], [-19, 9, 14, 4, 17], [2, 5, 6, 0, 17], [-5, 4.4, -3, 3, 11.5], [8, 5.2, -6, -2, 11]];
 
 // turns in the plane of two of the four axes, one after the other, into `out`
 const turned = (out, by) => {
@@ -1337,13 +1267,13 @@ const CUES = {
   high: { aims: [AIM.wave, AIM.roll, AIM.cross, AIM.crowd, AIM.fan, AIM.split], gates: [GATE.pump, GATE.run, GATE.odds, GATE.sides, GATE.out, GATE.chance], lasers: [0, 1, 2, 4, 1] },
 };
 
-function festival(kit) {
+function festival(kit, LAND, SHADES) {
   const { gl, heard, now } = kit;
   // ---- the drawing's parts
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];  // (below: the same, seen in the floor)
   for (const block of blocks) { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferData(gl.UNIFORM_BUFFER, frame.byteLength, gl.DYNAMIC_DRAW); }
-  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14 };  // (each texture keeps its unit)
+  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14, u_fall: 17 };  // (each texture keeps its unit)
   const program = (vertex, light) => {
     const prog = kit.program(vertex, light), at = gl.getUniformBlockIndex(prog.p, "Frame");
     if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog.p, at, 0);
@@ -1443,16 +1373,16 @@ function festival(kit) {
   const places = new Float32Array(2 * EDGES * PIECES);
   for (let e = 0; e < EDGES; e++) for (let k = 0; k < PIECES; k++) places.set([e, k], 2 * (e * PIECES + k));
   const D = {
-    haze: program(FULL, HAZE), copy: program(FULL, COPY), sky: program(FULL, SKY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
+    haze: program(FULL, HAZE), copy: program(FULL, COPY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
     panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], stage()),
     beam: mesh(BEAM, BEAM_LIGHT, 10, HUNG, beams, true), lens: mesh(LENS, LENS_LIGHT, 1, HUNG, beams, true),
     laser: mesh(LASER, LASER_LIGHT, 1, HUNG, lines, true), sheet: mesh(SHEET, SHEET_LIGHT, 12, [["a_from", 4], ["a_one", 4], ["a_two", 4], ["a_light", 4]], fans, true),
-    aurora: mesh(AURORA, AURORA_LIGHT, 1, [["a_piece", 1]], Float32Array.from({ length: CURTAIN }, (_, i) => i)),
     edge: mesh(EDGE, EDGE_LIGHT, 1, [["a_place", 2]], places), ...people(),
     puff: mesh(PUFF, PUFF_LIGHT, 1, [["a_seed", 4]], seeds(JETS * PUFFS, (i) => [i % JETS, Math.floor(i / JETS) / PUFFS, chance(), chance()])),
     spark: mesh(SPARK, EDGE_LIGHT, 1, [["a_seed", 4]], seeds(SPARKS, (i) => [chance(), chance(), chance(), i % SPOTS])),
     paper: mesh(PAPER, PAPER_LIGHT, 1, [["a_seed", 4]], seeds(CONFETTI, () => [chance(), chance(), chance(), chance()])),
   };
+  const scene_ = LAND.scenery(kit, program, SHADES);  // (where all of this is: places.js)
   D.swarm = { ...program(SWARM, SWARM_LIGHT), vao: gl.createVertexArray() };
   gl.bindVertexArray(D.swarm.vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -1989,7 +1919,7 @@ function festival(kit) {
     gl.uniform3f(u.u_shape, shapeA, shapeB, reshape);
     put(D.panel);
   };
-  const curtain = (much) => { if (much > 0.02) { gl.uniform1f(use(D.aurora).u_much, much); put(D.aurora); } };
+  const sky = () => { scene_.set(use(scene_.D.sky)); full(); };
   const lanterns = () => { if (show.water > 0.3) { gl.uniform1f(use(D.paper).u_age, -show.water); put(D.paper, 110); } };
   const sparks = (W, H, at, light_, kind) => {
     const u = use(D.spark);
@@ -2004,6 +1934,13 @@ function festival(kit) {
     gl.uniform4f(u.u_place, mix(0, frameAt[0], ease(inside)), mix(22, frameAt[1], ease(inside)), mix(-STAGE + 24, frameAt[2] - 4, ease(inside)), mix(9, 13, ease(inside)) * (1 - 0.35 * ease(T)));
     gl.uniform2f(u.u_much, much * (0.7 + 0.9 * I + 0.8 * inside) * (1 - black) * now.temper.glow, 0.55 * burst);
     gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * mix(0.5, 1, fine)));
+  };
+  // the place: the one chosen, else one that suits the song, the same each time, never the last one again
+  let home = "", homeOf = null;
+  const where = (f) => {
+    if (f.place in LAND.PLACES) { homeOf = null; return f.place; }
+    if (homeOf !== now.song || !home) { const all = LAND.SUITS[lead], first = all[now.seed % all.length]; home = first === scene_.name && homeOf ? all[(now.seed + 1) % all.length] : first; homeOf = now.song; }
+    return home;
   };
   let shown = { I: 0, T: 0 }, fine = 1, turnAbout = 0, fresh = true, frames = 0;
   return {
@@ -2038,6 +1975,10 @@ function festival(kit) {
       blocks.forEach((block, i) => { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, i ? below : frame); });
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
 
+      // the place: its sky moves on, and a new one is made step by step
+      const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
+      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, still: s.still });
+
       // the haze and its lights: the figure, the floor left and right, the rig above, and the strobes over the crowd
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
       const wash = 0.6 * (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
@@ -2056,6 +1997,7 @@ function festival(kit) {
       into(haze);
       let u = use(D.haze);
       gl.uniform2f(u.u_sheet, haze.w, haze.h); gl.uniform2f(u.u_keep, fresh ? 0 : 0.88, frac(frames * 0.61803398875)); gl.uniform4fv(u.u_from, from); gl.uniform4fv(u.u_glow, glow);
+      scene_.set(u);
       full();
       fresh = false;
 
@@ -2067,7 +2009,6 @@ function festival(kit) {
       full();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      const melody = show.aurora * (1 - black) * (0.55 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.4 * T);
       use(D.beam); feed(D.beam, beams); put(D.beam);
       use(D.sheet); feed(D.sheet, fans); put(D.sheet);
       for (let k = 0; k < 2; k++) if ((k ? show.flames : show.smoke) > 0.2) {
@@ -2082,10 +2023,8 @@ function festival(kit) {
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[1]);
       into(mirror);
       gl.disable(gl.BLEND);
-      use(D.sky);
-      full();
+      sky();
       gl.enable(gl.BLEND);
-      curtain(melody);
       if (inside < 0.97) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); panels(0); gl.blendFunc(gl.ONE, gl.ONE); }
       figure(mirror.w, mirror.h, 1, 0.8);
       use(D.beam); put(D.beam);
@@ -2099,10 +2038,8 @@ function festival(kit) {
       into(whole);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.BLEND);
-      use(D.sky);
-      full();
+      sky();
       gl.enable(gl.BLEND);
-      curtain(melody);
       if (sinceDrop < 40 || now.fireworks) sparks(W, H, shells, shellTints, 1);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       use(D.shadow);
@@ -2126,6 +2063,7 @@ function festival(kit) {
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       u = use(D.crowd);
+      scene_.set(u);
       gl.uniform2f(u.u_dances, 1 / (JOINTS * dances.length), 1 / (2 * (FRAMES + 1)));
       gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
@@ -2133,6 +2071,8 @@ function festival(kit) {
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      scene_.motes(scene_.shown * f.still * (1 - 0.7 * black));
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (paperAge < 14 && !s.still) { u = use(D.paper); gl.uniform1f(u.u_age, paperAge); put(D.paper); }
 
@@ -2173,7 +2113,7 @@ function festival(kit) {
       gl.bindVertexArray(null);
       return null;  // (it is on the screen already)
     },
-    hide() { for (const s of [...hazes, air, mirror, scene, ...blooms]) s.size(1, 1); whole.size(1, 1, 0); fresh = true; },  // (the big sheets' memory, while another theme shows)
+    hide() { for (const s of [...hazes, air, mirror, scene, ...blooms]) s.size(1, 1); whole.size(1, 1, 0); scene_.rest(); fresh = true; },  // (the big sheets' memory, while another theme shows)
   };
 }
 
@@ -2195,9 +2135,12 @@ const smoke = () => {
   return out;
 };
 
-export const THEMES = { festival };
-// its programs, for visualizer.js to have them built before it opens
-export const SHADERS = [
-  [FULL, HAZE], [FULL, COPY], [FULL, SKY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
-  [SHEET, SHEET_LIGHT], [AURORA, AURORA_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT],
+// the theme together with its places (places.js), and all its programs, for visualizer.js to have them built before it opens
+export const dressed = (places) => {
+  const shades = places.dressed(HEAD, SOUND, POOLED, STAGE);
+  return { THEMES: { festival: (kit) => festival(kit, places, shades) }, SHADERS: [...SHADERS, ...Object.values(shades)] };
+};
+const SHADERS = [
+  [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
+  [SHEET, SHEET_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT],
 ];
