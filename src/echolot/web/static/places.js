@@ -30,6 +30,7 @@ precision highp sampler3D;
 const float ROUND = ${ROUND}, LOW = ${LOW.toFixed(3)}, HIGH = ${HIGH.toFixed(3)}, NEAR = ${NEAR}.0, SPAN = ${Math.log(FAR / NEAR).toFixed(5)};
 `;
 const NOISE = `
+uniform int u_more;             // always 0: a loop whose length nobody can foresee is not written out, and builds in a tenth of the time
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 rnd2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
 vec3 noised(vec2 p) {  // smooth noise (0 to 1) and its slope
@@ -38,7 +39,7 @@ vec3 noised(vec2 p) {  // smooth noise (0 to 1) and its slope
   return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
 }
 const mat2 TWIST = mat2(0.8, -0.6, 0.6, 0.8);
-float fbm(vec2 p, int n) { float s = 0.0, b = 0.5; for (int i = 0; i < n; i++) { s += b * noised(p).x; p = TWIST * p * 2.03; b *= 0.5; } return s; }
+float fbm(vec2 p, int n) { float s = 0.0, b = 0.5; for (int i = 0; i < n + u_more; i++) { s += b * noised(p).x; p = TWIST * p * 2.03; b *= 0.5; } return s; }
 `;
 
 // ---- the grain: noise that repeats without a seam, for water, sand, snow and clouds: its slope, its height, another one
@@ -60,12 +61,12 @@ ${NOISE}uniform vec4 u_tile;            // where this piece begins (pixels), and
 out vec4 o;                     // the height, and what stands on it
 float crown;                    // (what stands on it: 0 bare, up to 1 in the middle of a tree)
 // steep valleys and ridges: finer noise is weaker where the slope is steep already, as worn rock is
-float worn(vec2 p, int n) { float s = 0.0, b = 0.5; vec2 d = vec2(0.0); for (int i = 0; i < n; i++) { vec3 v = noised(p); d += v.yz; s += b * v.x / (1.0 + dot(d, d) * 0.75); p = TWIST * p * 2.0; b *= 0.5; } return s; }
-float ridge(vec2 p, int n) { float s = 0.0, b = 0.5, last = 1.0; for (int i = 0; i < n; i++) { float v = 1.0 - abs(noised(p).x * 2.0 - 1.0); v *= v; s += v * b * last; last = clamp(v * 1.6, 0.0, 1.0); p = TWIST * p * 2.07; b *= 0.5; } return s; }
+float worn(vec2 p, int n) { float s = 0.0, b = 0.5; vec2 d = vec2(0.0); for (int i = 0; i < n + u_more; i++) { vec3 v = noised(p); d += v.yz; s += b * v.x / (1.0 + dot(d, d) * 0.75); p = TWIST * p * 2.0; b *= 0.5; } return s; }
+float ridge(vec2 p, int n) { float s = 0.0, b = 0.5, last = 1.0; for (int i = 0; i < n + u_more; i++) { float v = 1.0 - abs(noised(p).x * 2.0 - 1.0); v *= v; s += v * b * last; last = clamp(v * 1.6, 0.0, 1.0); p = TWIST * p * 2.07; b *= 0.5; } return s; }
 // trees over the land: one in each cell, a cone or a dome
 float trees(vec2 p, float size, float tall, float cone, float much) {
   vec2 q = p / size, i = floor(q); float best = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+  for (int y = -1; y <= 1 + u_more; y++) for (int x = -1; x <= 1 + u_more; x++) {
     vec2 c = i + vec2(x, y), r = rnd2(c); float own = rnd(c + 5.1);
     if (own > much) continue;
     float d = length(q - c - 0.2 - 0.6 * r) / (0.55 + 0.25 * r.x), h = (0.6 + 0.4 * fract(own * 7.7)) * mix(sqrt(max(1.0 - d * d, 0.0)), max(1.0 - d, 0.0), cone);
@@ -103,7 +104,7 @@ float height(vec2 g) {
 #elif KIND == 2
   {                                                               // hills full of trees, steep cones of rock in the mist, and a temple
     float h = smoothstep(130.0, 1500.0, r) * (190.0 * worn(q * 1.1 + 5.0, 6) + 170.0 * side * fbm(q * 0.9, 4));
-    for (int i = 0; i < 9; i++) { vec2 c = rnd2(vec2(i, 4.0)); float a = (float(i) + 0.5 * c.x) / 9.0 * 2.9 - 1.42, far = 900.0 + 3600.0 * c.y; h = max(h, tower(g, far * vec2(sin(a), -cos(a)), 170.0 + 0.085 * far, 0.26 * far + 130.0)); }
+    for (int i = 0; i < 9 + u_more; i++) { vec2 c = rnd2(vec2(i, 4.0)); float a = (float(i) + 0.5 * c.x) / 9.0 * 2.9 - 1.42, far = 900.0 + 3600.0 * c.y; h = max(h, tower(g, far * vec2(sin(a), -cos(a)), 170.0 + 0.085 * far, 0.26 * far + 130.0)); }
     vec2 v = abs(g - 760.0 * vec2(sin(0.60), -cos(0.60))); v = mat2(0.9, 0.44, -0.44, 0.9) * v; float d = max(v.x, v.y);
     float temple = d < 95.0 ? 38.0 + 13.0 * floor((95.0 - d) / 13.0) + (d < 14.0 ? 24.0 : 0.0) : 0.0;
     float t_ = trees(g, 13.0 + 0.004 * r, 21.0, 0.0, 1.0) + 0.35 * trees(g + 7.0, 6.0 + 0.004 * r, 12.0, 0.0, 0.9);
@@ -113,7 +114,7 @@ float height(vec2 g) {
 #elif KIND == 3
   {                                                               // rocks that rise from the sea
     float h = -30.0;
-    for (int i = 0; i < 12; i++) { vec2 c = rnd2(vec2(i, 21.0)), w = rnd2(vec2(i, 33.0)); float a = (float(i) + 0.7 * c.x) / 12.0 * 3.2 - 1.6, far = 700.0 + 5200.0 * c.y * c.y; h = max(h, -30.0 + tower(g, far * vec2(sin(a), -cos(a)), (0.045 + 0.05 * w.x) * far + 40.0, (0.09 + 0.13 * w.y) * far + 60.0)); }
+    for (int i = 0; i < 12 + u_more; i++) { vec2 c = rnd2(vec2(i, 21.0)), w = rnd2(vec2(i, 33.0)); float a = (float(i) + 0.7 * c.x) / 12.0 * 3.2 - 1.6, far = 700.0 + 5200.0 * c.y * c.y; h = max(h, -30.0 + tower(g, far * vec2(sin(a), -cos(a)), (0.045 + 0.05 * w.x) * far + 40.0, (0.09 + 0.13 * w.y) * far + 60.0)); }
     float far_ = 420.0 * smoothstep(7000.0, 10500.0, r) * (worn(q * 0.45 + 3.0, 7) - 0.22);
     h = max(h, far_);
     return h > 12.0 ? h + trees(g, 9.0 + 0.004 * r, 11.0, 0.0, 0.95) * smoothstep(0.62, 0.4, fbm(q * 30.0, 3)) : h;
@@ -124,7 +125,7 @@ float height(vec2 g) {
     float dune = (k < 0.72 ? pow(k / 0.72, 1.35) : 1.0 - smoothstep(0.0, 1.0, (k - 0.72) / 0.28)) * rnd(vec2(floor(x), 3.0)) + 0.35 * big;
     float h = smoothstep(95.0, 420.0, r) * dune * 46.0 * smoothstep(5200.0, 1500.0, r) * (0.55 + side);
     float table = 0.0;
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 9 + u_more; i++) {
       vec2 c = rnd2(vec2(i, 13.0)), w = rnd2(vec2(i, 29.0)); float a = (float(i) + 0.15 + 0.7 * c.x) / 9.0 * 2.9 - 1.45, far = 1500.0 + 4200.0 * c.y, wide = far * (0.035 + 0.095 * w.x * w.x), tall = far * (0.15 + 0.10 * w.y);
       vec2 v = g - far * vec2(sin(a), -cos(a)); float d = max(abs(v.x), abs(v.y) * 0.8) / wide + 0.5 * (fbm(g * 0.004 + float(i) * 3.0, 6) - 0.5);
       table = max(table, tall * (smoothstep(1.0, 0.93, d) * 0.60 + smoothstep(2.3, 0.95, d) * 0.40 * (1.0 - 0.0) - smoothstep(0.6, 0.0, d) * 0.02));
@@ -143,7 +144,7 @@ float height(vec2 g) {
   }
 #else
   float h = smoothstep(120.0, 2400.0, r) * (worn(q * 0.9 + 4.0, 9) * 330.0 + ridge(q * 0.55 + 2.0, 8) * 720.0 * side), scale = 620.0;                                   // a moon: jagged rims and craters
-  for (int n = 0; n < 4; n++) { vec2 p = g / scale, i = floor(p); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = i + vec2(x, y), w = rnd2(c + float(n) * 9.0); if (w.x > 0.62) continue; float d = length(p - c - w) / (0.16 + 0.26 * w.y); if (d < 1.8) h += scale * 0.10 * (0.3 + w.y) * (d < 1.0 ? -0.8 + 1.8 * d * d * d : exp(-(d - 1.0) * 5.0)) * smoothstep(110.0, 260.0, r); } scale *= 0.36; }
+  for (int n = 0; n < 4 + u_more; n++) { vec2 p = g / scale, i = floor(p); for (int y = -1; y <= 1 + u_more; y++) for (int x = -1; x <= 1 + u_more; x++) { vec2 c = i + vec2(x, y), w = rnd2(c + float(n) * 9.0); if (w.x > 0.62) continue; float d = length(p - c - w) / (0.16 + 0.26 * w.y); if (d < 1.8) h += scale * 0.10 * (0.3 + w.y) * (d < 1.0 ? -0.8 + 1.8 * d * d * d : exp(-(d - 1.0) * 5.0)) * smoothstep(110.0, 260.0, r); } scale *= 0.36; }
   return h;
 #endif
 }
@@ -597,7 +598,7 @@ const garden = (chance) => {
   const crystal = (x, z, h) => { for (let i = 0, n = 4 + Math.floor(chance() * 5); i < n; i++) { const a = chance() * TAU, w = i ? between(0.2, 0.75) : 0.08, l = h * (i ? between(0.3, 0.75) : 1); blade(long_, [x + Math.cos(a) * w, -0.3, z + Math.sin(a) * w], 0.085 * l, [Math.cos(a) * w * l * 0.7, l, Math.sin(a) * w * l * 0.3], 0, [chance(), between(0.25, 0.9), 0.5], GLOWING); } };
   const lamp = (x, z, h, skin) => { blade(long_, [x, 0, z], 0.05, [0, h, 0], 0, [0.06, 0.045, 0.035], ROUNDED, [0, 0, 1], 0.9); blade(small, [x, h, z], 0.16, [0, 0.65, 0], 0, skin, GLOWING); };
   // places around the crowd, never among it or before the stage: `n` of them between two distances from the ring's middle
-  const around = (n, near, far, plant, { from = -1.55, to = 1.55, gap = 0 } = {}) => { for (let i = 0; i < n; i++) { const a = mix(from, to, (i + chance()) / n); if (Math.abs(a) < gap) continue; const d = mix(near, far, chance()) + (Math.abs(a) < 0.62 ? 6 : 0); plant(Math.sin(a) * d, RING_AT - Math.cos(a) * d, a, d); } };
+  const around = function* (n, near, far, plant, { from = -1.55, to = 1.55, gap = 0 } = {}) { for (let i = 0; i < n; i++) { if (i % 5 === 4) yield; const a = mix(from, to, (i + chance()) / n); if (Math.abs(a) < gap) continue; const d = mix(near, far, chance()) + (Math.abs(a) < 0.62 ? 6 : 0); plant(Math.sin(a) * d, RING_AT - Math.cos(a) * d, a, d); } };
   return { long_, small, between, palm, fir, tree, tuft, fern, grass, cactus, crystal, lamp, around, chance };
 };
 
@@ -607,32 +608,32 @@ const garden = (chance) => {
 const SAND = 1, SNOW = 2, DUST = 3, DECK = 4;
 export const PLACES = {
   meadow: { land: "meadow", mist: [0.0011, 26, 9000], air: 0.35, sun: { way: 0.62, from: 15, to: 21, moon: true, light: [0.13, 0.155, 0.20], size: 0.020 }, sky: [1, 1, 1, 1.5, 1.2], stars: 1, aurora: 0.75, clouds: 0.30, soil: [0.040, 0.047, 0.030, 1], mote: [1, 0.55, 0.3],
-    grow: function* (g, much) { g.around(Math.round(46 * much), 66, 112, (x, z) => g.tree(x, z, g.between(15, 27), g.between(6, 10), [0.052, 0.078, 0.022], { leaves: Math.round(620 * much), size: 0.85 }), { gap: 0.10 }); yield; g.around(Math.round(60 * much), 62, 80, (x, z) => g.tuft([x, 0.7, z], g.between(1.2, 2.4), 90, 0.5, [0.050, 0.070, 0.022])); } },
+    grow: function* (g, much) { yield* g.around(Math.round(46 * much), 66, 112, (x, z) => g.tree(x, z, g.between(15, 27), g.between(6, 10), [0.052, 0.078, 0.022], { leaves: Math.round(620 * much), size: 0.85 }), { gap: 0.10 }); yield; yield* g.around(Math.round(60 * much), 62, 80, (x, z) => g.tuft([x, 0.7, z], g.between(1.2, 2.4), 90, 0.5, [0.050, 0.070, 0.022])); } },
   mountains: { land: "alps", mist: [0.00022, 170, 26000], air: 0.08, sun: { way: 0.52, from: -2.6, to: 8.0, light: [1.0, 0.94, 0.86], size: 0.011 }, sky: [1, 1, 1, 7.5, 1.4], stars: 1, aurora: 0.85, clouds: 0.50, soil: [0.045, 0.052, 0.030, 0.8], mote: [3, 0.5, 0.5],
-    grow: function* (g, much) { g.around(Math.round(44 * much), 60, 104, (x, z) => g.fir(x, z, g.between(20, 42)), { gap: 0.40 }); yield; g.around(Math.round(30 * much), 62, 80, (x, z) => g.fir(x, z, g.between(7, 16)), { gap: 0.36 }); } },
+    grow: function* (g, much) { yield* g.around(Math.round(44 * much), 60, 104, (x, z) => g.fir(x, z, g.between(20, 42)), { gap: 0.40 }); yield; yield* g.around(Math.round(30 * much), 62, 80, (x, z) => g.fir(x, z, g.between(7, 16)), { gap: 0.36 }); } },
   jungle: { land: "jungle", mist: [0.0034, 60, 7000], air: 0.75, sun: { way: -0.58, from: 13, to: 22, moon: true, light: [0.19, 0.23, 0.24], size: 0.030 }, sky: [0.8, 1.05, 0.95, 2.4, 1.8], stars: 0.9, aurora: 0.65, clouds: 0.34, soil: [0.032, 0.040, 0.020, 1], mote: [1, 1, 0.2],
     grow: function* (g, much) {
-      g.around(Math.round(26 * much), 72, 108, (x, z) => g.tree(x, z, g.between(28, 47), g.between(9, 15), [0.040, 0.078, 0.020], { leaves: Math.round(1300 * much), size: 1.15, vines: 3, bare: 0.55 }), { gap: 0.12 }); yield;
-      g.around(Math.round(30 * much), 62, 92, (x, z) => g.palm(x, z, g.between(14, 29), g.between(-4, 4), [0.050, 0.105, 0.028]), { gap: 0.3 }); yield;
-      g.around(Math.round(90 * much), 60, 82, (x, z) => g.fern(x, z, g.between(2, 4.6))); yield;
-      g.around(Math.round(70 * much), 61, 84, (x, z) => g.tuft([x, 1.2, z], g.between(1.6, 3.6), 110, 0.8, [0.036, 0.074, 0.018])); yield;
-      g.around(Math.round(40 * much), 58, 66, (x, z) => { for (let i = 0; i < 4; i++) g.lamp(x + g.between(-1, 1), z + g.between(-1, 1), g.between(0.15, 0.7), [0.10, 0.85, 0.62]); });
+      yield* g.around(Math.round(26 * much), 72, 108, (x, z) => g.tree(x, z, g.between(28, 47), g.between(9, 15), [0.040, 0.078, 0.020], { leaves: Math.round(1300 * much), size: 1.15, vines: 3, bare: 0.55 }), { gap: 0.12 }); yield;
+      yield* g.around(Math.round(30 * much), 62, 92, (x, z) => g.palm(x, z, g.between(14, 29), g.between(-4, 4), [0.050, 0.105, 0.028]), { gap: 0.3 }); yield;
+      yield* g.around(Math.round(90 * much), 60, 82, (x, z) => g.fern(x, z, g.between(2, 4.6))); yield;
+      yield* g.around(Math.round(70 * much), 61, 84, (x, z) => g.tuft([x, 1.2, z], g.between(1.6, 3.6), 110, 0.8, [0.036, 0.074, 0.018])); yield;
+      yield* g.around(Math.round(40 * much), 58, 66, (x, z) => { for (let i = 0; i < 4; i++) g.lamp(x + g.between(-1, 1), z + g.between(-1, 1), g.between(0.15, 0.7), [0.10, 0.85, 0.62]); });
     } },
   beach: { land: "isles", mist: [0.00016, 160, 24000], air: 0.12, sun: { way: 0.52, from: 7.5, to: -4.2, light: [1.0, 0.92, 0.82], size: 0.012 }, sky: [1.0, 0.92, 0.95, 7.0, 2.6], stars: 1, aurora: 0.60, clouds: 0.48, water: 1, soil: [0.27, 0.20, 0.135, 0.55], deep: [0.010, 0.055, 0.065, 0.55], ground: SAND, mote: [0, 0, 0],
     grow: function* (g, much) {
-      g.around(Math.round(26 * much), 58, 100, (x, z) => g.palm(x, z, g.between(14, 31), g.between(1, 9)), { from: -1.6, to: -0.46 }); yield;
-      g.around(7, 60, 74, (x, z) => g.palm(x, z, g.between(14, 25), g.between(-8, -2)), { from: 0.92, to: 1.65 }); yield;
-      g.around(Math.round(40 * much), 60, 96, (x, z) => g.fern(x, z, g.between(1.6, 3.4), [0.07, 0.11, 0.035]), { from: -1.6, to: -0.60 });
-      g.around(Math.round(46 * much), 64, 100, (x, z) => g.tuft([x, 0.8, z], g.between(1.2, 2.6), 90, 0.6, [0.055, 0.090, 0.028]), { from: -1.6, to: -0.62 }); yield;
-      g.around(12, 57, 61, (x, z) => g.lamp(x, z, g.between(1.9, 2.4), [1.0, 0.42, 0.10]), { from: -1.5, to: -0.56 });
+      yield* g.around(Math.round(26 * much), 58, 100, (x, z) => g.palm(x, z, g.between(14, 31), g.between(1, 9)), { from: -1.6, to: -0.46 }); yield;
+      yield* g.around(7, 60, 74, (x, z) => g.palm(x, z, g.between(14, 25), g.between(-8, -2)), { from: 0.92, to: 1.65 }); yield;
+      yield* g.around(Math.round(40 * much), 60, 96, (x, z) => g.fern(x, z, g.between(1.6, 3.4), [0.07, 0.11, 0.035]), { from: -1.6, to: -0.60 });
+      yield* g.around(Math.round(46 * much), 64, 100, (x, z) => g.tuft([x, 0.8, z], g.between(1.2, 2.6), 90, 0.6, [0.055, 0.090, 0.028]), { from: -1.6, to: -0.62 }); yield;
+      yield* g.around(12, 57, 61, (x, z) => g.lamp(x, z, g.between(1.9, 2.4), [1.0, 0.42, 0.10]), { from: -1.5, to: -0.56 });
     } },
   ocean: { land: "isles", seed: 1, mist: [0.00032, 200, 22000], air: 0.18, sun: { way: -0.55, from: 9, to: 17, moon: true, light: [0.18, 0.21, 0.26], size: 0.028 }, sky: [0.9, 1, 1.05, 2.0, 1.3], stars: 1, aurora: 0.95, clouds: 0.46, water: 2, soil: [0.115, 0.080, 0.055, 0.85], deep: [0.006, 0.030, 0.048, 1.0], ground: DECK, mote: [0, 0, 0] },
   desert: { land: "desert", mist: [0.00007, 150, 38000], air: 0.06, sun: { way: -0.66, from: 4.2, to: -5.5, light: [1.0, 0.90, 0.78], size: 0.011 }, sky: [1.0, 0.95, 0.9, 7.0, 2.4], stars: 1.25, aurora: 0.55, clouds: 0.30, soil: [0.27, 0.165, 0.090, 0.06], ground: SAND, mote: [3, 0.8, 1.4],
-    grow: function* (g, much) { g.around(Math.round(26 * much), 58, 104, (x, z) => g.cactus(x, z, g.between(5, 15)), { gap: 0.40 }); yield; g.around(Math.round(120 * much), 56, 92, (x, z) => g.grass(x, z, g.between(0.7, 1.7), [0.22, 0.17, 0.075], 18)); yield; g.around(Math.round(40 * much), 58, 90, (x, z) => g.tuft([x, 0.5, z], g.between(0.7, 1.4), 70, 0.4, [0.13, 0.125, 0.065])); } },
+    grow: function* (g, much) { yield* g.around(Math.round(26 * much), 58, 104, (x, z) => g.cactus(x, z, g.between(5, 15)), { gap: 0.40 }); yield; yield* g.around(Math.round(120 * much), 56, 92, (x, z) => g.grass(x, z, g.between(0.7, 1.7), [0.22, 0.17, 0.075], 18)); yield; yield* g.around(Math.round(40 * much), 58, 90, (x, z) => g.tuft([x, 0.5, z], g.between(0.7, 1.4), 70, 0.4, [0.13, 0.125, 0.065])); } },
   winter: { land: "winter", mist: [0.00070, 140, 24000], air: 0.35, sun: { way: 0.66, from: 11, to: 19, moon: true, light: [0.21, 0.25, 0.32], size: 0.021 }, sky: [1, 1, 1.05, 2.0, 1.0], stars: 1.15, aurora: 1.35, clouds: 0.20, soil: [0.34, 0.385, 0.45, 0.4], ground: SNOW, mote: [2, 1, 0.7],
-    grow: function* (g, much) { g.around(Math.round(52 * much), 58, 106, (x, z) => g.fir(x, z, g.between(18, 40), 0.62), { gap: 0.40 }); yield; g.around(Math.round(34 * much), 57, 76, (x, z) => g.fir(x, z, g.between(6, 15), 0.75), { gap: 0.36 }); } },
+    grow: function* (g, much) { yield* g.around(Math.round(52 * much), 58, 106, (x, z) => g.fir(x, z, g.between(18, 40), 0.62), { gap: 0.40 }); yield; yield* g.around(Math.round(34 * much), 57, 76, (x, z) => g.fir(x, z, g.between(6, 15), 0.75), { gap: 0.36 }); } },
   space: { land: "moon", mist: [0, 100, 1e7], air: 0, sun: { way: -0.95, from: 21, to: 27, light: [0.95, 0.92, 0.88], size: 0.008 }, sky: [1, 1, 1, 0, 0], stars: 2.4, aurora: 0.40, clouds: 0, nebula: 0.55, orb: { way: 0.60, high: 23, size: 0.23, skin: [0.62, 0.42, 0.30], ring: 1 }, soil: [0.115, 0.112, 0.112, 0.25], ground: DUST, mote: [0, 0, 0],
-    grow: function* (g, much) { g.around(Math.round(46 * much), 58, 100, (x, z) => g.crystal(x, z, g.between(1.6, 9.5)), { gap: 0.34 }); } },
+    grow: function* (g, much) { yield* g.around(Math.round(46 * much), 58, 100, (x, z) => g.crystal(x, z, g.between(1.6, 9.5)), { gap: 0.34 }); } },
 };
 // where a song is danced to when nobody chose a place, by the kind of show it wants
 export const SUITS = {
