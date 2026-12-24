@@ -616,7 +616,7 @@ void main() {
   if (v_is.z > 3.0 && v_at.y < 5.35) discard;                                               // (whoever plays stands behind the desk)
   float s = v_is.y, r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1);
   vec3 skin = mix(vec3(0.62, 0.36, 0.23), vec3(0.13, 0.06, 0.035), r1 * r1), hair = mix(vec3(0.02, 0.013, 0.01), vec3(0.32, 0.17, 0.06), step(0.72, r2) * r3), albedo = skin;
-  vec3 top_ = r3 < 0.24 ? vec3(0.62) : r3 < 0.42 ? vec3(0.03) : mix(hue(r4), vec3(0.6), 0.22) * 0.55, legs = r4 < 0.4 ? vec3(0.035, 0.05, 0.10) : r4 < 0.7 ? vec3(0.025) : mix(vec3(0.45, 0.40, 0.32), hue(r2) * 0.4, 0.35);
+  vec3 top_ = r3 < 0.24 ? vec3(0.62) : r3 < 0.42 ? vec3(0.03) : mix(hue(r4), vec3(0.6), 0.22) * 0.55, legs = r4 < 0.4 ? vec3(0.055, 0.08, 0.16) : r4 < 0.7 ? vec3(0.04) : mix(vec3(0.45, 0.40, 0.32), hue(r2) * 0.4, 0.35);
   float kind = v_is.x;
   if (kind == ${TOP}.0) albedo = top_ * (r2 > 0.7 && fract(v_own.z * 3.5) > 0.5 ? 0.35 : 1.0);
   else if (kind == ${LEGS}.0) albedo = legs;
@@ -633,7 +633,7 @@ void main() {
   vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
   vec3 light = wash * near * back * 1.5 + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
-  light += open_ * (0.8 + 0.5 * n.y) + sun_ * max(dot(n, u_sun.xyz) * 0.8 + 0.1, 0.0) * low;
+  light += open_ * (1.7 + 0.9 * n.y) + sun_ * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + mix(a.rgb, b.rgb, 0.5) * 0.14 * rig.x * max(dot(n, look), 0.0);  // (and what the crowd throws back at them)
   vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * (wash * near + sun_ * 1.6) * rim * 1.1;
   if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
   if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
