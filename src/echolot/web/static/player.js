@@ -523,7 +523,7 @@
       const into = ctx.createGain(), gain = ctx.createGain(), sides = ctx.createChannelSplitter(2);
       const both = Object.assign(ctx.createGain(), { channelCount: 2, channelCountMode: "explicit" });  // (a mono song on both sides)
       const ear = (size) => Object.assign(ctx.createAnalyser(), { fftSize: size, smoothingTimeConstant: 0 });
-      const all = ear(2048), left = ear(1024), right = ear(1024), tape = ear(32768);  // (tape: the last third of a second as it is, for ear.js: no frame comes too late for it)
+      const all = ear(2048), left = ear(1024), right = ear(1024), tape = ear(32768);  // (tape: the last 0.7 s of samples for ear.js)
       // Bluetooth plays a sound a fifth of a second after it left here. What the visualizer hears and its clock wait as long
       const late = ctx.createDelay(1);
       let behind = 0;
@@ -594,7 +594,9 @@
       try {
         const ears = await listen();
         if (!view && ears) {
-          making ??= Promise.all(["visualizer", "feel", "figures", "ear"].map((name) => import(dialog.dataset[name]))).then(([visualizer, feeling, figures, hearing]) => {
+          // (without its ear it still draws, only the beat and the drums by ear are missing)
+          const ear = () => import(dialog.dataset.ear).catch(() => null);
+          making ??= Promise.all([...["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])), ear()]).then(([visualizer, feeling, figures, hearing]) => {
             view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing });
             const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;
             if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }

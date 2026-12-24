@@ -2,13 +2,15 @@
 // themselves, a hundredth of a second at a time, so neither the frame rate nor a late frame changes what it hears:
 //
 // - listen() joins an analyser's newest samples to the last ones, without a gap.
-// - A small net (DRUMS) hears a kick, a snare or clap, a hi-hat and a beat in them, DELAY frames after they sound.
+// - A drum is sound that is new in its bands and soon fades: strikes() tells a kick, a snare or clap and a hi-hat apart.
+// - A small net (BEATS) hears where a beat falls, DELAY frames after it sounds.
 // - The beat's place is weighed over all tempos at once: each moves on with time, and those where the net hears beats
 //   gain weight. How much of the weight agrees is how sure it is (sure).
 // - A second net (BARS) hears one whole beat at a time and says whether it was a bar's first. The bar's place is weighed
 //   the same way (placed).
 //
-// Both nets learned from songs of all kinds, whose drums and beats were found by models far too big for a frame.
+// Both nets learned from songs of all kinds, whose beats and bars were found by beat_this (CPJKU, MIT licence), a model
+// far too big for a frame.
 const RATE = 100, DELAY = 4, BANDS = 36, F_LOW = 32, F_HIGH = 14500, GAIN = 200, NOTES = 48;
 const FAST = 27, SLOW = 110;  // (frames a beat lasts, at the least and at the most: 222 to 55 beats a minute)
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
@@ -113,6 +115,57 @@ function hearing() {
     },
     row: (frame) => 2 * BANDS * (((clamp(frame, frames - KEEP, frames - 1) % KEEP) + KEEP) % KEEP),
     kept,
+  };
+}
+
+// the drums as they are hit. Each frame: how loud some groups of bands are (dB), how far each band rose over the last 30
+// to 50 ms, and the loudest of late (falling 1.5 dB a second). A lane's rise at its top is a hit, if 60 ms on
+// - a kick: the lows (38 to 170 Hz) rose far, are as loud as they get and carry the sound
+// - a snare or clap: the crack (1 to 4.5 kHz) rose over most of its bands, it and the highs are loud, and they fade
+// - a hi-hat: the highs (from 7 kHz) rose and fade
+// The figures were picked on 31 songs of all kinds and checked on 30 others
+function strikes() {
+  const KEEP = 16, SURE = 6, SUB = 0, LOW = 1, CRACK = 2, AIR = 3, GROUPS = [[1, 6], [5, 10], [20, 29], [31, 36]], [FROM, TO] = GROUPS[CRACK];
+  const rows = (n) => Array.from({ length: KEEP }, () => new Float32Array(n)), dB = (x) => 10 * Math.log10(x + 1e-9);
+  const bands = rows(BANDS), rose = rows(BANDS), news = rows(4), under = rows(4), level = rows(4), whole = new Float32Array(KEEP), top = new Float32Array(5), last = [-9, -9, -9];
+  let frames = 0;
+  const at = (back) => (frames - 1 - back + KEEP) % KEEP;
+  const most = (from, to, value) => { let x = -99; for (let back = from; back >= to; back--) x = Math.max(x, value(at(back))); return x; };
+  const lows = (k) => Math.max(news[k][SUB], news[k][LOW]), rise = [lows, (k) => news[k][CRACK], (k) => news[k][AIR]];
+  const wide = () => { let n = 0; for (let b = FROM; b < TO; b++) if (most(SURE + 1, SURE - 2, (k) => rose[k][b]) > 4) n += 1; return n / (TO - FROM); };
+  return {
+    reset() { frames = 0; top.fill(-70); last.fill(-9); },
+    again() { last.fill(-9); },
+    take(power, when, hits) {  // (when: the time in the song the newest frame's window ends at)
+      const here = frames % KEEP;
+      frames += 1;
+      let sum = 0;
+      for (let b = 0; b < BANDS; b++) sum += power[b];
+      const loud = dB(sum);
+      top[4] = Math.max(top[4] - 0.015, loud, -70); whole[here] = top[4];
+      for (let b = 0; b < BANDS; b++) {
+        const x = (bands[here][b] = Math.max(dB(power[b]), top[4] - 65));
+        rose[here][b] = Math.max(x - Math.min(bands[at(3)][b], bands[at(4)][b], bands[at(5)][b]), 0);
+      }
+      GROUPS.forEach(([from, to], g) => {
+        let own = 0, up = 0;
+        for (let b = from; b < to; b++) { own += power[b]; up += rose[here][b]; }
+        level[here][g] = dB(own); news[here][g] = up / (to - from);
+        top[g] = Math.max(top[g] - 0.015, level[here][g], -70); under[here][g] = level[here][g] - top[g];
+      });
+      if (frames < 24) return;
+      // the frame SURE frames ago: was one of the rises at its top there?
+      const mid = at(SURE), before = at(SURE + 1), after = at(SURE - 1), fades = level[here][AIR] - most(SURE, SURE - 2, (k) => level[k][AIR]);
+      rise.forEach((of, lane) => {
+        const x = of(mid), t = when - SURE / RATE - (lane ? 0.037 : 0.05);  // (the lows take longer to rise)
+        if (x < 3 || x < of(before) || x <= of(after) || (t >= last[lane] && t - last[lane] < 0.08)) return;
+        const deep = most(SURE, SURE - 4, (k) => Math.max(under[k][SUB], under[k][LOW])), up = (g) => most(SURE + 1, SURE - 2, (k) => news[k][g]);
+        const is = lane === 0 ? deep >= -1.6 && most(SURE + 1, SURE - 2, lows) >= 9.6 && most(SURE, SURE - 4, (k) => Math.max(level[k][SUB], level[k][LOW]) - whole[k]) >= -7.7 && up(AIR) - up(CRACK) <= 13.5
+          : lane === 1 ? deep >= -21.2 && up(CRACK) >= 4.1 && most(SURE, SURE - 2, (k) => under[k][CRACK]) >= -6 && most(SURE, SURE - 2, (k) => under[k][AIR]) >= -6.1 && fades <= -0.3 && wide() >= 0.6
+          : x >= 4.8 && fades <= -1.3;
+        if (is) { last[lane] = t; hits.push({ lane, t, v: clamp(x / 16, 0.3) }); }
+      });
+    },
   };
 }
 
@@ -260,9 +313,8 @@ function barred(sound) {
 // `rate`: the audio's samples a second. listen() once a frame, with the newest samples (`tape`, the last the newest), the
 // audio clock's time (`at`), the song's (`t`) and whether it plays
 export function create(rate) {
-  const { n: WINDOW, of } = spectrum(rate), sound = hearing(), ears = net(BEATS, 2 * BANDS, 1), track = tracker(), bars = barred(sound), low = lows(rate), bands = new Float32Array(BANDS), PROBES = 48;
+  const { n: WINDOW, of } = spectrum(rate), sound = hearing(), ears = net(BEATS, 2 * BANDS, 1), drums = strikes(), track = tracker(), bars = barred(sound), low = lows(rate), bands = new Float32Array(BANDS), PROBES = 48;
   const pulse = { period: 0, anchor: 0, down: 0, count: 0, bar: 4, sure: 0, placed: 0 }, hits = [], tail = new Float32Array(PROBES);
-  const LANES = [0.5, 0.65, 0.45].map((least) => ({ least, a: 0, b: 0, last: -9 }));
   let was = 0, total = 0, done = 0, shift = NaN, length = 0, beatA = 0, beatB = 0, astray = 0, since = 0, passed = 0;
   // the samples that are new since the last call: the audio clock says how many, and the last ones heard are found again
   // just before them (a browser may tell the time a block early or late)
@@ -333,15 +385,6 @@ export function create(rate) {
   };
   const frame = (when, tape, end) => {  // the net's word on one more hundredth of a second, whose sounds began at `when`, at the tape's sample `end`
     const [beat] = ears.said;
-    LANES.forEach((lane, i) => {
-      const c = ears.said[i];
-      if (lane.b >= lane.least && lane.b >= lane.a && lane.b > c && when - lane.last > 0.075) {
-        const bend = clamp((lane.a - c) / (2 * (lane.a - 2 * lane.b + c) || 1), -0.5, 0.5);
-        lane.last = when;
-        hits.push({ lane: i, t: when + (bend - 1) / RATE, v: clamp(lane.b) });
-      }
-      lane.a = lane.b; lane.b = c;
-    });
     if (pulse.period && beatB > 0.2 && beatB >= beatA && beatB > beat) fit(when + (clamp((beatA - beat) / (2 * (beatA - 2 * beatB + beat) || 1), -0.5, 0.5) - 1) / RATE);
     beatA = beatB; beatB = beat;
     track.step(beat);
@@ -369,9 +412,9 @@ export function create(rate) {
     pulse.sure = Math.max(mine * clamp(0.4 + held / T.ramp), Math.min(held / 20, 0.9) * Math.exp(-quiet / T.coast) * clamp(1.5 - (1.5 * astray) / patience));
   };
   return {
-    pulse, hits, said: ears.said,
+    pulse, hits,
     told(period) { tempo = period; track.start(period * RATE, 0); },
-    reset() { ears.reset(); bars.reset(); bars.turn(0, 0); track.start(0, 0); Object.assign(pulse, { period: 0, sure: 0, placed: 0, bar: 4 }); hits.length = 0; shift = NaN; passed = 0; held = 0; quiet = 0; home = null; tempo = 0; for (const lane of LANES) Object.assign(lane, { a: 0, b: 0, last: -9 }); },
+    reset() { ears.reset(); drums.reset(); bars.reset(); bars.turn(0, 0); track.start(0, 0); Object.assign(pulse, { period: 0, sure: 0, placed: 0, bar: 4 }); hits.length = 0; shift = NaN; passed = 0; held = 0; quiet = 0; home = null; tempo = 0; },
     listen(tape, at, t, playing) {
       hits.length = 0;
       let more = fresh(tape, at);
@@ -385,7 +428,7 @@ export function create(rate) {
       else {  // (played on from elsewhere: the same tempo, and perhaps the same beat counted on)
         shift = off;
         const { period, anchor } = pulse, pos = (t - late - anchor) / period;
-        for (const lane of LANES) lane.last = -9;
+        drums.again();
         if (period) {
           track.start((tempo || period) * RATE, tempo ? 0 : 0.02, pos - Math.floor(pos));
           bars.reset(); bars.turn(counted(t - late) - passed, 0.6);
@@ -399,6 +442,7 @@ export function create(rate) {
         if (from < 0) continue;
         of(tape, from, bands);
         sound.take(bands);
+        drums.take(bands, done / rate + shift, hits);
         ears.hear(sound.told);
         frame(done / rate + shift - late, tape, from + WINDOW - late * rate);
         frames += 1;
