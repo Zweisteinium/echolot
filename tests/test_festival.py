@@ -119,3 +119,8 @@ def test_every_place_can_be_chosen_and_has_its_land(festival: dict) -> None:
     page = (STATIC.parent / "templates" / "_player.html").read_text()
     select = page.partition('<select name="place">')[2].partition("</select>")[0]
     assert re.findall(r'value="(\w*)"', select) == ["", *read["places"]]
+
+
+def test_no_joint_is_chosen_inside_its_call() -> None:
+    # Direct3D's shader compiler crashed on joint(toy ? 19.0 : 6.0), and Windows browsers lost the whole drawing
+    assert not re.findall(r"\b(?:joint|trailed)\([^()]*\?", FESTIVAL.read_text())

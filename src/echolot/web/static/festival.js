@@ -644,7 +644,7 @@ void main() {
   vec3 p = trail ? trailed(a_bone.x, ago) : joint(a_bone.x), q = trail ? trailed(a_bone.y, ago + ${LAG}) : joint(a_bone.y), along = normalize(q - p + 1e-5);
   bool leg = a_bone.x > 8.5 && !toy;
   bool back = a_bone.x < 0.5, head = kind >= ${FACE}.0 && kind <= ${HAT}.0;
-  vec3 hip = leg || back || head ? joint(12.0) - joint(9.0) : vec3(0.0), chest = leg ? vec3(0.0) : joint(toy ? 19.0 : 6.0) - joint(toy ? 17.0 : 3.0) + 1e-5;
+  vec3 hip = leg || back || head ? joint(12.0) - joint(9.0) : vec3(0.0), chest = leg ? vec3(0.0) : (toy ? joint(19.0) - joint(17.0) : joint(6.0) - joint(3.0)) + 1e-5;  // (never a choice inside joint(): it crashed Direct3D's compiler, and the browser took the whole drawing away)
   vec3 aside = leg ? hip : back ? mix(hip * 2.0, chest, clamp(a_bone.z, 0.0, 1.0)) : head ? chest + hip * 3.0 : chest;  // (the head turns less than the shoulders)
   if (abs(dot(normalize(aside), along)) > 0.95) aside = abs(along.z) > 0.8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.3, 1.0);
   aside = normalize(aside - along * dot(aside, along));
