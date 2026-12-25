@@ -193,7 +193,7 @@
   };
   document.addEventListener("keydown", (e) => {
     const key = e.key?.toLowerCase();
-    if (!["n", "a", "p", "h", "i"].includes(key) || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!["n", "a", "p", "h", "i"].includes(key) || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !window.shortcut(e)) return;
     if (e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]")) return;
     if (document.querySelector("dialog[open]:not(.stage)") || menu.matches(":popover-open")) return;
     const line = document.querySelector(staged() ? ".stage-menu" : ".playbar-menu");
@@ -385,7 +385,7 @@
     if (e.key === "ArrowRight" && document.activeElement?.getAttribute("aria-haspopup")) { e.preventDefault(); return document.activeElement.click(); }
     if ((e.key === "ArrowLeft" || e.key === "Escape") && shown !== "song") { e.preventDefault(); return show("song", item(shown)); }
     if (e.key === "Tab") { e.preventDefault(); return close(); }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !window.shortcut(e)) return;
     const named = all.find((el) => el.getAttribute("aria-keyshortcuts")?.toLowerCase() === e.key.toLowerCase());
     if (named) { e.preventDefault(); named.click(); }
   });

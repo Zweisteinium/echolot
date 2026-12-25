@@ -4,13 +4,10 @@
 // keeps its loudness and all else is quieter, so a boost does not distort.
 export const STATE = "echolot:eq", OWN = "echolot:eq:own";
 export const BANDS = Array.from({ length: 10 }, (_, i) => 31.25 * 2 ** i), MOST = 12;
-const Q = Math.SQRT2, HARDEST = 30, PHONES = 10, GLIDE = 0.03;  // (Q: a band an octave wide. HARDEST: what one filter does at most, dB. GLIDE: seconds)
+const Q = 1, HARDEST = 30, PHONES = 10, GLIDE = 0.03;  // (Q: wide enough that the sum does not sag between two bands. HARDEST: what one filter does at most, dB. GLIDE: seconds)
 export const PRESETS = [
   ["Flat", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
   ["Bass boost", [6, 5.5, 4, 2, 0, 0, 0, 0, 0, 0]],
-  ["Less bass", [-9, -7, -4.5, -2, 0, 0, 0, 0, 0, 0]],
-  ["Treble boost", [0, 0, 0, 0, 0, 1, 2.5, 4, 5, 5.5]],
-  ["Softer treble", [0, 0, 0, 0, 0, -1, -2.5, -4, -5, -6]],
   ["Voices", [-4, -3, -1.5, 0.5, 2.5, 3.5, 3.5, 2, 0, -1.5]],
   ["Quiet listening", [7, 5, 2.5, 0.5, 0, 0, 0, 1, 3, 4.5]],
   ["Small speakers", [-9, 0, 4, 3, 1, 0, 1, 2, 2, 1]],
@@ -43,7 +40,9 @@ export const gainAt = ({ type, f, g, q }, at, rate) => {
   return 10 * Math.log10(power(b) / power(a));
 };
 export const curve = (filters, at, rate) => filters.reduce((sum, filter) => (filter.g ? sum + gainAt(filter, at, rate) : sum), 0);
-const peaks = (gains) => gains.map((g, i) => ({ type: "peaking", f: BANDS[i], g, q: Q }));
+// the outer two are shelves half an octave in: they hold their level to the end, where a peak falls back to 0
+const SHAPES = BANDS.map((f, i) => (i === 0 ? { type: "lowshelf", f: f * Math.SQRT2, q: Q } : i === BANDS.length - 1 ? { type: "highshelf", f: f / Math.SQRT2, q: Q } : { type: "peaking", f, q: Q }));
+const shaped = (gains) => gains.map((g, i) => ({ ...SHAPES[i], g }));
 
 const solved = (rows, right) => {
   const m = rows.map((row, i) => [...row, right[i]]), n = m.length;
@@ -61,10 +60,10 @@ const solved = (rows, right) => {
 };
 export const solve = (wanted, rate) => {
   if (!wanted.some(Boolean)) return wanted.map(() => 0);
-  const reach = BANDS.map((at) => BANDS.map((f) => gainAt({ type: "peaking", f, g: 6, q: Q }, at, rate) / 6));
+  const reach = BANDS.map((at) => SHAPES.map((shape) => gainAt({ ...shape, g: 6 }, at, rate) / 6));
   let gains = wanted.map(() => 0);
   for (let n = 0; n < 12; n++) {
-    const now = peaks(gains), off = wanted.map((g, i) => g - curve(now, BANDS[i], rate));
+    const now = shaped(gains), off = wanted.map((g, i) => g - curve(now, BANDS[i], rate));
     if (Math.max(...off.map(Math.abs)) < 0.02) break;
     const more = solved(reach, off);
     gains = gains.map((g, i) => clamp(g + more[i], -HARDEST, HARDEST));
@@ -75,19 +74,20 @@ export const solve = (wanted, rate) => {
 const STEPS = 160, LOW = 31.25 / Math.SQRT2, WIDE = 10;
 const places = Array.from({ length: STEPS + 1 }, (_, i) => LOW * 2 ** ((WIDE * i) / STEPS)).map((f) => Math.min(f, 21500));
 export const worked = ({ on, bands, phones }, rate = 48000) => {  // the filters for a choice, and how much quieter everything plays
-  const own = peaks(solve(bands, rate)), theirs = (phones?.filters || []).slice(0, PHONES).map(([type, f, g, q]) => ({ type, f, g, q }));
+  const own = shaped(solve(bands, rate)), theirs = (phones?.filters || []).slice(0, PHONES).map(([type, f, g, q]) => ({ type, f, g, q }));
   const lines = { own: places.map((at) => curve(own, at, rate)), theirs: places.map((at) => curve(theirs, at, rate)) };
   const drop = Math.max(0, ...lines.own.map((g, i) => g + lines.theirs[i]));
-  return on ? { own, theirs, lines, drop } : { own: peaks(bands.map(() => 0)), theirs: [], lines, drop: 0 };
+  return on ? { own, theirs, lines, drop } : { own: shaped(bands.map(() => 0)), theirs: [], lines, drop: 0 };
 };
 
 // every filter starts flat and glides from there, so inserting them is silent
 export const attach = (ctx, from, to) => {
   const pre = ctx.createGain(), nodes = Array.from({ length: BANDS.length + PHONES }, (_, i) => {
     const node = ctx.createBiquadFilter();
-    node.type = "peaking";
-    node.frequency.value = BANDS[i] || 1000;
-    node.Q.value = Q;
+    const { type, f, q } = SHAPES[i] || { type: "peaking", f: 1000, q: Q };
+    node.type = type;
+    node.frequency.value = f;
+    node.Q.value = q;
     node.gain.value = 0;
     return node;
   });
@@ -137,7 +137,8 @@ export const mount = (form, told, away = () => "") => {
     }
     if (chosen < 0) field.preset.prepend(new Option("Custom", "", true, true));
     else field.preset.value = chosen;
-    at("save").hidden = chosen >= 0;
+    at("save").disabled = chosen >= 0;  // (it keeps its place, so nothing moves under a dragged band)
+    at("save").hidden = chosen >= PRESETS.length;
     at("delete").hidden = chosen < PRESETS.length;
     if (chosen >= 0) at("naming").hidden = true;
     at("find").hidden = !!now.phones;

@@ -76,7 +76,7 @@
     <div class="eq-head"><h3>Equalizer</h3><label class="switch" title="Turn the equalizer on or off"><input type="checkbox" name="on" role="switch" aria-label="Equalizer"><span class="switch-track"></span></label></div>
     <div class="eq-preset">
       <select name="preset" aria-label="Preset"></select>
-      <button type="button" data-eq="save" title="Keep these bands as a preset" hidden>Save</button>
+      <button type="button" data-eq="save" title="Keep these bands as a preset">Save</button>
       <button type="button" data-eq="delete" title="Delete this preset" hidden>Delete</button>
     </div>
     <div class="eq-preset" data-eq="naming" hidden><input type="text" name="name" maxlength="40" placeholder="Name" aria-label="Name of the preset"><button class="primary">Save</button></div>
@@ -171,10 +171,12 @@
 {# opened by ? or the sidebar's key #}
 {% macro shortcuts(title, rows) -%}
 <h3>{{ title }}</h3>
-<dl>{% for keys, does in rows %}<div><dt>{% for key in keys.split(' ') %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
+<dl>{% for keys, does in rows %}{% set letters = keys.split(' ')|select('in', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')|list|length > 0 %}<div{% if letters %} class="letters"{% elif 'click' in keys or keys == 'Esc' %} class="always"{% endif %}><dt>{% for key in keys.split(' ') %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
 {%- endmacro %}
 <dialog id="shortcuts" class="modal box shortcuts" data-light aria-labelledby="shortcuts-title">
   <div class="shortcuts-head"><h2 id="shortcuts-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><button type="button" class="icon-button" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button></div>
+  <fieldset class="shortcuts-choice"><legend class="sr-only">Which shortcuts work</legend>{{ choices('shortcut-keys', [('all', 'All'), ('basic', 'No letters'), ('off', 'Off')]) }}
+    <p class="muted small"><span data-keys="all">Every key works. Kept on this device.</span><span data-keys="basic">Letters do nothing. Space, arrows and Search keep working.</span><span data-keys="off">No shortcut works. A right click still opens the menus.</span></p></fieldset>
   <div class="shortcuts-parts">
     <section>{{ shortcuts('Player', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('S', 'Shuffle'), ('R', 'Repeat'), ('V', 'Visualizer'), ('Q', 'Queue'), ('E', 'Equalizer')]) }}</section>
     <section>{{ shortcuts('The song you point at', [('N', 'Play next'), ('A', 'Add to queue'), ('P', 'Add to playlist'), ('H', 'Like'), ('I', 'About this song'), ('Right\u00a0click', 'All of these')]) }}

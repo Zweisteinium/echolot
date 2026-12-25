@@ -537,8 +537,8 @@ table.rows { width: 100%; border-collapse: separate; border-spacing: 0; }  /* (c
 table.songs tr > .num:first-child { width: 1%; }
 .rows td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--rule); vertical-align: middle; }
 .rows tr:first-child td { border-top: none; }
-/* a row's tint: under the pointer, playing or missing, as a rounded bar. On the cells, or on the row where a narrow
-   table makes it a block; a run of missing songs is one bar */
+/* a row's tint: under the pointer or missing, as a rounded bar. On the cells, or on the row where a narrow table makes
+   it a block; a run of missing songs is one bar. Songs have a bar of their own, below */
 .rows tbody tr { --tint: transparent; --top: 0; --end: 0; }
 .rows tbody tr:is(:hover, .now, .missing) { --top: var(--radius); --end: var(--radius); }
 .rows tbody td { background: var(--tint); }
@@ -549,14 +549,23 @@ table.songs tr > .num:first-child { width: 1%; }
 .rows tbody tr.missing:not(:hover, .now):has(+ tr.missing) { --end: 0; }
 .rows tbody tr:hover { --tint: color-mix(in srgb, var(--track) 55%, transparent); }
 .rows tbody tr.missing:hover { --tint: color-mix(in srgb, var(--q-missing) 11%, transparent); }
-.rows tbody tr.now { --tint: color-mix(in srgb, var(--accent) 11%, transparent); }
-.rows tbody tr.now:hover { --tint: color-mix(in srgb, var(--accent) 15%, transparent); }
 .rows tbody tr:is(:hover, .now), .rows tbody tr:is(:hover, .now) + tr { &, > td { border-top-color: transparent; } }
-/* songs: no lines between them, and the bar reaches into the panel's padding, so covers and words keep its edge */
-:is(table.songs, table.missing, table.lyrics) { --out: 0.6rem; width: calc(100% + 2 * var(--out)); margin-inline: calc(-1 * var(--out)); }
+/* songs: no lines between them, and the bar goes over the panel's whole width. The one playing has an accent edge, and
+   its tint is strongest there but reaches the other end */
+:is(table.songs, table.missing, table.lyrics) { --out: var(--pad-x); width: calc(100% + 2 * var(--out)); margin-inline: calc(-1 * var(--out)); }
 :is(table.songs, table.missing, table.lyrics) :is(th, td):first-child { padding-left: var(--out); }
 :is(table.songs, table.missing, table.lyrics) :is(th, td):last-child { padding-right: var(--out); }
 table.songs:not(.row-blocks) td { border-top-color: transparent; }
+:is(table.songs, table.missing, table.lyrics) tbody tr { background: linear-gradient(90deg, var(--tint), var(--tint-end, var(--tint))); }
+:is(table.songs, table.missing, table.lyrics) tbody tr:is(:hover, .now, .missing) { --top: 0; --end: 0; }
+:is(table.songs, table.missing, table.lyrics) tbody td { background: none; }
+:is(table.songs, table.missing, table.lyrics) tbody tr:hover:not(.missing) { --tint: color-mix(in srgb, var(--track) 80%, transparent);
+  --tint-end: color-mix(in srgb, var(--track) 40%, transparent); }
+:is(table.songs, table.missing, table.lyrics) tbody tr.now { --tint: color-mix(in srgb, var(--accent) 24%, transparent);
+  --tint-end: color-mix(in srgb, var(--accent) 9%, transparent);
+  background: linear-gradient(var(--accent), var(--accent)) 0 0 / 3px 100% no-repeat, linear-gradient(90deg, var(--tint), var(--tint-end)); }
+:is(table.songs, table.missing, table.lyrics) tbody tr.now:hover { --tint: color-mix(in srgb, var(--accent) 30%, transparent);
+  --tint-end: color-mix(in srgb, var(--accent) 14%, transparent); }
 .rows tr.same td { opacity: 0.55; }
 /* ink, not link blue: a page of blue links is noise */
 table.songs td a:not(.pill, .chip), table.missing td a:not(.pill, .chip), .rows td.lead-cell > a { color: var(--text); }
@@ -2660,6 +2669,14 @@ button.row-cover { color: #fff; }
 dialog.modal.box.shortcuts { width: min(44rem, calc(100vw - 2rem)); }
 .shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .shortcuts .shortcuts-head h2 { margin: 0; outline: none; }
+/* which work on this device (page.js): the others are greyed out, and no menu names them */
+.shortcuts-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; min-width: 0; margin: 0.9rem 0 0; padding: 0; border: 0; }
+.shortcuts-choice p { flex: 1 1 14rem; margin: 0; }
+.shortcuts-choice [data-keys] { display: none; }
+html[data-keys="all"] .shortcuts-choice [data-keys="all"], html[data-keys="basic"] .shortcuts-choice [data-keys="basic"],
+html[data-keys="off"] .shortcuts-choice [data-keys="off"] { display: inline; }
+html[data-keys="basic"] .shortcuts .letters, html[data-keys="off"] .shortcuts dl > div:not(.always) { opacity: 0.4; }
+html:is([data-keys="basic"], [data-keys="off"]) .song-menu kbd, html[data-keys="off"] .quick-key { display: none; }
 .shortcuts-parts { columns: 2 17rem; column-gap: 2.5rem; }
 .shortcuts section { break-inside: avoid; padding-top: 1rem; }
 .shortcuts h3 { margin: 0 0 0.25rem; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
@@ -2750,8 +2767,7 @@ html.swiping main { overflow-x: clip; }
 .eq-chosen > .icon { flex: none; color: var(--accent); }
 .eq-chosen > span { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
 .eq-chosen b { font-weight: 500; }
-.eq-hint { margin: 0; }
-.eq-hint:empty { display: none; }
+.eq-hint { margin: 0; min-height: 1lh; }  /* (its line is kept: the text comes and goes while a band moves) */
 .nav-queue { align-items: center; gap: 0.7rem; height: var(--h); padding: 0 1.35rem; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 500; text-align: left; }
 .nav-queue:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 @media (max-width: 960px) { html.has-player .nav-queue { display: flex; } }

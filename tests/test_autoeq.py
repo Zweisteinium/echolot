@@ -34,12 +34,17 @@ const at = (filter, f) => eq.gainAt(filter, f, 48000), off = (bands) => {
   const { own } = eq.worked({ on: true, bands, phones: null }, 44100);
   return Math.max(...eq.BANDS.map((f, i) => Math.abs(eq.curve(own, f, 44100) - bands[i])));
 };
+const even = (g) => {  // every band alike: how far the sound strays from it, 25 Hz to 20 kHz
+  const { own } = eq.worked({ on: true, bands: Array(10).fill(g), phones: null }, 44100);
+  return Math.max(...Array.from({ length: 97 }, (_, i) => Math.abs(eq.curve(own, 25 * 2 ** (i / 10), 44100) - g)));
+};
 const low = { type: "lowshelf", f: 105, g: 6, q: 0.7 }, high = { type: "highshelf", f: 8000, g: -5, q: 0.7 };
 const phones = { filters: [["highshelf", 8000, 7, 0.7]] };
 console.log(JSON.stringify({
   low: [at(low, 5), at(low, 105), at(low, 15000)], high: [at(high, 20), at(high, 8000), at(high, 23500)],
   off: eq.PRESETS.map(([, bands]) => off(bands)), sizes: eq.PRESETS.map(([, bands]) => bands.length),
-  drops: [eq.PRESETS[0][1], eq.PRESETS[2][1]].map((bands) => eq.worked({ on: true, bands, phones: null }).drop),
+  even: [even(-9), even(6)], names: eq.PRESETS.map(([name]) => name),
+  drops: [eq.PRESETS[0][1], [-9, -7, -4.5, -2, 0, 0, 0, 0, 0, 0]].map((bands) => eq.worked({ on: true, bands, phones: null }).drop),
   phones: eq.worked({ on: true, bands: eq.PRESETS[0][1], phones }).drop,
   none: eq.worked({ on: false, bands: eq.PRESETS[1][1], phones }),
 }));
@@ -67,6 +72,8 @@ def test_what_the_sliders_say_is_what_is_heard() -> None:
     assert found["low"] == pytest.approx([6, 3, 0], abs=0.05)
     assert found["high"] == pytest.approx([0, -2.5, -5], abs=0.05)
     assert max(found["off"]) < 0.05 and set(found["sizes"]) == {10}
+    assert max(found["even"]) < 1.2  # (no sag between two bands, no fall to 0 past the outer ones)
+    assert "Bass boost" in found["names"] and not any("treble" in name.lower() for name in found["names"])
     assert found["drops"] == pytest.approx([0, 0], abs=0.3)  # (nothing is raised, so nothing gets quieter)
     assert found["phones"] == pytest.approx(7, abs=0.1)
     assert found["none"]["drop"] == 0 and not found["none"]["theirs"]

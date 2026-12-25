@@ -194,6 +194,18 @@ def test_the_shortcuts_are_the_keys_the_player_takes(client: TestClient) -> None
     assert song == {"n", "a", "p", "h", "i"} and listed == set(re.findall(r'key === "([a-z])"', script)) | song
 
 
+def test_the_shortcuts_can_be_turned_off(client: TestClient) -> None:
+    """All, without the letters or none: every script that hears a key for the whole page asks page.js first."""
+    page = client.get("/").text
+    choice = page.split('class="shortcuts-choice"')[1].split("</fieldset>")[0]
+    assert re.findall(r'name="shortcut-keys" value="(\w+)"', choice) == ["all", "basic", "off"]
+    assert 'dataset.keys = localStorage.getItem("echolot:keys")' in page.split("</head>")[0]  # (before it shows)
+    dialog = page.split('<dialog id="shortcuts"')[1].split("</dialog>")[0]
+    assert '<div class="letters"><dt><kbd>M</kbd>' in dialog and "<div><dt><kbd>Space</kbd>" in dialog
+    for script in ("player.js", "songmenu.js", "quick.js"):
+        assert "!window.shortcut(e)" in client.get(f"/static/{script}").text, script
+
+
 def _asked(dest: str) -> Request:
     headers = [(b"host", b"echolot.test"), (b"sec-fetch-dest", dest.encode())]
     scope = {"type": "http", "method": "GET", "path": "/", "query_string": b"", "headers": headers, "scheme": "http"}

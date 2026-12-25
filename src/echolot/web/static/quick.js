@@ -14,7 +14,7 @@
   // / focuses it (a page's own field in its place: Search's, Artists'), unless a field has the keys or a dialog is
   // open
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || !window.shortcut(e)) return;
     if (document.querySelector("dialog[open]")) return;
     const field = input || document.querySelector("[data-page-field]");
     if (!field?.isConnected) return;  // (a page that holds the player's frame has given its own up)

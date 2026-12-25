@@ -12,7 +12,7 @@
   {% if scheme != 'light' %}<meta name="theme-color" content="#0b0f15"{% if not scheme %} media="(prefers-color-scheme: dark)"{% endif %}>{% endif %}
   {% if scheme != 'dark' %}<meta name="theme-color" content="#f3f5f8"{% if not scheme %} media="(prefers-color-scheme: light)"{% endif %}>{% endif %}
   <link rel="stylesheet" href="{{ asset('style.css') }}">
-  <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
+  <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); document.documentElement.dataset.keys = localStorage.getItem("echolot:keys") || "all"; } catch (e) {}</script>
   {# the player's room is kept before drawing; a page without the menu (login) forgets the tab's queue,
      so the next user does not get it #}
   <script>try {

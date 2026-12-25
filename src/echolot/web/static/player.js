@@ -1803,7 +1803,7 @@
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
   // keyboard shortcuts, listed in _player.html #shortcuts
   document.addEventListener("keydown", (e) => {
-    if (!e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !window.shortcut(e)) return;
     const staged = !!stage?.open, typing = e.target.matches?.("input:not([type=range]), textarea, select, [contenteditable]");
     const dialog = !!document.querySelector("dialog[open]:not(.stage)");
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;

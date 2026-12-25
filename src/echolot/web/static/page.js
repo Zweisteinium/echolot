@@ -169,6 +169,33 @@ const railState = () => {
   button?.setAttribute("title", folded ? "Unfold the menu" : "Fold the menu");
 };
 railState();
+// ---- which keyboard shortcuts work on this device (_player.html #shortcuts): "all", "basic" (none of the letters,
+// which are easily hit by accident) or "off". window.shortcut answers the scripts that hear a key
+{
+  const KEYS = "echolot:keys", html = document.documentElement;
+  const chosen = () => { try { return localStorage.getItem(KEYS) || "all"; } catch (e) { return html.dataset.keys || "all"; } };
+  window.shortcut = (e) => {
+    const on = chosen();
+    return on === "all" || e.key === "Escape" || (on === "basic" && !/^\p{L}$/u.test(e.key || ""));
+  };
+  const mark = () => {
+    html.dataset.keys = chosen();
+    for (const r of document.querySelectorAll('input[name="shortcut-keys"]')) r.checked = r.value === html.dataset.keys;
+  };
+  mark();
+  document.addEventListener("change", (e) => {
+    if (e.target.name !== "shortcut-keys") return;
+    try { localStorage.setItem(KEYS, e.target.value); } catch (err) {}
+    mark();
+  });
+  addEventListener("storage", (e) => { if (e.key === KEYS) mark(); });  // (another tab, or the page in the frame)
+  // a button's hint names no key that is off
+  const HINTS = { basic: / \((?:[A-Z]|T: .*)\)$/, off: / \((?:[A-Z?]|T: .*|Space|Shift\+.*)\)$/ };
+  document.addEventListener("pointerover", (e) => {
+    const hint = HINTS[html.dataset.keys], el = hint && e.target.closest?.("[title]");
+    if (el && hint.test(el.title)) el.title = el.title.replace(hint, "");
+  }, { passive: true });
+}
 const sheet = (open) => {
   const more = document.querySelector("[data-sheet]");
   document.documentElement.classList.toggle("nav-open", open);
