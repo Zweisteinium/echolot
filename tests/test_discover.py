@@ -207,7 +207,7 @@ def test_the_page(settings, login, monkeypatch: pytest.MonkeyPatch) -> None:
     r = client.get("/discover/results", params={"q": "first song"})
     html = r.text
     assert r.headers["HX-Replace-Url"] == "/search?q=first+song"  # the address bar keeps the search page
-    assert "Asking Deezer and SoundCloud" in html and "<li" not in html  # (timon's library: none of his lists)
+    assert "Deezer and SoundCloud still answering" in html and html.count("<li") == 1  # (on none of timon's lists)
     assert 'hx-get="/discover/results?q=first+song&amp;more=1&amp;only=all"' in html
     go.set()
     html = client.get("/discover/results", params={"q": "first song", "more": 1}).text

@@ -122,15 +122,19 @@ def find(con: Connection, query: str, uid: int | None = None, limit: int = 8) ->
 
 
 def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
-    """The search field's index: songs with a file, their and followed artists, and lists, with folded words."""
+    """The search's index: every library song (the user's by its own key, others by FILE key), their and followed
+    artists (songs: the user's, here: all), and the user's lists, with folded words. In memory: matching takes 6 ms of
+    12,700 songs and 43 ms of 100,000 (2026-12), SQLite's FTS5 1 and 4 ms, but ranking what matched takes longer."""
     mine, args = _mine(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.artists, s.artist_alias, s.title, s.length, s.file, f.size, f.mtime, f.quality, "
         f"f.kbps FROM wanted s JOIN files f ON f.path = s.file WHERE {mine} ORDER BY s.key"
     )
-    songs, seen, spellings, counts = [], set(), defaultdict(Counter), Counter()
-    more = [s | {"artist_alias": ""} for s in cache.get(con, library_songs, uid) if s["key"].startswith(FILE)]
-    for r in [*con.execute(sql, args), *more]:
+    songs, seen, spellings, counts, here = [], set(), defaultdict(Counter), Counter(), Counter()
+    theirs = [s for s in cache.get(con, library_songs, uid) if s["key"].startswith(FILE)]
+    rest = cache.get(con, other_songs, uid)
+    others = {s["file"] for s in rest}
+    for r in [*con.execute(sql, args), *(s | {"artist_alias": ""} for s in (*theirs, *rest))]:
         if r["file"] in seen:
             continue
         seen.add(r["file"])
@@ -140,7 +144,8 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         songs.append(song | {"names": ", ".join(names), "words": rules.words(named)})
         for name in dict.fromkeys(names):
             spellings[rules.artist_key(name)][name] += 1
-            counts[rules.artist_key(name)] += 1
+            here[rules.artist_key(name)] += 1
+            counts[rules.artist_key(name)] += r["file"] not in others
     mine_ids = _followed(con, uid)
     by_key = _by_key(con, mine_ids)
     for name in mine_ids.values():
@@ -150,7 +155,7 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
     for key, names in spellings.items():
         name, aid = names.most_common(1)[0][0], by_key.get(key, "")
         picture = pictures.get(aid, "") if aid else faces.get(key, {}).get("picture", "")
-        a = {"key": key, "name": name, "songs": counts[key], "id": aid, "picture": picture}
+        a = {"key": key, "name": name, "songs": counts[key], "here": here[key], "id": aid, "picture": picture}
         found.append(a | {"following": aid in mine_ids, "words": rules.words(name)})
     where, user = (f" AND l.key IN ({_FOLLOWS})", (uid,)) if uid is not None else ("", ())
     lists = con.execute(
@@ -1209,22 +1214,47 @@ def _arrivals(con: Connection) -> dict[str, str]:
 
 def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
     """A row per file (shared: named by its own song), newest first, with your music folder's."""
-    songs_of, _ = facts.tables(con)
     mine, args = _mine(con, uid, "f.key")
-    sql = (
-        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {cover_sql(con)} AS image, x.size, x.mtime, "
-        f"x.quality, x.tier, x.kbps, {_ALBUM_FACTS} FROM {songs_of} f JOIN songs s ON s.key = f.key "
-        "JOIN files x ON x.path = f.file LEFT JOIN song_releases r ON r.song_key = s.key "
-        f"LEFT JOIN existing e ON e.path = f.file WHERE f.wanted AND {mine} "
-        "ORDER BY s.close_match, r.image IS NULL, s.key"
-    )
     arrived, seen, out = _arrivals(con), set(), []
-    for r in con.execute(sql, args):
+    for r in _filed(con, f"f.wanted AND {mine}", args):
         if r["file"] not in seen:
             seen.add(r["file"])
             out.append(dict(r) | {"added": arrived.get(r["file"], "")})
     out += _yours(con, seen)
     out.sort(key=lambda s: s["added"], reverse=True)
+    return out
+
+
+def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
+    """Songs (song_facts f) with their file, a file's own song first."""
+    songs_of, _ = facts.tables(con)
+    sql = (
+        f"SELECT s.key, s.artist, s.artists, s.title, s.length, s.file, {cover_sql(con)} AS image, x.size, x.mtime, "
+        f"x.quality, x.tier, x.kbps, {_ALBUM_FACTS} FROM {songs_of} f JOIN songs s ON s.key = f.key "
+        "JOIN files x ON x.path = f.file LEFT JOIN song_releases r ON r.song_key = s.key "
+        f"LEFT JOIN existing e ON e.path = f.file WHERE {where} "
+        "ORDER BY s.close_match, r.image IS NULL, s.key"
+    )
+    return con.execute(sql, args)
+
+
+def other_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
+    """The library's files that library_songs leaves out: other users', of playlists nobody follows any more, or put
+    there by hand (named by their path). By FILE key: everyone may play them. Not others' unreleased songs."""
+    seen, arrived, out = {s["file"] for s in cache.get(con, library_songs, uid)}, _arrivals(con), []
+    found = [dict(r) for r in _filed(con, "f.file IS NOT NULL")]
+    bare = f"SELECT path AS file, duration AS length, size, mtime, quality, tier, kbps FROM files WHERE {catalog.OWN}"
+    for s in [*found, *map(dict, con.execute(bare))]:
+        if s["file"] in seen or (uid is not None and catalog.unreleased(s["file"])):
+            continue
+        seen.add(s["file"])
+        if "title" not in s:
+            folder, _, name = s["file"].rpartition("/")
+            artist = folder.rpartition("/")[2] or NO_ARTIST
+            title = name.rpartition(".")[0].removeprefix(f"{artist} - ")
+            s |= dict.fromkeys(_ALBUM_NAMES) | {"image": None, "album": "", "title": title}
+            s |= {"artist": artist, "artists": json.dumps([artist])}
+        out.append(s | {"key": FILE + s["file"], "added": arrived.get(s["file"], "")})
     return out
 
 

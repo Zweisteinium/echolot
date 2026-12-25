@@ -33,12 +33,13 @@ def test_only_a_list_of_your_own_asks_a_file_for_its_picture() -> None:
     assert stats.song_picture("local", "local:1", "a.flac", "cover.jpg") == "cover.jpg"
 
 
-def test_search_and_artists_have_their_own_field(client: TestClient) -> None:
-    """The search field at the top gives way to the page's own, which / focuses (static/quick.js)."""
-    for path in ("/search", "/artists", "/artists?view=library"):
+def test_search_has_its_own_field(client: TestClient) -> None:
+    """/ focuses it there, and opens the search over every other page (static/quick.js)."""
+    page = client.get("/search").text
+    assert "data-quick hidden>" not in page and "data-page-field" in page
+    for path in ("/library", "/artists", "/artists?view=library"):
         page = client.get(path).text
-        assert "data-quick>" not in page and "data-page-field" in page, path
-    assert "data-quick>" in client.get("/library").text
+        assert "data-quick hidden>" in page and "data-page-field" not in page, path
     assert "<h2>Following</h2>" not in client.get("/artists").text  # (the tab says it)
 
 

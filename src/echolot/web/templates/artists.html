@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite %}
 {# its own search field replaces the top one (base.html) #}
-{% set page_field = true %}
 {% block title %}Artists · Echolot{% endblock %}
 {% block content %}
 {% from "_macros.html" import how %}
@@ -24,7 +23,7 @@
   <form class="list-filter" role="search" action="/artists" hx-get="/artists" hx-target="#artist-rows"
         hx-trigger="input changed delay:250ms from:input[type=search], submit" hx-replace-url="true" hx-sync="this:replace">
     <input type="hidden" name="view" value="library">
-    <input type="search" name="q" value="{{ q }}" placeholder="Find an artist of your songs" aria-label="Find an artist of your songs" autocomplete="off" data-page-field>
+    <input type="search" name="q" value="{{ q }}" placeholder="Find an artist of your songs" aria-label="Find an artist of your songs" autocomplete="off">
   </form>
   <table class="rows artist-rows">
     <thead class="sr-only"><tr><th>Picture</th><th>Artist</th><th>Songs</th><th>Following</th></tr></thead>
@@ -43,7 +42,7 @@
 {{ sprite(['playlist', 'check', 'add', 'close']) }}
 {# without script: the page again with ?q= #}
 <form method="get" action="/artists" class="artist-tools" role="search" autocomplete="off">
-  <div class="omni">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Find an artist, or paste a link to them" aria-label="Find an artist, or paste a link to them" enterkeyhint="search" data-page-field
+  <div class="omni">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Find an artist, or paste a link to them" aria-label="Find an artist, or paste a link to them" enterkeyhint="search"
     hx-get="/artists/find" hx-trigger="input changed delay:400ms, search" hx-target="#artist-found" hx-swap="outerHTML" hx-sync="this:replace"></div>
 </form>
 {% include "_artists_found.html" %}

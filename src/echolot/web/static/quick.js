@@ -1,36 +1,38 @@
-// The search field on every page: an ARIA combobox over the library's artists, songs and playlists. Its rows are
-// ordinary links and player songs, so the page frame and the player handle them.
+// The search over every page: it grows out of the button that opened it into an ARIA combobox of the library's
+// artists, songs and playlists. Its rows are ordinary links and player songs, so the page frame and the player handle
+// them.
 (() => {
   "use strict";
   const MIN = 2;  // characters before it asks (web/discover.MIN_LENGTH)
-  const WAIT_MS = 120;
-  const html = document.documentElement, phone = matchMedia("(max-width: 720px)");
+  const WAIT_MS = 80;
+  const GROW_MS = 260, SHRINK_MS = 180;
+  const html = document.documentElement, phone = matchMedia("(max-width: 720px)"), still = matchMedia("(prefers-reduced-motion: reduce)");
   const form = document.querySelector("[data-quick]");
   const input = form?.querySelector("input[role=combobox]");
-  const pop = form?.querySelector(".quick-pop"), list = form?.querySelector("[role=listbox]");
+  const box = form?.querySelector(".quick-box"), pop = form?.querySelector(".quick-pop"), list = form?.querySelector("[role=listbox]");
   const status = form?.querySelector("[data-quick-status]");
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]") || !!el?.isContentEditable;
 
-  // / focuses it (a page's own field in its place: Search's, Artists'), unless a field has the keys or a dialog is
-  // open
+  // / opens it (on the Search page its own field), unless a field has the keys or a dialog is open
   document.addEventListener("keydown", (e) => {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target) || !window.shortcut(e)) return;
     if (document.querySelector("dialog[open]")) return;
     const field = input || document.querySelector("[data-page-field]");
     if (!field?.isConnected) return;  // (a page that holds the player's frame has given its own up)
     e.preventDefault();
-    if (input && phone.matches) cover(true);
+    if (input) return cover(true);
     field.focus();
     field.select();
   });
-  // the tab bar's Search: the field over the page (on the Search page its own field)
+  // the sidebar's and the tab bar's Search
   document.addEventListener("click", (e) => {
     const tab = e.target.closest?.("[data-quick-open]");
     if (!tab || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const field = input || document.querySelector(".discover-search input");
+    const field = input || document.querySelector("[data-page-field]");
     if (!field?.isConnected) return;
     e.preventDefault();
-    if (input) cover(true);
+    document.documentElement.classList.remove("nav-open");
+    if (input) return cover(true, tab);
     field.focus();
   });
   if (!input) return;
@@ -52,11 +54,43 @@
     input.setAttribute("aria-expanded", String(yes));
     if (!yes) choose(-1);
   };
-  function cover(yes) {
-    html.classList.toggle("quick-open", yes);
-    document.querySelector("[data-quick-open]")?.setAttribute("aria-expanded", String(yes));
-    if (!yes) { clear(); input.blur(); }
+  // from the button's place to its own and back
+  let back = null, moving = null;
+  const buttons = () => [...document.querySelectorAll("[data-quick-open]")];
+  const seen = (el) => !!el?.isConnected && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== "hidden";
+  const grow = (button, yes) => {
+    moving?.cancel();
+    if (still.matches) return null;
+    const to = box.getBoundingClientRect(), from = !phone.matches && seen(button) ? button.getBoundingClientRect() : null;
+    const small = from
+      ? { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, width: `${from.width}px`, height: `${from.height}px` }
+      : { transform: "translateY(-0.75rem)", opacity: 0 };
+    const full = from ? { transform: "none", width: `${to.width}px`, height: `${to.height}px` } : { transform: "none", opacity: 1 };
+    moving = box.animate(yes ? [small, full] : [full, { ...small, opacity: 0 }],
+      { duration: yes ? GROW_MS : SHRINK_MS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: yes ? "none" : "forwards" });
+    return moving;
+  };
+  const opened = () => html.classList.contains("quick-open");
+  function cover(yes, button = null) {
+    if (yes === opened()) return yes && input.focus();
+    for (const b of buttons()) b.setAttribute("aria-expanded", String(yes));
+    if (yes) {
+      back = document.activeElement;
+      form.hidden = false;
+      html.classList.add("quick-open");
+      grow(button || buttons().find(seen), true);
+      return input.focus();
+    }
+    html.classList.remove("quick-open");
+    const gone = () => { if (!opened()) { form.hidden = true; moving?.cancel(); clear(); } };
+    const shrinking = grow(buttons().find(seen), false);
+    if (shrinking) shrinking.onfinish = gone; else gone();
+    if (form.contains(document.activeElement)) {
+      input.blur();
+      if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    }
   }
+  const away = () => { html.classList.remove("quick-open"); form.hidden = true; clear(); };
   const clear = () => {
     clearTimeout(timer);
     asking?.abort();
@@ -92,7 +126,7 @@
       choose(-1);
       const count = Number(list.querySelector("[data-count]")?.dataset.count || 0);
       status.textContent = count ? `${count} in your library` : `Nothing in your library for “${q}”`;
-      open(document.activeElement === input);
+      open(opened());
     } catch (e) {
       if (e.name !== "AbortError") open(false);
     }
@@ -119,23 +153,25 @@
       all[active].click();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (html.classList.contains("quick-open")) cover(false);
-      else if (input.value || !pop.hidden) clear();
-      else input.blur();
+      cover(false);
     }
   });
+  form.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); cover(false); } });
   pop.addEventListener("mousedown", (e) => e.preventDefault());  // (the field keeps the focus: the click comes)
   list.addEventListener("click", (e) => {
     const song = e.target.closest("[data-player-song]");
-    if (song) { open(false); if (html.classList.contains("quick-open")) cover(false); }
+    if (song || e.target.closest("a")) cover(false);
   });
   list.addEventListener("mousemove", (e) => {
     const row = e.target.closest("[role=option]");
     if (row && row.getAttribute("aria-selected") !== "true") choose(options().indexOf(row), false);
   });
-  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget)) open(false); });
+  // tabbed out of it, but not into a row's menu
+  form.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget;
+    if (opened() && to && !form.contains(to) && !to.closest(".pop-menu, dialog")) { back = null; cover(false); }
+  });
   form.addEventListener("click", (e) => { if (e.target.closest("[data-quick-close]")) cover(false); });
   form.addEventListener("submit", (e) => { if (!words()) e.preventDefault(); });  // (nothing typed: nothing to search)
-  phone.addEventListener("change", () => { if (!phone.matches) html.classList.remove("quick-open"); });
-  addEventListener("pageshow", (e) => { if (e.persisted) { html.classList.remove("quick-open"); open(false); } });
+  addEventListener("pageshow", (e) => { if (e.persisted) away(); });
 })();

@@ -144,7 +144,8 @@ def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "", on
     return page(request, "discover.html", nav="search", q=q, filters=ONLY, **{**_wished(states), **answer})
 
 
-QUICK = {"artists": 3, "songs": 4, "albums": 2, "playlists": 3}  # rows of each in the search field
+RANKED = 500  # songs ranked by how well they match, the shortest names first: "love" may be in thousands
+QUICK = {"artists": 3, "songs": 6, "albums": 2, "playlists": 3}  # rows of each in the search field
 
 
 @router.get("/search/quick", response_class=HTMLResponse)
@@ -175,9 +176,13 @@ def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str
     def named(item: dict[str, Any]) -> bool:
         return all(f" {w}" in item["words"] for w in words)
 
-    songs = [s for s in index["songs"] if named(s)]
-    songs.sort(key=lambda s: (-discover.match(query, s["names"], s["title"]), s["names"].casefold(), s["title"]))
-    artists = [a | {"fans": a["songs"]} for a in index["artists"] if named(a) or a["key"].startswith(joined)]
+    def order(s: dict[str, Any]) -> tuple:  # the user's own first where names match alike
+        others = s["key"].startswith(stats.FILE)
+        return -discover.match(query, s["names"], s["title"]), others, s["names"].casefold(), s["title"]
+
+    songs = sorted((s for s in index["songs"] if named(s)), key=lambda s: len(s["words"]))
+    songs = sorted(songs[:RANKED], key=order) + songs[RANKED:]
+    artists = [a | {"fans": a["here"]} for a in index["artists"] if named(a) or a["key"].startswith(joined)]
     keys = {a["key"] for a in artists}  # not "X, Y" (an upload's names) where X is found too
     artists = [a for a in artists if _lead(a["name"]) == a["key"] or _lead(a["name"]) not in keys]
     library, following = {a["key"] for a in artists if a["songs"]}, {a["id"] for a in artists if a["following"]}

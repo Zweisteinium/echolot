@@ -188,10 +188,10 @@ def test_artists_in_your_library(client: TestClient, app, login: Callable[..., T
 
 
 def test_the_artists_page_has_one_field(client: TestClient) -> None:
-    """Like Search, the Artists page shows its own field in place of the search field of the other pages."""
+    """The search is over the page, so its own field is the only one on it."""
     for params in ({}, {"view": "library"}):
-        page = client.get("/artists", params=params).text
-        assert "data-quick>" not in page and 'role="combobox"' not in page and page.count(" data-page-field") == 1
+        page = client.get("/artists", params=params).text.split("<main>")[1].split("</main>")[0]
+        assert 'role="combobox"' not in page and page.count('type="search"') == 1
     assert 'placeholder="Find an artist, or paste a link to them"' in client.get("/artists").text
 
 

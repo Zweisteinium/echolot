@@ -17,8 +17,9 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
   dances in time, meets, and opens a moshpit for a very hard drop. To goa it brings out its poi and hoops. With Bluetooth speakers the picture waits for the sound.
 - **An equalizer.** Ten bands, presets and your own, and corrections for 6,000 headphones measured by the AutoEq
   project. It is kept per device. iPhones and iPads do not have it.
-- **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search field on
-  every page finds everything you have, and any song on Deezer, Apple Music or SoundCloud.
+- **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search opens over
+  any page, from the sidebar or with /. It finds every song in the library, and any song on Deezer, Apple Music or
+  SoundCloud.
 - **Artists.** Follow one and their songs come in by themselves. Every artist has a page with all their releases.
   Songs of others with the same name stay out by themselves, and what is unclear waits under Held back. An artist is no longer a playlist: their page
   leads to all their songs, and Navidrome playlists of artists are removed.
