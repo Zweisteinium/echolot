@@ -1086,7 +1086,7 @@ def test_a_songs_panel(client: TestClient, settings: Settings) -> None:
     panel = client.get("/song", params={"key": "spotify:s1"}, headers={"HX-Request": "true"}).text
     assert '<h2 id="song-panel-title">First Song</h2>' in panel and "<html" not in panel
     assert 'href="/lists/spotify%3Alikes%3A1">Liked Songs</a> <span class="muted small">#1</span>' in panel
-    assert "none on LRCLIB yet" in panel and ">New</span>" in panel and "Open on Spotify" in panel
+    assert "None on LRCLIB yet" in panel and ">New</span>" in panel and "Open on Spotify" in panel
     missing = client.get("/song", params={"key": "spotify:s3"}).text
     assert "<html" in missing and '<h1 id="song-panel-title">Gone Song</h1>' in missing and "What was tried" in missing
     assert client.get("/song", params={"key": "spotify:nope"}).status_code == 404
@@ -1129,7 +1129,7 @@ def test_a_songs_panel_tells_what_spotify_plays_and_why_mitschnitt_leaves_it_out
     assert "the release&#39;s preview on Deezer ↗</a>: fingerprint 57 %, waveform 3 %." in part
     assert "Spotify plays another recording of this song than the release" in part and ">Offer again</button>" in part
     assert "Not offered since " in part  # (the day it was blocked)
-    history = panel.split("What happened")[1]
+    history = panel.split("<h3>History</h3>")[1]
     assert ">Sounds different</span>" in history and ">Mitschnitt</span>" in history
     again = client.post("/songs/spotify%3As2/spotify-again", params={"panel": "1"}).text
     assert 'id="song-part-spotify"' in again and "Offered for recording." in again and "Offer again" not in again

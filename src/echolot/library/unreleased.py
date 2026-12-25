@@ -289,7 +289,7 @@ def add(
             (song, LOCAL, n.artist, n.title, n.album, float(f.seconds or 0), json.dumps([n.artist]), stem, UNAVAILABLE),
         )
     _store(con, key, [*_songs_of(con, key), (song, _added())])
-    return f"{label}: filed as {dest.relative_to(paths.tracks).as_posix()}{tag_note}", song
+    return f"{label}: filed as {dest.name}{tag_note}", song
 
 
 TWINS = 3  # files named like an upload that are compared by audio
@@ -405,7 +405,7 @@ def replace(
     with con:
         con.execute("UPDATE songs SET length = ? WHERE key = ?", (float(f.seconds or 0), song))
     was = f" (was {old.path.rpartition('/')[2]})" if old else ""
-    return f"{label}: replaced by {dest.relative_to(paths.tracks).as_posix()}{was}{tag_note}", song
+    return f"{label}: replaced by {dest.name}{was}{tag_note}", song
 
 
 def reorder(con: sqlite3.Connection, user_id: int, key: str, order: list[str]) -> None:

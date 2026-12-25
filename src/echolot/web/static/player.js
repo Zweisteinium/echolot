@@ -1054,12 +1054,15 @@
     };
     addEventListener("click", (e) => {
       const a = e.target.closest?.("a[href]");
-      if (!a || framed || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const to = new URL(a.href, location.href);
       const here = to.pathname === location.pathname && to.search === location.search && to.hash;
       if (a.target || a.hasAttribute("download") || to.origin !== location.origin || here) return;
       e.preventDefault();
-      openFrame(to.href);
+      stage()?.close();
+      if (!framed) return openFrame(to.href);
+      document.querySelectorAll("dialog[open]").forEach((d) => d.close());  // (a song's details over the stage)
+      frame.contentWindow.location.assign(to.href);
     });
     addEventListener("submit", (e) => {
       const form = e.target;
@@ -1310,6 +1313,7 @@
       li.append(item);
       if (!here) {
         li.dataset.index = song.index;
+        if (song.key) Object.assign(li.dataset, { menuSong: song.key, title: song.title, artist: by(song) });  // (songmenu.js)
         li.append(document.getElementById("queue-keys").content.cloneNode(true));
         const [, drop, handle] = li.children;
         drop.title = "Remove from the queue";
@@ -1492,8 +1496,8 @@
           el.title = song.kind === "soundcloud" ? "Playing in SoundCloud’s player. Open it on SoundCloud" : `A 30 s preview from ${NAMES[song.source] || song.source}. Open it there`;
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
-        all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song"; });
-        all(".playbar-menu").forEach((b) => {
+        all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song (I)"; });
+        all(".playbar-menu, .stage-menu").forEach((b) => {
           b.hidden = elsewhere;
           Object.assign(b.dataset, { songMenu: song.key || "", title: song.title, artist: by(song) });
           b.setAttribute("aria-label", `More for ${song.title}`);
@@ -1557,6 +1561,8 @@
     noted = setTimeout(() => { note = ""; paint(); }, ms);
     paint();
   };
+  const said = (text) => (stage?.open ? say(text) : window.toast?.(text));
+  if (stage && !above) addEventListener("echolot:say", (e) => say(e.detail, 4000));
   const lyrics = (() => {
     const HAND_MS = 5000, LEAD_S = 0.15, LYRICS = "echolot:lyrics";
     const view = above ? null : panel("lyrics"), body = view?.firstElementChild, still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1753,7 +1759,7 @@
     else if (act === "about" && song && !song.key) { if (song.page) window.open(song.page, "_blank", "noopener"); }
     else if (act === "up-next") openSide();
     else if (act === "queue-clear") edit(button, () => P.clear());
-    else if (act === "stage" || (act === "about" && !wide.matches)) P.stage();
+    else if (act === "stage" || (act === "about" && !wide.matches && !stage?.open)) P.stage();
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
     else if (act === "full") full();
     else if (act === "rate") retune({ ...setup(), quality: button.dataset.rate });
@@ -1830,11 +1836,11 @@
       return;
     }
     if (key === "Escape" && !staged && sideOpen() && !beside.matches) return openSide(false);
+    if (key === "s" && !e.repeat) { P.shuffle(); return said(P.state().shuffle ? "Shuffle on" : "Shuffle off"); }
+    if (key === "r" && !e.repeat) { P.repeat(); return said({ one: "Repeating this song", all: "Repeating the queue" }[P.state().repeat] || "Repeat off"); }
     if (key === "m" && !e.repeat) { P.mute(); if (staged) say(P.state().muted ? "Muted" : "", 1500); return; }
     if (!staged) return;
     if (key === "f") full();
-    else if (key === "n") P.forth();
-    else if (key === "p") P.back();
     else if (key === "y" && s.song.key) lyrics.toggle();
     else if (key === "l" && P.visual().theme === "festival") {
       const places = [...visual.elements.place.options], to = places[(places.findIndex((o) => o.value === (P.visual().place || "")) + 1) % places.length];
@@ -1867,7 +1873,7 @@
   };
   const pointing = matchMedia("(hover: hover)");
   const rest = () => {
-    const on = (pointing.matches ? ".stage-ui :is(button, input, select):not(.lyric):hover, " : "") + ".stage-ui :focus-visible";
+    const on = (pointing.matches ? ".stage-ui :is(button, input, select):not(.lyric):hover, " : "") + ".stage-ui :focus-visible, .song-menu:popover-open";
     if (!stage.open || P.state().paused || opened() || stage.querySelector(on)) return wake();
     stage.classList.add("idle");
   };

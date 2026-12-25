@@ -23,9 +23,14 @@ LIKES = "spotify:likes:1"
 COVER = "https://i.scdn.co/image/ab67616d0000b273{}aaaaaaaaaaaaaaaaaaaaaaaa"  # a song's cover, 640 px
 
 
+def actions(html: str) -> str:
+    """The head's row: icons, those that do not fit move into its More menu (_macros.html head_more)."""
+    return html.split('class="actions lp-actions"')[1].split("</header>")[0]
+
+
 def menu(html: str) -> str:
-    """The More menu's items."""
-    return html.split('id="list-more"')[1].split("</div>\n      </div>")[0] if 'id="list-more"' in html else ""
+    """What always stays in the More menu."""
+    return actions(html).split('id="head-more"')[1].split("<script>")[0]
 
 
 def test_the_head_tells_the_kind_the_facts_and_how_fresh_it_is(
@@ -85,8 +90,11 @@ def test_a_playlist_without_a_picture_shows_its_songs_covers(
 
 def test_the_more_menu_holds_what_curates_it_for_whom_may(settings: Settings, login: Callable[..., TestClient]) -> None:
     owner = login(create_app(settings))
-    items = menu(owner.get("/lists/spotify:playlist:AAA111").text)
-    assert "<b>Upload files</b>" in items and "Open on Spotify ↗" in items and "Rename" not in items
+    html = owner.get("/lists/spotify:playlist:AAA111").text
+    items = actions(html)
+    assert "Open on Spotify ↗" in items and "Rename" not in items and "Upload files" not in items  # (none missing)
+    assert "<b>Upload files</b>" in actions(owner.get(f"/lists/{LIKES}").text)
+    assert "<b>" not in menu(html) and items.count("data-queue-list") == 2
     assert "Which songs" not in items  # (a catalogue's playlist has no rule)
     sc = owner.get("/lists/soundcloud:someone/sets/trance").text
     assert "<b>Which songs</b><span>Everything</span>" in menu(sc) and 'id="rule-dialog"' in sc
@@ -104,7 +112,7 @@ def test_the_more_menu_holds_what_curates_it_for_whom_may(settings: Settings, lo
     sources.add_list(con, guest_id, "https://open.spotify.com/playlist/AAA111")
     sources.sync_table(con)
     con.close()
-    items = menu(guest.get("/lists/spotify:playlist:AAA111").text)
+    items = actions(guest.get("/lists/spotify:playlist:AAA111").text)
     assert "Open on Spotify ↗" in items and "Upload files" not in items and "Record" not in items
 
 
@@ -120,14 +128,14 @@ def test_only_the_owner_of_an_own_playlist_renames_or_deletes_it(
     theirs, mine = unreleased.create(con, felix_id, "Felix Tapes"), unreleased.create(con, OWNER, "My Tapes")
     con.close()
     html = owner.get(f"/lists/{mine}").text
-    items = menu(html)
+    items = actions(html)
     assert "Your playlist</span>" in html and "0 songs" in html and "Upload unreleased</button>" in html  # empty
     assert all(f"<b>{a}</b>" in items for a in ("Upload unreleased", "Rename", "Delete"))
     assert "Navidrome playlist</label>" in items
     assert 'id="rename-dialog"' in html and 'id="delete-dialog"' in html and "lp-sync" not in html
     owner.post("/account/view", data={"view": "everyone"})
     html = owner.get(f"/lists/{theirs}").text  # an admin sees it, but it is Felix's
-    assert "Felix Tapes" in html and 'id="list-more"' not in html and 'id="rename-dialog"' not in html
+    assert "Felix Tapes" in html and 'id="head-more"' not in html and 'id="rename-dialog"' not in html
     html = felix.get(f"/lists/{theirs}").text
     assert "<b>Rename</b>" in menu(html) and "<b>Delete</b>" in menu(html)
 

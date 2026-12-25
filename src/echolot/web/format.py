@@ -176,6 +176,7 @@ FILTERS["sentence"] = sentence
 FILTERS["scores"] = scores
 FILTERS["width"] = width
 FILTERS["breakable"] = breakable
+FILTERS["filename"] = lambda path: (path or "").rsplit("/", 1)[-1]
 FILTERS["fromjson"] = lambda text: json.loads(text) if text else []
 FILTERS["span"] = span
 FILTERS["price"] = price

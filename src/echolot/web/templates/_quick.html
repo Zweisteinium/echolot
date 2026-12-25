@@ -12,7 +12,7 @@
 </a>
 {% endfor %}
 {% for s in found.songs %}
-<div class="quick-row" role="option" id="quick-song-{{ loop.index }}" aria-selected="false" data-player-song="{{ s.key }}" title="Play it">
+<div class="quick-row" role="option" id="quick-song-{{ loop.index }}" aria-selected="false" data-player-song="{{ s.key }}" data-menu-song="{{ s.key }}" data-title="{{ s.title }}" data-artist="{{ s.artist }}" title="Play it">
   <span class="quick-pic discover-cover">{{ icon('songs', 20) }}<img src="{{ s.cover }}" alt="" loading="lazy"><span class="quick-play">{{ play_marks(16) }}</span></span>
   <span class="quick-text"><span class="quick-title">{{ s.title }}</span><span class="quick-sub">Song · {{ s.names }}</span></span>
   <span class="end">{{ quality(s.quality, s.kbps) }}</span>

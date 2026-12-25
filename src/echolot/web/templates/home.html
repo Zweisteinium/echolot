@@ -65,7 +65,7 @@
   <div class="tiles">
     {% for r in news %}
     {% set day = r.day %}
-    {% if r.playable %}{{ song_tile(r.song, r.title, r.cover, day ~ ' · ' ~ r.name, queue=r.list_key) }}
+    {% if r.playable %}{{ song_tile(r.song, r.title, r.cover, day ~ ' · ' ~ r.name, queue=r.list_key, who=r.name) }}
     {% else %}{{ song_tile(r.song, r.title, r.cover, day ~ ' · ' ~ r.name, href='/artists/' ~ r.artist, hint='Out ' ~ day ~ '. Not in the library yet.') }}{% endif %}
     {% endfor %}
   </div>

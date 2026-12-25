@@ -32,7 +32,7 @@
     <summary>The file{% if info %}: {{ info.format }}{% if info.bits %} {{ info.bits }} bit{% endif %}{% if info.rate %} · {{ '%g'|format(info.rate / 1000) }} kHz{% endif %}{% if info.kbps %} · {{ info.kbps|num }} kbps{% endif %}{% endif %}</summary>
     {% if d.file %}
     <dl class="facts-list">
-      <dt>Path</dt><dd><code>{{ d.file }}</code></dd>
+      <dt>File</dt><dd><code>{{ d.file|filename }}</code></dd>
       <dt>Length</dt><dd>{{ info.seconds|mmss }}</dd>
       {% if info.channels %}<dt>Channels</dt><dd>{{ {1: 'mono', 2: 'stereo'}.get(info.channels, info.channels ~ ' channels') }}</dd>{% endif %}
       <dt>Size</dt><dd>{{ info.bytes|size }}</dd>

@@ -791,7 +791,7 @@ def test_a_songs_panel_shows_its_genre_and_tempo(
     switch(settings, mode="standard", bpm=True)
     job.run(start(settings))
     panel = client.get("/song", params={"key": "spotify:s1"}).text
-    assert "<dt>Genre</dt><dd>Trance</dd>" in panel and "<dt>Tempo</dt><dd>138 BPM" in panel
+    assert "<dt>Genre</dt><dd>Trance</dd>" in panel and '<dt>Tempo</dt><dd class="num">138 BPM' in panel
 
 
 def test_container_workers_end_without_work(monkeypatch):

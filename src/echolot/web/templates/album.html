@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import head_more, queue_items %}
 {% from "_icons.html" import icon, sprite %}
 {% block title %}{{ album.title }} · Echolot{% endblock %}
 {% block content %}
@@ -19,6 +20,8 @@
       <div class="actions lp-actions">
         <button type="button" class="primary" data-player-list="{{ queue }}" title="Play the album"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
         {% if album.have > 1 %}<button type="button" data-shuffle="{{ queue }}" title="Play it in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>{% endif %}
+        {{ queue_items(queue) }}
+        {% call head_more() %}{% endcall %}
       </div>
     </div>
   </div>

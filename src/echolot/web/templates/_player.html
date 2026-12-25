@@ -43,7 +43,7 @@
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
   <div class="playbar-now">
     <button type="button" class="playbar-cover" data-player="stage" aria-label="Open the visualizer" title="Open the visualizer (V)"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 18) }}<span class="playbar-open">{{ icon('chevron-up', 22) }}</span></button>
-    <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
+    <div class="playbar-names"><button type="button" class="link-button playbar-title" data-player="about" title="About this song (I)"><span data-show="title"></span></button><span class="muted small playbar-artist"><span data-show="artist"></span>{{ source() }}</span></div>
     {{ heart(18) }}
     <button type="button" class="icon-button playbar-menu" data-song-menu="" aria-haspopup="menu" aria-expanded="false" aria-controls="song-menu" aria-label="More" title="More" hidden>{{ icon('more', 18) }}</button>
     {{ visual_key(false) }}
@@ -54,8 +54,8 @@
   </div>
   <div class="playbar-more">
     {{ heart(18) }}
-    <button type="button" class="icon-button" data-player="up-next" aria-expanded="false" aria-controls="queue-side" aria-label="Queue" title="Queue (Q)" aria-keyshortcuts="Q">{{ icon('queue', 18) }}</button>
     <button type="button" class="playbar-quality num" data-show="rate" popovertarget="quality-menu" aria-haspopup="menu" title="Streaming quality" hidden></button>
+    <button type="button" class="icon-button" data-player="up-next" aria-expanded="false" aria-controls="queue-side" aria-label="Queue" title="Queue (Q)" aria-keyshortcuts="Q">{{ icon('queue', 18) }}</button>
     <button type="button" class="icon-button playbar-eq" data-show="eq-key" popovertarget="eq-menu" aria-label="Equalizer" title="Equalizer (E)" aria-keyshortcuts="E">{{ icon('equalizer', 18) }}</button>
     {{ volume() }}
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
@@ -157,8 +157,9 @@
     <div class="stage-foot">
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 28) }}</div>
-        <div class="stage-names"><h2 data-show="title"></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
+        <div class="stage-names"><h2><button type="button" class="link-button stage-title" data-player="about" title="About this song (I)"><span data-show="title"></span></button></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>
         {{ heart(22) }}
+        <button type="button" class="icon-button stage-menu" data-song-menu="" aria-haspopup="menu" aria-expanded="false" aria-controls="song-menu" aria-label="More" title="More (right click)" hidden>{{ icon('more', 22) }}</button>
       </div>
       <div class="stage-keys">{{ keys(20, 26) }}</div>
       <div class="stage-side">{{ volume() }}<button type="button" class="icon-button" data-player="lyrics" aria-pressed="false" aria-label="Lyrics" title="Lyrics (Y)" aria-keyshortcuts="Y">{{ icon('lyrics', 20) }}</button><button type="button" class="icon-button" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button></div>
@@ -167,16 +168,19 @@
   </div>
 </dialog>
 
-{# opened by ? or from the user's menu #}
+{# opened by ? or the sidebar's key #}
 {% macro shortcuts(title, rows) -%}
 <h3>{{ title }}</h3>
-<dl>{% for keys, does in rows %}<div><dt>{% for key in keys.split() %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
+<dl>{% for keys, does in rows %}<div><dt>{% for key in keys.split(' ') %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
 {%- endmacro %}
 <dialog id="shortcuts" class="modal box shortcuts" data-light aria-labelledby="shortcuts-title">
   <div class="shortcuts-head"><h2 id="shortcuts-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><button type="button" class="icon-button" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button></div>
   <div class="shortcuts-parts">
-    <section>{{ shortcuts('Everywhere', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('V', 'Visualizer'), ('Q', 'Queue'), ('E', 'Equalizer'), ('/', 'Search'), ('?', 'These shortcuts')]) }}</section>
-    <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('P N', 'Previous or next song'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Esc', 'Close')]) }}</section>
+    <section>{{ shortcuts('Player', [('Space', 'Play or pause'), ('← →', '10 s back or ahead'), ('Shift ← →', 'Previous or next song'), ('Shift ↑ ↓', 'Volume'), ('M', 'Mute'), ('S', 'Shuffle'), ('R', 'Repeat'), ('V', 'Visualizer'), ('Q', 'Queue'), ('E', 'Equalizer')]) }}</section>
+    <section>{{ shortcuts('The song you point at', [('N', 'Play next'), ('A', 'Add to queue'), ('P', 'Add to playlist'), ('H', 'Like'), ('I', 'About this song'), ('Right\u00a0click', 'All of these')]) }}
+      <p class="muted small">P, H and I also work for the playing song.</p></section>
+    <section>{{ shortcuts('Pages', [('/', 'Search'), ('?', 'These shortcuts'), ('Shift Right\u00a0click', 'Browser’s menu')]) }}</section>
+    <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Esc', 'Close')]) }}</section>
     {% if user.can('review') %}<section>{{ shortcuts('Review', [('J K', 'Next or previous download'), ('Space', 'Play the download'), ('P C N', 'Perfect, close or no match')]) }}</section>{% endif %}
   </div>
 </dialog>
@@ -184,15 +188,23 @@
 {# one per page, opened by any [data-song-menu] #}
 <div class="pop-menu song-menu" id="song-menu" popover role="menu" aria-label="Song">
   <div class="song-menu-part" data-part="song" role="group">
-    <button type="button" role="menuitem" data-act="next">{{ icon('play-next', 18) }}<span>Play next</span></button>
-    <button type="button" role="menuitem" data-act="queue">{{ icon('queue', 18) }}<span>Add to queue</span></button>
-    <div class="sep" role="separator"></div>
-    <button type="button" role="menuitem" data-act="playlists" aria-haspopup="menu">{{ icon('playlist-add', 18) }}<span>Add to playlist</span>{{ icon('chevron-right', 18) }}</button>
+    <button type="button" role="menuitem" data-act="next" aria-keyshortcuts="N">{{ icon('play-next', 18) }}<span>Play next</span><kbd aria-hidden="true">N</kbd></button>
+    <button type="button" role="menuitem" data-act="queue" aria-keyshortcuts="A">{{ icon('queue', 18) }}<span>Add to queue</span><kbd aria-hidden="true">A</kbd></button>
+    <div class="sep" role="separator" data-after="queue"></div>
+    <button type="button" role="menuitem" data-act="playlists" aria-haspopup="menu" aria-keyshortcuts="P">{{ icon('playlist-add', 18) }}<span>Add to playlist</span><kbd aria-hidden="true">P</kbd>{{ icon('chevron-right', 18) }}</button>
     <a role="menuitem" data-act="artist" href="/search">{{ icon('artist', 18) }}<span>Go to artist</span></a>
     <button type="button" role="menuitem" data-act="artists" aria-haspopup="menu" hidden>{{ icon('artist', 18) }}<span>Go to artist</span>{{ icon('chevron-right', 18) }}</button>
     <a role="menuitem" data-act="album" href="/library?tab=albums" hidden>{{ icon('album', 18) }}<span>Go to album</span></a>
-    <button type="button" role="menuitem" data-act="like"><span class="when-off">{{ icon('heart', 18) }}</span><span class="when-on">{{ icon('heart-filled', 18) }}</span><span data-label>Like</span></button>
-    <button type="button" role="menuitem" data-act="about">{{ icon('info', 18) }}<span>About this song</span></button>
+    <button type="button" role="menuitem" data-act="like" aria-keyshortcuts="H"><span class="when-off">{{ icon('heart', 18) }}</span><span class="when-on">{{ icon('heart-filled', 18) }}</span><span data-label>Like</span><kbd aria-hidden="true">H</kbd></button>
+    <button type="button" role="menuitem" data-act="about" aria-keyshortcuts="I">{{ icon('info', 18) }}<span>About this song</span><kbd aria-hidden="true">I</kbd></button>
+  </div>
+  {# a playlist's or album's cover: right click only #}
+  <div class="song-menu-part" data-part="list" role="group" hidden>
+    <button type="button" role="menuitem" data-act="play">{{ icon('play', 18) }}<span>Play</span></button>
+    <button type="button" role="menuitem" data-act="shuffle" data-shuffle="">{{ icon('shuffle', 18) }}<span>Shuffle</span></button>
+    <div class="sep" role="separator"></div>
+    <button type="button" role="menuitem" data-act="list-next" data-queue-list="" data-when="next">{{ icon('play-next', 18) }}<span>Play next</span></button>
+    <button type="button" role="menuitem" data-act="list-queue" data-queue-list="">{{ icon('queue', 18) }}<span>Add to queue</span></button>
   </div>
   <div class="song-menu-part" data-part="playlists" role="group" aria-label="Add to playlist" hidden>
     <button type="button" role="menuitem" data-act="back">{{ icon('chevron-left', 18) }}<span>Add to playlist</span></button>

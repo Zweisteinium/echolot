@@ -55,6 +55,16 @@ def unreleased(path: str) -> bool:
     return path.startswith(UNRELEASED + "/")
 
 
+_FOLDER = re.compile(r"\bUnreleased/(?=[^/\n]+ - )|([^/\n]+)/(?=\1\.? - )")  # "Artist/" before "Artist - Title.flac"
+_ONLY_PATH = re.compile(rf"(?:\.\./)?(?:[^/\n]+/)+([^/\n]+\.(?:{'|'.join(AUDIO)}))", re.I)
+
+
+def unfoldered(text: str) -> str:
+    """A line for the pages: its files without their folder, which nearly always repeats the artist."""
+    said = _FOLDER.sub("", text)
+    return m[1] if (m := _ONLY_PATH.fullmatch(said)) else said
+
+
 # what filing appends to another version of the same name: " (3m43s)", " (3m43s) (2)"
 LENGTH_SUFFIX = re.compile(r"\s\(\d+m\d{2}s\)(?:\s\(\d+\))?$")
 

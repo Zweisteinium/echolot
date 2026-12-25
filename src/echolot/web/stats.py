@@ -299,7 +299,7 @@ def song(
     """Everything for the song panel, None if not the user's."""
     mine, args = _reachable(con, uid)
     row = con.execute(
-        f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.duration AS file_length "
+        f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.mtime, f.duration AS file_length "
         f"FROM songs s LEFT JOIN files f ON f.path = s.file WHERE s.key = ? AND {mine}",
         (key, *args),
     ).fetchone()
@@ -343,6 +343,9 @@ PLAYS = {  # availability state -> words after "Spotify"
 }
 
 
+LOSSLESS_ALREADY = "Lossless already. Nothing to record."
+
+
 def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | None) -> dict[str, Any] | None:
     """plays, plays_as, how (a link was found), says and mark (Mitschnitt). None: a song from elsewhere not looked
     for on Spotify."""
@@ -368,7 +371,7 @@ def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | Non
     if not linked:
         says = "Nothing to record."
     elif row["file"] and not row["close_match"] and row["quality"] == "lossless":
-        says = "Lossless already. Nothing to record."
+        says = LOSSLESS_ALREADY
     else:
         mark = recording.marks(con, user_id, [dict(row) | {"state": state}]).get(key) if user_id is not None else None
         if why := origin.marks(con, [key]).get(key):
@@ -377,7 +380,8 @@ def _on_spotify(con: Connection, row: Row, avail: Row | None, user_id: int | Non
         if mark is not None and mark.kind == "best" and (b := recording.blocks(con).get(key)) is not None:
             compared = _compared(con, row["isrc"] or (plays_as or {}).get("isrc"), b["detail"])  # as web/recorders
     out = {"plays": plays, "plays_as": plays_as, "plays_url": plays_url, "how": how, "says": says, "mark": mark}
-    return out | {"compared": compared}
+    plain = own and state in (None, "available") and not greyed and says == LOSSLESS_ALREADY  # nothing to tell
+    return out | {"compared": compared, "plain": plain}
 
 
 _AGAINST = re.compile(r"another recording than (the release's|your copy) \(([^)]+)\)")
@@ -424,6 +428,7 @@ RECORDED = {  # recording_items.result -> (word, tone) for one that filed nothin
     "lossy_only": ("Lossy only", "Spotify plays it lossy only"),
     "skipped": ("Skipped", "skipped by you"),
 }
+FOUND_BY = {"tags": "matched by its tags", "file name": "matched by its file name"}
 HISTORY = 10  # events and recordings in a panel
 
 
@@ -436,9 +441,11 @@ def _history(con: Connection, key: str, uid: int | None) -> list[dict[str, Any]]
     out = []
     for e in con.execute(sql, (key, HISTORY)):
         off = f"length {mmss(e['seconds'])}, wanted {mmss(e['wanted_seconds'])}" if e["seconds"] else ""
-        full = e["reason"] or off
+        full = catalog.unfoldered(e["reason"] or "") or off
         name = (e["found"] or e["file_name"] or "") if e["action"] in REJECTED else ""
-        note = why(e["action"], e["reason"]) if e["reason"] else off
+        note = FOUND_BY.get(e["reason"]) or why(e["action"], e["reason"]) if e["reason"] else ""
+        if not note and e["action"] in REJECTED:
+            note = off
         word = e["action"].replace("-", " ").capitalize()
         if e["action"] in REJECTED and (e["reason"] or "").startswith("probable"):  # kept for review, not rejected
             word = "Very probably"
@@ -995,7 +1002,14 @@ def _entry(e: Row) -> dict[str, Any]:
     song = "Your library" if action == "retagged" else song
     entry: dict[str, Any] = {"ts": e["ts"], "label": label, "style": style, "key": e["song"], "url": e["song_url"]}
     entry |= {"song": song, "source": e["source"], "quality": _quality(e), "seconds": e["seconds"], "bytes": e["bytes"]}
-    entry |= {"tag": None, "note": "", "title": reason, "diff": None, "was": None, "was_bytes": None}
+    entry |= {
+        "tag": None,
+        "note": "",
+        "title": catalog.unfoldered(reason),
+        "diff": None,
+        "was": None,
+        "was_bytes": None,
+    }
     if action in ("new", "upgrade", "duplicate"):
         entry["tag"] = MATCHED.get(e["matched"] or "")
     elif action in (*REJECTED, "confirm"):

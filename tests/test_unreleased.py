@@ -78,7 +78,7 @@ def test_an_unreleased_song_is_its_own_file_in_its_list(settings: Settings) -> N
     f = uploaded(settings, "silence.mp3", "track01.mp3")
     line, song = unreleased.add(con, paths_of(settings), f, unreleased.Names(" Felix ", "Night  Drive"), key, "a gift")
     catalog.match_songs(con)
-    assert line == "Felix – Night Drive: filed as Unreleased/Felix - Night Drive.mp3" and song.startswith("local:")
+    assert line == "Felix – Night Drive: filed as Felix - Night Drive.mp3" and song.startswith("local:")
     row = con.execute("SELECT * FROM songs WHERE key = ?", (song,)).fetchone()
     assert (row["service"], row["file"], row["stem"]) == (
         "local",
@@ -320,8 +320,8 @@ def test_upload_unreleased_songs(settings: Settings, login: Callable[..., TestCl
     rows |= {"song_2": "local", "artist_2": "Felix", "title_2": "Morning Run"}
     form = batch_form | rows
     done = client.post(f"/unreleased/upload/{batch}/import", data=form, files={"cover": ("c.jpg", *cover)}).text
-    assert "Felix – Night Drive: filed as Unreleased/Felix - Night Drive.mp3" in done
-    assert "Felix – Morning Run: filed as Unreleased/Felix - Morning Run.wav" in done
+    assert "Felix – Night Drive: filed as Felix - Night Drive.mp3" in done
+    assert "Felix – Morning Run: filed as Felix - Morning Run.wav" in done
     assert audio.picture(settings.library_dir / "Unreleased" / "Felix - Night Drive.mp3") == cover[0]
     con = db.connect(settings.db_path)
     key = unreleased.lists(con, OWNER)[0]["key"]
@@ -430,7 +430,7 @@ def test_what_the_dialog_refuses(settings: Settings, login: Callable[..., TestCl
     r = client.post(f"/unreleased/upload/{batch}/import", data=form | {"new_list": "Felix"}, files=png)
     assert r.status_code == 400 and "JPEG" in r.json()["detail"]
     done = client.post(f"/unreleased/upload/{batch}/import", data=form | {"new_list": "Felix"}).text
-    assert "Felix – Night Drive: filed as Unreleased/Felix - Night Drive.mp3" in done
+    assert "Felix – Night Drive: filed as Felix - Night Drive.mp3" in done
 
 
 def test_only_its_owner_manages_an_unreleased_list(settings: Settings, login: Callable[..., TestClient]) -> None:
@@ -516,7 +516,7 @@ def test_a_file_the_library_has_is_told_and_a_better_copy_replaces_it(
     assert "You have it" not in again.text and "Not released" in again.text and "replace:" not in again.text
     share["fp"] = 0.95
     done = client.post(f"/unreleased/upload/{batch}/import", data={"song_1": f"replace:{song}"}).text
-    assert "Felix – Night Drive: replaced by Unreleased/Felix - Night Drive.flac (was Felix - Night Drive.mp3)" in done
+    assert "Felix – Night Drive: replaced by Felix - Night Drive.flac (was Felix - Night Drive.mp3)" in done
     assert not (settings.library_dir / "Unreleased" / "Felix - Night Drive.mp3").exists()
     assert list(paths_of(settings).inbox("replaced").rglob("Felix - Night Drive.mp3"))
     con = db.connect(settings.db_path)
@@ -562,7 +562,7 @@ def test_a_song_is_edited_and_its_file_follows(settings: Settings, login: Callab
     client = login(create_app(settings))
     form = client.get(f"/unreleased/{first}/song/edit", params={"song": song}).text
     assert 'name="artist" value="Felix"' in form and 'name="title" value="Night Drive"' in form
-    assert "Unreleased/Felix - Night Drive.mp3" in form and 'value="from Felix"' in form and "COMM" in form
+    assert "<code>Felix - Night Drive.mp3</code>" in form and 'value="from Felix"' in form and "COMM" in form
     data = {"song": song, "artist": ["Felix", "Mara"], "title": "Night Drive (Custom Edit)", "album": "Tapes"}
     data |= {"year": "2024", "genre": "Trance", "note": "from Felix, 2026", "lists": [first, second]}
     cover = b"\xff\xd8\xff\xe0" + b"1" * 64
@@ -648,7 +648,7 @@ def test_a_gone_file_comes_back_in_place_and_a_better_copy_keeps_the_song(
     row = client.post(f"/unreleased/upload/{batch}/file", files=files).text
     assert "Its file is gone" in row and f'<option value="replace:{song}" selected>' in row
     done = client.post(f"/unreleased/upload/{batch}/import", data={"song_1": f"replace:{song}"}).text
-    assert "Felix, Mara – Night Drive: replaced by Unreleased/Felix, Mara - Night Drive.flac" in done
+    assert "Felix, Mara – Night Drive: replaced by Felix, Mara - Night Drive.flac" in done
     path = settings.library_dir / "Unreleased" / "Felix, Mara - Night Drive.flac"
     con = db.connect(settings.db_path)
     assert con.execute("SELECT count(*) FROM songs WHERE service = 'local'").fetchone()[0] == 1

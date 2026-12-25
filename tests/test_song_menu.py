@@ -54,6 +54,12 @@ def test_every_song_row_has_the_menu(client: TestClient) -> None:
     for label in labels:
         assert f"<span>{label}</span>" in menu or f"<span data-label>{label}</span>" in menu, label
     assert 'role="menu"' in page and "/static/songmenu.js" in page
+    for act, key in (("next", "N"), ("queue", "A"), ("playlists", "P"), ("like", "H"), ("about", "I")):
+        entry = menu.split(f'data-act="{act}"')[1].split("</button>")[0]
+        assert f'aria-keyshortcuts="{key}"' in entry and f">{key}</kbd>" in entry, act  # (each says its letter key)
+    whole = menu.split('data-part="list"')[1].split('data-part="playlists"')[0]  # a cover's, by right click
+    assert whole.count("data-queue-list") == 2 and "data-shuffle" in whole
+    assert "song-menu" in page.split('class="stage-now"')[1].split('class="stage-keys"')[0]  # the full player has it
     library = client.get("/library", params={"tab": "songs"}, headers={"hx-target": "library-rows"}).text
     assert f'data-song-menu="{FIRST}"' in library and f'data-song-menu="{SECOND}"' in library
     assert f'data-song-menu="{GONE}"' in client.get("/missing").text  # (no file: the menu leaves out what plays)

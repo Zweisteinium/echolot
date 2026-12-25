@@ -699,12 +699,12 @@ def keep_for_review(
 def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) -> tuple[str, None]:
     """Retire the close match a song was covered by, unless another song has that file."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (path, key)).fetchone():
-        return (f"{path}: kept, another song has it", None)
+        return (f"{Path(path).name}: kept, another song has it", None)
     entry = catalog.entry(con, path)
     if entry is None or not (paths.tracks / path).is_file():
-        return (f"{path}: already gone", None)
+        return (f"{Path(path).name}: already gone", None)
     filing.retire(con, paths, entry, "close match removed by hand")
-    return (f"{path}: removed (kept 30 days in inbox/replaced)", None)
+    return (f"{Path(path).name}: removed (kept 30 days in inbox/replaced)", None)
 
 
 def cancel(paths: Paths, batch: str) -> None:

@@ -48,10 +48,10 @@
 {%- endmacro %}
 
 {# plays `queue` from this song on, or leads to `href`; artists: (meta, names JSON: format.credit) #}
-{% macro song_tile(key, title, cover, meta, queue='', href='', hint='', artists=false, names=none) -%}
+{% macro song_tile(key, title, cover, meta, queue='', href='', hint='', artists=false, names=none, who='') -%}
 {%- set inner %}<span class="tile-cover"><img src="{{ cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()"><span class="cover-note" aria-hidden="true">{{ use('songs', 28) }}</span>{% if not href %}<span class="tile-play" aria-hidden="true">{{ play_marks(18) }}</span>{% endif %}</span>
   <span class="tile-name" title="{{ title }}">{{ title }}</span>{% if not artists %}<span class="tile-meta" title="{{ hint or meta }}">{{ meta }}</span>{% endif %}{% endset -%}
-{%- if artists %}{% set by = credit(meta, names)|map('first')|join %}<div class="tile"><button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" aria-label="Play {{ title }}, {{ by }}">{{ inner }}</button><span class="tile-meta" title="{{ by }}">{{ credit_links(meta, names) }}</span></div>
+{%- if artists %}{% set by = credit(meta, names)|map('first')|join %}<div class="tile"><button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" data-menu-song="{{ key }}" data-title="{{ title }}" data-artist="{{ meta }}" aria-label="Play {{ title }}, {{ by }}">{{ inner }}</button><span class="tile-meta" title="{{ by }}">{{ credit_links(meta, names) }}</span></div>
 {%- elif href %}<a class="song-tile" href="{{ href }}">{{ inner }}</a>
-{%- else %}<button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" aria-label="Play {{ title }}, {{ meta }}">{{ inner }}</button>{% endif -%}
+{%- else %}<button type="button" class="song-tile" data-player-list="{{ queue }}" data-player-song="{{ key }}" data-menu-song="{{ key }}" data-title="{{ title }}" data-artist="{{ who or meta }}" aria-label="Play {{ title }}, {{ meta }}">{{ inner }}</button>{% endif -%}
 {%- endmacro %}

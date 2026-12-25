@@ -6,32 +6,40 @@
 {% set names = (s.artists|fromjson if s.artists else [s.artist])|join(', ') -%}
 {% set sp = s.spotify -%}
 {% set can = user.can('upload') -%}
-<article class="song-panel"{% if at %} data-at="{{ at }}"{% endif %}>
+<article class="song-panel" tabindex="-1" autofocus{% if at %} data-at="{{ at }}"{% endif %}>
+  {% set picture = s.image|thumb('tile') or (s|in_file('tile') if s.file) -%}
   <div class="song-panel-head">
+    <div class="song-panel-cover" aria-hidden="true">{{ icon('songs', 28) }}{% if picture %}<img src="{{ picture }}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</div>
     <div class="song-panel-title">
       <h{{ 1 if standalone else 2 }} id="song-panel-title">{{ s.title }}</h{{ 1 if standalone else 2 }}>
-      <p class="muted">{{ credit_links(s.artist, s.artists) }}{% if s.album and s.album != s.title %} · {% if s.file %}<a href="/albums/of?song={{ s.key|urlencode }}">{{ s.album }}</a>{% else %}{{ s.album }}{% endif %}{% endif %}{% if s.released %} · {{ s.released[:4] }}{% endif %} · {{ s.length|mmss }}</p>
+      <p>{{ credit_links(s.artist, s.artists) }}</p>
+      {% set album = s.album if s.album != s.title else '' %}{% set year = (s.released or '')[:4] %}
+      {% if album or year %}<p class="muted small">{% if album %}{% if s.file %}<a href="/albums/of?song={{ s.key|urlencode }}">{{ album }}</a>{% else %}{{ album }}{% endif %}{{ ' · ' if year }}{% endif %}{{ year }}</p>{% endif %}
     </div>
-    {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close">{{ icon('close', 18) }}</button>{% endif %}
+    {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button>{% endif %}
   </div>
   <div class="song-panel-state">
-    {% if s.file %}{{ quality(s.quality, s.kbps) }}<span class="muted small">{{ s.file_length|mmss }} · {{ s.size|size }}</span>
-    <button type="button" data-player-song="{{ s.key }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>
+    {% if s.file %}<button type="button" class="primary" data-player-song="{{ s.key }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
     {% else %}{{ quality('missing') }}{% for text, style, why in (s.tried.notes if s.tried else []) %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}{% endif %}
-    {% if service in ('spotify', 'soundcloud', 'youtube') %}<span class="song-panel-link">{{ icon(service, 14) }} {{ song_link(s.key, s.play, 'Open on ' ~ (service|source) ~ ' ↗') }}</span>{% endif %}
+    {% if service == 'spotify' or (service in ('soundcloud', 'youtube') and s.play) %}<span class="song-panel-link" title="Open on {{ service|source }}">{{ icon(service, 20) }}{{ song_link(s.key, s.play, 'Open on ' ~ (service|source)) }}</span>{% endif %}
   </div>
+  {% set heard = s.heard -%}
+  <dl class="song-figures">
+    <div><dt>Length</dt><dd class="num">{{ (s.file_length if s.file else s.length)|mmss }}</dd></div>
+    {% if s.file %}<div><dt>Quality</dt><dd>{{ quality(s.quality, s.kbps) }}</dd></div><div><dt>Size</dt><dd class="num">{{ s.size|size }}</dd></div>{% endif %}
+    {% if heard and heard.bpm %}<div><dt>Tempo</dt><dd class="num"{% if not heard.bpm_sure %} title="Not sure yet"{% endif %}>{{ '~' if not heard.bpm_sure }}{{ heard.bpm|round(1)|string|replace('.0', '') }} BPM</dd></div>{% endif %}
+    {% if heard and heard.genre %}<div><dt>Genre</dt><dd>{{ heard.genre }}{% if heard.second %}, {{ heard.second }}{% endif %}</dd></div>{% endif %}
+  </dl>
   <dl class="song-panel-facts">
-    {% if s.file %}<dt>File</dt><dd class="small">{{ s.file }}</dd>{% endif %}
     <dt>Playlists</dt>
-    <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">none of yours</span>{% endfor %}</dd>
-    {% if s.same %}<dt>Same song as</dt>
-    <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file, recorded once</span></dd>{% endif %}
-    {% set PLAYS = {'taken_down': 'taken down: plays nowhere', 'blocked': 'not in your country', 'gone': 'gone', 'preview': 'a 30 s preview only', 'replaced': 'plays as another release'} %}
+    <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None of yours</span>{% endfor %}</dd>
+    {% if s.same %}<dt>Same song</dt>
+    <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file for all</span></dd>{% endif %}
+    {% set PLAYS = {'taken_down': 'Taken down, plays nowhere', 'blocked': 'Not in your country', 'gone': 'Gone', 'preview': 'A 30 s preview only', 'replaced': 'Plays as another release'} %}
     {% if service != 'spotify' and s.availability and s.availability.state in PLAYS %}<dt>At its source</dt><dd>{{ PLAYS[s.availability.state] }}{% if s.availability.since %} <span class="muted small">since {{ s.availability.since }}</span>{% endif %}</dd>{% endif %}
-    {% if s.heard and s.heard.genre %}<dt>Genre</dt><dd>{{ s.heard.genre }}{% if s.heard.second %}, {{ s.heard.second }}{% endif %}</dd>{% endif %}
-    {% if s.heard and s.heard.bpm %}<dt>Tempo</dt><dd>{{ s.heard.bpm|round(1)|string|replace('.0', '') }} BPM{% if not s.heard.bpm_sure %} <span class="muted small">· not sure yet</span>{% endif %}</dd>{% endif %}
-    {% if s.isrc %}<dt>ISRC</dt><dd class="small">{{ s.isrc }}</dd>{% endif %}
-    {% if s.file and s.lyrics %}<dt>Lyrics</dt><dd>{{ lyric_states.get(s.lyrics.state, s.lyrics.state) }}</dd>{% endif %}
+    {% if s.file and s.lyrics and not s.lyrics_text %}<dt>Lyrics</dt><dd>{{ lyric_states.get(s.lyrics.state, s.lyrics.state)|sentence }}</dd>{% endif %}
+    {% if s.file %}<dt>File</dt><dd>{{ s.file|filename|breakable }}</dd>{% endif %}
+    {% if s.isrc %}<dt>ISRC</dt><dd class="num">{{ s.isrc }}</dd>{% endif %}
   </dl>
   {% if d %}{% set e = d.event %}{% set v_words, v_style, v_why = d.verdict %}{% set d_artist, d_title, d_other = d.download %}
   <section class="song-panel-part" id="song-part-download"><h3>This download</h3>
@@ -59,9 +67,9 @@
   </section>
   {% endif %}
   {% if s.lyrics_text %}
-  <details class="song-lyrics"><summary>Lyrics</summary><pre>{{ s.lyrics_text }}</pre></details>
+  <details class="song-lyrics"><summary>Lyrics <span class="muted small">{{ lyric_states.get(s.lyrics.state, '')|sentence }}</span></summary><pre>{{ s.lyrics_text }}</pre></details>
   {% endif %}
-  {% if sp %}
+  {% if sp and (not sp.plain or at == 'spotify') %}
   {% set m = sp.mark %}
   <section class="song-panel-part" id="song-part-spotify"><h3>Spotify and Mitschnitt</h3>
     <dl class="song-panel-facts">
@@ -82,9 +90,9 @@
   <section class="song-panel-part tried" id="song-part-tried"><h3>What was tried</h3>{{ tried(s.tried) }}</section>
   {% endif %}
   {% if s.history %}
-  <section class="song-panel-part"><h3>What happened</h3>
+  <section class="song-panel-part"><h3>History</h3>
     <ul class="song-events">
-      {% for h in s.history %}<li><span class="muted small nowrap">{{ h.ts[:16]|replace('T', ' ') }}</span><span><span class="pill">{{ h.word }}</span></span><span class="small">{{ h.source|source if h.source }}</span><span class="small event-what" title="{{ ((h.name ~ ': ') if h.name) ~ (h.full|scores) }}">{% if h.name %}{{ h.name }} {% endif %}<span class="muted">{{ h.note }}</span></span></li>{% endfor %}
+      {% for h in s.history %}<li><span class="muted small nowrap" title="{{ h.ts[:16]|replace('T', ' ') }}">{{ h.ts[:10] }}</span><span><span class="pill">{{ h.word }}</span></span><span class="small">{{ h.source|source if h.source }}</span><span class="small event-what" title="{{ ((h.name ~ ': ') if h.name) ~ (h.full|scores) }}">{% if h.name %}{{ h.name }} {% endif %}<span class="muted">{{ h.note }}</span></span></li>{% endfor %}
     </ul>
   </section>
   {% endif %}

@@ -184,12 +184,14 @@ def test_a_kept_queue_knows_its_user(settings: Settings, login: Callable[..., Te
 
 
 def test_the_shortcuts_are_the_keys_the_player_takes(client: TestClient) -> None:
-    """Each letter the dialog lists under Everywhere and Visualizer is one player.js acts on, and the other way."""
+    """Each letter the dialog lists is one player.js or songmenu.js acts on, and the other way."""
     page = client.get("/").text
     dialog = page.split('<dialog id="shortcuts"')[1].split("<h3>Review</h3>")[0]
     listed = {key.lower() for key in re.findall(r"<kbd>([A-Z])</kbd>", dialog)}
     script = client.get("/static/player.js").text.split("listed in _player.html #shortcuts")[1]
-    assert listed == set(re.findall(r'key === "([a-z])"', script))
+    menu = client.get("/static/songmenu.js").text.split("listed in _player.html #shortcuts")[1]
+    song = set(re.findall(r'"([a-z])"', menu.split(".includes(key)")[0]))
+    assert song == {"n", "a", "p", "h", "i"} and listed == set(re.findall(r'key === "([a-z])"', script)) | song
 
 
 def _asked(dest: str) -> Request:

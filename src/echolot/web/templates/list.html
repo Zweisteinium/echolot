@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import legend, qbar %}
+{% from "_macros.html" import face, head_more, legend, qbar, queue_items %}
 {% from "_icons.html" import echo, icon, sprite, use %}
 {% block title %}{{ lst.title }} · Echolot{% endblock %}
 {% block content %}
@@ -44,32 +44,31 @@
       </ul>{% endif %}
       {% if total %}<div class="lp-quality">{{ qbar(tiers, large=True) }}{{ legend(tiers|rejectattr('2', 'equalto', 0)|list) }}</div>{% endif %}
       {% set menu %}
-        {% if owner or joined and mine %}<form method="post" action="{{ '/playlists/combined/' if joined else '/unreleased/' }}{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Navidrome shows it as a playlist too"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label></form>
-        {% if owner and user.can('upload') %}<button type="button" hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body" popovertarget="list-more" popovertargetaction="hide">{{ icon('upload', 18) }}<span><b>Upload unreleased</b><span>Songs that exist nowhere else</span></span></button>{% endif %}
-        {% elif not local and user.can('upload') %}<button type="button" hx-get="/missing/upload" hx-target="#upload-body" popovertarget="list-more" popovertargetaction="hide">{{ icon('upload', 18) }}<span><b>Upload files</b><span>Missing songs or better copies</span></span></button>{% endif %}
-        {% if recordable and user.can('upload') %}<button type="button" class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" popovertarget="list-more" popovertargetaction="hide">{{ icon('record', 18) }}<span><b>Record</b><span>From Spotify with Mitschnitt, bit-exact</span></span></button>{% endif %}
-        {% if has_rule and lst.service != 'artist' %}<button type="button" data-dialog="rule-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('tune', 18) }}<span><b>Which songs</b><span>{{ {'songs': 'Songs, and ask me about the rest', 'strict': 'Songs only', 'all': 'Everything'}.get(rule.takes, 'Which of its songs come in') }}</span></span></button>{% endif %}
-        {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('block', 18) }}<span><b>Held back</b><span>{% if asked %}{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you{% if left_total %} · {% endif %}{% endif %}{% if left_total %}{{ left_total|num }} left out{% endif %}{% if checking and not (asked or left_total) %}{{ checking|num }} {{ 'waits' if checking == 1 else 'wait' }} for a check{% endif %}</span></span></button>{% endif %}
-        {% if lst.service == 'artist' %}<a href="/artists/{{ lst.key.rsplit(':', 1)[-1] }}">{{ icon('artist', 18) }}<span><b>Artist page</b><span>Their discography and which songs come in</span></span></a>
-        {% elif platform %}<a href="{{ lst.url }}" target="_blank" rel="noopener">{{ icon(lst.service, 18) }}<span><b>Open on {{ lst.service|source }} ↗</b></span></a>{% endif %}
-        {% if joined and mine %}<button type="button" data-combine="?key={{ lst.key|urlencode }}" popovertarget="list-more" popovertargetaction="hide">{{ icon('edit', 18) }}<span><b>Edit</b><span>Name, playlists and order</span></span></button>
-        <div class="sep"></div>
-        <button class="danger" form="delete-form">{{ icon('delete', 18) }}<span><b>Delete</b></span></button>
-        {% elif follows %}<button type="button" data-combine="?first={{ lst.key|urlencode }}" popovertarget="list-more" popovertargetaction="hide">{{ icon('combine', 18) }}<span><b>Combine</b><span>With other playlists into a new one</span></span></button>{% endif %}
-        {% if owner %}<div class="sep"></div>
-        <button type="button" data-dialog="rename-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('edit', 18) }}<span><b>Rename</b></span></button>
-        <button type="button" class="danger" data-dialog="delete-dialog" popovertarget="list-more" popovertargetaction="hide">{{ icon('delete', 18) }}<span><b>Delete</b></span></button>{% endif %}
+        {% if owner or joined and mine %}<form method="post" action="{{ '/playlists/combined/' if joined else '/unreleased/' }}{{ lst.key }}/playlist">{{ csrf_input }}<label class="switch" title="Navidrome shows it as a playlist too"><input type="checkbox" role="switch" name="show" value="on"{% if lst.playlist %} checked{% endif %} onchange="this.form.requestSubmit()"><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label></form>{% endif %}
+        {% if has_rule and lst.service != 'artist' %}<button type="button" data-dialog="rule-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('tune', 'Which songs', {'songs': 'Songs, and ask me about the rest', 'strict': 'Songs only', 'all': 'Everything'}.get(rule.takes, 'Which of its songs come in')) }}</button>{% endif %}
+        {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="head-more" popovertargetaction="hide">{{ icon('block', 18) }}<span><b>Held back</b><span>{% if asked %}{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you{% if left_total %} · {% endif %}{% endif %}{% if left_total %}{{ left_total|num }} left out{% endif %}{% if checking and not (asked or left_total) %}{{ checking|num }} {{ 'waits' if checking == 1 else 'wait' }} for a check{% endif %}</span></span></button>{% endif %}
+        {% if owner or joined and mine %}<div class="sep"></div>
+        {% if joined %}<button type="button" data-combine="?key={{ lst.key|urlencode }}" popovertarget="head-more" popovertargetaction="hide">{{ face('edit', 'Edit', 'Name, playlists and order') }}</button>
+        <button class="danger" form="delete-form">{{ face('delete', 'Delete') }}</button>
+        {% else %}<button type="button" data-dialog="rename-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('edit', 'Rename') }}</button>
+        <button type="button" class="danger" data-dialog="delete-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('delete', 'Delete') }}</button>{% endif %}{% endif %}
       {% endset %}
-      <div class="actions lp-actions">
+      {% set uploads = user.can('upload') and (owner or not local and missing) %}
+      {% set records = recordable and user.can('upload') %}
+      {% set combines = follows and not (joined and mine) %}
+      {% if have or uploads or records or combines or platform or lst.service == 'artist' or menu|trim %}<div class="actions lp-actions">
         {% if have %}<button type="button" class="primary" data-player-list="{{ lst.key }}" title="Play the songs that are in your library"><span class="when-paused">{{ use('play', 16) }} Play</span><span class="when-playing">{{ use('pause', 16) }} Pause</span></button>
         <button type="button" data-shuffle="{{ lst.key }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>
-        <button type="button" data-export-open title="Download the songs as a zip" aria-label="Download">{{ icon('download', 16) }}<span class="lp-label">Download</span></button>{% endif %}
-        {% if have or menu|trim %}<button type="button" class="lp-more" popovertarget="list-more" aria-haspopup="true" aria-label="More actions" title="More">{{ use('more', 18) }}</button>
-        <div class="pop-menu lp-menu" id="list-more" popover aria-label="More actions">
-        {% if have %}<button type="button" data-queue-list="{{ lst.key }}" data-when="next" popovertarget="list-more" popovertargetaction="hide">{{ icon('play-next', 18) }}<span><b>Play next</b></span></button>
-        <button type="button" data-queue-list="{{ lst.key }}" popovertarget="list-more" popovertargetaction="hide">{{ icon('queue', 18) }}<span><b>Add to queue</b></span></button>{% if menu|trim %}
-        <div class="sep"></div>{% endif %}{% endif %}{{ menu }}</div>{% endif %}
-      </div>
+        {{ queue_items(lst.key) }}
+        <button type="button" data-fold data-export-open title="Download the songs as a zip" aria-label="Download">{{ face('download', 'Download', 'The songs as a zip') }}</button>{% endif %}
+        {% if uploads and owner %}<button type="button" data-fold hx-get="/unreleased/upload?list={{ lst.key|urlencode }}" hx-target="#upload-body" title="Upload unreleased songs" aria-label="Upload unreleased">{{ face('upload', 'Upload unreleased', 'Songs that exist nowhere else') }}</button>
+        {% elif uploads %}<button type="button" data-fold hx-get="/missing/upload" hx-target="#upload-body" title="Upload files for the missing songs" aria-label="Upload files">{{ face('upload', 'Upload files', 'For the songs that are missing') }}</button>{% endif %}
+        {% if records %}<button type="button" data-fold class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ lst.title }}”" title="Record from Spotify with Mitschnitt" aria-label="Record">{{ face('record', 'Record', 'From Spotify with Mitschnitt, bit-exact') }}</button>{% endif %}
+        {% if combines %}<button type="button" data-fold data-combine="?first={{ lst.key|urlencode }}" title="Combine with other playlists into a new one" aria-label="Combine">{{ face('combine', 'Combine', 'With other playlists into a new one') }}</button>{% endif %}
+        {% if lst.service == 'artist' %}<a class="button" data-fold href="/artists/{{ lst.key.rsplit(':', 1)[-1] }}" title="Open the artist’s page" aria-label="Artist page">{{ face('artist', 'Artist page', 'Their discography and which songs come in') }}</a>
+        {% elif platform %}<a class="button" data-fold href="{{ lst.url }}" target="_blank" rel="noopener" title="Open on {{ lst.service|source }}" aria-label="Open on {{ lst.service|source }}">{{ face(lst.service, 'Open on ' ~ (lst.service|source) ~ ' ↗') }}</a>{% endif %}
+        {% call head_more() %}{{ menu }}{% endcall %}
+      </div>{% endif %}
     </div>
   </div>
 </header>

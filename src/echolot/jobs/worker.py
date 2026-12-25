@@ -108,7 +108,7 @@ class Run:
 
     def say(self, progress: str, done: int | None = None, total: int | None = None) -> None:
         """`done` and `total` count this run's songs, the bar adds the skipped ones."""
-        self.progress = progress
+        self.progress = catalog.unfoldered(progress)
         if done is not None:
             self.done, self.total = len(self.skip) + done, len(self.skip) + total if total else 0
 
@@ -145,7 +145,7 @@ class Run:
 
     def note(self, line: str) -> None:
         with self._noted:
-            self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), line))
+            self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), catalog.unfoldered(line)))
             self.lines += 1
 
     def noted(self) -> tuple[int, list[tuple[str, str]]]:

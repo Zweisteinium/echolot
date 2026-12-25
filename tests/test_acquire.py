@@ -1033,7 +1033,7 @@ def test_new_songs_join_a_running_search_and_a_miss_starts_the_fallback_at_once(
             time.sleep(0.02)
         assert search.is_alive() and started == ["fallback"]  # the slow one still downloads
         assert sorted(line for _, line in run.log) == [
-            "Artist N – Late Song: new · Artist N/Artist N - Late Song.flac",
+            "Artist N – Late Song: new · Artist N - Late Song.flac",
             "Artist N – Nowhere Song: not found · no results",
         ]
     finally:

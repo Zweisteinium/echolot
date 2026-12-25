@@ -238,3 +238,14 @@ def test_a_library_half_gone_is_not_taken(con, settings: Settings, monkeypatch: 
     assert con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]  # kept its file
     assert catalog.refresh(con, lib, accept=True).startswith("1 files")
     assert not con.execute("SELECT file FROM songs WHERE key = 'spotify:s1'").fetchone()[0]
+
+
+def test_lines_name_files_without_their_folder() -> None:
+    """The folder nearly always repeats the artist: job lines and history show the file's name alone."""
+    said = catalog.unfoldered
+    assert said("3 of 20: Artist A/Artist A - First Song.flac") == "3 of 20: Artist A - First Song.flac"
+    assert said("Abr/Abr. - Song.flac") == "Abr. - Song.flac"
+    assert said("Unreleased/Cro - Song.mp3") == "Cro - Song.mp3"
+    assert said("replaced by A/A - B.flac, was C/C - D.mp3") == "replaced by A - B.flac, was C - D.mp3"
+    for kept in ("AC/DC - Thunderstruck: not found", "12/40 songs", "https://example.com/a/b", ""):
+        assert said(kept) == kept

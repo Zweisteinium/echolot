@@ -17,10 +17,9 @@
 <th class="hide-narrow">Artist</th><th>Title</th><th class="num hide-narrow">Length</th>
 {%- endmacro %}
 
-{# the word joiner keeps ⋯ on the title's last line; Chromium skips it with some fonts (DejaVu Sans), the
-   nowrap span not. sprite: the page has the symbol #}
+{# at its cell's right end (style.css), so the rows' line up. sprite: the page has the symbol #}
 {% macro song_more(key, title, artist='', sprite=false) -%}
-<span class="nowrap">&#8288;<button type="button" class="icon-button song-more" data-song-menu="{{ key }}" data-title="{{ title }}" data-artist="{{ artist }}" aria-haspopup="menu" aria-expanded="false" aria-controls="song-menu" title="More" aria-label="More for {{ title }}">{{ use('more', 16) if sprite else icon('more', 16) }}</button></span>
+<button type="button" class="icon-button song-more" data-song-menu="{{ key }}" data-title="{{ title }}" data-artist="{{ artist }}" aria-haspopup="menu" aria-expanded="false" aria-controls="song-menu" title="More (right click)" aria-label="More for {{ title }}">{{ use('more', 18) if sprite else icon('more', 18) }}</button>
 {%- endmacro %}
 
 {# 30 and 40 letters wide (style.css td.short) #}
@@ -28,6 +27,39 @@
 <td class="hide-narrow{{ ' short' if s.artist|width <= 30 }}">{{ s.artist|breakable }}</td>
       <td{% if s.title|width <= 40 %} class="short"{% endif %}>{{ song_link(s.key, s.url, s.title) }}{{ mark }}{{ song_more(s.key, s.title, s.artist) }}<div class="show-narrow muted small">{{ s.artist }} <span class="nowrap">· {{ s.length|mmss }}</span></div></td>
       <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
+{%- endmacro %}
+
+{# a page head's actions (.lp-actions): icons in the row, with their words in its ⋯ menu when the row is too narrow.
+   face: an action's icon and words. data-fold: may move #}
+{% macro face(name, label, hint='') -%}
+{% from "_icons.html" import icon -%}
+{{ icon(name, 18) }}<span><b>{{ label }}</b>{% if hint %}<span>{{ hint }}</span>{% endif %}</span>
+{%- endmacro %}
+{% macro queue_items(list) -%}
+<button type="button" data-fold data-queue-list="{{ list }}" data-when="next" title="Play next" aria-label="Play next">{{ face('play-next', 'Play next') }}</button>
+        <button type="button" data-fold data-queue-list="{{ list }}" title="Add to queue" aria-label="Add to queue">{{ face('queue', 'Add to queue') }}</button>
+{%- endmacro %}
+{# the row's last part. caller: what always stays in the menu. Without any it shows only once an action moved in #}
+{% macro head_more() -%}
+{% from "_icons.html" import icon -%}
+<button type="button" class="lp-more" popovertarget="head-more" aria-haspopup="true" aria-label="More actions" title="More">{{ icon('more', 18) }}</button>
+        <div class="pop-menu lp-menu" id="head-more" popover aria-label="More actions"><div class="sep lp-fold-end"></div>{{ caller() }}</div>
+        <script>(() => {  // here, so the first paint has the right row
+          const row = document.currentScript.parentElement, more = row.querySelector(".lp-more"), menu = row.querySelector(".lp-menu");
+          const all = [...row.querySelectorAll("[data-fold]")], end = menu.querySelector(".lp-fold-end");
+          const wide = () => row.scrollWidth > row.clientWidth;
+          const fold = () => {
+            row.classList.remove("tight", "wrap");
+            more.before(...all);
+            row.classList.toggle("tight", wide());
+            for (const el of [...all].reverse()) { if (!wide()) break; menu.prepend(el); }
+            row.classList.toggle("wrap", wide());
+          };
+          fold();
+          const sizes = new ResizeObserver(fold);
+          for (const el of [row, ...row.children]) if (!all.includes(el) && el !== menu && el !== more) sizes.observe(el);
+          menu.addEventListener("click", (e) => { if (e.target.closest("[data-fold]")) menu.hidePopover(); });
+        })();</script>
 {%- endmacro %}
 
 {% macro quality(key, kbps=None, label=None) -%}
@@ -64,7 +96,7 @@
 </ul>
 {%- endmacro %}
 
-{# opens the song panel at its Spotify part; the word joiner as in song_more #}
+{# opens the song panel at its Spotify part; the word joiner keeps it on the title's last line; Chromium skips it with some fonts, the nowrap span not #}
 {% macro song_mark(key, m) -%}
 {%- if m and m.kind == 'twin' %}<span class="nowrap">&#8288;<span class="spotify-best tip" tabindex="0" role="button" title="{{ m.why }}" aria-label="{{ m.why }}">{{ icon('info', 13) }}</span></span>
 {%- elif m %}<span class="nowrap">&#8288;<button type="button" class="spotify-best" data-mark="{{ key }}" title="{{ m.why }}" aria-label="{{ m.why }}. More about it."

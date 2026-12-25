@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite %}
-{% from "_macros.html" import STEPS, sync_form, takes_steps %}
+{% from "_macros.html" import STEPS, face, head_more, queue_items, sync_form, takes_steps %}
 {% from "_music.html" import list_cover, list_play %}
 {# by Deezer id (aid), or by name alone until their songs prove who they are #}
 {% set on = followers > 0 and c.mode != 'off' %}
@@ -23,12 +23,11 @@
         {% if songs %}<button type="button" class="primary" data-player-list="{{ queue }}" title="Play their songs in your library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
         <button type="button" data-shuffle="{{ queue }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>{% endif %}
         {% if aid %}{{ sync_form(c, csrf_input, false, 'page', id='follow') }}{% endif %}
-        {% if followers %}<button type="button" class="lp-more" popovertarget="artist-more" aria-haspopup="true" aria-label="More actions" title="More">{{ icon('more', 18) }}</button>
-        <div class="pop-menu lp-menu" id="artist-more" popover aria-label="More actions">
-          <button type="button" data-dialog="settings-dialog" popovertarget="artist-more" popovertargetaction="hide">{{ icon('tune', 18) }}<span><b>Settings</b><span>SoundCloud, and who they are on Spotify</span></span></button>
-          {% if on %}<a href="/lists/{{ c.key }}">{{ icon('playlist', 18) }}<span><b>Songs that come in</b><span>As a list, with files and quality</span></span></a>
-          <a href="/lists/{{ c.key }}#held">{{ icon('block', 18) }}<span><b>Held back</b><span>{% if c.asks %}{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you{% else %}What does not come in, and why{% endif %}</span></span></a>{% endif %}
-        </div>{% endif %}
+        {% if songs %}{{ queue_items(queue) }}{% endif %}
+        {% call head_more() %}
+          {% if on %}<a href="/lists/{{ c.key }}">{{ face('playlist', 'Songs that come in', 'As a playlist, with what was held back') }}</a>{% endif %}
+          {% if followers %}<button type="button" data-dialog="settings-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('tune', 'Settings', 'SoundCloud, and who they are on Spotify') }}</button>{% endif %}
+        {% endcall %}
       </div>
       {% if followers %}{% include "_artist_steps.html" %}
       {% elif aid %}<div class="artist-steps">{{ takes_steps('own', form='follow') }}

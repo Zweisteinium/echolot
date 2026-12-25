@@ -2,7 +2,7 @@
 {% set NAMES = {'deezer': 'Deezer', 'apple': 'Apple Music', 'soundcloud': 'SoundCloud'} %}
 {# the library's song plays its file (song), else a preview or SoundCloud's player (p: discover.play) #}
 {% macro play_button(p, title, artist, cover, song=none) -%}
-{% if song %}<button type="button" class="discover-play" data-player-song="{{ song }}" title="Play it from the library" aria-label="Play {{ artist }} – {{ title }}">{{ play_marks(18) }}</button>
+{% if song %}<button type="button" class="discover-play" data-player-song="{{ song }}" data-menu-song="{{ song }}" data-title="{{ title }}" data-artist="{{ artist }}" title="Play it from the library" aria-label="Play {{ artist }} – {{ title }}">{{ play_marks(18) }}</button>
 {%- elif p %}<button type="button" class="discover-play" data-player-src="{{ p.src }}" data-kind="{{ p.kind }}" data-page="{{ p.page }}" data-source="{{ p.source }}"
   data-title="{{ title }}" data-artist="{{ artist }}" data-cover="{{ cover or '' }}" aria-label="Play {{ artist }} – {{ title }}"
   title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}">{{ play_marks(18) }}</button>{% endif %}
@@ -20,7 +20,7 @@
 {%- if hits %}<span class="discover-sources">{% for h in hits %}<a href="{{ h.url }}" target="_blank" rel="noopener" title="{{ NAMES[h.source] }}{{ ': ' ~ h.artist ~ ' – ' ~ h.title if h.title and (h.title != title or h.artist != artist) else '' }}" aria-label="{{ NAMES[h.source] }}">{{ icon(h.source, 13) }}</a>{% endfor %}</span>{% endif %}</div>
 {%- endmacro %}
 {% macro wish_badge(s) -%}
-{% if s.phase == 'here' and s.song %}<span class="get-here" title="{{ s.file }}">{{ quality(s.quality or 'lossy', s.kbps) }}</span>
+{% if s.phase == 'here' and s.song %}<span class="get-here" title="{{ s.file|filename }}">{{ quality(s.quality or 'lossy', s.kbps) }}</span>
 {%- elif s.phase == 'here' %}<span class="get-box get-muted" title="In your library. It plays once Echolot has matched it.">{{ s.badge }}</span>
 {%- elif s.phase == 'review' %}<a class="get-box get-warn" href="/review" title="{{ s.text }}">{{ s.badge }}</a>
 {%- elif s.phase in ('missing', 'waiting') %}<span class="get-box get-muted" title="{{ s.text }}">{{ s.badge }}</span>
@@ -43,6 +43,6 @@
     {{ song_line(r.artist, r.title, r.album, r.year, r.sources, r.credits) }}
   </div>
   <span class="discover-length num muted small">{{ r.seconds|mmss if r.seconds else '' }}</span>
-  {% if r.have %}<span class="get-state"><span class="get-here" title="{{ r.have.path }}">{{ quality(r.have.quality, r.have.kbps) }}</span></span>{% else %}{{ get_action(r.state) }}{% endif %}
+  {% if r.have %}<span class="get-state"><span class="get-here" title="{{ r.have.path|filename }}">{{ quality(r.have.quality, r.have.kbps) }}</span></span>{% else %}{{ get_action(r.state) }}{% endif %}
 </li>
 {%- endmacro %}

@@ -17,7 +17,7 @@
       <span class="show-narrow muted small">{{ credit_links(s.artist, s.artists) }} <span class="nowrap">· {{ s.length|mmss }}</span></span></div></div></td>
   <td class="hide-narrow{{ ' short' if by|width <= 30 }}">{{ credit_links(s.artist, s.artists) }}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
-  <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file }}">{{ s.file.rsplit('/', 1)[-1] }}</div>{% endif %}</td>
+  <td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file|filename }}">{{ s.file|filename }}</div>{% endif %}</td>
   {% if offered %}<td class="offers-cell">{% if s.quality != 'lossless' %}{{ bandcamp(offers.get(s.key)) }}{{ free_link(links.get(s.key)) }}{% endif %}</td>{% endif %}
   {% if manage %}<td class="row-action song-actions"><span class="nowrap">
     {% if drag and not (q or show) %}<button type="button" class="icon-button drag-handle" data-drag title="Drag, or use the arrow keys, to move it" aria-label="Move {{ name }} in the playlist">{{ use('drag') }}</button>{% endif %}
