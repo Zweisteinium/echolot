@@ -104,7 +104,7 @@ def test_their_page_asks_once_and_shows_them(client: TestClient, settings: Setti
     client.get("/artists/named/follow", params={"name": "artista"})
     assert len(deezer_of["asked"]) == 2  # (known for 30 days)
     cache.clear()
-    assert f'<img src="{thumb(PIC, "row")}"' in client.get("/artists/named", params={"name": "Artist A"}).text
+    assert f'<img src="{PIC}"' in client.get("/artists/named", params={"name": "Artist A"}).text
     assert f'<img src="{thumb(PIC, "row")}"' in client.get("/artists", params={"view": "library"}).text
     assert f'<img src="{thumb(PIC, "row")}"' in client.get("/search/quick", params={"q": "artista"}).text
 
