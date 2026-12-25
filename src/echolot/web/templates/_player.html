@@ -130,6 +130,7 @@
         <button type="button" class="icon-button" data-player="colour-add" aria-label="Add a color" title="Add a color">{{ icon('add', 18) }}</button>
         <button type="button" class="icon-button" data-player="colour-drop" aria-label="Remove a color" title="Remove a color">{{ icon('close', 18) }}</button>
       </div>
+      <label class="stage-row" data-for="hour"><span>Time</span><span class="stage-turn"><input type="range" class="seek-range" name="hour" min="0" max="21" step="1" value="0" aria-label="Time of day"><output class="num muted small" data-show="hour">Auto</output></span></label>
       <label class="stage-row" data-for="turn"><span>Rotation</span><span class="stage-turn"><input type="range" class="seek-range" name="turn" min="0" max="2" step="0.1" value="1" aria-label="Rotation speed"><output class="num muted small" data-show="turn">1×</output></span></label>
       <label class="stage-row" data-for="spiral"><span>Spiral</span><span class="stage-turn"><input type="range" class="seek-range" name="spiral" min="0" max="2" step="0.1" value="1" aria-label="Spiral strength"><output class="num muted small" data-show="spiral">1×</output></span></label>
       {{ switch('light', 'Low performance mode', 'Fewer details and frames, for a slow device or a longer battery life') }}

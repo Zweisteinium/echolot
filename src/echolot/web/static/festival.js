@@ -116,7 +116,7 @@ void main() {
     float cloud = textureLod(u_smoke, (at + drift) * 0.031, 0.0).r * 0.65 + textureLod(u_smoke, (at + drift * 1.7) * 0.083, 0.0).r * 0.35;
     float dense = (0.35 + 1.3 * smoothstep(0.42, 0.80, cloud)) * exp(-max(at.y, 0.0) / 9.0) * 0.0034;
     vec3 light = dawn;
-    for (int k2 = 0; k2 < ${GLOWS}; k2++) { vec3 to = u_from[k2].xyz - at; light += u_glow[k2].rgb / (1.0 + dot(to, to) / (u_from[k2].w * u_from[k2].w)); }
+    for (int k2 = 0; k2 < ${GLOWS}; k2++) { vec3 to = u_from[k2].xyz - at; light += u_glow[k2].rgb * (1.0 - 0.75 * show.z) / (1.0 + dot(to, to) / (u_from[k2].w * u_from[k2].w)); }
     sum += light * dense * step_ * seen;
     seen *= exp(-dense * step_ * 0.5);
     last = t;
@@ -280,15 +280,15 @@ void main() {
   if (v_is.x > 5.5 && v_is.x < 6.5) {
     float along = v_uv.y * v_half.y, w = v_half.x, x = v_uv.x * w, px = v_is.w * 0.7, zig = abs(fract(along / (3.2 * w)) * 2.0 - 1.0) * 2.0 - 1.0, tube = max(0.055, px);
     float d = min(abs(abs(x) - w + 0.06), abs(x - zig * (w - 0.06)) * 0.72), cover = smoothstep(tube + px, tube - px, d) * min(0.055 / tube + 0.15, 1.0) * (1.0 - smoothstep(0.35, 0.65, show.y));
-    vec3 steel = below.rgb * 0.4 + mix(shade(0.5 + 0.5 * v_uv.y), hot.rgb, 0.2) * rig.x * (0.02 + 0.10 * beat.y) * (0.4 + 0.6 * smoothstep(tube, 0.0, d)) + hot.rgb * rig.y * 0.2;
+    vec3 steel = below.rgb * 0.4 + show.z * vec3(0.26, 0.27, 0.29) * (0.45 + 0.55 * smoothstep(tube, 0.0, d)) + mix(shade(0.5 + 0.5 * v_uv.y), hot.rgb, 0.2) * rig.x * (0.02 + 0.10 * beat.y) * (0.4 + 0.6 * smoothstep(tube, 0.0, d)) + hot.rgb * rig.y * 0.2;
     o = u_only > 0.0 ? vec4(0.0) : vec4(steel * cover, cover);
     return;
   }
   float px = v_is.w, there = 1.0 - smoothstep(0.35, 0.65, show.y);
   vec2 q = abs(v_uv) * v_half, edge = v_half - q;
-  float cover = clamp(min(edge.x, edge.y) / px + 0.5, 0.0, 1.0), on = rig.x;
+  float cover = clamp(min(edge.x, edge.y) / px + 0.5, 0.0, 1.0), on = rig.x * (1.0 + 1.3 * show.z);
   vec2 uv = gl_FragCoord.xy / size.xy;
-  vec3 light = vec3(0.0), body = below.rgb * 0.5;
+  vec3 light = vec3(0.0), body = below.rgb * 0.5 + show.z * vec3(0.040, 0.042, 0.046);
   if (v_is.x < 0.5) {
     float ring = floor(v_is.y / 64.0), side = mod(v_is.y, 64.0) < ${BLADES / 2}.0 ? -1.0 : 1.0;
     vec2 corner = max(0.22 - edge, 0.0);
@@ -300,7 +300,7 @@ void main() {
   } else if (v_is.x < 1.5) {
     light = film(v_uv, v_is.y) * on * 0.8 * smoothstep(0.0, 0.1, min(edge.x, edge.y) - 0.1);
     light += mix(shade(0.3), hot.rgb, 0.6 * beat.w) * (0.8 + 3.0 * beat.w) * on * line(min(edge.x, edge.y) - 0.05, 0.05 + 0.07 * beat.w);
-  } else if (v_is.x < 2.5) body = below.rgb * 0.22 + (u_only > 0.0 ? vec3(0.0) : textureLod(u_air, uv, 5.0).rgb * 0.12 * (0.3 + 0.7 * step(0.45, fract(v_uv.y * v_is.z * 0.5 + 0.5))));
+  } else if (v_is.x < 2.5) body = below.rgb * 0.22 + show.z * vec3(0.030, 0.031, 0.034) + (u_only > 0.0 ? vec3(0.0) : textureLod(u_air, uv, 5.0).rgb * 0.12 * (0.3 + 0.7 * step(0.45, fract(v_uv.y * v_is.z * 0.5 + 0.5))));
   else if (v_is.x < 3.5) {
     float group = mod(v_is.y, u_strobe.y), lit = max(u_strobe.w, group == u_strobe.x ? u_strobe.z : 0.0);
     light = mix(hot.rgb, vec3(1.0), 0.5) * lit * 9.0 * (0.6 + 0.4 * step(0.3, fract(v_uv.x * 6.0)));
@@ -318,7 +318,7 @@ void main() {
     float dome = 21.0 - length(at);
     cover *= clamp(dome / px + 0.5, 0.0, 1.0) * clamp((at.y + 9.2) / px + 0.5, 0.0, 1.0);
     light = wall(at) * on * 0.6 * smoothstep(0.0, 0.25, dome) + shade(0.5 + 0.5 * v_uv.x) * line(dome - 0.12, 0.10) * on * (1.2 + 3.0 * beat.y);
-    body = below.rgb * 0.4;
+    body = below.rgb * 0.4 + show.z * vec3(0.035, 0.037, 0.042);
   }
   if (v_is.x < 1.5 || v_is.x > 6.5) {
     float pitch = v_is.x < 0.5 ? 0.12 : 0.16, seen = smoothstep(2.2, 5.0, pitch / px);
@@ -326,7 +326,7 @@ void main() {
     light *= mix(1.0, 1.5 * smoothstep(0.52, 0.22, length(dot_)), seen);
   }
   light = min(light, v_is.x > 2.5 && v_is.x < 3.5 ? 12.0 : 5.0) * (v_is.x < 0.5 ? 0.35 + 0.65 * there : there);
-  if (v_is.x > 0.5 && v_is.x < 1.5 || v_is.x > 6.5) there *= mix(v_is.x > 6.5 ? 0.42 : 0.30, 1.0, smoothstep(0.0, 0.45, dot(light, vec3(0.3, 0.55, 0.15))));
+  if (v_is.x > 0.5 && v_is.x < 1.5 || v_is.x > 6.5) there *= mix(mix(v_is.x > 6.5 ? 0.42 : 0.30, 0.92, show.z), 1.0, smoothstep(0.0, 0.45, dot(light, vec3(0.3, 0.55, 0.15))));
   o = u_only > 0.0 ? vec4(light * cover * u_only, 0.0) : vec4((body * there + light) * cover, cover * there);
 }`;
 
@@ -357,7 +357,7 @@ void main() {
   float toward = max(dot(v_way, look / near), 0.0);
   float turn = atan(dot(q, vec3(v_way.z, 0.0, -v_way.x)), dot(q, vec3(0.0, 1.0, 0.0)) + 1e-4), gobo = 0.80 + 0.20 * sin(r * 11.0 + turn * 2.0 + eye.w * 0.6);
   float body = (0.55 * sqrt(max(1.0 - r * r, 0.0)) + 0.45 * exp(-5.0 * r * r)) * gobo * pow(v_form.x / wide, 0.72) * smoothstep(v_form.z, v_form.z * 0.45, s) * smoothstep(-0.2, 0.2, s);
-  o = vec4(v_light * body * (0.22 + 1.5 * toward * toward * toward) * (0.60 + 0.7 * smoothstep(0.35, 0.85, smoke)) * smoothstep(2.0, 11.0, near), 0.0);
+  o = vec4(v_light * (1.0 - 0.80 * show.z) * body * (0.22 + 1.5 * toward * toward * toward) * (0.60 + 0.7 * smoothstep(0.35, 0.85, smoke)) * smoothstep(2.0, 11.0, near), 0.0);
 }`;
 const LENS = `${HEAD}
 in vec2 a_corner;
@@ -373,7 +373,7 @@ void main() {
   if (P.w < 1.0 || much < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   P.xy += q * vec2(size.y / size.x, 1.0) / up.w * (0.55 + 5.5 * glare * min(much, 1.2));
   v_uv = q;
-  v_light = vec4(mix(a_light.rgb, vec3(much), 0.25) * 2.4 * (0.5 + 1.5 * glare), glare);
+  v_light = vec4(mix(a_light.rgb, vec3(much), 0.25) * 2.4 * (0.5 + 1.5 * glare) * (1.0 - 0.5 * show.z), glare);
   gl_Position = P;
 }`;
 const LENS_LIGHT = `#version 300 es
@@ -409,7 +409,7 @@ out vec4 o;
 void main() {
   float d = abs(v_across), smoke = textureLod(u_smoke, (v_at + vec3(eye.w * 1.4, 0.0, eye.w * 0.6)) * 0.11, 0.0).r;
   float core = smoothstep(1.0, 0.1, d);
-  o = vec4((v_light * core + vec3(0.35) * dot(v_light, vec3(0.33)) * core * core) * sqrt(v_thin) * v_near * (0.45 + 1.3 * smoothstep(0.35, 0.75, smoke)) * exp(-v_along * 0.016) * 1.5, 0.0);
+  o = vec4((v_light * core + vec3(0.35) * dot(v_light, vec3(0.33)) * core * core) * sqrt(v_thin) * v_near * (0.45 + 1.3 * smoothstep(0.35, 0.75, smoke)) * exp(-v_along * 0.016) * 1.5 * (1.0 - 0.65 * show.z), 0.0);
 }`;
 // a laser spread into a sheet: a slice of the smoke
 const SHEET = `${HEAD}
@@ -436,7 +436,7 @@ void main() {
   float one = textureLod(u_smoke, flow * 0.045, 0.0).r, two = textureLod(u_smoke, flow * 0.13 + one * 0.4, 0.0).r;
   float wisp = smoothstep(0.32, 0.72, one * 0.55 + two * 0.45), rays = 0.75 + 0.25 * sin(v_fan.x * 190.0 + v_light.a * 9.0);
   float side = smoothstep(0.0, 0.03, v_fan.x) * smoothstep(1.0, 0.97, v_fan.x), near = length(v_at - eye.xyz);
-  o = vec4(v_light.rgb * (0.10 + 1.25 * wisp * wisp) * rays * side * (1.0 - v_fan.y) / (0.25 + 2.5 * v_fan.y) * smoothstep(1.0, 9.0, near), 0.0);
+  o = vec4(v_light.rgb * (0.10 + 1.25 * wisp * wisp) * rays * side * (1.0 - v_fan.y) / (0.25 + 2.5 * v_fan.y) * smoothstep(1.0, 9.0, near) * (1.0 - 0.75 * show.z), 0.0);
 }`;
 const EDGE = `${HEAD}${RIBBON}
 uniform highp sampler2D u_cells;
@@ -568,7 +568,7 @@ uniform vec2 u_dances;
 out highp ivec4 o;
 vec2 one, two;                  // (where this moment of the two dances is in the sheet)
 vec2 place(float dance, float beat_) {
-  float wide = floor(1.0 / (u_dances.x * ${JOINTS}.0) + 0.5), left = floor(dance / wide);
+  float wide = floor(1.0 / (u_dances.x * ${JOINTS}.0) + 0.5), left = floor((dance + 0.5) / wide);  // (half on: 89 / 89 may come out just below 1)
   return vec2((dance - left * wide) * ${JOINTS}.0 + 0.5, mod(beat_, ${COUNT}.0) * ${FRAMES / COUNT}.0 + 0.5 + left * ${FRAMES + 1}.0);
 }
 vec3 now_(float j) { return textureLod(u_dance, (two + vec2(j, 0.0)) * u_dances, 0.0).xyz; }
@@ -672,7 +672,7 @@ void main() {
   vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
   vec3 light = wash * near * back * 1.5 + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
-  light += open_ * (1.7 + 0.9 * n.y) + sun_ * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + mix(a.rgb, b.rgb, 0.5) * 0.14 * rig.x * max(dot(n, look), 0.0);
+  light += open_ * (1.7 + 0.9 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + mix(a.rgb, b.rgb, 0.5) * 0.14 * rig.x * max(dot(n, look), 0.0);
   vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * (wash * near + sun_ * 1.6) * rim * 1.1;
   if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
   if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
@@ -688,27 +688,28 @@ void main() {
 }`;
 // the dark each leaves on the floor
 const SHADOW = `${HEAD}
+uniform vec4 u_sun;
 in vec2 a_corner;
 in vec4 a_who;
 in vec2 a_turn;
 in vec3 a_move;
 out vec2 v_uv;
-flat out float v_much;
+flat out vec2 v_much;           // (how dark, how firm)
 void main() {
   vec3 foot = vec3(a_who.x + a_move.x, 0.02, a_who.y + a_move.y);
-  vec2 away = normalize(foot.xz - vec2(0.0, -${STAGE}.0)), aside = vec2(-away.y, away.x);
-  float k = a_corner.x;
-  vec2 at = foot.xz + away * mix(-0.45, 2.6, k) + aside * a_corner.y * mix(0.42, 0.62, k);
+  vec2 away = normalize(mix(normalize(foot.xz - vec2(0.0, -${STAGE}.0)), -normalize(u_sun.xz + 1e-4), show.z) + 1e-4), aside = vec2(-away.y, away.x);  // (from the stage by night, from the sun by day)
+  float k = a_corner.x, long_ = mix(2.6, min(1.7 * length(u_sun.xz) / max(u_sun.y, 0.1), 7.0), show.z);
+  vec2 at = foot.xz + away * mix(-0.45, long_, k) + aside * a_corner.y * mix(0.42, 0.62, k);
   v_uv = vec2(k, a_corner.y);
-  v_much = a_turn.y < -1.0 || a_turn.y > 1.0 ? 0.0 : 0.72;
+  v_much = vec2(a_turn.y < -1.0 || a_turn.y > 1.0 ? 0.0 : 0.72, show.z);
   gl_Position = view * vec4(at.x, 0.02, at.y, 1.0);
 }`;
 const SHADOW_LIGHT = `#version 300 es
 precision highp float;
 in vec2 v_uv;
-flat in float v_much;
+flat in vec2 v_much;
 out vec4 o;
-void main() { float k = max((v_uv.x - 0.15) / 0.85, 0.0), e = length(vec2(min(v_uv.x - 0.15, 0.0) / 0.15, v_uv.y)); o = vec4(0.0, 0.0, 0.0, v_much * smoothstep(1.0, 0.25, e) * (1.0 - k) * (1.0 - k)); }`;
+void main() { float k = max((v_uv.x - 0.15) / 0.85, 0.0), e = length(vec2(min(v_uv.x - 0.15, 0.0) / 0.15, v_uv.y)); o = vec4(0.0, 0.0, 0.0, v_much.x * smoothstep(1.0, mix(0.25, 0.70, v_much.y), e) * mix((1.0 - k) * (1.0 - k), smoothstep(1.0, 0.75, k), v_much.y)); }`;
 
 const skin = (sides, plain) => {
   const list = [], index = [];
@@ -2006,12 +2007,12 @@ function festival(kit, LAND, SHADES) {
       shape(dt, f, s);
       light(dt, f, s);
       hear(dt);
-      const lights = (1 - black) * (1 - 0.62 * T * T) * (1 - 0.9 * ease(inside * 1.25)) * (0.4 + 0.6 * clamp(I * 1.6 + kick * 0.3)) * now.temper.glow;
+      const lights = (1 - black) * (1 - 0.62 * T * T) * (1 - 0.9 * ease(inside * 1.25)) * (0.4 + 0.6 * clamp(I * 1.6 + kick * 0.3)) * now.temper.glow * (1 - 0.45 * scene_.bright);
       vec("size", W, H, f.still, head);
       vec("beat", ((pos % 256) + 256) % 256, kick * f.still, snare * f.still, hat * f.still);
       vec("sound", heard.low, heard.mid, heard.high, heard.loud);
       vec("mood", I, T, now.drop, now.hush);
-      vec("show", inside, show.water, 0, 0);
+      vec("show", inside, show.water, scene_.bright, 0);  // (the third: how bright the day is)
       vec("rig", lights, flash, sides[0], sides[1]);
       const across = Math.ceil(W / (fine > 0.8 ? 2 : 3)), up = Math.ceil(H / (fine > 0.8 ? 2 : 3)), small = [Math.ceil(W / 4), Math.ceil(H / 4)], under = [Math.ceil(W / 3), Math.ceil(H / 3)];
       // the same from below the floor: the world upside down, as the floor mirrors it
@@ -2023,7 +2024,7 @@ function festival(kit, LAND, SHADES) {
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
 
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
-      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still });
+      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
 
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
       const wash = 0.6 * (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
@@ -2089,7 +2090,7 @@ function festival(kit, LAND, SHADES) {
       gl.enable(gl.BLEND);
       if (sinceDrop < 40 || now.fireworks) sparks(W, H, shells, shellTints, 1);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      use(D.shadow);
+      scene_.set(use(D.shadow));
       put(D.shadow);
       if (inside < 0.97) panels(0);
       gl.blendFunc(gl.ONE, gl.ONE);

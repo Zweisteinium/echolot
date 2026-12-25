@@ -1125,7 +1125,7 @@
     const shown = colours().filter((el) => !el.hidden).length;
     visual.querySelector(".stage-colors").hidden = visual.elements.colour.value !== "own";
     visual.querySelectorAll('[data-for="fountain"]').forEach((row) => { row.hidden = !!visual.elements.theme.value; });
-    visual.querySelector('[data-for="place"]').hidden = visual.elements.theme.value !== "festival";
+    for (const name of ["place", "hour"]) visual.querySelector(`[data-for="${name}"]`).hidden = visual.elements.theme.value !== "festival";
     visual.querySelector('[data-for="turn"]').hidden = !["", "festival"].includes(visual.elements.theme.value);
     visual.querySelector('[data-for="spiral"]').hidden = !["", "fluid", "festival"].includes(visual.elements.theme.value);
     for (const [name, none] of [["turn", "Still"], ["spiral", "Off"]]) {
@@ -1133,6 +1133,9 @@
       range.style.setProperty("--v", `${50 * range.value}%`);
       visual.querySelector(`[data-show="${name}"]`).textContent = Number(range.value) ? `${range.value}×` : none;
     }
+    const { hour } = visual.elements;  // (0: each place at its own time, 1 to 21: noon to deep night)
+    hour.style.setProperty("--v", `${(100 * hour.value) / 21}%`);
+    visual.querySelector('[data-show="hour"]').textContent = Number(hour.value) ? ["Night", "Dusk", "Sunset", "Evening", "Day"][[18, 15, 13, 9, 1].findIndex((from) => hour.value >= from)] : "Auto";
     visual.querySelector('[data-player="colour-add"]').hidden = shown >= 3;
     visual.querySelector('[data-player="colour-drop"]').hidden = shown <= 1;
   };
@@ -1144,6 +1147,7 @@
     visual.elements.place.value = v.place || "";
     pick(visual.elements.style, v.style || "");
     pick(visual.elements.colour, v.colour || "cover");
+    visual.elements.hour.value = v.hour ?? 0;
     visual.elements.turn.value = v.turn ?? 1;
     visual.elements.spiral.value = v.spiral ?? 1;
     visual.elements.light.checked = !!P.light?.();
@@ -1151,7 +1155,7 @@
     shades();
   };
   const choose = () => {
-    P.visual({ theme: visual.elements.theme.value, place: visual.elements.place.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), turn: Number(visual.elements.turn.value), spiral: Number(visual.elements.spiral.value) });
+    P.visual({ theme: visual.elements.theme.value, place: visual.elements.place.value, style: visual.elements.style.value, colour: visual.elements.colour.value, own: colours().filter((el) => !el.hidden).map((el) => el.value), hour: Number(visual.elements.hour.value), turn: Number(visual.elements.turn.value), spiral: Number(visual.elements.spiral.value) });
     shades();
   };
   const changed = (change) => { const { look, ...kept } = P.visual(); P.visual({ ...kept, ...change }); fill(); };

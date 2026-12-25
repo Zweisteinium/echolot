@@ -527,7 +527,7 @@ export function create(canvas, ears, parts) {
   const proj = new Float32Array(16), cam = new Float32Array(16), view = new Float32Array(16), ring = new Float32Array(4 * (COLS + 2));
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = parts.scale ?? 1, slow = 0, quick = 0, hold = parts.scale ? 3600 : 0, spent = 16, wide = false;
-  let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, place = "", mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, place = "", hour = null, mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
   let light = !!parts.light, settled = 0;
   if (light) scale = Math.min(scale, LIGHT.most);
   let twinkle = 0, airy = 0;
@@ -735,7 +735,7 @@ export function create(canvas, ears, parts) {
       kit.screen();
       let much = null;
       try {
-        much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale, light });
+        much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, hour, fine: scale, light });
         faults = 0;
       } catch (e) {
         if (!gl.isContextLost() && ++faults >= FAULTS) fail(e);
@@ -990,6 +990,7 @@ export function create(canvas, ears, parts) {
       turn = Number.isFinite(asked) ? clamp(asked, 0, 2) : 1;
       spiral = Number.isFinite(twisted) ? clamp(twisted, 0, 2) : 1;
       place = choice.place || "";
+      hour = choice.hour > 0 ? clamp((choice.hour - 1) / 20) : null;  // (0: each place's own hours)
       feel.want(choice);
     },
     theme(name, module) {
