@@ -608,7 +608,8 @@ def import_files(
         covered = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
         want, fake, have = Want.of(song), f.tier == "fake", None if covered else song["file"]
         if not have:
-            _link(con, key, want, f.seconds)  # this file whatever its length, not a namesake version
+            # this file whatever its length, not a namesake version
+            catalog.link(con, key, want.artist, want.title, seconds=f.seconds)
         kind = (origins or {}).get(n, "")
         what, why = (review or {}).get(n, ("", ""))
         info = {
@@ -627,7 +628,7 @@ def import_files(
             if kind:
                 origin.note(con, key, dest.relative_to(paths.tracks).as_posix(), kind)
         if not have and action in ("new", "upgrade", "duplicate"):
-            _link(con, key, want, f.seconds)
+            catalog.link(con, key, want.artist, want.title, seconds=f.seconds)
         elif have and dest and action == "upgrade":  # linked to the new copy, whatever its length
             e = next((x for x in catalog.Catalog.from_db(con).entries if paths.tracks / x.path == dest), None)
             if e is not None:
@@ -669,10 +670,7 @@ def _file_close(
             with con:
                 con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (old[1], key))
         return [(f"{song_name}: not imported as a close match ({action})", None)]
-    with con:  # as review._link: the close match's length, as its title can reduce to the song's
-        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-        link = json.dumps([*name, round(audio.probe(dest)[0])])
-        con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (link, key))
+    catalog.link(con, key, *name, close=True, seconds=audio.probe(dest)[0])
     if action in ("new", "upgrade"):
         finish(run, con, dest, Want.of(song))  # the wanted song's cover, the tags from the link
     where = dest.relative_to(paths.tracks).as_posix()
@@ -707,15 +705,6 @@ def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) ->
         return (f"{path}: already gone", None)
     filing.retire(con, paths, entry, "close match removed by hand")
     return (f"{path}: removed (kept 30 days in inbox/replaced)", None)
-
-
-def _link(con: sqlite3.Connection, key: str, want: Want, seconds: float = 0) -> None:
-    """Link the song to <artist> - <title> whatever its length, with `seconds` to the one of that length (a close
-    match's version can reduce to the same title)."""
-    link = [want.artist, want.title, round(seconds)] if seconds else [want.artist, want.title]
-    with con:
-        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-        con.execute("UPDATE songs SET link = ?, close_match = 0 WHERE key = ?", (json.dumps(link), key))
 
 
 def cancel(paths: Paths, batch: str) -> None:

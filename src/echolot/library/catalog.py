@@ -377,6 +377,17 @@ def copies(cat: Catalog, song: Mapping[str, Any]) -> list[Entry]:
     return [] if hits and unreleased(hits[0].path) else hits
 
 
+def link(
+    con: sqlite3.Connection, key: str, artist: str, title: str, *, close: bool = False, seconds: float = 0
+) -> None:
+    """Link the song to <artist> - <title>, whatever the length its list gives. With `seconds` to the version of that
+    length: a close match's title can reduce to the song's."""
+    names = [artist, title, round(seconds)] if seconds else [artist, title]
+    with con:
+        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
+        con.execute("UPDATE songs SET link = ?, close_match = ? WHERE key = ?", (json.dumps(names), int(close), key))
+
+
 def match_song(con: sqlite3.Connection, key: str) -> None:
     """match_songs for one song just found, so it has its file before the next upkeep."""
     song = con.execute(f"SELECT {MATCHED} FROM songs WHERE key = ?", (key,)).fetchone()

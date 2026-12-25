@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from echolot import db
-from echolot.library import audio, catalog, combined, playlists, tagging
+from echolot.library import audio, catalog, combined, originals, playlists, tagging
 from echolot.library.rules import clean_name
 from echolot.settings import options
 from echolot.settings.vault import Vault
@@ -313,7 +313,7 @@ def _drop_junk(dest: Path) -> None:
     m = tagging._raw(dest)
     if m is None or m.tags is None:
         return
-    junk = JUNK[tagging._kind(m.tags)]
+    junk = JUNK[originals.kind(m.tags)]
     gone = [k for k in list(m.tags.keys()) if k in junk]
     for k in gone:
         del m.tags[k]

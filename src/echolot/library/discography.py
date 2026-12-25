@@ -56,7 +56,7 @@ def _files(con: sqlite3.Connection, songs: Sequence[Mapping[str, Any]]) -> dict[
     isrcs = json.dumps(list({isrc for s in songs if (isrc := recordings.isrc_key(s["isrc"]))}))
     by_isrc: dict[str, list[sqlite3.Row]] = {}
     sql = "SELECT isrc, title, length, file FROM songs WHERE file IS NOT NULL AND NOT close_match AND "
-    for r in con.execute(f"{sql} upper(replace(isrc, '-', '')) IN ({EACH})", (isrcs,)):
+    for r in con.execute(f"{sql} {recordings.ISRC} IN ({EACH})", (isrcs,)):
         by_isrc.setdefault(recordings.isrc_key(r["isrc"]), []).append(r)
     for s in songs:
         same = (r["file"] for r in by_isrc.get(recordings.isrc_key(s["isrc"]), ()) if _same(s, r))

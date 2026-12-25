@@ -9,7 +9,6 @@ import sqlite3
 import threading
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as done
@@ -488,14 +487,9 @@ def _track(request: Request, con: sqlite3.Connection, url: str) -> tuple[str, st
     service = "soundcloud" if host.endswith("soundcloud.com") else "youtube" if "youtu" in host else ""
     if not service:
         return None
-    from echolot.web.sources import OEMBED
+    from echolot.web.sources import oembed
 
-    try:
-        req = urllib.request.Request(OEMBED[service] + urllib.parse.quote(url, safe=""), headers=catalogs.UA)
-        with urllib.request.urlopen(req, timeout=8) as r:
-            d = json.load(r)
-    except (OSError, ValueError):
-        return None
+    d = oembed(service, url)
     title, author = d.get("title") or "", d.get("author_name") or ""
     title = title.removesuffix(f" by {author}") if service == "soundcloud" else title
     author = author.removesuffix(" - Topic")  # YouTube's auto-generated artist channels

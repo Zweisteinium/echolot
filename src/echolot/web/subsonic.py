@@ -7,6 +7,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import http.client
 import json
 import logging
 import sqlite3
@@ -25,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from echolot import __version__, db
 from echolot.library import catalog, discover
-from echolot.services import catalogs, navidrome, ytdlp
+from echolot.services import catalogs, fetch, navidrome, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import auth
 from echolot.web import discover as discover_page
@@ -114,7 +115,7 @@ def _navidrome(con: sqlite3.Connection, method: str, params: Params) -> tuple[in
             return r.status, r.headers.get("content-type", ""), r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("content-type", ""), e.read()
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         raise navidrome.NavidromeError(f"Navidrome not reachable: {e}") from e
 
 
@@ -425,9 +426,7 @@ def _preview(hit: dict[str, Any]) -> bytes:
     url = hit["preview"]
     if hit["source"] == "deezer" and (track := hit["url"].rstrip("/").rsplit("/", 1)[-1]).isdigit():
         url = catalogs.track(track).get("preview") or url
-    request = urllib.request.Request(url, headers=catalogs.UA)
-    with urllib.request.urlopen(request, timeout=15) as r:
-        return r.read()
+    return fetch.get(url, timeout=15)
 
 
 BADGES = {  # state -> (colour, drawing on a 600 x 600 cover at 486, 486)

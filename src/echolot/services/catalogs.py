@@ -11,9 +11,10 @@ from typing import Any
 
 from echolot.library import rules
 from echolot.library.discover import Hit
+from echolot.services import fetch
 
 TIMEOUT = 6
-UA = {"User-Agent": "Echolot (self-hosted music library)"}
+UA = fetch.ECHOLOT
 
 
 class CatalogError(RuntimeError):

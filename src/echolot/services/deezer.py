@@ -13,10 +13,11 @@ from collections.abc import Iterator
 from typing import Any
 
 from echolot import locks
+from echolot.services import fetch
 
 API = "https://api.deezer.com"
 PAGE = 1000
-HEADERS = {"User-Agent": "Echolot (self-hosted music library)"}
+HEADERS = fetch.ECHOLOT
 QUOTA, NO_DATA = 4, 800  # error codes: too many requests, no such item (also a private one)
 WAIT = 5
 SHORT_HOSTS = ("link.deezer.com", "deezer.page.link")  # the app's share links

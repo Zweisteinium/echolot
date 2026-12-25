@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from echolot import db
-from echolot.library import catalog, rules
+from echolot.library import catalog, identity, rules
 
 SERVICE = "combined"
 KEY = SERVICE + ":"  # key: combined:<12 hex>
@@ -135,7 +135,7 @@ def _recordings(found: Iterable[sqlite3.Row]) -> dict[str, str]:
     for r in found:
         if r["file"]:
             stands[root(r["key"])] = root(files.setdefault(r["file"], r["key"]))
-        if isrc := (r["isrc"] or "").upper().replace("-", ""):
+        if isrc := identity.standard(r["isrc"]):
             isrcs.setdefault(isrc, []).append(r)
         if not r["file"] and r["service"] != catalog.LOCAL and (title := rules.title_key(r["title"])):
             names.setdefault(title, []).append(r)
@@ -188,7 +188,8 @@ def choices(con: sqlite3.Connection, user_id: int, key: str = "") -> list[dict[s
     return inside + [r | {"picked": False, "kept": None, "followed": 1} for r in others]
 
 
-def _name(con: sqlite3.Connection, user_id: int, name: str, key: str) -> str:
+def playlist_name(con: sqlite3.Connection, user_id: int, name: str, key: str = "") -> str:
+    """For a combined playlist or one of the user's own: neither may take the other's name."""
     name = " ".join(name.split())
     if not name:
         raise Refused("A playlist needs a name.")
@@ -196,7 +197,7 @@ def _name(con: sqlite3.Connection, user_id: int, name: str, key: str) -> str:
         raise Refused(f"A playlist's name has at most {LONGEST_NAME} characters.")
     taken = (
         "SELECT 1 FROM combined WHERE user_id = :uid AND key != :key AND lower(title) = lower(:name) UNION ALL "
-        "SELECT 1 FROM sources WHERE user_id = :uid AND service = :own AND lower(title) = lower(:name)"
+        "SELECT 1 FROM sources WHERE user_id = :uid AND service = :own AND key != :key AND lower(title) = lower(:name)"
     )
     if con.execute(taken, {"uid": user_id, "key": key, "name": name, "own": catalog.LOCAL}).fetchone():
         raise Refused(f"You have a playlist named {name} already.")
@@ -212,7 +213,7 @@ def save(
         raise Refused(NOT_YOURS)
     if not key and len(of(con, user_id)) >= MOST:
         raise Refused(f"You have {MOST} combined playlists already. Delete one to make another.")
-    name, lists = _name(con, user_id, name, key), list(dict.fromkeys(lists))
+    name, lists = playlist_name(con, user_id, name, key), list(dict.fromkeys(lists))
     known = {r["key"]: r for r in choices(con, user_id, key)}
     if any(k not in known for k in lists):
         raise Refused("One of those is not your playlist any more. Pick them again.")

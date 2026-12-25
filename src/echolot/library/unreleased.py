@@ -11,18 +11,14 @@ from datetime import UTC, date, datetime
 
 from echolot import db
 from echolot.library import audio, catalog, filing, identity, recordings, rules, tagging, upload
+from echolot.library.combined import Refused, playlist_name
 from echolot.library.filing import Paths
 from echolot.library.upload import File
 from echolot.settings.sources import sync_table
 
 LOCAL = catalog.LOCAL
 UNAVAILABLE = "unreleased: there is no other copy"  # songs.unavailable: nothing searches it
-LONGEST_NAME = 80  # characters
 MAX_LISTS = 100  # per user
-
-
-class Refused(ValueError):
-    """What the user asked for can't be done, the message says why."""
 
 
 NOT_YOURS = "That is not one of your playlists any more."
@@ -41,22 +37,10 @@ def owns(con: sqlite3.Connection, user_id: int, key: str) -> bool:
     return con.execute(sql, (user_id, key, LOCAL)).fetchone() is not None
 
 
-def _name(con: sqlite3.Connection, user_id: int, name: str, key: str = "") -> str:
-    name = " ".join(name.split())
-    if not name:
-        raise Refused("A playlist needs a name.")
-    if len(name) > LONGEST_NAME:
-        raise Refused(f"A playlist's name has at most {LONGEST_NAME} characters.")
-    sql = "SELECT 1 FROM sources WHERE user_id = ? AND service = ? AND key != ? AND lower(title) = lower(?)"
-    if con.execute(sql, (user_id, LOCAL, key, name)).fetchone():
-        raise Refused(f"You have a playlist named {name} already.")
-    return name
-
-
 def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
     if len(lists(con, user_id)) >= MAX_LISTS:
         raise Refused(f"You have {MAX_LISTS} playlists of your own already. Delete one to make another.")
-    name = _name(con, user_id, name)
+    name = playlist_name(con, user_id, name)
     key = f"{LOCAL}:list:{secrets.token_hex(6)}"
     position = 2_000_000 + len(lists(con, user_id))  # after the configured lists and the downloads
     with con:
@@ -74,7 +58,7 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
 def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
-    name = _name(con, user_id, name, key)
+    name = playlist_name(con, user_id, name, key)
     with con:
         con.execute("UPDATE sources SET title = ? WHERE user_id = ? AND key = ?", (name, user_id, key))
     sync_table(con)

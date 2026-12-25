@@ -222,6 +222,11 @@ def artist_words(artist: str, aliases: Iterable[str] = ()) -> list[str]:
     return [w for w in forms if w]
 
 
+def tolerance(source: str | None) -> int:
+    """Seconds a download's length may differ: videos have intros."""
+    return 3 if source == "soulseek" else 6
+
+
 def identify(
     artist: str,
     title: str,

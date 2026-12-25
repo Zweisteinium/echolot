@@ -255,6 +255,8 @@ def test_only_the_users_own_playlists_can_be_combined(con: sqlite3.Connection) -
         with pytest.raises(combined.Refused, match="not one of your"):
             change()
     assert combined.get(con, key, 2) is None and combined.of(con, 2) == []
+    with pytest.raises(combined.Refused, match="named ALL already"):  # one of your own takes no combined one's name
+        unreleased.create(con, 1, "ALL")
     assert [r["title"] for r in combined.of(con, 1)] == ["All"]
 
 

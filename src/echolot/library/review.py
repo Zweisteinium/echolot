@@ -210,9 +210,8 @@ class Item:
         """Sort key, likeliest first."""
         e, diff = self.event, abs(self.length_diff) if self.length_diff is not None else 10**6
         copy, heard = (self.copy_says, not self.copy_alike), self.preview_says
-        lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
         named = e["action"] != "wrong-song" or self.judged[0] is not None
-        return *copy, heard, self.download[2], not named, diff > 3, diff, not lossless, -(e["kbps"] or 0)
+        return *copy, heard, self.download[2], not named, diff > 3, diff, not genuine(e), -(e["kbps"] or 0)
 
     @property
     def choices(self) -> list[tuple[str, str]]:
@@ -304,7 +303,7 @@ def judged(e: sqlite3.Row, wanted: float) -> tuple[str | None, str]:
     reason = e["reason"] or ""
     if not (reason.startswith(BY_NAMES) or (e["action"] == "mismatch" and not reason)):
         return e["matched"], reason
-    found, name, tol = e["found"] or "", e["file_name"] or "", 3 if e["source"] == "soulseek" else 6
+    found, name, tol = e["found"] or "", e["file_name"] or "", rules.tolerance(e["source"])
     names = (found if found != name else "", name, e["peer_path"] or "")
     return _judge(e["artist"] or "", e["title"] or "", *names, float(e["seconds"] or 0), float(wanted or 0), tol)
 
@@ -332,10 +331,13 @@ def near_miss(e: sqlite3.Row, wanted: float, versions: str = "review") -> bool:
     return not (e["seconds"] and wanted) or 2 / 3 <= e["seconds"] / wanted <= 1.5
 
 
+def genuine(e: sqlite3.Row) -> bool:
+    return (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
+
+
 def upgrade(e: sqlite3.Row) -> bool:
     """Genuine lossless for a song the library has lossy."""
-    lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
-    return lossless and e["song_quality"] not in ("lossless", None)
+    return genuine(e) and e["song_quality"] not in ("lossless", None)
 
 
 def items(
@@ -701,15 +703,6 @@ def _search_again(con: sqlite3.Connection, key: str, tries: int) -> None:
         )
 
 
-def _link(con: sqlite3.Connection, key: str, artist: str, title: str, close: bool, seconds: float = 0) -> None:
-    """Link the song to <artist> - <title> whatever its length. A close match stores the length too: its title can
-    reduce to the song's."""
-    with con:
-        con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
-        link = json.dumps([artist, title, round(seconds)] if close and seconds else [artist, title])
-        con.execute("UPDATE songs SET link = ?, close_match = ? WHERE key = ?", (link, int(close), key))
-
-
 def search_again(con: sqlite3.Connection, key: str) -> None:
     _unlink(con, key)
     _search_again(con, key, 0)
@@ -871,7 +864,7 @@ def _close_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, p
     want, origin = Want(artist, title, 0, key), {"fake": bool(d["fake"]), "url": d["url"] or ""}
     action, dest = filing.file_into(con, run.paths, p, want, d["source"] or "", match="close", **origin)
     if key and dest:  # before finish: tagging reads the link
-        _link(con, key, artist, title, close=True, seconds=audio.probe(dest)[0])
+        catalog.link(con, key, artist, title, close=True, seconds=audio.probe(dest)[0])
     if dest and action in ("new", "upgrade"):
         song = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone() if key else None
         finish(run, con, dest, Want.of(song) if song else want)  # the cover of the wanted song
@@ -889,7 +882,7 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
             return "file gone"
         if _another_songs(con, key, d):  # it keeps its own song's name
             folder = entry.path.partition("/")[0]
-            _link(con, key, folder, entry.title, close=True, seconds=entry.duration)
+            catalog.link(con, key, folder, entry.title, close=True, seconds=entry.duration)
             return f"linked {entry.path}"
         dest = None
         if other := [e for e in cat.find(artist, title, entry.duration) if e.path != entry.path]:
@@ -899,7 +892,7 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
             dest = filing.rename(con, paths, entry, artist, title, f"close match for {d['artist']} - {d['title']}")
             result = f"renamed {dest.relative_to(paths.tracks)}"
     if key:
-        _link(con, key, artist, title, close=True, seconds=entry.duration)
+        catalog.link(con, key, artist, title, close=True, seconds=entry.duration)
     with filing.LOCK:
         if dest and (tags := tagging.for_file(con, dest.relative_to(paths.tracks).as_posix(), dest, key)):
             tagging.write(dest, tags)

@@ -10,7 +10,6 @@ import sqlite3
 import threading
 import time
 import urllib.parse
-import urllib.request
 from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
@@ -19,7 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from echolot import db
 from echolot.jobs.youtube import DROP
 from echolot.library import artists, recording, takes
-from echolot.services import deezer, soundcloud, spotify, youtube
+from echolot.services import deezer, fetch, soundcloud, spotify, youtube
 from echolot.settings import sources
 from echolot.settings.sources import ConfigError
 from echolot.web import cache, stats
@@ -351,14 +350,8 @@ def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) 
             return meta["name"], meta["image"]
         except spotify.SpotifyError:
             pass
-    endpoint = OEMBED[service]
-    try:
-        req = urllib.request.Request(endpoint + urllib.parse.quote(url, safe=""), headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            d = json.load(r)
-        return d.get("title") or url, d.get("thumbnail_url")
-    except (OSError, ValueError):
-        return url, None
+    d = oembed(service, url)
+    return d.get("title") or url, d.get("thumbnail_url")
 
 
 OEMBED = {
@@ -366,6 +359,14 @@ OEMBED = {
     "soundcloud": "https://soundcloud.com/oembed?format=json&url=",
     "youtube": "https://www.youtube.com/oembed?format=json&url=",
 }
+
+
+def oembed(service: str, url: str) -> dict[str, Any]:
+    """A page's title, author and picture. Empty if it can't be had."""
+    try:
+        return json.loads(fetch.get(OEMBED[service] + urllib.parse.quote(url, safe=""), fetch.BROWSER, timeout=8))
+    except (OSError, ValueError):
+        return {}
 
 
 @router.post("/sources/add")

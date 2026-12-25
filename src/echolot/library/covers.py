@@ -14,7 +14,6 @@ The first that applies (Covers.of):
 """
 
 import datetime
-import http.client
 import json
 import logging
 import re
@@ -23,12 +22,11 @@ import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.request import Request, urlopen
 
 import numpy as np
 
 from echolot.library import discover, rules, tagging
-from echolot.services import deezer, spotify
+from echolot.services import deezer, fetch, spotify
 from echolot.services import soundcloud as sc_api
 
 if TYPE_CHECKING:
@@ -77,11 +75,7 @@ def forget_done(data: Path, rel: str) -> None:
 
 
 def download(url: str) -> bytes:
-    try:
-        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
-            return r.read()
-    except http.client.HTTPException as e:  # cut off, callers expect OSError
-        raise OSError(f"{url}: {e!r}") from e
+    return fetch.get(url, fetch.BROWSER)
 
 
 def largest(url: str) -> bytes:

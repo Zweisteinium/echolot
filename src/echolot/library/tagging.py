@@ -281,16 +281,8 @@ MP4 = {"ARTIST": "\xa9ART", "ALBUMARTIST": "aART", "TITLE": "\xa9nam", "ALBUM": 
 MP4_FREE = "----:com.apple.iTunes:"
 
 
-def _kind(t: Any) -> str:
-    """id3 (MP3, WAV), mp4 (M4A) or vorbis (FLAC, Ogg, Opus)."""
-    from mutagen.id3 import ID3
-    from mutagen.mp4 import MP4Tags
-
-    return "id3" if isinstance(t, ID3) else "mp4" if isinstance(t, MP4Tags) else "vorbis"
-
-
 def _getter(t: Any) -> Callable[[str], list[str]]:
-    kind = _kind(t)
+    kind = originals.kind(t)
 
     def get(key: str) -> list[str]:
         if kind == "id3":
@@ -306,7 +298,7 @@ def _getter(t: Any) -> Callable[[str], list[str]]:
 
 
 def _read_facts(t: Any) -> dict[str, str]:
-    kind = _kind(t)
+    kind = originals.kind(t)
     if kind == "id3":
         text = {k: str(t[k].text[0]) if k in t and t[k].text else "" for k in ("TSRC", "TDRC", "TRCK", "TPOS")}
         out = {"isrc": text["TSRC"], "date": text["TDRC"], "track": text["TRCK"], "disc": text["TPOS"].split("/")[0]}
@@ -328,7 +320,7 @@ def _read_facts(t: Any) -> dict[str, str]:
 
 def _page(t: Any) -> str:
     """The first yt-dlp page field that is a link and nothing else."""
-    kind = _kind(t)
+    kind = originals.kind(t)
     for key in PAGE_FIELDS[kind]:
         values = [v for f in t.getall(key) for v in f.text] if kind == "id3" else t.get(key, [])
         for v in map(str, values):
@@ -341,7 +333,7 @@ def _page(t: Any) -> str:
 
 def _fields(t: Any, fields: dict[str, list[str]]) -> dict[str, list[str]]:
     """The fields of STALE or CREDITS the tags have, ignoring case."""
-    kind = _kind(t)
+    kind = originals.kind(t)
     names = {k.lower() for k in fields[kind]}
     out = {}
     for key in [k for k in t.keys() if k.lower() in names]:  # noqa: SIM118 (Vorbis comments iterate as pairs)
@@ -351,7 +343,7 @@ def _fields(t: Any, fields: dict[str, list[str]]) -> dict[str, list[str]]:
 
 
 def _values(t: Any) -> list[Any]:
-    kind = _kind(t)
+    kind = originals.kind(t)
     if kind == "id3":
         return [v for f in t.values() for v in (getattr(f, "text", None) or [getattr(f, "url", "")])]
     if kind == "mp4":
@@ -380,7 +372,7 @@ def _differs(path: Path, tags: Tags) -> list[str]:
         return fields
     if m is None or m.tags is None:
         return fields
-    kind = _kind(m.tags)
+    kind = originals.kind(m.tags)
     before = cleaning.state(m.tags, kind)
     why = _apply(m.tags, kind, tags)
     if cleaning.state(m.tags, kind) == before:
@@ -402,7 +394,7 @@ def write(path: Path, tags: Tags) -> None:
         raise ValueError(f"not an audio file mutagen knows: {path.name}")
     if m.tags is None:
         m.add_tags()
-    _apply(m.tags, _kind(m.tags), tags)
+    _apply(m.tags, originals.kind(m.tags), tags)
     m.save()
     if tags.noting:
         tags.noting()
@@ -416,7 +408,7 @@ def restore(path: Path, snap: dict[str, Any]) -> list[str]:
     m = _raw(path)
     if m is None or m.tags is None:
         return []
-    t, kind = m.tags, _kind(m.tags)
+    t, kind = m.tags, originals.kind(m.tags)
     pages = [str(v) for v in _getter(t)("SOURCE")]
     cleaning.unfill(t, kind, pages, lambda key: originals.values(snap, key))
     back = originals.put_back(t, snap, _ours(kind))
@@ -489,7 +481,7 @@ def write_unreleased(
     write(path, Tags(artists or [artist], artist, title, album or title, [], SOURCES["manual"]))
     m = _raw(path)
     t, text = m.tags, " · ".join(p for p in (UNRELEASED, note.strip()) if p)
-    kind = _kind(t)
+    kind = originals.kind(t)
     for key, value in (("DATE", year), ("GENRE", genre)):
         if value is not None:
             _set_extra(t, kind, key, value.strip())
@@ -544,7 +536,7 @@ def unreleased_extras(path: Path) -> dict[str, str]:
     t = m.tags if m is not None else None
     if t is None:
         return out
-    kind = _kind(t)
+    kind = originals.kind(t)
     names = _EXTRA.get(kind, {"DATE": "date", "GENRE": "genre"})
     out["year"] = _first(t, kind, names["DATE"])[:4]
     out["genre"] = _first(t, kind, names["GENRE"])
@@ -599,7 +591,7 @@ def all_tags(path: Path, longest: int = 200) -> list[tuple[str, str, str]]:
     if t is None:
         return []
     out = []
-    if _kind(t) == "id3":
+    if originals.kind(t) == "id3":
         for frame in t.values():
             if frame.FrameID not in PICTURES:
                 out.append((NAMES.get(frame.HashKey.lower(), ""), frame.HashKey, str(frame)[:longest]))

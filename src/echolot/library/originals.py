@@ -31,6 +31,7 @@ AGREE = (
 
 
 def kind(t: Any) -> str:
+    """id3 (MP3, WAV), mp4 (M4A) or vorbis (FLAC, Ogg, Opus)."""
     from mutagen.id3 import ID3
     from mutagen.mp4 import MP4Tags
 

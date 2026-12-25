@@ -9,7 +9,6 @@ import sqlite3
 import subprocess
 import threading
 import time
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,7 +18,7 @@ import numpy as np
 from echolot import locks
 from echolot.library import audio, rules
 from echolot.library.discover import Hit
-from echolot.services import catalogs
+from echolot.services import catalogs, fetch
 from echolot.settings import options
 
 log = logging.getLogger(__name__)
@@ -188,9 +187,8 @@ def _place(ref: np.ndarray, cand: np.ndarray) -> tuple[int, float]:
 
 
 def _get(url: str, raw: bool = False) -> Any:
-    req = urllib.request.Request(url, headers={"User-Agent": "Echolot (self-hosted music library)"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read() if raw else json.load(r)
+    answer = fetch.get(url)
+    return answer if raw else json.loads(answer)
 
 
 def alike(a: Path, b: Path) -> float:
@@ -246,10 +244,11 @@ SAME_MASTER = 0.98  # the same audio in another codec (measured 0.995 and more)
 _RATE = 11025  # Hz, mono, enough to tell mixes apart
 
 
-def _pcm(path: Path) -> np.ndarray:
-    cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "-"]
+def _pcm(src: Path | bytes) -> np.ndarray:
+    name, data = ("pipe:0", src) if isinstance(src, bytes) else (str(src), None)
+    cmd = ["ffmpeg", "-v", "error", "-i", name, "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "-"]
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=300).stdout
+        out = subprocess.run(cmd, input=data, capture_output=True, timeout=300).stdout
     except (OSError, subprocess.TimeoutExpired):
         return np.zeros(0, dtype="<f4")
     return np.frombuffer(out, dtype="<f4")
@@ -266,6 +265,13 @@ def _offset(a: np.ndarray, b: np.ndarray, frames: int = 120) -> int:
     return shift
 
 
+def _agreement(piece: np.ndarray, room: np.ndarray) -> np.ndarray:
+    """How well `piece` agrees with `room` at each place it fits (cross-correlation)."""
+    size = 1 << int(len(room) + len(piece)).bit_length()
+    c = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)
+    return c[: len(room) - len(piece) + 1]
+
+
 def _lag(x: np.ndarray, y: np.ndarray, guess: int, span: int) -> int:
     """The lag in samples (guess ± span) at which y matches x best."""
     m, n = len(x) // 3, 20 * _RATE
@@ -273,9 +279,7 @@ def _lag(x: np.ndarray, y: np.ndarray, guess: int, span: int) -> int:
     piece, room = x[m : m + n], y[lo : m + guess + n + span]
     if len(piece) < _RATE or len(room) < len(piece):
         return guess
-    size = 1 << int(len(room) + len(piece)).bit_length()
-    c = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)[: len(room) - len(piece) + 1]
-    return int(np.argmax(c)) + lo - m
+    return int(np.argmax(_agreement(piece, room))) + lo - m
 
 
 def same_master(a: Path, b: Path) -> float:
@@ -341,15 +345,6 @@ def clip(url: str) -> bytes | None:
         return None
 
 
-def _pcm_of(data: bytes) -> np.ndarray:
-    cmd = ["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "-"]
-    try:
-        out = subprocess.run(cmd, input=data, capture_output=True, timeout=120).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return np.zeros(0, dtype="<f4")
-    return np.frombuffer(out, dtype="<f4")
-
-
 def waveform(path: Path, clip: bytes) -> float | None:
     """Median correlation of the preview's 5 s windows with the file, placed by fingerprint (the MP3 preview starts
     some 25 ms early). Same master and mix about 0.95 and more, another song near 0. None if it can't be told."""
@@ -357,7 +352,7 @@ def waveform(path: Path, clip: bytes) -> float | None:
     if fc is None or ff is None or len(fc) < 50 or len(ff) < len(fc):
         return None
     at = _place(fc, ff)[0]
-    y, x = _pcm_of(clip), _pcm(path)
+    y, x = _pcm(clip), _pcm(path)
     if len(y) < 10 * _RATE or len(x) < len(y):
         return None
     pad = 2 * _RATE  # the clip may begin up to LEAD frames early
@@ -370,10 +365,8 @@ def waveform(path: Path, clip: bytes) -> float | None:
         room = x[base + i - _RATE : base + i + n + _RATE]
         if u.std() < 1e-3 or len(room) < n + 2 * _RATE:
             continue
-        size = 1 << int(len(room) + n).bit_length()
-        c = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(u, size)), size)[: len(room) - n + 1]
         lo = _RATE - near
-        k = lo + int(np.argmax(c[lo : _RATE + near + 1]))
+        k = lo + int(np.argmax(_agreement(u, room)[lo : _RATE + near + 1]))
         v = room[k : k + n]
         if v.std() > 1e-3:
             scores.append(float(np.corrcoef(u, v)[0, 1]))
@@ -402,9 +395,7 @@ def compare(a: Path, b: Path) -> str:
         room = y[lo : i + guess + w + span]
         if piece.std() < 1e-3 or len(room) < w:
             continue  # silence, or past the other file's end
-        size = 1 << int(len(room) + w).bit_length()
-        c = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)[: len(room) - w + 1]
-        j = int(np.argmax(c))
+        j = int(np.argmax(_agreement(piece, room)))
         seg = room[j:][:w]
         r = float(np.corrcoef(piece, seg)[0, 1]) if seg.std() > 1e-6 else 0.0
         pieces.append((i / _RATE, (lo + j - i) / _RATE, r))

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from echolot.library import covers
+from echolot.library import covers, identity
 from echolot.services import (
     beatport,
     catalogs,
@@ -22,6 +22,7 @@ from echolot.services import (
     spotify,
 )
 from echolot.services import soundcloud as sc_api
+from echolot.web import sources
 
 CREDS = spotify.Credentials("id", "secret", "refresh", 1)
 CALLS = {
@@ -62,7 +63,7 @@ def test_the_client_raises_its_own_error(name: str, answer: str) -> None:
 
 def test_a_cut_picture_is_no_picture(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Cut())
-    monkeypatch.setattr(covers, "urlopen", lambda *a, **k: Cut())
     assert images.size("https://x/a.jpg") is None
     with pytest.raises(OSError):
         covers.download("https://x/a.jpg")
+    assert identity.preview("DEA000000001") is None and sources.oembed("youtube", "https://x") == {}

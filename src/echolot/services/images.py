@@ -4,9 +4,11 @@ import http.client
 import struct
 import urllib.request
 
+from echolot.services import fetch
+
 HEAD = 65536  # bytes read: a JPEG's size follows its metadata
 TIMEOUT = 8
-UA = {"User-Agent": "Echolot (self-hosted music library)"}
+UA = fetch.ECHOLOT
 
 
 def size(url: str) -> tuple[int, int] | None:

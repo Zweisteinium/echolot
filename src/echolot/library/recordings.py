@@ -104,6 +104,7 @@ def unlink_versions(con: sqlite3.Connection) -> list[str]:
 
 
 isrc_key = identity.standard
+ISRC = "upper(replace(isrc, '-', ''))"  # SQL: the same, as in the songs_isrc index
 
 
 def twins(rows: list[sqlite3.Row]) -> dict[str, str]:

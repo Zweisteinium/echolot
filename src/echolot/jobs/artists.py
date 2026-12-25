@@ -97,7 +97,9 @@ def _artist_songs(con: sqlite3.Connection, aid: str) -> list[dict[str, Any]]:
     keys = json.dumps([followed.song_key(x) for x in songs])
     isrcs = json.dumps([recordings.isrc_key(x["isrc"]) for x in songs if x["isrc"]])
     known = {r[0] for r in con.execute(f"SELECT key FROM songs WHERE key IN ({EACH})", (keys,))}
-    had = {r[0] for r in con.execute(f"SELECT {ISRC} FROM songs WHERE {ISRC} IN ({EACH})", (isrcs,))}
+    had = {
+        r[0] for r in con.execute(f"SELECT {recordings.ISRC} FROM songs WHERE {recordings.ISRC} IN ({EACH})", (isrcs,))
+    }
     return followed.songs_of(rows, known, had)
 
 
@@ -407,7 +409,6 @@ def _keep_uploads(con: sqlite3.Connection, aid: str, name: str, listed: list[dic
 
 
 EACH = "SELECT value FROM json_each(?)"
-ISRC = "upper(replace(isrc, '-', ''))"  # as recordings.isrc_key, and the songs_isrc index
 TRACK = "https://www.deezer.com/track/"
 
 

@@ -8,13 +8,13 @@ import logging
 import posixpath
 import re
 import sqlite3
-import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from echolot import db
 from echolot.library import catalog, combined
 from echolot.library.rules import clean_name
+from echolot.services import fetch
 from echolot.settings import sources
 
 if TYPE_CHECKING:
@@ -52,9 +52,7 @@ def _m3u(folder: Path, name: str, title: str, files: list[str]) -> bool:
 def picture(url: str) -> bytes:
     if url.startswith("/static/"):
         return (STATIC / url.removeprefix("/static/")).read_bytes()
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read()
+    return fetch.get(url, fetch.BROWSER)
 
 
 def _cover(
