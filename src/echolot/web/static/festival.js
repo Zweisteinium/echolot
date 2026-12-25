@@ -1935,7 +1935,7 @@ function festival(kit, LAND, SHADES) {
       p.high = follow(p.high, high, dt, 0.35);
       p.at += turnBy(p.at, aim) * (1 - Math.exp(-dt / (quickly ? 0.14 : 0.3)));
       p.out = p.toy ? follow(p.out, toyful ? 1 : 0, dt, 0.25) : 0;
-      const unseen = !seen_(i) || (fine < 0.8 && i && !band && i % 3 === 0);  // (no work for whom the picture does not show. A slow card gets two of three)
+      const unseen = !seen_(i) || (fine < 0.8 && i && !band && (light_ ? i % 2 : i % 3) === 0);  // (no work for whom the picture does not show. A slow card gets two of three, or half)
       moving[o] = p.from; moving[o + 1] = p.to; moving[o + 2] = ease(p.on); moving[o + 3] = beat_(p, 0, late); moving[o + 9] = beat_(p, 1, late);
       moving[o + 4] = p.at; moving[o + 5] = unseen || (turnOff && who[4 * i + 1] < -7 - 4 * who[4 * i + 3]) ? -99 : i ? p.high : 4.1;  // (no one stands in the water)
       moving[o + 6] = p.x; moving[o + 7] = p.z; moving[o + 8] = p.out;
@@ -2043,7 +2043,7 @@ function festival(kit, LAND, SHADES) {
     gl.uniform4f(u.u_form, swarmA, swarmB, gather, turnAt * 0.55);
     gl.uniform4f(u.u_place, mix(0, frameAt[0], ease(inside)), mix(22, frameAt[1], ease(inside)), mix(-STAGE + 24, frameAt[2] - 4, ease(inside)), mix(9, 13, ease(inside)) * (1 - 0.35 * ease(T)));
     gl.uniform2f(u.u_much, much * (0.7 + 0.9 * I + 0.8 * inside) * (1 - black) * now.temper.glow, 0.55 * burst);
-    gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * mix(0.5, 1, fine)));
+    gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * (light_ ? 0.4 : mix(0.5, 1, fine))));
   };
   // the place: the one chosen, else one that suits the song, the same each time, never the last one again
   let home = "", homeOf = null;
@@ -2052,12 +2052,13 @@ function festival(kit, LAND, SHADES) {
     if (homeOf !== now.song || !home) { const all = LAND.SUITS[lead], first = all[now.seed % all.length]; home = first === scene_.name && homeOf ? all[(now.seed + 1) % all.length] : first; homeOf = now.song; }
     return home;
   };
-  let shown = { I: 0, T: 0 }, fine = 1, turnAbout = 0, fresh = true, frames = 0;
+  let shown = { I: 0, T: 0 }, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
   return {
+    get busy() { return scene_.busy; },
     steady: true,  // (a slow card first gets less of all that is costly, by f.fine, and only then a smaller picture)
     draw(f) {
       const { W, H } = f, dt = Math.min(f.real, 0.05);
-      fine = f.fine ?? 1;
+      fine = f.fine ?? 1; light_ = !!f.light;
       time += dt * (f.clock.paused ? 0.3 : 1) * (0.4 + 0.6 * f.still);
       const s = operate(dt, f), { I, T } = s;
       shown = s;
@@ -2087,7 +2088,7 @@ function festival(kit, LAND, SHADES) {
 
       // the place: its sky moves on, and a new one is made step by step
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
-      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, still: s.still });
+      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still });
 
       // the haze and its lights: the figure, the floor left and right, the rig above, and the strobes over the crowd
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
@@ -2143,7 +2144,7 @@ function festival(kit, LAND, SHADES) {
       if (inside < 0.97) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); panels(0); gl.blendFunc(gl.ONE, gl.ONE); }
       figure(mirror.w, mirror.h, 1, 0.8, PIECES / 2);
       use(D.beam); put(D.beam);
-      swarm(0.8);
+      if (!light_) swarm(0.8);
       lanterns();
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
       read(12, mirror.texture);

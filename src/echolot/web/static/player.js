@@ -7,7 +7,7 @@
 // sessionStorage. The queue is kept in localStorage too, for the next tab, and one tab plays at a time.
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", ADVISED = "echolot:advised", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", LIGHT = "echolot:light", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the stage's settings
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
@@ -632,6 +632,17 @@
       }, RENEW_MS[renewed++]);
       setTimeout(() => { renewed = 0; }, 300000);
     };
+    // The low performance mode, per device: as the user chose it. Without a choice the visualizer asks for it where it
+    // draws slowly (visualizer.js), and it stays on for a week: then the device gets another try
+    const light = () => { const kept = read(localStorage, LIGHT); return kept?.until ? Date.now() < kept.until : !!kept?.on; };
+    const slowed = () => {  // true: it is on from now on
+      if (read(localStorage, LIGHT)?.on === false) return false;
+      write(localStorage, LIGHT, { on: true, until: Date.now() + 7 * 86400000 });
+      const more = navigator.userAgent.includes("Firefox/") ? " Chrome, Edge or Brave may draw it faster." : "";
+      tell("word", `Low performance mode is on, because the visualizer was slow here. You can turn it off under Visualization.${more}`);
+      tell("light");
+      return true;
+    };
     const draw = async () => {  // the visualizer loads with the stage's first opening
       const dialog = stage();
       try {
@@ -640,9 +651,10 @@
           // (without its ear it still draws, only the beat and the drums by ear are missing)
           const ear = () => import(dialog.dataset.ear).catch(() => null);
           making ??= Promise.all([...["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])), ear()]).then(([visualizer, feeling, figures, hearing]) => {
-            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, scale: renewed ? 0.7 : undefined });
+            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, slow: slowed, light: light(), scale: renewed ? 0.7 : undefined });
             const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;
             if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
+            if (view?.soft && !light() && slowed()) view.light(true);
             view?.want(visuals());
             themed(visuals().theme);
             show();
@@ -650,10 +662,7 @@
           await making;
           if (!view) making = null;  // (asked again with the next opening)
         }
-        if (view && dialog.open) {
-          view.start();
-          if (navigator.userAgent.includes("Firefox/") && !read(sessionStorage, ADVISED)) { write(sessionStorage, ADVISED, "1"); tell("word", "The visualizer runs best in a Chromium browser, such as Chrome, Edge or Brave."); }
-        }
+        if (view && dialog.open) view.start();
         else if (ears && !view && renewed && dialog.open) gone();
         else if (ears && !view) tell("word", "This browser can't draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
       } catch (e) { making = null; console.error(e); }
@@ -883,6 +892,10 @@
         const kept = visuals();
         if (choice && view) { view.want(kept); themed(kept.theme); }
         return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
+      },
+      light(on) {  // the low performance mode: turned on or off, or how it is
+        if (on !== undefined) { write(localStorage, LIGHT, { on }); view?.light(on); }
+        return light();
       },
       poke: (what) => view?.poke(what),
       // the song's heart in Navidrome (web/listening): true, false, or null while Navidrome does not answer
@@ -1161,6 +1174,7 @@
     pick(visual.elements.colour, v.colour || "cover");
     visual.elements.turn.value = v.turn ?? 1;
     visual.elements.spiral.value = v.spiral ?? 1;
+    visual.elements.light.checked = !!P.light?.();
     colours().forEach((el, i) => { if (own?.[i]) el.value = own[i]; el.hidden = i >= (own ? own.length : 2); });
     shades();
   };
@@ -1172,6 +1186,7 @@
   visual?.addEventListener("submit", (e) => e.preventDefault());
   visual?.addEventListener("input", (e) => {
     if (e.target.name === "look") P.look(e.target.value);
+    else if (e.target.name === "light") P.light?.(e.target.checked);
     else choose();
   });
   // the equalizer's form: in the line's menu, or in the stage's panel. Its script loads with the first opening
@@ -1666,6 +1681,7 @@
     if (stage?.classList.contains("idle") && P.state().paused) wake();  // (it pauses: they come back)
     if (what === "song") told();
     if (what === "panel") return above ? undefined : open(detail);  // (the line in the frame opens it on the window's stage)
+    if (what === "light") return fill();
     if (what === "word") return stage?.open ? say(detail, 15000) : undefined;
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);

@@ -648,7 +648,8 @@ export const landing = (id) => [FULL, LAND(id)];  // (a land's program)
 // the scenery: it makes the places' pictures and hands them to the shaders. program: the festival's own
 export const scenery = (kit, program, SHADERS) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => { const d = program(...code); for (const [u, unit] of Object.entries(UNITS)) if (d.at[u]) gl.uniform1i(d.at[u], unit); return [name, d]; }));
-  const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, across = Math.min(WIDE, gl.getParameter(gl.MAX_TEXTURE_SIZE)), tall = across / 4;
+  const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  let across = Math.min(WIDE, MOST), tall = across / 4, light = false;  // (light: the low performance mode, for the next place that is made)
   const lands = {}, landed = (id) => (lands[id] ??= (() => { const code = landing(id); if (!kit.begin(...code)) return null; return program(...code); })() || undefined);  // (each land's program is built when it is needed, beside the picture)
   const sheet = (unit, w, h, { wide = false, mips = false, depth = false, repeat = false, full: exact = false } = {}) => {
     const s = { unit, w, h, texture: gl.createTexture(), buffer: gl.createFramebuffer(), depth: null };
@@ -668,7 +669,10 @@ export const scenery = (kit, program, SHADERS) => {
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, grain.buffer); gl.viewport(0, 0, 512, 512); gl.useProgram(D.grain.p); full(); bind(grain); gl.generateMipmap(gl.TEXTURE_2D);
   const sheets = () => {
+    const width = Math.min(light ? 2048 : WIDE, MOST);
+    if (far && width !== across) { for (const s of [far, farLit, near, nearLit]) away(s); far = null; }
     if (far) return;
+    across = width; tall = across / 4;
     far = sheet(19, across, tall, { mips: true }); farLit = sheet(20, across, tall, { mips: true }); near = sheet(21, across, tall, { mips: true }); nearLit = sheet(22, across, tall, { mips: true });
     for (const [one, two] of [[far, farLit], [near, nearLit]]) { gl.viewport(0, 0, across, tall); both(one, two); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); }
   };
@@ -736,7 +740,8 @@ export const scenery = (kit, program, SHADERS) => {
     want(to) { if (PLACES[to]) next = to; },
     rest() { for (const s of [far, farLit, near, nearLit, ...(making ? brief : [])]) away(s); far = farLit = near = nearLit = making = null; name = ""; veil = 1; },  // (the large pictures' memory, while another theme shows)
     // a step of all that. done: how far the song is (0 to 1), lights: how strong its polar lights are, wind, much: how fine
-    step(dt, { done, lights, much, still }) {
+    step(dt, { done, lights, much, still, light: low }) {
+      light = !!low;
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
       if (next !== name && !making) {  // the mist comes, behind it the place changes, and it lifts again
         veil = name ? Math.min(veil + dt / 1.6, 1) : 1;

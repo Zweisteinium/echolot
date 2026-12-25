@@ -139,6 +139,7 @@
       </div>
       <label class="stage-row" data-for="turn"><span>Rotation</span><span class="stage-turn"><input type="range" class="seek-range" name="turn" min="0" max="2" step="0.1" value="1" aria-label="Rotation speed"><output class="num muted small" data-show="turn">1×</output></span></label>
       <label class="stage-row" data-for="spiral"><span>Spiral</span><span class="stage-turn"><input type="range" class="seek-range" name="spiral" min="0" max="2" step="0.1" value="1" aria-label="Spiral strength"><output class="num muted small" data-show="spiral">1×</output></span></label>
+      {{ switch('light', 'Low performance mode', 'Fewer details and frames, for a slow device or a longer battery life') }}
     </form>
     <form class="stage-panel stage-settings" id="stage-settings" data-show="settings" aria-label="Player settings" hidden>
       <div class="stage-panel-head"><h3>Player</h3></div>

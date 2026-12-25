@@ -28,6 +28,9 @@ const FLOOR = -70, RANGE = 50;       // dB: a level's zero and its span
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
 const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canvas
 const QUALITY = { late: 22, fine: 17.5, least: 0.4, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
+// The low performance mode: at most this scale and these pixels a point, and every other frame of a usual screen (gap:
+// ms, a little less than two of its frames). It is asked for (parts.slow) where the scale falls to `from`
+const LIGHT = { most: 0.6, dpr: 1.25, gap: 25, late: 45, fine: 36, from: 0.62, settled: 3 };
 // What the picture is made of, per piece in the middle (LOOKS: what differs from BASE). The song's feel moves
 // some of it further (scene()), and every value follows its aim over a second or two.
 const BASE = {
@@ -534,6 +537,8 @@ export function create(canvas, ears, parts) {
   const lines = new Float32Array(10 * STROKES), set = { ...BASE }, aim = { ...BASE };
   let draws = null, frame = 0, last = 0, time = 0, head = 0, scroll = 0, ping = 0, scale = parts.scale ?? 1, slow = 0, quick = 0, hold = parts.scale ? 3600 : 0, spent = 16, wide = false;
   let around = 0.6, speed = 0, turn = 1, turning = 1, spiral = 1, place = "", mids = 0.3, close = 0, risen = 0, swirled = 0, pull = 1, strokes = 0, look = "gyro", shown = 0, sweep = 0, swept = 0, silent = 0, forced = "";
+  let light = !!parts.light, settled = 0;  // (settled: the seconds the theme has shown since it was made, with nothing more to make)
+  if (light) scale = Math.min(scale, LIGHT.most);
   let twinkle = 0, airy = 0;  // (the specks' own clock, and the highs as they light them)
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
   const levels = new Float32Array(COLS), loudest = new Float32Array(COLS), hardest = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
@@ -634,8 +639,8 @@ export function create(canvas, ears, parts) {
 
   const STEADY = 0.7;  // (a theme that knows how to draw less keeps its full size down to this scale: festival.js)
   const fit = () => {  // the drawing's size: the canvas's, in device pixels (two a point at most), times the quality's scale
-    const size = made[theme]?.steady ? Math.min(1, scale / STEADY) : scale;
-    const dpr = Math.min(devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
+    const size = made[theme]?.steady && !light ? Math.min(1, scale / STEADY) : scale;
+    const dpr = Math.min(devicePixelRatio || 1, light ? LIGHT.dpr : 2), w = canvas.clientWidth, h = canvas.clientHeight;
     const most = Math.min(1, Math.sqrt(QUALITY.pixels / Math.max(w * h * dpr * dpr, 1)));
     const W = Math.max(1, Math.round(w * dpr * most * size)), H = Math.max(1, Math.round(h * dpr * most * size));
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -668,12 +673,21 @@ export function create(canvas, ears, parts) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const pace = (ms) => {  // frames that come late: a smaller drawing. Back up once they are quick for a while
+    const late = light ? LIGHT.late : QUALITY.late, fine = light ? LIGHT.fine : QUALITY.fine, most = light ? LIGHT.most : 1;
     spent += (ms - spent) * 0.05;
-    slow = spent > QUALITY.late ? slow + Math.min(spent / QUALITY.late, 4) : 0;  // (the slower, the sooner)
-    quick = spent < QUALITY.fine ? quick + 1 : 0;
+    slow = spent > late ? slow + Math.min(spent / late, 4) : 0;  // (the slower, the sooner)
+    quick = spent < fine ? quick + 1 : 0;
     hold = Math.max(0, hold - 1);
-    if (slow > 45 && scale > QUALITY.least) { scale = Math.max(QUALITY.least, scale * QUALITY.step); slow = 0; hold = 1800; }
-    else if (quick > 600 && scale < 1 && !hold) { scale = Math.min(1, scale / QUALITY.step); quick = 0; }
+    if (slow > 45 && !light && scale <= LIGHT.from && settled > LIGHT.settled && parts.slow?.()) lighten(true);
+    else if (slow > 45 && scale > QUALITY.least) { scale = Math.max(QUALITY.least, scale * QUALITY.step); slow = 0; hold = 1800; }
+    else if (quick > 600 && scale < most && !hold) { scale = Math.min(most, scale / QUALITY.step); quick = 0; }
+  };
+
+  const lighten = (on) => {  // the low performance mode, on or off
+    if (on === light) return;
+    light = on;
+    scale = on ? LIGHT.most : 1;
+    slow = quick = hold = 0; spent = on ? 33 : 16;
   };
 
   // what the picture should be right now: the look's own values, moved by the song's feel
@@ -703,14 +717,16 @@ export function create(canvas, ears, parts) {
   const draw = (at) => {
     frame = requestAnimationFrame(draw);
     if (gl.isContextLost()) return;  // (its event comes a frame later at times)
+    if (light && last && at - last < LIGHT.gap) return;
     const ms = last ? at - last : 16.7, dt = Math.min(ms / 1000, 0.1), still = calm.matches ? 0.25 : 1;
     last = at;
     time += dt;
     if (next !== theme) {
-      if (ready(next)) { made[theme]?.hide?.(); theme = next; }
+      if (ready(next)) { made[theme]?.hide?.(); theme = next; settled = 0; }
       else if (!drawn) return;  // (just opened: dark until its own picture is there)
     }
     drawn = true;
+    settled = made[theme]?.busy ? 0 : settled + dt;
     gaps = ms < 250 ? 0 : gaps + 1;
     if (!gaps || gaps > 2) pace(Math.min(ms, 250));  // (a single long gap is a hidden tab or a stall, several in a row are a slow drawing)
     fit();
@@ -729,7 +745,7 @@ export function create(canvas, ears, parts) {
       kit.screen();
       let much = null;
       try {
-        much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale });  // (real: for measures)
+        much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, fine: scale, light });  // (real: for measures)
         faults = 0;
       } catch (e) {
         if (!gl.isContextLost() && ++faults >= FAULTS) fail(e);  // (one bad frame is left out, a theme that can't go on goes)
@@ -999,6 +1015,9 @@ export function create(canvas, ears, parts) {
       next = name && !broken.has(name) && (!homes[name] || name in homes[name].THEMES) ? name : "";
       return next;
     },
+    light: lighten,
+    // whether the processor draws in place of a graphics card
+    soft: /swiftshader|llvmpipe|softpipe|basic render|software/i.test(`${gl.getParameter(gl.RENDERER)} ${gl.getExtension("WEBGL_debug_renderer_info") ? gl.getParameter(37446) : ""}`),
     poke: (what) => figures.poke(what),                     // a click on the picture, a word typed
     stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
   };

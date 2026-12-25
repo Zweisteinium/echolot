@@ -236,7 +236,7 @@ function fluid(kit) {
       const { speed, swing, lag, hits, glow, detail } = now.temper;  // (the style: a calm one pushes softly and wide, an intense one hard)
       const [sw, sh] = windowed(kit, SIM);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
-      dye.size(...windowed(kit, small ? 512 : 720));
+      dye.size(...windowed(kit, small || f.light ? 512 : 720));
       // positions in parts of the short side from the middle, to the sheet's 0 to 1
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
       const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
@@ -330,7 +330,7 @@ function fluid(kit) {
         run(P.spread, div, { u_vel: vel.a });
         run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
         press.swap();
-        for (let i = 0; i < (small ? 14 : 20); i++) { run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 1)); press.swap(); }
+        for (let i = 0; i < (small || f.light ? 14 : 20); i++) { run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 1)); press.swap(); }
         run(P.settle, vel.b, { u_p: press.a, u_vel: vel.a });
         vel.swap();
         run(P.carry, vel.b, { u_vel: vel.a, u_src: vel.a }, (u) => { gl.uniform2f(u.u_cell, 1 / sw, 1 / sh); gl.uniform1f(u.u_dt, step); gl.uniform1f(u.u_fade, calmWater); });
