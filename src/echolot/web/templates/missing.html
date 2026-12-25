@@ -37,7 +37,6 @@
       {{ song_cells(s, song_mark(s.key, marks.get(s.key))) }}
       <td class="muted small hide-narrow lists-cell" title="{{ s.in_lists }}">{{ s.in_lists }}</td>
       <td class="small tried"><div class="tried-box">
-        {# two badges at most, the rest on hover and in the song panel #}
         {% if s.notes %}<div class="chips">
           {% for text, style, why in s.notes[:2] %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}
           {% if s.notes|length > 2 %}<span class="pill" title="{{ s.notes[2:]|map(attribute='0')|map('sentence')|join(', ') }}">+{{ s.notes|length - 2 }}</span>{% endif %}

@@ -1,5 +1,5 @@
-{# service icons: Simple Icons (CC0; Deezer from 9.21.0, later versions dropped it); the others Material
-   Icons (Apache-2.0) or plain shapes. icon() draws one inline; sprite() puts symbols into a page once for use() #}
+{# Simple Icons (CC0; Deezer from 9.21.0, later versions dropped it), else Material Icons (Apache-2.0) or
+   plain shapes. icon() draws inline, sprite() defines symbols once for use() #}
 {% set PATHS = {
   'spotify': 'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z',
   'songs': 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
@@ -69,8 +69,7 @@
   'equalizer': 'M5 3h2v8H5zM5 17h2v4H5zM3 13h6v2H3zM11 3h2v3h-2zM11 12h2v9h-2zM9 8h6v2H9zM17 3h2v10h-2zM17 19h2v2h-2zM15 15h6v2h-6z',
   'tune': 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
 } %}
-{# picture icons, drawn as a mask in the text colour. Soulseek: Icons8 (icons8.com), free with a link;
-   Echolot: its own logo #}
+{# drawn as masks in the text colour. Soulseek: Icons8 (icons8.com), free with a link #}
 {% set PICTURES = {'soulseek': 'soulseek.png', 'echolot': 'echolot.svg'} %}
 {% macro icon(name, size=16) -%}
 {% if name in PICTURES %}<span class="icon icon-mask" style="width: {{ size }}px; height: {{ size }}px; --mask: url({{ asset(PICTURES[name]) }})" aria-hidden="true"></span>
@@ -84,15 +83,12 @@
 {% macro use(name, size=16) -%}
 <svg class="icon" width="{{ size }}" height="{{ size }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"></use></svg>
 {%- endmacro %}
-{# a song's ▶ (style.css .row-play, .discover-play): play, and for the player's song its bars, moving while it
-   plays, or under the pointer pause #}
 {% macro play_marks(size=14) -%}
 <span class="mark-play">{{ icon('play', size) }}</span><span class="mark-pause">{{ icon('pause', size) }}</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
 {%- endmacro %}
-{# a running job's echo, like the logo: a dot and two rings that light up outwards (style.css .echo); a vector, so
-   it stays centred and even at any size and display scaling #}
+{# a vector, so it stays centred at any size and display scaling #}
 {% macro echo(cls='') -%}
-{% if cls == 'logo' %}{# the logo itself: three rings in its gradient (base.html #echo-gradient) -#}
+{% if cls == 'logo' %}{# the logo -#}
 <svg class="echo echo-logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle cx="32" cy="32" r="6.5"/><circle cx="32" cy="32" r="15"/><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="29.6"/></svg>
 {%- else -%}
 <svg class="echo{{ ' ' ~ cls if cls }}" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="2"/><circle cx="7" cy="7" r="3.25"/><circle cx="7" cy="7" r="6.25"/></svg>

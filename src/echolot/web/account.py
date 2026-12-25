@@ -1,5 +1,3 @@
-"""Account page: rights, an admin's Mine/Everyone view, recorder devices, API tokens, sessions."""
-
 import sqlite3
 import urllib.parse
 from typing import Annotated, Any
@@ -51,7 +49,7 @@ def account_view(request: Request, con: DB, view: Annotated[str, Form()]) -> Red
 def account_look(
     request: Request, con: DB, scheme: Annotated[str, Form()] = "", accent: Annotated[str, Form()] = ""
 ) -> Response:
-    """Light or dark, and the accent colour: saved as picked (the page shows it at once: account.html)."""
+    """Light or dark, and the accent colour, saved as picked."""
     try:
         auth.set_look(con, request.state.user, scheme, accent)
     except auth.AuthError as err:
@@ -60,7 +58,7 @@ def account_look(
 
 
 def _same_page(request: Request) -> str:
-    """The referring page with its tab and filter, without the message it showed; never another site."""
+    """The referring page without the message it showed. Never another site."""
     page_ = urllib.parse.urlsplit(request.headers.get("referer") or "/")
     kept = [(k, v) for k, v in urllib.parse.parse_qsl(page_.query) if k not in ("ok", "error")]
     return safe_next(page_.path) + (f"?{urllib.parse.urlencode(kept)}" if kept else "")
@@ -78,7 +76,7 @@ def token_create(request: Request, con: DB, name: Annotated[str, Form()]) -> Res
         token = auth.create_token(con, request.state.user, name)
     except auth.AuthError as err:
         return back("/account#tokens", error=str(err))
-    # shown once, in this response (a redirect would put it into the URL)
+    # shown only once: a redirect would put it into the URL
     return _account_page(request, con, new_token=token, new_token_name=name.strip())
 
 

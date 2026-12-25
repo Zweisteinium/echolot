@@ -1,6 +1,4 @@
-"""Account connections: each user's Spotify (OAuth through the admin's app; over plain http the final URL
-is pasted back), SoundCloud (the browser's token), YouTube Music (the browser's cookie) and Deezer (a public
-profile). Admins set up the Spotify app and Soulseek (Echolot writes the Sockseek daemon's login file)."""
+"""Each user's Spotify, SoundCloud, YouTube Music and Deezer connections. Admins set up the Spotify app and Soulseek."""
 
 import json
 import logging
@@ -28,24 +26,21 @@ log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 CALLBACK = "/accounts/spotify/callback"
 STATE = "spotify_login_state"  # meta "<prefix>:<uid>": '<state> <unix time> <redirect URI>'
-ONLINE_SECONDS = 600  # the sidebar's services renew their cached status after this
+ONLINE_SECONDS = 600  # a service's cached status is renewed after this
 LOW_DISK = 20 * 2**30
-SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/sync#spotify-account", "/sync#soundcloud-account"  # their dialogs
+SPOTIFY_ACCOUNT, SOUNDCLOUD_ACCOUNT = "/sync#spotify-account", "/sync#soundcloud-account"  # the account dialogs
 YOUTUBE_ACCOUNT, DEEZER_ACCOUNT = "/sync#youtube-account", "/sync#deezer-account"
 
 
 def redirect_uri(request: Request) -> str:
-    """Spotify accepts https or, over http, only the loopback address: over https (a trusted proxy) the login
-    returns to Echolot; else to 127.0.0.1, which the user pastes back."""
+    """Spotify accepts https or, over http, only the loopback address, which the user pastes back."""
     if request.url.scheme == "https":
         return f"https://{request.url.netloc}{CALLBACK}"
     return f"http://127.0.0.1:{request.app.state.settings.port}{CALLBACK}"
 
 
 def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> dict[str, Any]:
-    """The user's Spotify, SoundCloud, YouTube Music and Deezer status and Soulseek's. The Soulseek client is
-    asked every time; with `cached` the services' last answer is used, renewed in the background after
-    ONLINE_SECONDS."""
+    """The services' and Soulseek's status. With `cached` the last answer is used, renewed in the background."""
     state, uid = request.app.state, request.state.user.id
     if not hasattr(state, "account_status"):
         state.account_status = {}
@@ -61,7 +56,7 @@ def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> d
         "slskd_secret": state.vault.has(con, slskd.SECRET),
     }
     client = slskd.connect(con, state.vault, opts, timeout=5) if opts.backend == "slskd" else None
-    dz = sources.deezer_profile(con, uid)  # (only a public profile: nothing to ask Deezer)
+    dz = sources.deezer_profile(con, uid)  # a public profile: nothing to ask Deezer
     local = {"deezer": {"connected": dz is not None, "name": dz["name"] if dz else "", "id": dz["id"] if dz else ""}}
     if cached and last:
         if time.monotonic() - last[0] >= ONLINE_SECONDS:
@@ -74,7 +69,7 @@ def status(request: Request, con: sqlite3.Connection, cached: bool = False) -> d
 
 
 def _online(state: Any, con: sqlite3.Connection, uid: int) -> dict[str, Any]:
-    """Ask Spotify, SoundCloud and YouTube Music now; cached for the line."""
+    """Ask Spotify, SoundCloud and YouTube Music now, and cache it."""
     token, token_error = _stored(lambda: soundcloud.token_of(con, state.vault, uid))
     login, login_error = _stored(lambda: youtube.login_of(con, state.vault, uid))
     renews = state.vault.has(con, soundcloud.refresh_name(uid)) and state.vault.owns(con)
@@ -88,7 +83,7 @@ def _online(state: Any, con: sqlite3.Connection, uid: int) -> dict[str, Any]:
 
 
 def _stored(read: Callable[[], Any]) -> tuple[Any, str | None]:
-    """A stored login, or the error of one stored with another key (shown as the account's)."""
+    """A stored login, or the error of one stored with another key."""
     try:
         return read(), None
     except VaultError as e:
@@ -100,7 +95,7 @@ _asking_lock = threading.Lock()
 
 
 def _ask_later(state: Any, uid: int) -> None:
-    """Renew the user's status in a thread (one at a time per user)."""
+    """One renewal per user at a time."""
     with _asking_lock:
         if uid in _asking:
             return
@@ -110,7 +105,7 @@ def _ask_later(state: Any, uid: int) -> None:
         con = db.connect(state.settings.db_path)
         try:
             _online(state, con, uid)
-        except Exception:  # the old answer stays; the next load asks again
+        except Exception:  # the old answer stays
             log.exception("accounts: the status of user %s was not renewed", uid)
         finally:
             con.close()
@@ -128,10 +123,10 @@ def _spotify_status(state: Any, uid: int) -> dict[str, Any]:
         sp.update(app=creds.app, connected=creds.connected, client_id=creds.client_id)
         if creds.connected:
             if (until := spotify.resting_until(con)) > time.time():
-                raise spotify.SpotifyResting(until)  # (me() would answer from its cache meanwhile)
+                raise spotify.SpotifyResting(until)  # me() would answer from its cache meanwhile
             me = spotify.Spotify(con, state.vault, uid).me()
             sp.update(name=me.get("display_name") or me.get("id"), error=None)
-    except spotify.SpotifyResting as e:  # the login is fine: Spotify asked to wait (no login error)
+    except spotify.SpotifyResting as e:  # asked to wait: the login is fine
         sp.update(resting=str(e), until=e.when)
     except (spotify.SpotifyError, VaultError) as e:
         sp["error"] = str(e)
@@ -162,7 +157,7 @@ def _youtube_status(login: dict[str, str] | None, login_error: str | None) -> di
 
 
 def _daemon_status(url: str, client: Any = None) -> dict[str, Any]:
-    """The Soulseek client's state: `client` (slskd), else the Sockseek daemon at `url`."""
+    """`client` (slskd), else the Sockseek daemon at `url`."""
     try:
         return (client or soulseek.Daemon(url, timeout=5)).status() | {"reachable": True}
     except soulseek.DaemonError as e:
@@ -175,7 +170,6 @@ def accounts_redirect() -> RedirectResponse:
 
 
 def connections(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
-    """The Sync page's account sections."""
     return {
         "s": status(request, con),
         "market": options.get(con, options.Spotify).market,
@@ -186,22 +180,18 @@ def connections(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
 
 @router.get("/accounts/line", response_class=HTMLResponse)
 def connection_line(request: Request, con: DB) -> HTMLResponse:
-    """The sidebar's services and free disk space, asked for once a page has loaded."""
+    """Asked once a page has loaded."""
     folder = request.app.state.settings.library_dir
     free = shutil.disk_usage(folder).free if folder and folder.is_dir() else None
     line = {"s": status(request, con, cached=True), "free": free, "low_disk": LOW_DISK}
-    request.app.state.service_lines[request.state.user.id] = line  # the next page shows it at once (common.sidebar)
+    request.app.state.service_lines[request.state.user.id] = line  # the next page shows it at once
     return page(request, "_connections.html", **line)
 
 
 @router.get("/accounts/soulseek", response_class=HTMLResponse)
 def soulseek_fragment(request: Request, con: DB) -> HTMLResponse:
-    """The Soulseek card (polled while the daemon logs in)."""
     has_daemon_dir = request.app.state.settings.daemon_dir is not None
     return page(request, "_soulseek.html", s=status(request, con), has_daemon_dir=has_daemon_dir)
-
-
-# ------------------------------------------------------------ Spotify
 
 
 @router.post("/accounts/spotify/app")
@@ -231,7 +221,6 @@ def spotify_app(
 
 @router.post("/accounts/spotify/market")
 def spotify_market(con: DB, market: Annotated[str, Form()]) -> RedirectResponse:
-    """The country whose catalogue the availability check asks."""
     try:
         with con:
             options.update(con, options.Spotify, market=market.strip().upper())
@@ -270,7 +259,7 @@ def _finish_login(request: Request, con: sqlite3.Connection, query: dict[str, li
         return back(SPOTIFY_ACCOUNT, error=str(e))
     with con:
         db.set_meta(con, f"{STATE}:{uid}", "")
-        db.set_meta(con, f"{FOLLOWS}{uid}", "")  # (the artists the user follows there: read now)
+        db.set_meta(con, f"{FOLLOWS}{uid}", "")  # read the follows anew
     request.app.state.worker.trigger("artists")
     return back("/sync#spotify", ok="Spotify connected.")
 
@@ -282,7 +271,7 @@ def spotify_callback(request: Request, con: DB) -> RedirectResponse:
 
 @router.post("/accounts/spotify/paste")
 def spotify_paste(request: Request, con: DB, url: Annotated[str, Form()]) -> RedirectResponse:
-    """The URL the browser showed after the login (it could not open 127.0.0.1)."""
+    """The URL the browser showed after the login, as it could not open 127.0.0.1."""
     query = urllib.parse.parse_qs(url.strip().partition("?")[2].partition("#")[0])
     if not query.get("code") and not query.get("error"):
         return back(SPOTIFY_ACCOUNT, error="Paste the whole address from the address bar. It contains ?code=.")
@@ -296,15 +285,11 @@ def spotify_disconnect(request: Request, con: DB) -> RedirectResponse:
     return back("/sync#spotify", ok="Spotify disconnected. Your playlists and songs stay.")
 
 
-# ------------------------------------------------------------ SoundCloud
-
-
 @router.post("/accounts/soundcloud")
 def soundcloud_token(
     request: Request, con: DB, token: Annotated[str, Form()], refresh: Annotated[str, Form()] = ""
 ) -> RedirectResponse:
-    """The browser's token and optional refresh token, renewed at once: it is then known to work and is
-    Echolot's alone (the browser's copy is used up)."""
+    """The refresh token is renewed at once: known to work and Echolot's alone (the browser's copy is used up)."""
     token, refresh = token.strip().removeprefix("OAuth ").strip(), refresh.strip()
     try:
         if refresh:
@@ -317,12 +302,12 @@ def soundcloud_token(
         vault.set(con, soundcloud.token_name(uid), token)
         if refresh:
             vault.set(con, soundcloud.refresh_name(uid), refresh)
-            vault.claim(con, again=True)  # (a login made here: this Echolot renews it, in a copied database too)
-        else:  # a refresh token of an earlier login no longer fits
+            vault.claim(con, again=True)  # a login made here may renew, in a copied database too
+        else:  # an earlier login's refresh token no longer fits
             vault.delete(con, soundcloud.refresh_name(uid))
     sql = "SELECT enabled FROM sources WHERE user_id = ? AND service = 'soundcloud' AND likes = 1"
     likes = con.execute(sql, (uid,)).fetchone()
-    try:  # the likes are the login's: their list follows (as the user name on the Sources page does)
+    try:  # the likes are this login's
         sources.set_likes(con, uid, "soundcloud", bool(likes and likes["enabled"]), me["user"])
     except sources.ConfigError as e:
         return back(SOUNDCLOUD_ACCOUNT, error=str(e))
@@ -338,13 +323,9 @@ def soundcloud_disconnect(request: Request, con: DB) -> RedirectResponse:
     return back("/sync#soundcloud", ok="SoundCloud disconnected. Your playlists and songs stay.")
 
 
-# ------------------------------------------------------------ YouTube Music
-
-
 @router.post("/accounts/youtube")
 def youtube_login(request: Request, con: DB, login: Annotated[str, Form()]) -> RedirectResponse:
-    """A browser login: the cookie of a request to YouTube Music (its value, the headers or cURL), kept if
-    YouTube names its account."""
+    """The cookie of a YouTube Music request (value, headers or cURL), kept if YouTube names its account."""
     try:
         found = youtube.parse_login(login)
         me = youtube.me(found)
@@ -362,13 +343,9 @@ def youtube_disconnect(request: Request, con: DB) -> RedirectResponse:
     return back("/sync#youtube", ok="YouTube Music disconnected. Your playlists and songs stay.")
 
 
-# ------------------------------------------------------------ Deezer
-
-
 @router.post("/accounts/deezer")
 def deezer_connect(request: Request, con: DB, profile: Annotated[str, Form()]) -> RedirectResponse:
-    """A Deezer profile by its link: its public playlists show under Sync. No login: Deezer takes no new
-    apps, so private playlists stay out."""
+    """A public profile by its link. Deezer takes no new apps, so there is no login and no private playlists."""
     try:
         pid = deezer.profile_id(deezer.full_link(profile))
         if not pid:
@@ -388,9 +365,6 @@ def deezer_disconnect(request: Request, con: DB) -> RedirectResponse:
     return back("/sync#deezer", ok="Deezer disconnected. Your playlists and songs stay.")
 
 
-# ------------------------------------------------------------ Soulseek
-
-
 @router.post("/accounts/soulseek")
 def soulseek_account(
     request: Request, con: DB, user: Annotated[str, Form()], password: Annotated[str, Form()] = ""
@@ -404,7 +378,7 @@ def soulseek_account(
     if folder is None:
         return back("/settings#soulseek-client", error="Set ECHOLOT_DAEMON_DIR first.")
     try:
-        soulseek.write_conf(folder, user, password)  # (first: one Echolot can't write leaves the settings as they were)
+        soulseek.write_conf(folder, user, password)  # first: a failed write leaves the settings as they were
     except OSError as e:
         return back("/settings#soulseek-client", error=f"Not saved: Echolot can't write {folder} ({e.strerror}).")
     with con:
@@ -425,7 +399,7 @@ def soulseek_backend(
     slskd_secret: Annotated[str, Form()] = "",
     slskd_downloads: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
-    """Sockseek daemon or slskd (address, login, downloads folder; an empty secret keeps the saved one)."""
+    """An empty secret keeps the saved one."""
     vault = request.app.state.vault
     fields: dict[str, Any] = {"backend": backend}
     if backend == "slskd":

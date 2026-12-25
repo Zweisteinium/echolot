@@ -1,6 +1,5 @@
-"""Song search in catalogues that need no account: Deezer (api.deezer.com, about 50 requests per 5 s) and
-Apple Music (the iTunes Search API, about 20 per minute: callers cache). Each returns discover.Hit, best first;
-CatalogError when it can't answer. An artist's releases on Apple Music too (artist pages)."""
+"""Account-free catalogue search: Deezer (about 50 requests per 5 s) and Apple's iTunes Search API (about 20 per
+minute, callers cache)."""
 
 import http.client
 import json
@@ -13,7 +12,7 @@ from typing import Any
 from echolot.library import rules
 from echolot.library.discover import Hit
 
-TIMEOUT = 6  # s: a search waits no longer for one catalogue
+TIMEOUT = 6
 UA = {"User-Agent": "Echolot (self-hosted music library)"}
 
 
@@ -31,12 +30,12 @@ def _get(url: str) -> Any:
         raise CatalogError(f"not reachable: {e}") from e
 
 
-RANKS = 1_000_000  # Deezer's rank of the best known songs (a song's popularity, 0 up to this)
+RANKS = 1_000_000  # Deezer's top song rank
 
 
 def deezer(query: str, limit: int = 20) -> list[Hit]:
     d = _get(f"https://api.deezer.com/search/track?limit={limit}&q={urllib.parse.quote(query)}")
-    if "error" in d:  # (a quota or a bad query: answered with HTTP 200)
+    if "error" in d:  # quota or bad query come with HTTP 200
         raise CatalogError(str((d["error"] or {}).get("message") or d["error"]))
     out = []
     for n, t in enumerate(d.get("data") or []):
@@ -49,7 +48,7 @@ def deezer(query: str, limit: int = 20) -> list[Hit]:
 
 
 def track(track_id: str) -> dict[str, Any]:
-    """A Deezer track as of now: its preview address (the ones in a search answer expire), isrc, ..."""
+    """Fresh track: preview addresses in search answers expire."""
     d = _get(f"https://api.deezer.com/track/{urllib.parse.quote(track_id)}")
     if "error" in d:
         raise CatalogError(str((d["error"] or {}).get("message") or d["error"]))
@@ -70,7 +69,7 @@ def apple(query: str, country: str = "US", limit: int = 20) -> list[Hit]:
 
 
 def apple_namesakes(name: str, country: str = "US") -> list[dict[str, Any]]:
-    """The artists of exactly this name on Apple Music, the best found first: id, name, url."""
+    """Artists of exactly this name, best first."""
     q = urllib.parse.urlencode({"term": name, "entity": "musicArtist", "limit": 10, "country": country})
     found = [a for a in _get(f"https://itunes.apple.com/search?{q}").get("results") or [] if a.get("artistId")]
     same = [a for a in found if rules.artist_key(a.get("artistName") or "") == rules.artist_key(name)]
@@ -78,8 +77,7 @@ def apple_namesakes(name: str, country: str = "US") -> list[dict[str, Any]]:
 
 
 def apple_releases(artist_id: str, country: str = "US") -> tuple[str, list[dict[str, Any]]]:
-    """An Apple Music artist's name and releases, others' with them on too: title (without " - Single"),
-    released, kind (single, ep, album, compile), own (theirs as its main artist); ('', []) for an unknown id."""
+    """(artist name, releases incl. appearances), ('', []) for an unknown id. own: theirs as main artist."""
     q = urllib.parse.urlencode({"id": artist_id, "entity": "album", "limit": 200, "country": country})
     found = _get(f"https://itunes.apple.com/lookup?{q}").get("results") or []
     name = next((r.get("artistName") or "" for r in found if r.get("wrapperType") == "artist"), "")
@@ -92,8 +90,7 @@ def apple_releases(artist_id: str, country: str = "US") -> tuple[str, list[dict[
 
 
 def apple_picture(page: str) -> str | None:
-    """An Apple Music artist's picture, from their page (the iTunes API has none): an address any size can be asked
-    of (apple_sized); None without one."""
+    """From the artist page, as the iTunes API has none. Usable with apple_sized."""
     try:
         with urllib.request.urlopen(urllib.request.Request(page, headers=UA), timeout=TIMEOUT) as r:
             html = r.read(400_000).decode("utf-8", "replace")
@@ -104,7 +101,7 @@ def apple_picture(page: str) -> str | None:
 
 
 def apple_sized(url: str, px: int) -> str:
-    """An Apple Music picture at most px wide (it comes smaller if its original is)."""
+    """smaller if the original is"""
     return re.sub(r"/[^/]+$", f"/{px}x{px}bb.jpg", url)
 
 
@@ -113,7 +110,7 @@ def _url(link: str | None) -> str:
 
 
 def _kind(release: dict[str, Any]) -> str:
-    """An Apple Music release's kind, which its name ends in (" - Single", " - EP")."""
+    """The kind is in the name's suffix (" - Single", " - EP")."""
     name = release.get("collectionName") or ""
     if name.endswith(" - Single"):
         return "single"

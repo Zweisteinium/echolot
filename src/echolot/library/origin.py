@@ -1,9 +1,6 @@
-"""Where a file uploaded by hand comes from (origins): the artist's free download (a gate on Hypeddit and the
-like: the song's free_links), bought (on Bandcamp or elsewhere) or elsewhere. The artist's own release (free or
-bought) is the best there is, even lossy (an MP3 320 the artist gives away): it counts as at its best, leaves
-the Buy list and the FLAC upgrade skips it, unless Bandcamp sells the song (lossless: better). Noted for the
-file it came with: another file of the song ends it; Try again (the lists' mark) forgets it. Files carry no
-sign of their origin, so the upload dialog asks, prefilled from the song's links."""
+"""Where a hand-uploaded file comes from (origins): free download, bought or elsewhere. The artist's own release
+is the best there is, even lossy, unless Bandcamp sells the song lossless. Files carry no sign of their origin, so
+the upload dialog asks."""
 
 import sqlite3
 from dataclasses import dataclass
@@ -12,8 +9,7 @@ from echolot import db
 
 KINDS = ("free", "bought", "elsewhere")
 _OFFER = "SELECT 1 FROM bandcamp b WHERE b.song_key = o.song_key AND b.url > '' AND (b.price IS NOT NULL OR b.free)"
-# SQL: the keys of the songs whose file is the artist's own release, which no Bandcamp offer betters (one bought
-# there is that offer's file)
+# SQL: songs whose file is the artist's own release that no Bandcamp offer betters (bought there is that offer)
 BEST = (
     "SELECT o.song_key FROM origins o JOIN songs os ON os.key = o.song_key AND os.file = o.file "
     f"WHERE o.kind IN ('free', 'bought') AND (o.site = 'Bandcamp' OR NOT EXISTS ({_OFFER}))"
@@ -27,8 +23,6 @@ class Choice:
 
 
 def choices(con: sqlite3.Connection, key: str) -> tuple[str, list[Choice]]:
-    """(the likely one, the choices) of where an upload of the song comes from: its free download if it has
-    one, else Bandcamp if Bandcamp sells it, else elsewhere."""
     link = con.execute("SELECT site FROM free_links WHERE song_key = ? AND url > ''", (key,)).fetchone()
     offer = con.execute("SELECT 1 FROM bandcamp WHERE song_key = ? AND url > ''", (key,)).fetchone()
     out = [
@@ -40,7 +34,6 @@ def choices(con: sqlite3.Connection, key: str) -> tuple[str, list[Choice]]:
 
 
 def link(con: sqlite3.Connection, key: str, kind: str) -> tuple[str, str]:
-    """(site, address) a file of the song came from: its free download's, or its Bandcamp page; ('', '')."""
     if kind == "free":
         r = con.execute("SELECT site, url FROM free_links WHERE song_key = ? AND url > ''", (key,)).fetchone()
         return (r[0], r[1]) if r else ("", "")
@@ -51,7 +44,7 @@ def link(con: sqlite3.Connection, key: str, kind: str) -> tuple[str, str]:
 
 
 def note(con: sqlite3.Connection, key: str, file: str, kind: str) -> None:
-    """The song's file `file` (relative to the library) came from `kind` (KINDS)."""
+    """`file`: relative to the library."""
     if kind not in KINDS:
         return
     site, url = link(con, key, kind)
@@ -63,13 +56,12 @@ def note(con: sqlite3.Connection, key: str, file: str, kind: str) -> None:
 
 
 def forget(con: sqlite3.Connection, key: str) -> bool:
-    """Try again: the song is searched and offered again (whether there was a note)."""
+    """For Try again. Returns whether there was a note."""
     with con:
         return con.execute("DELETE FROM origins WHERE song_key = ?", (key,)).rowcount > 0
 
 
 def marks(con: sqlite3.Connection, keys: list[str]) -> dict[str, str]:
-    """Song key -> why it is the best there is though lossy (the artist's own release), for those of `keys`."""
     if not keys:
         return {}
     rows = con.execute(

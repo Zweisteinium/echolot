@@ -1,17 +1,16 @@
-"""The size of a picture on the web, read from its first bytes (JPEG, PNG, WebP): no image library, and no need
-to download a large picture whole."""
+"""A web picture's size from its first bytes (JPEG, PNG, WebP), without a library or the whole download."""
 
 import http.client
 import struct
 import urllib.request
 
-HEAD = 65536  # bytes read: a JPEG's size comes after its metadata, which seldom takes more
+HEAD = 65536  # bytes read: a JPEG's size follows its metadata
 TIMEOUT = 8
 UA = {"User-Agent": "Echolot (self-hosted music library)"}
 
 
 def size(url: str) -> tuple[int, int] | None:
-    """(width, height) of the picture at `url`; None if it does not load or is no picture known here."""
+    """None if it does not load or is unknown."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=TIMEOUT) as r:
             return dimensions(r.read(HEAD))
@@ -20,7 +19,6 @@ def size(url: str) -> tuple[int, int] | None:
 
 
 def dimensions(data: bytes) -> tuple[int, int] | None:
-    """(width, height) from a picture's first bytes."""
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
         return struct.unpack(">II", data[16:24])
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
@@ -31,13 +29,13 @@ def dimensions(data: bytes) -> tuple[int, int] | None:
 
 
 def _jpeg(data: bytes) -> tuple[int, int] | None:
-    """Walks the segments to the frame header (SOF0 to SOF15, without the tables DHT, JPG and DAC)."""
+    """Walks segments to the SOF marker (not DHT, JPG, DAC)."""
     at = 2
     while at + 9 < len(data):
         if data[at] != 0xFF:
             return None
         marker = data[at + 1]
-        if marker == 0xFF:  # (fill bytes)
+        if marker == 0xFF:  # fill bytes
             at += 1
             continue
         length = struct.unpack(">H", data[at + 2 : at + 4])[0]

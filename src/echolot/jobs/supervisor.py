@@ -1,9 +1,6 @@
-"""The worker's own process: run() is its main (`echolot worker`); Supervisor starts it from the web server
-(`echolot serve`), watches it and starts it again when it stops by itself.
-
-The jobs run apart from the pages so that a busy job never slows a page (both would share one interpreter lock),
-and a crash or a leak of a job costs the jobs, not the web. Both stay in one container: Navidrome trusts the
-container's address alone to act as each user (the hearts)."""
+"""The worker process (`echolot worker`) and the Supervisor in `echolot serve` that starts and restarts it, so a
+busy
+or crashing job never slows the pages. One container, as Navidrome trusts only its address to act as users."""
 
 import contextlib
 import datetime
@@ -22,17 +19,16 @@ from echolot.config import Settings
 from echolot.library import existing, facts
 
 log = logging.getLogger(__name__)
-ANOTHER = 3  # run()'s exit code when another worker runs on the same data folder
-SUPERVISED = "ECHOLOT_SUPERVISED"  # set for the child: it stops when the web server is gone
-STOP_SECONDS = 8  # the worker's runs get this long to end before it is killed (docker stop allows 10 s)
-FIRST_DELAY, LONGEST_DELAY = 1, 60  # s before a stopped worker starts again: doubling while it keeps stopping
-STEADY_SECONDS = 600  # a worker that ran this long starts again after FIRST_DELAY
-FOLD_SECONDS = 2  # between looks for songs to fold into the figures
+ANOTHER = 3  # exit code: another worker has this data folder
+SUPERVISED = "ECHOLOT_SUPERVISED"  # set for the child, which stops with the web server
+STOP_SECONDS = 8  # s for runs to end before SIGKILL (docker stop allows 10)
+FIRST_DELAY, LONGEST_DELAY = 1, 60  # s, doubling while it keeps stopping
+STEADY_SECONDS = 600  # a worker up this long restarts after FIRST_DELAY
+FOLD_SECONDS = 2  # s between folds of changed songs into the figures
 
 
 def run(settings: Settings) -> int:
-    """The worker process: the jobs and the bus until SIGTERM or SIGINT, or until the web server that started it
-    is gone."""
+    """Runs until SIGTERM, SIGINT or the web server is gone."""
     from echolot.jobs.bus import Bus
     from echolot.jobs.worker import Worker
     from echolot.settings.vault import Vault
@@ -45,7 +41,7 @@ def run(settings: Settings) -> int:
     with contextlib.closing(db.connect(settings.db_path)) as con:
         facts.check(con)
         if settings.library_dir is not None:
-            existing.setup(con, settings.library_dir.parent)  # (your music folder: never written)
+            existing.setup(con, settings.library_dir.parent)  # your music folder, never written
     worker = Worker(settings, Vault.from_env(settings.data_dir))
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -67,26 +63,23 @@ def run(settings: Settings) -> int:
 
 
 def _fold(settings: Settings, stop: threading.Event) -> None:
-    """Fold the songs noted as changed into the figures kept ready (library/facts.py), a batch at a time with a
-    breath between for the other writers."""
+    """Fold changed songs into the figures (library/facts) in batches, pausing for other writers."""
     with contextlib.closing(db.connect(settings.db_path)) as con:
         while not stop.wait(FOLD_SECONDS):
             try:
                 while facts.fold(con) and not stop.wait(0.05):
                     pass
-            except sqlite3.Error as e:  # (busy with a long write: the next round)
+            except sqlite3.Error as e:  # busy with a long write
                 log.warning("facts: %s", e)
 
 
 class Supervisor:
-    """Starts the worker process and keeps it running while the web server runs."""
-
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.proc: subprocess.Popen[bytes] | None = None
         self.restarts = 0
         self._stop = threading.Event()
-        self._lock = threading.Lock()  # (a stop never misses a worker just started)
+        self._lock = threading.Lock()  # a stop never misses a just-started worker
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -94,7 +87,7 @@ class Supervisor:
         self._thread.start()
 
     def stop(self, wait: float = STOP_SECONDS) -> None:
-        """SIGTERM to the worker; killed with what it started when it has not ended after `wait` s."""
+        """SIGTERM, then kill the process group after `wait` s."""
         with self._lock:
             self._stop.set()
             proc = self.proc
@@ -126,11 +119,11 @@ class Supervisor:
             self._account({"started": time.time()})
             code = proc.wait() if proc else -1
             if proc:
-                _end_group(proc)  # (what it started and left behind: an ffmpeg, a yt-dlp)
+                _end_group(proc)  # what it left behind (ffmpeg, yt-dlp)
             if self._stop.is_set():
                 return
             ran = time.monotonic() - began
-            again_soon = ran >= STEADY_SECONDS or not self.restarts  # (else it keeps stopping: wait longer each time)
+            again_soon = ran >= STEADY_SECONDS or not self.restarts  # else wait longer each time
             delay = LONGEST_DELAY if code == ANOTHER else FIRST_DELAY if again_soon else min(LONGEST_DELAY, delay * 2)
             self.restarts += 1
             again = datetime.datetime.now() + datetime.timedelta(seconds=delay)
@@ -139,22 +132,21 @@ class Supervisor:
             self._stop.wait(delay)
 
     def _env(self) -> dict[str, str]:
-        """This server's environment with its settings, so the worker sees the same folders."""
         return os.environ | self.settings.env() | {SUPERVISED: "1"}
 
     def _account(self, told: dict[str, object]) -> None:
-        """What happened to the worker, for the jobs page (bus.WorkerClient.health)."""
+        """For the jobs page (bus.WorkerClient.health)."""
         from echolot.jobs import bus
 
         try:
             with contextlib.closing(db.connect(self.settings.db_path)) as con, con:
                 db.set_meta(con, bus.SUPERVISOR, json.dumps(told | {"restarts": self.restarts}))
-        except Exception as e:  # (the account is a courtesy: the worker starts again anyway)
+        except Exception as e:  # the account is a courtesy
             log.warning("the worker's state not stored: %s", e)
 
 
 def _end_group(proc: subprocess.Popen[bytes]) -> None:
-    """Kill what is left of the worker's process group (it is the group's leader: start_new_session)."""
+    """The worker leads its group (start_new_session)."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):

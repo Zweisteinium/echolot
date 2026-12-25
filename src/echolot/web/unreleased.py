@@ -1,9 +1,5 @@
-"""Unreleased songs and the user's own playlists (library/unreleased): the upload dialog for unreleased songs (the
-upload dialog's script, its own rows: each file named by hand, checked for a release first), for admins and users
-with the upload permission, and the playlists they go into. A file that is a release after all can be imported as
-the released song instead (into the downloads, as web/upload does it). Every user renames, deletes and orders
-their own playlists on their page and takes songs out (web/songmenu makes them and adds songs). Deleting or editing
-an unreleased song needs the upload permission."""
+"""Unreleased songs and the user's own playlists (library/unreleased). Deleting or editing an unreleased song needs
+the upload permission."""
 
 from typing import Annotated, Any
 
@@ -18,9 +14,9 @@ from echolot.web import upload as uploads
 from echolot.web.common import DB, back, page
 
 router = APIRouter(include_in_schema=False)
-NEW = "new"  # the list picker's choice of a new list
-COVER_BYTES = 10 * 1024 * 1024  # the most a cover picture may have
-JPEG = b"\xff\xd8\xff"  # how a JPEG starts (the covers embedded are JPEGs: audio.embed_cover)
+NEW = "new"  # the list picker's new list
+COVER_BYTES = 10 * 1024 * 1024
+JPEG = b"\xff\xd8\xff"  # embedded covers are JPEGs (audio.embed_cover)
 
 
 def _user(request: Request) -> int:
@@ -29,8 +25,7 @@ def _user(request: Request) -> int:
 
 @router.get("/unreleased/upload", response_class=HTMLResponse)
 def upload_form(request: Request, con: DB, list_key: Annotated[str, Query(alias="list")] = "") -> HTMLResponse:
-    """The dialog, with a new batch (the upload dialog's: files uploaded and checked one by one); its list
-    picker set to `list` (one of the user's Unreleased lists), else their newest one, else a new one."""
+    """`list` preselected, else their newest, else a new one."""
     mine = songs.lists(con, _user(request))
     chosen = list_key if any(r["key"] == list_key for r in mine) else (mine[-1]["key"] if mine else NEW)
     batch = upload.start(uploads._paths(request))
@@ -38,12 +33,12 @@ def upload_form(request: Request, con: DB, list_key: Annotated[str, Query(alias=
     return page(request, "_unreleased.html", step="pick", batch=batch, **context)
 
 
-REPLACE = "replace:"  # a file's choice: in place of this unreleased song's file (replace:<its key>)
-KEEP = "local"  # a file's choice: a new unreleased song
+REPLACE = "replace:"  # replace:<key>: in place of that unreleased song's file
+KEEP = "local"  # a new unreleased song
 
 
 def _twin_label(t: songs.Twin, owner: Any, mine: set[str]) -> upload.Label:
-    """What a library file the upload sounds like says, for its row (another user's unreleased song unnamed)."""
+    """Another user's unreleased song stays unnamed."""
     if t.local and t.local not in mine:
         what = "another user's unreleased song"
     elif t.local:
@@ -60,10 +55,8 @@ def _twin_label(t: songs.Twin, owner: Any, mine: set[str]) -> upload.Label:
 def _choices(
     found: uploads.Found | None, twins: list[songs.Twin], owners: dict[str, Any], mine: set[str], lost: list[Any]
 ) -> tuple[list[tuple[str, str]], str]:
-    """What a file can be imported as (value, text) and the likeliest: a new unreleased song (KEEP), in place of
-    an unreleased song's file it is (REPLACE; `lost`: the user's songs of its names whose file is gone, the
-    likeliest), as your song or the release it is (wish:<id>), or not at all (''). A file whose audio the
-    library has is left out, unless it is the better copy; a release is imported as the release."""
+    """(value, text) choices and the likeliest: KEEP, REPLACE, wish:<id> or '' (not at all). `lost`: songs of its
+    names without a file. Audio the library has is left out unless better."""
     out = [
         (f"{REPLACE}{r['key']}", f"Its file again: your {r['artist']} – {r['title']} (its file is gone)") for r in lost
     ]
@@ -77,7 +70,7 @@ def _choices(
             as_release = f"{uploads.WISH}{found.sid}"
             text = f"Import as {release.result.artist} – {release.result.title} (released)"
         out.append((as_release, text))
-    as_same = None  # what a file the library has (the same audio) is imported as: '' not at all
+    as_same = None  # '' not at all
     for t in twins:
         better = "better" if t.better else "not better"
         value = ""
@@ -99,14 +92,12 @@ def _choices(
 
 
 def _row(request: Request, con: DB, batch: str, f: upload.File, names: songs.Names) -> HTMLResponse:
-    """A file's row: the names it is to have; what it may be already (a release: upload.release, by its names,
-    its audio against the previews; a library file: unreleased.twins, named alike, by its audio), shown only
-    when the audio says it may be; what it can be imported as; whether an unreleased song has its names."""
+    """A release or library file is shown only when the audio says it may be."""
     paths = uploads._paths(request)
     n = names.clean()
     named = not f.error and bool(n.artist and n.title)
     found = uploads.find_release(con, paths, f, n.artist, n.title, loose=True) if named else None
-    if found and found.release and not found.release.verdict:  # (named so, no preview: nothing the audio says)
+    if found and found.release and not found.release.verdict:  # named so, but no preview
         found.release = None
     mysongs = uploads._songs(request, con)
     if found and found.release:
@@ -151,8 +142,7 @@ def _row(request: Request, con: DB, batch: str, f: upload.File, names: songs.Nam
 
 @router.post("/unreleased/upload/{batch}/file", response_class=HTMLResponse)
 def upload_file(request: Request, con: DB, batch: str, file: Annotated[UploadFile, File()]) -> HTMLResponse:
-    """One file of the batch: saved and checked (hi-res kept: the file is the master), named by its tags or
-    file name, checked for a release; its row."""
+    """Hi-res kept: the file is the master."""
     try:
         f = upload.add(uploads._paths(request), batch, file.filename or "", file.file, keep_hires=True)
     except ValueError as e:
@@ -163,7 +153,7 @@ def upload_file(request: Request, con: DB, batch: str, file: Annotated[UploadFil
 
 @router.post("/unreleased/upload/{batch}/{n}/check", response_class=HTMLResponse)
 async def check_again(request: Request, con: DB, batch: str, n: int) -> HTMLResponse:
-    """A file's row again, by the names typed into it."""
+    """By the typed names."""
     form = await request.form()
     f = next((f for f in uploads._batch(request, batch) if f.n == n), None)
     if f is None:
@@ -190,10 +180,7 @@ def _import(
     note: str,
     cover: bytes | None,
 ) -> tuple[list[tuple[str, str | None]], str]:
-    """File the batch's files: those kept unreleased into the list `target` (NEW: a new one named `name`), those
-    replacing an unreleased song's file in its place, the releases into the downloads (web/upload.wish_files,
-    upload.import_files) and your songs as theirs; the rest of the batch is deleted. Returns a line per file and
-    the list's key ('' when none was filed into one)."""
+    """Files the batch and deletes the rest. Returns a line per file and the list's key ('' when none)."""
     paths, uid = uploads._paths(request), _user(request)
     by_n = {f.n: f for f in uploads._batch(request, batch)}
     local = {n: names for n, (value, names) in rows.items() if value == KEEP and n in by_n}
@@ -203,7 +190,7 @@ def _import(
     mine = uploads._songs(request, con) if yours else {}
     if any(key not in mine for key in yours.values()):
         raise HTTPException(403, "That song is not one of yours.")
-    names = [songs.file_name(names) for names in local.values()]  # (refused before anything is filed)
+    names = [songs.file_name(names) for names in local.values()]  # refused before anything is filed
     if twice := next((name for name in names if names.count(name) > 1), None):
         raise HTTPException(400, f"Two files would both be {twice}. Give one of them another title.")
     if len(set(replaced.values())) < len(replaced):
@@ -235,9 +222,7 @@ def _import(
 
 @router.post("/unreleased/upload/{batch}/import", response_class=HTMLResponse)
 async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
-    """Import the files left in the dialog: song_<n> 'local' (with artist_<n>, title_<n>, album_<n>) into the
-    chosen list, 'replace:<key>' in place of that unreleased song's file, 'wish:<id>' as that release, a song key
-    as that song of yours, '' not at all; the note and the cover for the unreleased ones."""
+    """song_<n>: 'local', 'replace:<key>', 'wish:<id>', a song key or ''."""
     form = await request.form()
     rows = {}
     for field, value in form.multi_items():
@@ -253,7 +238,7 @@ async def upload_import(request: Request, con: DB, batch: str) -> HTMLResponse:
     target, name = str(form.get("list") or NEW), str(form.get("new_list") or "")
     note = " ".join(str(form.get("note") or "").split())
     results, key = await run_in_threadpool(_import, request, con, batch, rows, target, name, note, cover)
-    request.app.state.worker.trigger("library")  # (the list's playlist)
+    request.app.state.worker.trigger("library")
     lines, imported = [line for line, _ in results], [k for _, k in results if k]
     return page(request, "_upload.html", step="done", results=lines, imported=imported, list_key=key)
 
@@ -263,7 +248,7 @@ def _refused(key: str, e: songs.Refused) -> RedirectResponse:
 
 
 def _may_delete(request: Request) -> None:
-    """Deleting an unreleased song (its file goes) needs the upload permission, as uploading it did."""
+    """Its file goes: needs the upload permission."""
     if not request.state.user.can("upload"):
         raise HTTPException(403, "Deleting a song needs the upload permission.")
 
@@ -274,32 +259,31 @@ def rename_list(request: Request, con: DB, key: str, name: Annotated[str, Form()
         songs.rename(con, _user(request), key, name)
     except songs.Refused as e:
         return _refused(key, e)
-    request.app.state.worker.trigger("library")  # (the playlist takes the name)
+    request.app.state.worker.trigger("library")
     return back(f"/lists/{key}", ok="Renamed.")
 
 
 @router.post("/unreleased/{key}/playlist")
 def playlist(request: Request, con: DB, key: str, show: Annotated[str, Form()] = "") -> RedirectResponse:
-    """The list as a playlist in the music server (show: on) or not."""
     try:
         songs.show_playlist(con, _user(request), key, show == "on")
     except songs.Refused as e:
         return _refused(key, e)
-    request.app.state.worker.trigger("library")  # (the playlist written, or taken out of the music server)
+    request.app.state.worker.trigger("library")
     shown = "It is a playlist in the music server now." if show == "on" else "Its playlist goes from the music server."
     return back(f"/lists/{key}", ok=shown)
 
 
 @router.post("/unreleased/{key}/delete")
 def delete_list(request: Request, con: DB, key: str, songs_to: Annotated[str, Form()] = "") -> RedirectResponse:
-    """The list goes; its songs on no other list into the list `songs_to`, or (DROP) deleted with it."""
+    """Songs on no other list move to `songs_to`, or (DROP) are deleted."""
     if songs_to == songs.DROP:
         _may_delete(request)
     try:
         n = songs.delete(con, uploads._paths(request), _user(request), key, songs_to)
     except songs.Refused as e:
         return _refused(key, e)
-    request.app.state.worker.trigger("library")  # (its playlist goes)
+    request.app.state.worker.trigger("library")
     if not n:
         return back("/library", ok="Playlist deleted.")
     what = f"{n} song{'s' if n != 1 else ''}"
@@ -322,8 +306,7 @@ def remove_song(request: Request, con: DB, key: str, song: Annotated[str, Form()
 def song_action(
     request: Request, con: DB, key: str, song: Annotated[str, Form()], to: Annotated[str, Form()]
 ) -> RedirectResponse:
-    """A song of the list: move:<list> (into that list), add:<list> (into that one too), remove (out of this
-    one), delete (the song)."""
+    """move:<list>, add:<list>, remove or delete."""
     uid = _user(request)
     if to == songs.DROP:
         _may_delete(request)
@@ -346,13 +329,12 @@ def song_action(
             raise songs.Refused("Choose what to do with it.")
     except songs.Refused as e:
         return _refused(key, e)
-    request.app.state.worker.trigger("library")  # (the playlists)
+    request.app.state.worker.trigger("library")
     return back(f"/lists/{key}", ok=done)
 
 
 @router.get("/unreleased/{key}/song/edit", response_class=HTMLResponse)
 def edit_form(request: Request, con: DB, key: str, song: str) -> HTMLResponse:
-    """The edit dialog's body for a song of the user's list `key`: its names, its lists, its file and tags."""
     uid = _user(request)
     try:
         d = songs.details(con, uploads._paths(request), uid, song)
@@ -364,7 +346,6 @@ def edit_form(request: Request, con: DB, key: str, song: str) -> HTMLResponse:
 
 @router.post("/unreleased/{key}/song/edit")
 async def edit_song(request: Request, con: DB, key: str) -> RedirectResponse:
-    """Save the edit dialog: artist (each one), title, album, year, genre, note, lists, cover (a JPEG)."""
     form = await request.form()
     song = str(form.get("song") or "")
     e = songs.Edit(
@@ -378,13 +359,12 @@ async def edit_song(request: Request, con: DB, key: str) -> RedirectResponse:
         done = await run_in_threadpool(songs.edit, con, uploads._paths(request), _user(request), song, e, wanted, cover)
     except songs.Refused as exc:
         return _refused(key, exc)
-    request.app.state.worker.trigger("library")  # (the playlists: names, lists)
+    request.app.state.worker.trigger("library")
     return back(f"/lists/{key}" if key in wanted else f"/lists/{wanted[0]}", ok=f"{done}.")
 
 
 @router.get("/unreleased/cover")
 def song_cover(request: Request, con: DB, song: str) -> Response:
-    """The picture in an unreleased song's file (one of the user's)."""
     try:
         d = songs.details(con, uploads._paths(request), _user(request), song)
     except songs.Refused as e:
@@ -398,11 +378,11 @@ def song_cover(request: Request, con: DB, song: str) -> Response:
 
 @router.post("/unreleased/{key}/order")
 async def reorder(request: Request, con: DB, key: str) -> Response:
-    """The list in a new order (song: its songs' keys, in order), as dragged on its page."""
+    """song: all keys in the new order."""
     form = await request.form()
     try:
         songs.reorder(con, _user(request), key, [str(v) for v in form.getlist("song")])
     except songs.Refused as e:
         raise HTTPException(409, str(e)) from e
-    request.app.state.worker.trigger("library")  # (the playlist's order)
+    request.app.state.worker.trigger("library")
     return Response(status_code=204)

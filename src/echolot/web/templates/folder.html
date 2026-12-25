@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{# your music folder (web/folder): what its files are, and the word of the user where Echolot is not sure #}
 {% block title %}Your music folder · Echolot{% endblock %}
 {% block content %}
 <a class="crumb" href="/library?tab=songs">Library</a>
@@ -22,7 +21,6 @@
 </ul></section>
 {% endif %}
 <script>
-  // Find its song: the search under the row
   document.getElementById("folder").addEventListener("click", (e) => {
     const find = e.target.closest("[data-find]") && e.target.closest(".folder-row").querySelector(".folder-find");
     if (!find) return;

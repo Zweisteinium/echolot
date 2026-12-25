@@ -13,12 +13,11 @@
   {% if scheme != 'dark' %}<meta name="theme-color" content="#f3f5f8"{% if not scheme %} media="(prefers-color-scheme: light)"{% endif %}>{% endif %}
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <script>try { if (localStorage.getItem("echolot:rail") === "1") document.documentElement.classList.add("rail"); } catch (e) {}</script>
-  {# the player (static/player.js): its line, and the queue beside the page, have their room before the page is drawn; a page without the menu (the
-     login) leaves the player's frame for the whole window and forgets the tab's queue, so the next user does not get
-     it. The one kept for a later tab names its user #}
+  {# the player's room is kept before drawing; a page without the menu (login) forgets the tab's queue,
+     so the next user does not get it #}
   <script>try {
     {% if user %}const kept = window.top === window && JSON.parse(localStorage.getItem("echolot:player:kept:at") || "null");
-    const closed = JSON.parse(sessionStorage.getItem("echolot:player:at") || "null")?.closed;  // (this tab's queue)
+    const closed = JSON.parse(sessionStorage.getItem("echolot:player:at") || "null")?.closed;  // this tab's queue
     if (sessionStorage.getItem("echolot:player") || (!closed && kept?.user === "{{ user.id }}")) document.documentElement.classList.add("has-player");
     if (sessionStorage.getItem("echolot:queue") && matchMedia("(min-width: 1280px)").matches) document.documentElement.classList.add("queue-open");
     {% else %}if (window.top !== window && window.top.EcholotPlayer) window.top.location.replace(location.href);
@@ -29,16 +28,15 @@
 </head>
 {% from "_icons.html" import icon %}
 <body{% block body_class %}{% endblock %} hx-ext="morph"{% if csrf_token %} hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% endif %}>
-  {# the logo's gradient, for its rings drawn in the page (_icons.html echo('logo')) #}
+  {# the logo's gradient (_icons.html echo('logo')) #}
   <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false"><linearGradient id="echo-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--accent)"/><stop offset="1" style="stop-color: var(--accent-2)"/></linearGradient></svg>
   {% if user %}<div class="app">{% endif %}
   {% block header %}
   {% if user %}
   {% set counts = nav_counts or {} %}{% set waiting = counts.get('review', 0) %}
-  {# Your turn in the tab bar: Review for those who may review, else Missing #}
   {% set turn = 'review' if user.can('review') else 'missing' %}
   {% set main_pages = ('home', 'search', 'library', turn) %}
-  {# a page in the menu; one of the tab bar's (main_pages) is left out of the sheet on a phone (style.css, data-tab) #}
+  {# tab bar pages are left out of the sheet on a phone (style.css data-tab) #}
   {% macro item(href, label, icon_name, key, count=none, hot=false) -%}
   <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}{% if key in main_pages %} data-tab{% endif %} title="{{ label }}{{ ': ' ~ count|num if count }}">{{ icon(icon_name, 18) }}<span class="label">{{ label }}</span>{% if count %}<span class="nav-count{{ ' hot' if hot }}"><span class="sr-only">, </span>{{ count|num }}</span>{% endif %}</a>
   {%- endmacro %}
@@ -64,7 +62,7 @@
         {{ item('/availability', 'Availability', 'block', 'availability') }}
       </nav>
       <div class="side-foot">
-        {# rendered with the page, so the foot stays put from page to page; the services renew once it has loaded #}
+        {# the services' line renews once loaded #}
         {% if jobs_now %}{% with tasks=jobs_now.tasks, paused=jobs_now.paused, health=jobs_now.health %}{% include "_jobs_now.html" %}{% endwith %}
         {% else %}<span hx-get="/jobs/now" hx-trigger="load" hx-swap="outerHTML"></span>{% endif %}
         {% if services_line %}{% with s=services_line.s, free=services_line.free, low_disk=services_line.low_disk, renew=true %}{% include "_connections.html" %}{% endwith %}
@@ -107,8 +105,7 @@
   {% endblock %}
   {% block main %}
   <main>
-    {# the search field (static/quick.js, web/discover.quick_search). A page with a field of its own in its place
-       (Search, Artists) sets page_field; / focuses that one. A phone opens it over the page from the tab bar #}
+    {# a page with its own field sets page_field #}
     {% if user and not page_field %}
     <form class="quick" role="search" method="get" action="/search" data-quick>
       <div class="quick-backdrop" data-quick-close></div>

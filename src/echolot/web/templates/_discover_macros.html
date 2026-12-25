@@ -1,28 +1,24 @@
 {% from "_icons.html" import icon, play_marks %}{% from "_macros.html" import credit_links, quality %}
 {% set NAMES = {'deezer': 'Deezer', 'apple': 'Apple Music', 'soundcloud': 'SoundCloud'} %}
-{# ▶ on a cover, in the player line (static/player.js): the library's song plays its file (song: its key), else a
-   preview or SoundCloud's player (p: discover.play) #}
+{# the library's song plays its file (song), else a preview or SoundCloud's player (p: discover.play) #}
 {% macro play_button(p, title, artist, cover, song=none) -%}
 {% if song %}<button type="button" class="discover-play" data-player-song="{{ song }}" title="Play it from the library" aria-label="Play {{ artist }} – {{ title }}">{{ play_marks(18) }}</button>
 {%- elif p %}<button type="button" class="discover-play" data-player-src="{{ p.src }}" data-kind="{{ p.kind }}" data-page="{{ p.page }}" data-source="{{ p.source }}"
   data-title="{{ title }}" data-artist="{{ artist }}" data-cover="{{ cover or '' }}" aria-label="Play {{ artist }} – {{ title }}"
   title="{{ 'Play the 30 s preview' if p.kind == 'preview' else 'Play on SoundCloud' }}">{{ play_marks(18) }}</button>{% endif %}
 {%- endmacro %}
-{# a result's ▶. Once its song is here (s), Download's answer and the Wished list's poll bring it again, out of band
-   (play_here): it plays the library's file, or nothing until it can #}
+{# once the song is here (s), it comes again oob (play_here) #}
 {% macro play_slot(id, p, title, artist, cover, song=none, oob=false) -%}
 <span class="play-slot" id="play-{{ id }}"{% if oob %} hx-swap-oob="morph"{% endif %}>{{ play_button(p, title, artist, cover, song) }}</span>
 {%- endmacro %}
 {% macro play_here(s) -%}
 {% if s.phase == 'here' %}{{ play_slot(s.id, s.play, s.title, s.artist, s.cover, s.song, true) }}{% endif %}
 {%- endmacro %}
-{# a song's second line: artist (names: those credited) · album · year, then the pages of the song in the catalogues that list it #}
+{# names: those credited #}
 {% macro song_line(artist, title, album='', year='', hits=(), names=none) -%}
 <div class="discover-sub small muted"><span class="discover-names">{{ credit_links(artist, names) }}{% if album %} · {{ album }}{% endif %}{% if year %} · {{ year }}{% endif %}</span>
 {%- if hits %}<span class="discover-sources">{% for h in hits %}<a href="{{ h.url }}" target="_blank" rel="noopener" title="{{ NAMES[h.source] }}{{ ': ' ~ h.artist ~ ' – ' ~ h.title if h.title and (h.title != title or h.artist != artist) else '' }}" aria-label="{{ NAMES[h.source] }}">{{ icon(h.source, 13) }}</a>{% endfor %}</span>{% endif %}</div>
 {%- endmacro %}
-{# where a wished song is (discover._states), as the box at its row's end, one size in every state: a download
-   fills it as it goes. A song here shows its file's quality, as the playlists do #}
 {% macro wish_badge(s) -%}
 {% if s.phase == 'here' and s.song %}<span class="get-here" title="{{ s.file }}">{{ quality(s.quality or 'lossy', s.kbps) }}</span>
 {%- elif s.phase == 'here' %}<span class="get-box get-muted" title="In your library. It plays once Echolot has matched it.">{{ s.badge }}</span>
@@ -30,16 +26,13 @@
 {%- elif s.phase in ('missing', 'waiting') %}<span class="get-box get-muted" title="{{ s.text }}">{{ s.badge }}</span>
 {%- else %}<span class="get-box get-busy{{ ' sweep' if s.phase == 'fetching' and s.percent is none }}" style="--done: {{ s.percent or 0 }}%" title="{{ s.text }}">{{ s.badge }}</span>{% endif %}
 {%- endmacro %}
-{# a result's Download, or where its song is. One on its way carries its id ("shown"): the Wished list's poll asks
-   for it and answers with this again, out of band (oob) #}
+{# one on its way carries its id ("shown") for the Wished list's poll to answer oob #}
 {% macro get_action(s, oob=false) -%}
 <span class="get-state" id="get-{{ s.id }}"{% if oob %} hx-swap-oob="morph"{% endif %}>
 {%- if s.phase == 'new' %}<button type="button" class="get-box get-download" hx-post="/discover/{{ s.id }}/get" hx-target="#get-{{ s.id }}" hx-swap="outerHTML" title="Download it into your library">{{ icon('download', 15) }}<span>Download</span></button>
 {%- else %}{{ wish_badge(s) }}{% if s.pace %}<input type="hidden" name="shown" value="{{ s.id }}">{% endif %}{% endif -%}
 </span>
 {%- endmacro %}
-{# a song Search found (discover._songs): cover and ▶ | title, its second line | length | Download, where it is,
-   or the library file's quality #}
 {% macro song_row(r) -%}
 <li class="discover-item{{ ' in-library' if r.have }}">
   <div class="discover-cover">{{ icon('songs', 22) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}

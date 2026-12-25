@@ -1,11 +1,7 @@
-"""Is a download the recording the list asks for? Spotify gives each song's ISRC (the recording's id); Deezer
-finds the release by ISRC (97 % of the library) with a 30 s preview (93 %). The preview's Chromaprint
-fingerprint, slid along the download's, tells the recording: on 37 library songs 0.90 to 0.96 of the bits
-agreed with the song's own file, at most 0.66 (median 0.55) with other songs. Another edit of the recording (a
-longer intro) agrees too, so the length still decides the edit. A download tagged with the song's ISRC needs no
-fingerprint. Where Deezer has no preview, or does not answer, Apple Music's is the second reference, found by
-the song's names and length: on 45 library songs both stores have, it said what Deezer's said. Without an ISRC
-or a preview, the name rules decide alone."""
+"""Is a download the recording the list asks for? The 30 s preview of the song's ISRC on Deezer (Apple Music's
+by names as a second reference) is matched against the download by Chromaprint. On 37 library songs 0.90 to 0.96
+of the bits agreed with the song's own file, at most 0.66 with other songs. Other edits of a recording agree too,
+so the length still decides the edit."""
 
 import json
 import logging
@@ -28,14 +24,14 @@ from echolot.settings import options
 
 log = logging.getLogger(__name__)
 
-SAME, OTHER = 0.8, 0.7  # share of equal fingerprint bits: from SAME on the recording, up to OTHER another one
-RETRY = 7 * 86400  # an ISRC Deezer did not know (or had no preview for) is asked again after a week
-REF_LENGTH = 3  # s: a Deezer release longer or shorter than the song is another one under its ISRC (ignored)
-CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check right after their fingerprint (preview)
-_clips: dict[str, tuple[float, bytes]] = {}  # isrc -> (fetched at, the preview's MP3)
-_clips_lock = threading.Lock()  # (files are checked two at a time)
-APPLE_GAP = 3.5  # s between two Apple Music searches (it answers about 20 a minute)
-_APPLE = locks.Pace("apple")  # (files are checked two at a time, by the web and the worker)
+SAME, OTHER = 0.8, 0.7  # share of equal fingerprint bits: from SAME the recording, up to OTHER another one
+RETRY = 7 * 86400  # s until an ISRC Deezer did not know or had no preview for is asked again
+REF_LENGTH = 3  # s: a release this much longer or shorter is another one under the ISRC
+CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check right after the fingerprint
+_clips: dict[str, tuple[float, bytes]] = {}  # isrc -> (fetched at, MP3)
+_clips_lock = threading.Lock()  # files are checked two at a time
+APPLE_GAP = 3.5  # s between searches, Apple answers about 20 a minute
+_APPLE = locks.Pace("apple")
 _TO_FINGERPRINT = ["-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-"]  # ffmpeg output options
 _BITS = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 
@@ -50,7 +46,6 @@ UNKNOWN = Evidence("")
 
 
 def standard(isrc: str | None) -> str:
-    """An ISRC as Deezer knows it: services write it with or without dashes, in either case."""
     return (isrc or "").replace("-", "").upper()
 
 
@@ -62,9 +57,7 @@ def check(
     length: float = 0,
     names: tuple[str, str] = ("", ""),
 ) -> Evidence:
-    """What the audio of `path` says about the recording `isrc` (`length` s long: reference; `names`, its
-    artist and title: apple, where Deezer has none). any_length: a DJ-mix cut, whose transitions blur the
-    audio: only a match counts."""
+    """any_length: a DJ-mix cut, whose transitions blur the audio, so only a match counts."""
     if not (isrc := standard(isrc)):
         return UNKNOWN
     if (tag := audio.read_isrc(path)) and standard(tag) == isrc:
@@ -84,9 +77,8 @@ def check(
 
 
 def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarray | None:
-    """The fingerprint of the release's preview (cached in refs); None if Deezer has none, or when the song is
-    `length` s long and Deezer's release under the ISRC is not (REF_LENGTH): another one (an ISRC reused for a
-    remix or a cover: LilC4 - V4MP's is LG Izz - V4MP Remix on Deezer, 2:19 to 1:56)."""
+    """The preview's fingerprint, cached in refs. None without one, or when Deezer's release under the ISRC is not
+    `length` long (ISRCs get reused for a remix or cover)."""
     isrc = standard(isrc)
     row = con.execute("SELECT fingerprint, checked, duration FROM refs WHERE isrc = ?", (isrc,)).fetchone()
     if row and (row["fingerprint"] or time.time() - row["checked"] < RETRY):
@@ -95,17 +87,17 @@ def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarr
         return np.frombuffer(row["fingerprint"], dtype="<u4") if row["fingerprint"] else None
     try:
         track = _get(f"https://api.deezer.com/track/isrc:{isrc}")
-        if (track.get("error") or {}).get("code", 800) != 800:  # 800: no such ISRC; others (quota): ask again
+        if (track.get("error") or {}).get("code", 800) != 800:  # 800: no such ISRC, others (quota) are asked again
             raise OSError(track["error"].get("message"))
         preview = _get(track["preview"], raw=True) if track.get("preview") else b""
-    except (OSError, ValueError) as e:  # not cached: asked again next time
+    except (OSError, ValueError) as e:  # not cached
         log.info("deezer %s: %s", isrc, e)
         return None
     _keep(isrc, preview)
     fp = fingerprint(preview) if preview else None
     fp = fp if fp is not None and len(fp) else None
     entry = (isrc, track.get("id"), track.get("duration"), fp.tobytes() if fp is not None else None, int(time.time()))
-    with con:  # the columns in their order: isrc, deezer_id, duration, fingerprint, checked
+    with con:  # columns: isrc, deezer_id, duration, fingerprint, checked
         con.execute("INSERT OR REPLACE INTO refs VALUES (?, ?, ?, ?, ?)", entry)
     if length and track.get("duration") and abs(track["duration"] - length) > REF_LENGTH:
         return None
@@ -113,10 +105,8 @@ def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarr
 
 
 def apple(con: sqlite3.Connection, isrc: str, artist: str, title: str, length: float) -> np.ndarray | None:
-    """The fingerprint of the song's preview on Apple Music (cached in apple_refs), the second reference: Apple
-    has no ISRC search, so the release is the first with the song's artist, title and length within 2 s
-    (rules.same_recording), in the store of the Spotify country, else the US one. None if there is none, or
-    it is not `length` s long (REF_LENGTH: another edit under the ISRC)."""
+    """The second reference, cached in apple_refs. Apple has no ISRC search, so the first release with the song's
+    names and length, in the Spotify country's store, else the US one."""
     isrc = standard(isrc)
     row = con.execute("SELECT fingerprint, checked, duration FROM apple_refs WHERE isrc = ?", (isrc,)).fetchone()
     if row and (row["fingerprint"] or time.time() - row["checked"] < RETRY):
@@ -132,36 +122,32 @@ def apple(con: sqlite3.Connection, isrc: str, artist: str, title: str, length: f
             if found:
                 hit = found[0]
                 break
-    except catalogs.CatalogError as e:  # not cached: asked again next time
+    except catalogs.CatalogError as e:  # not cached
         log.info("apple %s: %s", isrc, e)
         return None
     preview = clip(hit.preview) if hit else None
-    if hit and not preview:  # (not cached either)
+    if hit and not preview:  # not cached either
         return None
     _keep(f"apple:{isrc}", preview)
     fp = fingerprint(preview) if preview else None
     fp = fp if fp is not None and len(fp) else None
     url, address, seconds = (hit.url, hit.preview, round(hit.seconds)) if hit else (None, None, None)
     entry = (isrc, url, address, seconds, fp.tobytes() if fp is not None else None, int(time.time()))
-    with con:  # the columns in their order: isrc, url, preview, duration, fingerprint, checked
+    with con:  # columns: isrc, url, preview, duration, fingerprint, checked
         con.execute("INSERT OR REPLACE INTO apple_refs VALUES (?, ?, ?, ?, ?, ?)", entry)
     return fp
 
 
 def _song(hit: Hit) -> dict:
-    """A catalogue's hit as rules.same_recording takes a song."""
     return {"artist": hit.artist, "title": hit.title, "length": hit.seconds, "isrc": ""}
 
 
 def _apple_search(query: str, country: str) -> list[Hit]:
-    """catalogs.apple, APPLE_GAP after the last search (files are checked two at a time)."""
     _APPLE.wait(APPLE_GAP)
     return catalogs.apple(query, country, 10)
 
 
 def fingerprint(source: Path | bytes) -> np.ndarray | None:
-    """Chromaprint of a file or of audio bytes (ffmpeg's muxer): one 32-bit value per 0.124 s; None if
-    unreadable."""
     data = source if isinstance(source, bytes) else None
     cmd = ["ffmpeg", "-v", "error", "-i", "pipe:0" if data else str(source), *_TO_FINGERPRINT]
     try:
@@ -172,25 +158,21 @@ def fingerprint(source: Path | bytes) -> np.ndarray | None:
 
 
 FRAME = 0.1238  # s per fingerprint value
-LEAD = 16  # fingerprint frames (2 s) a preview may begin before the file: a lead-in of silence the file lacks
+LEAD = 16  # frames (2 s) a preview may begin before a file that lacks the silent lead-in
 
 
 def similarity(ref: np.ndarray, cand: np.ndarray) -> float:
-    """Share of equal bits of `ref` at its best position inside `cand` (about 0.5: unrelated audio)."""
     return _place(ref, cand)[1]
 
 
 def previews_alike(a: np.ndarray, b: np.ndarray) -> float:
-    """How alike two previews are: the middle half of `a` at its best position in `b` (two releases' 30 s may
-    start a few seconds apart)."""
+    """Matches the middle half, as two releases' previews may start seconds apart."""
     q = len(a) // 4
     return similarity(a[q : 3 * q], b) if q else 0.0
 
 
 def _place(ref: np.ndarray, cand: np.ndarray) -> tuple[int, float]:
-    """Where `ref` fits `cand` best (the frame of `cand` its start falls on; down to -LEAD when `cand` lacks the
-    release's silent lead-in, as a recording of Spotify's stream may) and the share of equal bits there, over
-    the frames both have. (0, 0.0) when `cand` is shorter than `ref`."""
+    """(Frame of `cand` where `ref` fits best, down to -LEAD, share of equal bits). (0, 0.0) if `cand` is shorter."""
     n = len(ref)
     if not n or len(cand) < n:
         return 0, 0.0
@@ -212,9 +194,8 @@ def _get(url: str, raw: bool = False) -> Any:
 
 
 def alike(a: Path, b: Path) -> float:
-    """How alike two recordings are: the least share of equal bits of three 25 s pieces of the shorter file (at
-    1/4, 1/2, 3/4) at their best place in the longer one. From about 0.85 the same recording (a remix sharing
-    the chorus differs somewhere); 0.0 if one could not be read."""
+    """Least share of equal bits of three 25 s pieces of the shorter file in the longer. From about 0.85 the same
+    recording, 0.0 if unreadable."""
     da, _ = audio.probe(a)
     db, _ = audio.probe(b)
     if not da or not db:
@@ -231,7 +212,6 @@ def alike(a: Path, b: Path) -> float:
 
 
 def _pieces(path: Path, seconds: float, length: float) -> list[bytes] | None:
-    """Three `length` s pieces (mono WAV) of a file `seconds` long, at 1/4, 1/2, 3/4; None if ffmpeg failed."""
     out = []
     for at in (0.25, 0.5, 0.75):
         cut = ["-ss", str(max(0.0, seconds * at - length / 2)), "-t", str(length), "-i", str(path)]
@@ -245,9 +225,7 @@ def _pieces(path: Path, seconds: float, length: float) -> list[bytes] | None:
 
 
 def against(path: Path, copy: Path) -> tuple[float | None, float | None]:
-    """How alike a file is to another file of the song (the library's copy), on the preview's scales
-    (similarity, waveform): three 30 s pieces of the copy, each held against the file as a preview is; the
-    weakest of each. (None, None) if either could not be read."""
+    """(similarity, waveform) of a file against three 30 s pieces of another copy, the weakest of each."""
     seconds, _ = audio.probe(copy)
     whole = fingerprint(path) if seconds else None
     pieces = _pieces(copy, seconds, 30) if whole is not None and len(whole) else None
@@ -262,10 +240,10 @@ def against(path: Path, copy: Path) -> tuple[float | None, float | None]:
     return min(shares), (min(known) if known else None)
 
 
-# waveform from here on: the release's audio (measured: 0.94-1.0; other masters 0.71-0.82, other songs < 0.1)
+# measured: the release's audio 0.94-1.0, other masters 0.71-0.82, other songs < 0.1
 WAVE_SAME = 0.9
-SAME_MASTER = 0.98  # same_master from here on: the same audio in another codec (measured: 0.995 and more)
-_RATE = 11025  # Hz, mono: enough to tell a mix or master from another
+SAME_MASTER = 0.98  # the same audio in another codec (measured 0.995 and more)
+_RATE = 11025  # Hz, mono, enough to tell mixes apart
 
 
 def _pcm(path: Path) -> np.ndarray:
@@ -278,7 +256,7 @@ def _pcm(path: Path) -> np.ndarray:
 
 
 def _offset(a: np.ndarray, b: np.ndarray, frames: int = 120) -> int:
-    """The shift (fingerprint frames, up to about 15 s) at which b's fingerprint agrees best with a's."""
+    """The shift in fingerprint frames (up to 15 s) where b agrees best with a."""
     best, shift = -1.0, 0
     for k in range(-frames, frames + 1):
         x, y = (a[k:], b) if k >= 0 else (a, b[-k:])
@@ -289,7 +267,7 @@ def _offset(a: np.ndarray, b: np.ndarray, frames: int = 120) -> int:
 
 
 def _lag(x: np.ndarray, y: np.ndarray, guess: int, span: int) -> int:
-    """The lag k (samples, guess ± span) at which y[i + k] matches x[i] best, from a 20 s piece of x."""
+    """The lag in samples (guess ± span) at which y matches x best."""
     m, n = len(x) // 3, 20 * _RATE
     lo = max(0, m + guess - span)
     piece, room = x[m : m + n], y[lo : m + guess + n + span]
@@ -301,10 +279,8 @@ def _lag(x: np.ndarray, y: np.ndarray, guess: int, span: int) -> int:
 
 
 def same_master(a: Path, b: Path) -> float:
-    """How alike two files' decoded audio is, sample by sample once aligned: the weakest correlation of its 10 s
-    windows. The same master in another codec keeps 0.995 and more; another master or mix of the recording (a
-    remaster, a single version, a remix sharing the chorus) falls far below, though its fingerprint agrees.
-    0.0 when the lengths differ by more than 2 s, one cannot be read, or all is silence."""
+    """The weakest correlation of aligned 10 s windows: 0.995 and more for the same master in another codec, far
+    below for another master or mix. 0.0 if lengths differ over 2 s, unreadable or silent."""
     fa, fb = fingerprint(a), fingerprint(b)
     if fa is None or fb is None or not len(fa) or not len(fb):
         return 0.0
@@ -325,9 +301,7 @@ def same_master(a: Path, b: Path) -> float:
 
 
 def preview(isrc: str) -> bytes | None:
-    """The release's 30 s preview (MP3) from Deezer: refs keeps only its fingerprint, and its address expires, so
-    it is fetched afresh unless it came in the last CLIP_KEEP s (reference, or another file of the song); None if
-    none."""
+    """The 30 s MP3 preview from Deezer. Its address expires, so it is fetched again unless kept."""
     isrc = standard(isrc)
     if (hit := _clips.get(isrc)) and time.monotonic() - hit[0] < CLIP_KEEP:
         return hit[1]
@@ -342,7 +316,6 @@ def preview(isrc: str) -> bytes | None:
 
 
 def apple_preview(con: sqlite3.Connection, isrc: str) -> bytes | None:
-    """The song's preview (AAC) on Apple Music the second reference is of (apple); None if none."""
     isrc = standard(isrc)
     if (hit := _clips.get(f"apple:{isrc}")) and time.monotonic() - hit[0] < CLIP_KEEP:
         return hit[1]
@@ -355,12 +328,12 @@ def _keep(isrc: str, clip: bytes | None) -> None:
         return
     with _clips_lock:
         _clips[isrc] = (time.monotonic(), clip)
-        for old in sorted(_clips, key=lambda k: _clips[k][0])[:-CLIPS]:  # (the oldest beyond CLIPS)
+        for old in sorted(_clips, key=lambda k: _clips[k][0])[:-CLIPS]:
             del _clips[old]
 
 
 def clip(url: str) -> bytes | None:
-    """A 30 s preview (MP3) by its address (a catalogue's search answer gives it); None if it can't be had."""
+    """None if it can't be had."""
     try:
         return _get(url, raw=True) or None
     except (OSError, ValueError) as e:
@@ -378,11 +351,8 @@ def _pcm_of(data: bytes) -> np.ndarray:
 
 
 def waveform(path: Path, clip: bytes) -> float | None:
-    """How alike a file's decoded audio is to the release's preview `clip`, sample by sample: the clip is placed
-    by its fingerprint, then each of its 5 s windows at its best place within 0.1 s of there (the MP3 preview
-    starts some 25 ms early); the median correlation is the score. The same master and mix keeps about 0.95
-    and more; another master, mix or version falls below, though its fingerprint agrees; another song stays
-    near 0. None when it cannot be told (unreadable, too short, silent)."""
+    """Median correlation of the preview's 5 s windows with the file, placed by fingerprint (the MP3 preview starts
+    some 25 ms early). Same master and mix about 0.95 and more, another song near 0. None if it can't be told."""
     fc, ff = fingerprint(clip), fingerprint(path)
     if fc is None or ff is None or len(fc) < 50 or len(ff) < len(fc):
         return None
@@ -390,19 +360,19 @@ def waveform(path: Path, clip: bytes) -> float | None:
     y, x = _pcm_of(clip), _pcm(path)
     if len(y) < 10 * _RATE or len(x) < len(y):
         return None
-    pad = 2 * _RATE  # room before the file's start (the clip may begin up to LEAD frames before it)
+    pad = 2 * _RATE  # the clip may begin up to LEAD frames early
     x = np.concatenate([np.zeros(pad, dtype=x.dtype), x, np.zeros(pad, dtype=x.dtype)])
     base, near, n = pad + round(at * FRAME * _RATE), _RATE // 10, 5 * _RATE
     scores = []
-    # the clip fades in and out: its first and last 2 s are left out
+    # the clip fades in and out, so its first and last 2 s are left out
     for i in range(2 * _RATE, len(y) - n - 2 * _RATE + 1, n):
         u = y[i : i + n]
-        room = x[base + i - _RATE : base + i + n + _RATE]  # a second either side for the window's place
+        room = x[base + i - _RATE : base + i + n + _RATE]
         if u.std() < 1e-3 or len(room) < n + 2 * _RATE:
             continue
         size = 1 << int(len(room) + n).bit_length()
         c = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(u, size)), size)[: len(room) - n + 1]
-        lo = _RATE - near  # within 0.1 s of the fingerprint's place
+        lo = _RATE - near
         k = lo + int(np.argmax(c[lo : _RATE + near + 1]))
         v = room[k : k + n]
         if v.std() > 1e-3:
@@ -415,13 +385,8 @@ def _clock(seconds: float) -> str:
 
 
 def compare(a: Path, b: Path) -> str:
-    """What differs between a download `a` and another file of the song `b`, in a few words for review: 'same
-    audio', 'same mix, differs at 0:00–0:35' (parts of the waveform agree: another export, a remix of a part),
-    'same recording, another master' (the timing or the fingerprint agrees, the waveform nowhere; '0.8 %
-    faster' when one plays faster), or 'another version'; then louder or quieter (from 1 dB) and longer or
-    shorter (from 2 s). Each 5 s piece of `a` is aligned within 3 s of the overall offset; a robust line
-    through those offsets (Theil-Sen) is the timing: it agrees when most pieces lie on it, its slope is the
-    speed difference. '' if one cannot be read."""
+    """A few words for review on how file `a` differs from `b`. Timing is a Theil-Sen line through the offsets of
+    5 s pieces, its slope the speed difference. '' if unreadable."""
     fa, fb = fingerprint(a), fingerprint(b)
     if fa is None or fb is None or not len(fa) or not len(fb):
         return ""
@@ -430,7 +395,7 @@ def compare(a: Path, b: Path) -> str:
         return ""
     k = _offset(fa, fb)
     guess, span, w = round(k * -FRAME * _RATE), 3 * _RATE, 5 * _RATE
-    pieces = []  # (start in s, offset in s, agreement)
+    pieces = []
     for i in range(0, len(x) - w, w):
         piece = x[i : i + w]
         lo = max(0, i + guess - span)
@@ -451,7 +416,7 @@ def compare(a: Path, b: Path) -> str:
     on_line = (np.abs(lag - np.median(lag - slope * t) - slope * t) <= 0.03).mean() if len(t) > 2 else 0.0
     timed = on_line >= 0.6 and abs(slope) <= 0.03  # releases of one recording differ by a few % at most
     u, v = (fa[k:], fb) if k >= 0 else (fa, fb[-k:])
-    n = min(len(u), len(v))  # the fingerprints at their offset: the same recording from 0.85 of equal bits
+    n = min(len(u), len(v))  # same recording from 0.85 equal bits
     same_recording = n > 100 and 1 - _BITS[np.bitwise_xor(u[:n], v[:n]).view(np.uint8)].sum() / (32 * n) >= 0.85
     if agree.min() >= 0.95:
         what = "same audio"

@@ -1,22 +1,18 @@
-{# the upload dialog: opened by hx-get="/missing/upload[?song=<key>]" hx-target="#upload-body", or for
-   unreleased songs by hx-get="/unreleased/upload[?list=<key>]" (web/unreleased.py); data-post: where files go #}
+{# opened by hx-get="/missing/upload[?song=]" or "/unreleased/upload[?list=]"; data-post: where files go #}
 {% from "_icons.html" import echo, sprite %}
 {{ sprite(['upload']) }}
 <dialog id="upload" class="modal" aria-label="Upload files"><div id="upload-body"></div></dialog>
 <script>
-  // files upload two at a time as they are picked or dropped, each into a placeholder row its result replaces;
-  // Import unlocks once all are done (failed ones count as done). Imported songs leave Missing (other pages
-  // reload when the dialog closes); closing the dialog (Esc, Cancel) deletes the batch
+  // two uploads at a time; Import unlocks once all are done (failed too); closing deletes the batch
   (() => {
     const dialog = document.getElementById("upload");
     const body = document.getElementById("upload-body");
     const csrf = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || "";
     const AT_ONCE = 2;
-    let reload = false;  // imported on a page that does not take them off by itself
-    let queue = [], active = [], jobs = [];  // jobs: every file still in the dialog, in order
+    let reload = false;  // imported on a page that does not remove them itself
+    let queue = [], active = [], jobs = [];  // jobs: every file in the dialog, in order
     const box = () => body.querySelector("[data-batch]");
-    // a row's song goes with the import when its file can go (data-go), is forced, or goes as a close match
-    // (filed under the name typed, which then shows)
+    // a row imports if its file can (data-go), is forced, or goes as a close match
     const enable = (tr) => {
       const song = tr.querySelector("input[name^='song_']");
       if (!song || song.value.startsWith("wish:")) return;
@@ -25,7 +21,7 @@
       if (name) name.hidden = name.disabled = !(name.required = !!close?.checked);
       song.disabled = !(tr.hasAttribute("data-go") || force?.checked || close?.checked);
     };
-    // the sidebar's counts after an import, as the server has them now (Missing, Buy): a badge set, or gone at 0
+    // the sidebar's badges after an import
     const setCounts = (counts) => {
       for (const [key, n] of Object.entries(counts)) {
         const link = document.querySelector(`#sidebar a[href="/${key}"]`);
@@ -41,11 +37,11 @@
         badge.replaceChildren(sr, n.toLocaleString("en"));
       }
     };
-    const refresh = () => {  // the bar and the Import button
+    const refresh = () => {
       const go = body.querySelector("[data-import]");
       if (!go) return;
       const all = body.querySelector("[data-force-all]"), forces = [...body.querySelectorAll("[data-force]")];
-      if (all) {  // Replace all also covers files added later (not one going as a close match)
+      if (all) {  // Replace all covers later files too, not close matches
         all.hidden = !forces.length;
         if (all.querySelector("input").checked) for (const force of forces) force.checked = !force.closest("tr").querySelector("[data-close-match]:checked");
         for (const force of forces) enable(force.closest("tr"));
@@ -102,7 +98,7 @@
         const row = t.firstElementChild;
         row.job = job;
         if (job.row.isConnected) job.row.replaceWith(row);
-        if (window.htmx) htmx.process(row);  // (its Check again)
+        if (window.htmx) htmx.process(row);  // its Check again
         job.row = row;
         settle(job);
       };
@@ -141,13 +137,13 @@
       }
       count.textContent = document.querySelectorAll("table.missing tbody tr[data-song]").length.toLocaleString("en");
     });
-    document.addEventListener("htmx:beforeRequest", (e) => {  // lock the dialog while importing
+    document.addEventListener("htmx:beforeRequest", (e) => {
       if (!body.contains(e.detail.elt) || !e.detail.elt.matches("[hx-post$='/import']")) return;
       body.querySelectorAll("button, input").forEach((el) => { if (el.type !== "hidden") el.disabled = true; });
       const note = body.querySelector(".busy");
       if (note) note.hidden = false;
     });
-    document.addEventListener("htmx:responseError", (e) => {  // import failed: say so, unlock
+    document.addEventListener("htmx:responseError", (e) => {
       if (!body.contains(e.detail.elt)) return;
       const note = body.querySelector(".busy");
       let why = `Import failed (${e.detail.xhr.status}): see the log; nothing was lost.`;
@@ -165,9 +161,9 @@
         refresh();
         return;
       }
-      const take = e.target.closest("[data-take]");  // a release found by its names only: imported as it on purpose
+      const take = e.target.closest("[data-take]");  // found by names only: imported as it on purpose
       if (take) { take.closest("tr").querySelector("[name^='song_']").disabled = !take.checked; refresh(); return; }
-      const pick = e.target.closest("[data-list-pick]");  // the unreleased songs' list: a new one needs a name
+      const pick = e.target.closest("[data-list-pick]");  // a new list needs a name
       if (pick) {
         const name = body.querySelector("[data-new-list]");
         name.hidden = pick.value !== "new";
@@ -175,7 +171,7 @@
         if (!name.hidden) name.focus();
         return;
       }
-      const close = e.target.closest("[data-close-match]");  // as another version: not as the song
+      const close = e.target.closest("[data-close-match]");  // not as the song
       if (close) {
         const tr = close.closest("tr"), force = tr.querySelector("[data-force]");
         if (close.checked && force) force.checked = false;
@@ -206,7 +202,7 @@
       }
     });
     dialog.addEventListener("close", () => {
-      queue = [];  // first, so an aborted upload starts no other
+      queue = [];  // first, so an abort starts no other
       for (const job of [...active]) job.xhr.abort();
       const open = box();
       if (open) fetch(`/missing/upload/${open.dataset.batch}/cancel`, { method: "POST", headers: { "X-CSRF-Token": csrf() } });

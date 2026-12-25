@@ -1,14 +1,6 @@
-"""Genres and BPM (Server settings, Genres and BPM: off unless switched on). The analysis container
-(services/sense) hears each library file once, Echolot stores the answers (library/sense) and judges each song's
-genre and tempo from them. In the full mode a Spotify song's artists' genres are looked up first.
-
-- NewFiles, a thread beside the worker's jobs, hears each file filed while Echolot runs seconds after it arrives:
-  a download, an upload, an upgrade. It is no job. The Lossy check is part of each download, and this comes right
-  after it, so a download never waits for the container.
-- The job hears the rest, a few files at a time: the library from before, and what the thread could not do (the
-  container down, the jobs paused, a restart in between). Upkeep starts it while such files wait (due).
-
-Both claim a file before they ask about it (_take), so no file is heard twice."""
+"""Genres and BPM: the analysis container (services/sense) hears each library file once, library/sense judges.
+NewFiles hears a file seconds after filing without delaying downloads, the job hears the backlog.
+Both claim a file first (_take), so none is heard twice."""
 
 import concurrent.futures
 import contextlib
@@ -33,21 +25,21 @@ if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
 log = logging.getLogger(__name__)
-BATCH = 40  # files heard before their songs are judged, so the pages fill while a long run goes on
-RETRY = 1800  # s before upkeep starts the job again after the container did not answer
-ALL_FAIL = 8  # files failing from a run's start, none heard: the container's folder or models, not the files
-TICK = 10  # s between NewFiles' looks for files just filed
-AT_ONCE = 4  # new files a look hears itself: more (a folder uploaded) are the job's, a few at a time
+BATCH = 40  # files per judging batch, so pages fill during a long run
+RETRY = 1800  # s before upkeep retries after the container did not answer
+ALL_FAIL = 8  # failures from the start with none heard: the folder or models, not the files
+TICK = 10
+AT_ONCE = 4  # new files a look takes, more are the job's
 REF = "INSERT INTO genre_refs (key, spotify, at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET spotify = excluded.spotify"
 SPOTIFY = "SELECT s.key FROM songs s JOIN files f ON f.path = s.file LEFT JOIN genre_refs r ON r.key = s.key WHERE s.key LIKE 'spotify:%' AND r.spotify IS NULL"
 _down = {"until": 0.0}
-_busy: set[str] = set()  # the files being heard now, by the job or by NewFiles
+_busy: set[str] = set()
 _lock = threading.Lock()
-_new: dict[str, int | None] = {"mark": None}  # the files' rowid up to which NewFiles looked (None: not running)
+_new: dict[str, int | None] = {"mark": None}  # files' rowid NewFiles looked up to (None: not running)
 
 
 def _take(con: sqlite3.Connection, side: sqlite3.Connection, opts: options.Genres, w: sense.Waiting) -> bool:
-    """Whether to ask about `w` now: nobody else is, and it still waits (the other may have heard it since)."""
+    """Claim `w` if nobody else has and it still waits."""
     with _lock:
         if w.path in _busy:
             return False
@@ -64,7 +56,7 @@ def _done(path: str) -> None:
 
 
 def _arriving(con: sqlite3.Connection) -> set[str]:
-    """The files NewFiles hears now or will in a moment: being heard, or filed since its last look."""
+    """Files NewFiles hears now or will shortly."""
     with _lock:
         busy = set(_busy)
     if _new["mark"] is None:
@@ -73,7 +65,7 @@ def _arriving(con: sqlite3.Connection) -> set[str]:
 
 
 def _well(url: str) -> bool:
-    """The container answers and can analyse: a failure was the file's."""
+    """The container can analyse, so a failure was the file's."""
     try:
         return bool(container.health(url).get("ready"))
     except container.SenseError:
@@ -81,9 +73,7 @@ def _well(url: str) -> bool:
 
 
 def due(con: sqlite3.Connection, run: "Run") -> bool:
-    """Switched on, and files wait to be heard (other than those NewFiles has in hand) or songs to be judged. Not
-    right after the container failed, and not while the full mode lacks its model (saving the settings says so
-    once). Upkeep asks: it never raises."""
+    """Whether upkeep should start the job. Never raises."""
     try:
         opts = options.get(con, options.Genres)
         if not opts.on or time.time() < _down["until"]:
@@ -97,7 +87,7 @@ def due(con: sqlite3.Connection, run: "Run") -> bool:
                 return True
             stale = "SELECT 1 FROM song_genres WHERE model != ? LIMIT 1"
             return con.execute(stale, (sense.signature(opts, mdl),)).fetchone() is not None
-    except Exception:  # (a broken store or model file must not stop upkeep: the job itself says what is wrong)
+    except Exception:  # a broken store or model must not stop upkeep, the job reports it
         log.exception("genres: due")
         return False
 
@@ -122,7 +112,7 @@ def run(run: "Run") -> str:
         try:
             if todo or not sense.labels(side):
                 _ready(opts.url, side)
-            run.say("Judging the songs heard already")  # (first: a long run would keep them waiting)
+            run.say("Judging the songs heard already")  # first: a long run would delay them
             counts["judged"] += sense.judge(con, side, opts, mdl, asked) if asked else 0
             counts["judged"] += sense.judge(con, side, opts, mdl)
             if todo:
@@ -143,7 +133,7 @@ def _summary(counts: Counter[str], run: "Run") -> str:
 
 
 def _ready(url: str, side: sqlite3.Connection) -> dict[str, Any]:
-    """The container's state once it can analyse (else SenseError), with the styles' names stored."""
+    """The container's state once it can analyse (else SenseError)."""
     state = container.health(url)
     if not state.get("ready"):
         raise container.SenseError("The analysis container has no models yet. Accept their license in Server settings.")
@@ -161,9 +151,7 @@ def _hear(
     todo: list[sense.Waiting],
     counts: Counter[str],
 ) -> None:
-    """Ask the container about `todo`, `opts.parallel` files at a time, and judge their songs batch by batch. A
-    file it can't analyse is noted and left. When nothing works from the start, the fault is not the files': the
-    run ends and says so."""
+    """A file that fails is noted and left. Failures from the start end the run."""
     state = container.health(opts.url)
     folder, fresh, total, failed = run.paths.tracks.name, [], len(todo), 0
 
@@ -186,7 +174,7 @@ def _hear(
                     if _take(con, side, opts, nxt[1]):
                         flying[pool.submit(ask, nxt[1])] = nxt[1]
                     else:
-                        n += 1  # (NewFiles has it, or heard it since the list was made)
+                        n += 1  # NewFiles has it
                 if not flying:
                     break
                 done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
@@ -199,9 +187,9 @@ def _hear(
                         fresh.append(w.path)
                     except container.SenseError as e:
                         if not isinstance(e, container.Unreadable) and not _well(opts.url):
-                            gone = gone or e  # (the answers that did come are still kept)
+                            gone = gone or e  # answers that came are still kept
                             continue
-                        sense.fail(side, w.path, str(e), w.length)  # (the container is well: it is the file)
+                        sense.fail(side, w.path, str(e), w.length)  # the container is fine: it is the file
                         counts["failed"], failed = counts["failed"] + 1, failed + 1
                         run.note(f"{w.path}: {e}")
                         if failed >= ALL_FAIL and not counts["heard"]:
@@ -221,7 +209,6 @@ def _hear(
 
 
 def _spotify_genres(run: "Run", con: sqlite3.Connection) -> list[str]:
-    """Asks Spotify for the genres of the artists of the Spotify songs not asked about yet. The songs asked about."""
     keys = [r[0] for r in con.execute(SPOTIFY + " ORDER BY s.key")]
     asked, error = artist_genres(con, run.vault, keys, lambda: run.stop.is_set() or run.give_way.is_set(), run.say)
     if error:
@@ -236,8 +223,7 @@ def artist_genres(
     halt: Callable[[], bool] = lambda: False,
     say: Callable[[str], Any] = lambda text: None,
 ) -> tuple[list[str], str]:
-    """Stores the genres of the artists of the Spotify songs `keys` (Spotify has none per song), 50 songs a
-    request: the songs asked about, and Spotify's error if it failed."""
+    """Store the artists' genres of `keys` (Spotify has none per song). Returns the songs asked and any error."""
     found = 0
     try:
         sp = spotify.Spotify(con, vault) if keys else None
@@ -266,13 +252,13 @@ def artist_genres(
 
 
 class NewFiles:
-    """Hears each file filed while Echolot runs, seconds after it arrives, one at a time and beside any job, and
-    judges its songs at once. A filing writes the file's row anew, so a row above the last look is a new file. What
-    was there at the first look is the job's, as is what this can't do now."""
+    """Hears each file filed while Echolot runs, one at a time. A filing rewrites the row, so a row above the last
+    look
+    is new. What was there at the first look is the job's."""
 
     def __init__(self, settings: Settings, vault: Vault) -> None:
         self.settings, self.vault = settings, vault
-        self.mark: int | None = None  # the files' highest rowid looked at
+        self.mark: int | None = None
         self.stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -290,23 +276,22 @@ class NewFiles:
         while True:
             try:
                 self.tick()
-            except Exception:  # (a broken store or model file: the job says what is wrong)
+            except Exception:  # the job reports it
                 log.exception("genres: new files")
             if self.stop.wait(TICK):
                 return
 
     def tick(self) -> int:
-        """One look: hears the files filed since the last. How many were heard."""
         with contextlib.closing(db.connect(self.settings.db_path)) as con:
             top = con.execute("SELECT coalesce(max(rowid), 0) FROM files").fetchone()[0]
-            if self.mark is None or top < self.mark:  # (the first look, or the table was made anew)
+            if self.mark is None or top < self.mark:  # first look, or table remade
                 self._looked(top)
                 return 0
             if top == self.mark:
                 return 0
             opts = options.get(con, options.Genres)
             if opts.on and options.get(con, options.Jobs).paused:
-                return 0  # (heard after the resume)
+                return 0  # heard after the resume
             heard = self._hear(con, opts, top) if opts.on and time.time() >= _down["until"] else 0
             self._looked(top)
             return heard
@@ -345,8 +330,7 @@ class NewFiles:
     def _ask(
         self, con: sqlite3.Connection, side: sqlite3.Connection, opts: options.Genres, w: sense.Waiting, folder: str
     ) -> list[str]:
-        """Hears `w` (claimed): [its path] when heard. A file the container can't analyse is noted. SenseError
-        when the container itself fails."""
+        """[its path] when heard, SenseError when the container fails."""
         try:
             answer = container.analyse(opts.url, f"{folder}/{w.path}", w.maest, w.tempo)
             sense.store(side, w, answer, sense.tag_tempo(originals.load(con, w.path)))

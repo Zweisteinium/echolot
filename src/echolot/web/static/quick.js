@@ -1,13 +1,9 @@
-// The search field on every page (base.html, web/discover.quick_search): as you type, the library's artists, songs
-// and playlists the words name, in a list under it. It follows the ARIA combobox pattern: ↑ ↓ choose a row, Enter
-// opens or plays it, Esc clears and closes. Enter with no row chosen, or the last row, opens Search with the words.
-// The / key focuses it. On a phone the tab bar's Search opens it over the page. Its rows are links and songs like
-// any on a page: inside the player's page frame a link opens there, and a song plays through the player
-// (static/player.js, data-player-song)
+// The search field on every page: an ARIA combobox over the library's artists, songs and playlists. Its rows are
+// ordinary links and player songs, so the page frame and the player handle them.
 (() => {
   "use strict";
   const MIN = 2;  // characters before it asks (web/discover.MIN_LENGTH)
-  const WAIT_MS = 120;  // a pause in typing before it asks
+  const WAIT_MS = 120;
   const html = document.documentElement, phone = matchMedia("(max-width: 720px)");
   const form = document.querySelector("[data-quick]");
   const input = form?.querySelector("input[role=combobox]");
@@ -42,7 +38,7 @@
   let timer = 0, shown = "", active = -1, asking = null;
   const words = () => input.value.trim().replace(/\s+/g, " ");
   const options = () => [...list.querySelectorAll("[role=option]")];
-  const choose = (n, keys = true) => {  // the row the keys (or the pointer) are on, -1: none
+  const choose = (n, keys = true) => {
     const all = options();
     active = n >= 0 && n < all.length ? n : -1;
     all.forEach((o, i) => o.setAttribute("aria-selected", String(i === active)));
@@ -56,7 +52,7 @@
     input.setAttribute("aria-expanded", String(yes));
     if (!yes) choose(-1);
   };
-  function cover(yes) {  // a phone: the field over the page, or back in the tab bar
+  function cover(yes) {
     html.classList.toggle("quick-open", yes);
     document.querySelector("[data-quick-open]")?.setAttribute("aria-expanded", String(yes));
     if (!yes) { clear(); input.blur(); }
@@ -89,7 +85,7 @@
       const r = await fetch(`/search/quick?${new URLSearchParams({ q })}`, { signal: asking.signal, headers: { Accept: "text/html" } });
       if (!r.ok || r.redirected) return;
       const text = await r.text();
-      if (q !== words()) return;  // (typed on meanwhile: that one is asked)
+      if (q !== words()) return;  // (typed on meanwhile)
       list.innerHTML = text;
       shown = q;
       marked();
@@ -108,7 +104,7 @@
   });
   let ready = false;
   input.addEventListener("focus", () => {
-    if (!ready) { ready = true; fetch("/search/quick").catch(() => {}); }  // (the server makes ready what it searches)
+    if (!ready) { ready = true; fetch("/search/quick").catch(() => {}); }  // (lets the server prepare its search)
     if (words().length >= MIN) ask();
   });
   input.addEventListener("keydown", (e) => {
@@ -120,7 +116,7 @@
       choose(down ? (active + 1) % all.length : active <= 0 ? all.length - 1 : active - 1);
     } else if (e.key === "Enter" && !pop.hidden && active >= 0) {
       e.preventDefault();
-      all[active].click();  // (a song closes the list: the list's click handler below)
+      all[active].click();
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (html.classList.contains("quick-open")) cover(false);

@@ -1,10 +1,8 @@
-{# rows of a playlist page (playlist.list_page), from its first or as the page scrolls: a last row loads the next.
-   The page has the sprite of their icons. A row: its number plays it (a double click on it too), the cover and the
-   title, artist, length, file, the buttons, and its quality at the right end -#}
+{# the last row loads the next; the page has the icons' sprite -#}
 {% from "_macros.html" import bandcamp, credit_links, free_link, quality, song_link, song_mark, song_more -%}
 {% from "_icons.html" import use -%}
 {% set local = lst.service == 'local' -%}
-{% set manage = local and mine -%}{# a playlist of the user's own: they order it and take songs out #}
+{% set manage = local and mine -%}
 {% set upload = user.can('upload') and (mine or not local) -%}
 {% set offered = offers or links -%}
 {% for s in songs %}

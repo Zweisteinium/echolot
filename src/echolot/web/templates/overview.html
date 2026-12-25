@@ -47,7 +47,6 @@
         <label title="Songs on the playlists, by how close they are to the best there is"><input type="radio" name="ring" value="best"> Best possible</label>
       </div>
     </div>
-    {# the middle's words for a slice: the figure is its share #}
     {% set short = {'lossless': 'FLAC', 'lossy-high': 'lossy, high', 'lossy-mid': 'lossy, medium', 'lossy-low': 'lossy, low', 'missing': 'missing', 'best': 'at their best', 'better': 'could be better', 'gone': 'wiped off :('} %}
     <div class="quality-views">
     {% for view, counts, fakes in (('files', o.tiers, o.file_fakes), ('songs', o.song_tiers, o.song_fakes)) %}
@@ -69,7 +68,7 @@
       <ul class="quality-legend">
         {% for k, label, n in best %}
         {% set figure = share(n, obtainable) if k != 'gone' else n|num %}
-        {% set name = label.split(' · ')[-1] %}{# (Missing · still searching: the row says still searching) #}
+        {% set name = label.split(' · ')[-1] %}
         <li class="q-{{ k }}{{ ' dim' if not n }}" data-q="{{ k }}" data-figure="{{ figure }}" data-caption="{{ 'still searching' if k == 'missing' else short[k] }}" title="{{ best_hints[k] }}"><span class="swatch" aria-hidden="true"></span><span class="name">{{ name[:1]|upper }}{{ name[1:] }}</span><b>{{ n|num }}</b><span class="muted">{% if k != 'gone' %}{{ share(n, obtainable) }}{% endif %}</span></li>
         {% endfor %}
       </ul>
@@ -79,8 +78,7 @@
   </div>
 </section>
 <script>
-  // graph and ring choices and the range chip are remembered in this browser (a dragged stretch until the page
-  // is left); the pointer shows the value under it; dragging zooms, a double click zooms out
+  // ring and range choices are remembered in this browser; dragging zooms, a double click zooms out
   (() => {
     const card = document.querySelector("[data-stats]");
     if (!card) return;
@@ -109,13 +107,13 @@
     const range = store(RANGE);
     const first = () => load({ range: ["7d", "30d", "90d", "all"].includes(range) ? range : "all" });
     if (window.htmx) first(); else document.addEventListener("DOMContentLoaded", first, { once: true });  // htmx loads deferred
-    card.addEventListener("htmx:responseError", (e) => {  // say so instead of loading forever
+    card.addEventListener("htmx:responseError", (e) => {
       const graphs = card.querySelector("[data-graphs]"), note = graphs?.querySelector("[data-graphs-note]");
       if (!graphs || e.detail.target !== graphs) return;
       graphs.classList.remove("loading");
       if (note) note.textContent = "The graphs could not be loaded. Reload the page to try again.";
     });
-    const focus = (split, key) => {  // a ring's slice or legend row pointed at: its figure in the middle
+    const focus = (split, key) => {
       const row = key ? split.querySelector(`li[data-q="${key}"]`) : null, middle = split.querySelector(".donut-center");
       for (const el of split.querySelectorAll("[data-q]")) el.classList.toggle("on", el.dataset.q === key);
       split.classList.toggle("focused", !!row);
@@ -143,9 +141,9 @@
     const wire = (figure) => {
       const points = JSON.parse(figure.dataset.points), plot = figure.querySelector(".canvas");
       const cursor = plot.querySelector(".cursor"), mark = plot.querySelector(".mark:not(.also)"), tip = plot.querySelector(".tip");
-      const markAlso = plot.querySelector(".mark.also");  // (on the second line, where it has a value)
+      const markAlso = plot.querySelector(".mark.also");  // on the second line, where it has a value
       const brush = plot.querySelector(".brush"), stack = "stack" in figure.dataset;
-      let from = null;  // where a drag began (percent from the left)
+      let from = null;  // percent from the left
       const at = (e) => { const box = plot.getBoundingClientRect(); return Math.min(Math.max((100 * (e.clientX - box.left)) / box.width, 0), 100); };
       const hide = () => { cursor.hidden = mark.hidden = tip.hidden = true; if (markAlso) markAlso.hidden = true; };
       const point = (x) => {
@@ -153,7 +151,7 @@
         for (const p of points) if (Math.abs(p[0] - x) < Math.abs(near[0] - x)) near = p;
         cursor.style.left = mark.style.left = `${near[0]}%`;
         mark.style.top = tip.style.top = `${near[1]}%`;
-        if (stack) {  // every tier, the best first
+        if (stack) {
           const rows = near[3].filter((r) => r[2] > 0).map(([key, label, n, share]) => {
             const row = document.createElement("span");
             row.className = `tip-row q-${key}`;

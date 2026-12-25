@@ -1,5 +1,4 @@
-{# rows of the Artists view In your library (web/artists, stats.library_artists), from its first or as the page
-   scrolls: a last row loads the next. Each leads to the artist's page: their own where Echolot knows them, else by name #}
+{# the last row loads the next #}
 {% for a in rows %}
 <tr>
   <td class="artist-pic-cell"><span class="artist-pic" aria-hidden="true">{% if a.picture %}<img src="{{ a.picture|thumb('row') }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}{{ a.name[:1]|upper }}</span></td>

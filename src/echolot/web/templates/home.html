@@ -10,7 +10,7 @@
     <p class="lead">Your music, and what waits for you.</p></div>
 </div>
 {{ icons() }}
-{# the greeting by the browser's clock, set before the page is drawn #}
+{# by the browser's clock, set before drawing #}
 <script>(() => { const h = new Date().getHours(), el = document.getElementById("greeting"); el.textContent = `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}, ${el.dataset.name}`; })();</script>
 
 {% if setup_open %}
@@ -24,7 +24,7 @@
   <div class="mixes">
     {% for p in playlists %}
     <div class="mix">
-      {# (everyone's: whose it is under the name, as two people's likes have one name) #}
+      {# everyone's: two people's likes share a name #}
       <a class="mix-link" href="/lists/{{ p.key }}"><span class="mix-cover">{{ list_cover(p) }}</span>
         {%- if user.everyone and p.owners %}<span class="mix-text"><span class="mix-name">{{ p.title }}</span><span class="mix-owner">{{ p.owners }}</span></span>
         {%- else %}<span class="mix-name">{{ p.title }}</span>{% endif %}</a>

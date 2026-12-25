@@ -1,7 +1,4 @@
-"""The player: the library's songs in the browser. A list's songs in its order, or one song, as a queue for
-static/player.js (it builds the addresses), with each song's file (Range requests seek in it), its embedded picture
-(else the one the pages show of it), how loud it is along its length (the waveform) and, where an audio model has
-heard the song, what it heard (the feel file)."""
+"""The player's queues and each song's file, picture, waveform, feel and lyrics (static/player.js)."""
 
 import asyncio
 import contextlib
@@ -31,30 +28,26 @@ from echolot.web.format import credit
 router = APIRouter(include_in_schema=False)
 MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg"}
 PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
-FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
+FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}
 Size = Literal["row", "tile", "large"]  # pictures.SIZES
-KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
-LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
+KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture by its file's address
+LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture until the file has its own
 SAVED = {"Cache-Control": "private, max-age=31536000, immutable"}  # a file by its address with its version (`v`)
 BRIEF = {"Cache-Control": "private, max-age=600"}
 NO_PHONES = "The headphone list is not available right now. Try again later."
 
 
 def _entry(s: sqlite3.Row) -> dict[str, Any]:
-    """A song as the player takes it. `v` changes with the file, so another copy is another address, and so is
-    the same file once changed (its cover replaced, as the library's scan sees it). credit: its artists as the
-    player bar shows them (format.credit: text, and 1 for a name that leads to their page)."""
+    """`v` changes with the file, its cover included, so it is a new address."""
     lossy = f"{s['kbps']} kbps" if s["kbps"] else "Lossy"
     names = {"key": s["key"], "artist": s["artist"], "title": s["title"], "length": s["length"] or 0}
-    credited = credit(s["artist"], dict(s).get("artists"))  # (Search's songs come without)
+    credited = credit(s["artist"], dict(s).get("artists"))  # Search's songs have no artists
     names["credit"] = [[text, int(name)] for text, name in credited]
     return names | {"quality": FLAC.get(s["quality"], lossy), "v": pictures.version(s)}
 
 
 def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict[str, Any]]:
-    """The songs as the player takes them, each with whether the user gave it a heart in Navidrome (liked), where
-    Navidrome has answered (web/listening; without, the player asks for the song that plays). One song (a song's
-    menu asks) is looked up alone then. lufs: how loud its file is, once measured (library/loudness)."""
+    """With the Navidrome heart where known. lufs: the file's loudness, once measured."""
     liked = listening.liked_files(request, con)
     if liked is None and len(rows) == 1:
         liked = listening.hearts_of(request, con, rows[0]["file"])
@@ -74,8 +67,7 @@ def _alone(request: Request, con: sqlite3.Connection, song: str) -> JSONResponse
 
 
 def _from(request: Request, con: sqlite3.Connection, title: str, rows: list, song: str) -> JSONResponse:
-    """The queue from `song` on, or from its start without one. A song the list has no more (the page was open for a
-    while) plays alone: never another one in its place."""
+    """A song no longer in the list plays alone, never another in its place."""
     start = next((n for n, s in enumerate(rows) if s["key"] == song), None)
     if song and start is None:
         return _alone(request, con, song)
@@ -84,18 +76,17 @@ def _from(request: Request, con: sqlite3.Connection, title: str, rows: list, son
 
 @router.get("/player/queue")
 def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = "", song: str = "") -> JSONResponse:
-    """What to play: a list's songs that have a file, each recording once (the whole queue comes, and `start`
-    says where `song` is in it), or the one song."""
+    """The whole queue of a list with `start` at `song`, or the one song."""
     uid = stats.scope(request.state.user)
     if not key:
         return _alone(request, con, song)
-    if key.startswith(stats.LIBRARY):  # the Library's songs, as its tabs show them
-        heard = listening.tab_of(key)  # (Liked and Recently played: the user's hearts and plays in Navidrome)
+    if key.startswith(stats.LIBRARY):
+        heard = listening.tab_of(key)  # Liked and Recently played
         rows = listening.queue(request, con, *heard) if heard else stats.library_queue(con, uid, key)
         if not rows:
             raise HTTPException(404, "No song is in the library yet.")
         return _from(request, con, listening.TABS[heard[0]] if heard else "Library", rows, song)
-    if key.startswith(stats.BY):  # an artist's songs, as their page shows them (web/artists.named)
+    if key.startswith(stats.BY):
         name = key.removeprefix(stats.BY)
         if not (rows := stats.artist_songs(con, uid, name)):
             raise HTTPException(404, "No song of theirs is in the library yet.")
@@ -105,8 +96,8 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         if album is None:
             raise HTTPException(404, "That album is no longer in the library.")
         return _from(request, con, album["title"], album["songs"], song)
-    if key.startswith(stats.RELEASE):  # a release's songs, as its page shows them
-        from echolot.web import discography  # (it needs Search's page, which needs the player)
+    if key.startswith(stats.RELEASE):
+        from echolot.web import discography  # imported here: it needs Search's page, which needs the player
 
         name, rows = discography.queue(con, uid, key)
         if not rows:
@@ -124,8 +115,7 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
 
 
 def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
-    """The song's library file: of a song on the user's lists (any song for an admin), or a file by its own key
-    (stats.FILE, for everyone)."""
+    """A song of the user's lists (any for an admin), or a file by its own key (stats.FILE)."""
     row = stats.playable(con, song, stats.reach(request.state.user))
     tracks = request.app.state.settings.library_dir
     if row is None or tracks is None or not (tracks / row["file"]).is_file():
@@ -135,9 +125,8 @@ def _file(request: Request, con: sqlite3.Connection, song: str) -> Path:
 
 @router.api_route("/player/audio", methods=["GET", "HEAD"])
 async def play(request: Request, con: DB, song: str, v: str = "", q: str = "") -> Response:
-    """The song's file, whole or by Range (seeking), its embedded pictures hidden (web/stream), or the smaller
-    copy `q` asks for (streamed). Kept a year by an address with its version: another file, or the file changed,
-    has another address. Async: a request that waits for a copy holds no thread."""
+    """Whole or by Range, embedded pictures hidden (web/stream), or the copy `q` asks for. Async: waiting for a copy
+    holds no thread."""
     path = await run_in_threadpool(_file, request, con, song)
     copy = await run_in_threadpool(_offer, request, con, path, q) if q else None
     if copy is not None and (answer := await streamed(request, copy)) is not None:
@@ -145,16 +134,16 @@ async def play(request: Request, con: DB, song: str, v: str = "", q: str = "") -
     return await run_in_threadpool(stream.answer, request, path, MEDIA.get(path.suffix.lower()), SAVED if v else {})
 
 
-# ---- Streaming quality (the stage's Player panel): a smaller copy of the song for a slow line (library/transcode)
-OPUS, GROWING = "audio/webm", "audio/ogg"  # a whole copy, one still being made (library/transcode)
-FIRST_S = 5.0  # a copy that has not begun by then (ffmpeg busy with others) streams anyway: its bytes follow
-STEP_S = 0.05  # how often a request that waits for a copy looks again
+# ---- Streaming quality: smaller copies for a slow line (library/transcode)
+OPUS, GROWING = "audio/webm", "audio/ogg"  # a whole copy, one still being made
+FIRST_S = 5.0  # s; a copy not begun by then streams anyway
+STEP_S = 0.05
 NOT_KEPT = {"Cache-Control": "no-store"}
-_warming: dict[int, object] = {}  # user id -> their newest request for a copy ahead: an older one stops waiting
+_warming: dict[int, object] = {}  # user id -> newest warm request: an older one stops waiting
 
 
 def _offer(request: Request, con: sqlite3.Connection, path: Path, q: str) -> Path | transcode.Job | None:
-    """The file's copy at the bitrate `q` asks for (transcode.offer), None for the file itself."""
+    """None: the file itself."""
     rel = path.relative_to(request.app.state.settings.library_dir).as_posix()
     row = con.execute("SELECT kbps FROM files WHERE path = ?", (rel,)).fetchone()
     rate = transcode.target(path, q, row[0] if row else None)
@@ -162,8 +151,7 @@ def _offer(request: Request, con: sqlite3.Connection, path: Path, q: str) -> Pat
 
 
 async def _wait(request: Request, job: transcode.Job, seconds: float, enough: Callable[[], bool]) -> bool:
-    """Waits up to `seconds` for the copy to be whole, while the browser still asks and until `enough`: whether it
-    is whole."""
+    """Whether the copy became whole within `seconds`, while the browser asks and until `enough`."""
     loop = asyncio.get_running_loop()
     end = loop.time() + seconds
     left = asyncio.ensure_future(_left(request))
@@ -176,15 +164,14 @@ async def _wait(request: Request, job: transcode.Job, seconds: float, enough: Ca
 
 
 async def _left(request: Request) -> None:
-    """Returns once the browser has gone. (request.is_disconnected() never sees it through the app's middlewares:
-    they answer a receive only after a checkpoint, which its cancelled scope does not pass.)"""
+    """request.is_disconnected() never sees it through the app's middlewares: they answer a receive only after a
+    checkpoint, which its cancelled scope does not pass."""
     while (await request.receive())["type"] != "http.disconnect":
         pass
 
 
 def _first_bytes(job: transcode.Job, last: int) -> Response | None:
-    """Bytes 0 to `last` of a copy being made, as far as written, without its length (bytes 0-1/*): Safari asks for
-    these first. None while nothing is written."""
+    """Bytes 0 to `last` of a growing copy, as bytes 0-1/*: Safari asks for these first. None while empty."""
     if (part := transcode.opened(job)) is None:
         return None
     with part:
@@ -196,11 +183,8 @@ def _first_bytes(job: transcode.Job, last: int) -> Response | None:
 
 
 async def streamed(request: Request, copy: Path | transcode.Job) -> Response | None:
-    """The song's copy, None for its file (ffmpeg failed on it). A whole copy answers as a file (Range, its
-    length). One still being made streams from its start as ffmpeg writes it, as Ogg without a length (the player
-    shows the song's), kept by no one: the next request gets it whole. A small Range from its start (Safari's first
-    request) gets what is written, once it waited FIRST_S for the whole. A Range past its start waits until it is
-    whole: a growing file has no length to answer with, and an answer from byte 0 would break the browser's seek."""
+    """The copy, None for the file. A whole one answers as a file; a growing one streams from its start, uncached.
+    A Range past the start waits until whole: answering from byte 0 would break the browser's seek."""
     if isinstance(copy, Path):
         return FileResponse(copy, media_type=OPUS, headers=SAVED)
     asked = request.headers.get("range", "bytes=0-").replace(" ", "")
@@ -215,17 +199,15 @@ async def streamed(request: Request, copy: Path | transcode.Job) -> Response | N
             return StreamingResponse(transcode.grow(copy, part), media_type=GROWING, headers=NOT_KEPT)
         if not whole and first and (answer := _first_bytes(copy, int(first[1]))) is not None:
             return answer
-        if not whole and not await _wait(request, copy, 1, lambda: False):  # (whole just now: its part is gone)
+        if not whole and not await _wait(request, copy, 1, lambda: False):  # whole just now: its part file is gone
             raise HTTPException(503, "The song’s smaller copy is not ready yet. Try again in a moment.")
     return None if copy.failed else FileResponse(copy.final, media_type=OPUS, headers=SAVED)
 
 
 @router.get("/player/warm")
 async def warm(request: Request, con: DB, song: str, v: str = "", q: str = "", now: str = "") -> Response:
-    """Makes the song's copy at `q` ahead: 204 once it is whole (or plays as the file), 202 if this stopped
-    waiting first. The player asks for the next song's while one plays, so its deck then loads a whole file,
-    with its length. A newer request of the user's stops an older one, so a copy for a song skipped meanwhile is
-    dropped (transcode.GRACE_S). `now`: the song that plays (a jump in a copy being made), which none stops."""
+    """Makes the copy ahead: 204 once whole, 202 if it stopped waiting. A newer request of the user's stops an older
+    one (transcode.GRACE_S), except `now`, the playing song."""
     path = await run_in_threadpool(_file, request, con, song)
     copy = await run_in_threadpool(_offer, request, con, path, q)
     if not isinstance(copy, transcode.Job):
@@ -244,15 +226,13 @@ async def warm(request: Request, con: DB, song: str, v: str = "", q: str = "", n
 
 LOCAL_NAMES = (".local", ".lan", ".home.arpa", ".internal", ".fritz.box")
 FORWARDS = ("x-forwarded-for", "x-real-ip", "forwarded")
-CDNS = ("cf-ray", "cf-connecting-ip", "cf-worker", "x-amz-cf-id", "via")  # (a CDN may relay any claimed address)
-NAME_S = 300  # how long the addresses a name resolves to are kept
+CDNS = ("cf-ray", "cf-connecting-ip", "cf-worker", "x-amz-cf-id", "via")  # a CDN may relay any claimed address
+NAME_S = 300  # s the addresses of a name are kept
 
 
 def at_home(request: Request) -> bool:
-    """Whether the listener is in the server's home network (Automatic plays the files as they are there).
-    Directly: from a private address that is no proxy's and no gateway's, by a local name. Through a reverse
-    proxy: from the public address the server's name resolves to (the home router's, a listener at home comes
-    round through it), never a private one (there one address may stand for anyone: Docker's gateways, a VPN)."""
+    """Whether the listener is in the server's home network. Directly: a private address that is no proxy or gateway,
+    by a local name. Through a proxy: the public address the server's name resolves to, never a private one."""
     if request.client is None:
         return False
     try:
@@ -273,7 +253,7 @@ def at_home(request: Request) -> bool:
 
 
 def _ours(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, host: str) -> bool:
-    """Whether ip is where the name host points (an IPv6 address: in its /64)."""
+    """IPv6: within its /64."""
     if "." not in host or host.endswith(LOCAL_NAMES):
         return False
     with contextlib.suppress(ValueError):
@@ -289,8 +269,7 @@ _names: dict[str, tuple[float, frozenset[ipaddress.IPv4Address | ipaddress.IPv6A
 
 
 def _resolved(host: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    """The addresses host resolves to, kept NAME_S and refreshed in the background (only a name's first lookup
-    waits, at most a second)."""
+    """Kept NAME_S, refreshed in the background. Only the first lookup waits, at most 1 s."""
     seen = _names.get(host)
     if seen is None or time.monotonic() - seen[0] > NAME_S:
         if len(_names) > 16:
@@ -311,7 +290,7 @@ def _resolve(host: str) -> None:
 
 @functools.cache
 def _proxies() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
-    """The reverse proxies uvicorn trusts (FORWARDED_ALLOW_IPS): through them comes anyone. "*": every address."""
+    """Trusted reverse proxies (FORWARDED_ALLOW_IPS). "*": every address."""
     nets = []
     for item in os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1").split(","):
         if item.strip() == "*":
@@ -323,8 +302,7 @@ def _proxies() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
 
 @functools.cache
 def _gateways() -> frozenset[ipaddress.IPv4Address]:
-    """The gateways of this host's (or container's) networks, as /proc/net/route has them, and each network's
-    first address (Docker's gateway): connections from another network, Docker's proxy or a VPN come from there."""
+    """Docker gateways and VPN connections come from the networks' gateways (/proc/net/route) or first address."""
     found = set()
     try:
         lines = Path("/proc/net/route").read_text().splitlines()[1:]
@@ -343,9 +321,8 @@ def _gateways() -> frozenset[ipaddress.IPv4Address]:
 
 
 def shown(con: sqlite3.Connection, song: str) -> str | None:
-    """The picture the pages show of a song, as its file gets it (library/covers): its own release's, else Search's of a
-    song got there."""
-    song = stats.file_song(con, song)  # (a file's own key: a song that has it)
+    """Its release's cover, else Search's."""
+    song = stats.file_song(con, song)  # a file's own key: a song that has it
     row = con.execute(f"SELECT {stats.cover_sql(con)} FROM song_releases r WHERE song_key = ?", (song,)).fetchone()
     if row:
         return row[0]
@@ -356,15 +333,14 @@ def shown(con: sqlite3.Connection, song: str) -> str | None:
 
 @router.get("/player/cover")
 def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large") -> Response:
-    """The file's picture as a small copy (web/pictures), kept while the file stays the same (`v`). A file without one
-    (its cover failed when it was filed) shows the pages' picture, by its address."""
+    """A file without a cover shows the pages' picture."""
     path = _file(request, con, song)
     data = audio.picture(path)
     if not data and any(path.resolve().is_relative_to(root) for root in audio.READ_ONLY):
         data = existing.picture(path)
     if not data and (url := shown(con, song)):
         return RedirectResponse(pictures.thumb(url, size), headers=LENT)
-    if not data:  # (kept too: the line, the stage and the next song's prefetch ask for it)
+    if not data:  # kept too: asked for by the line, stage and prefetch
         raise HTTPException(404, "No picture in the file.", headers=KEPT)
     data = pictures.shrink(data, size)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
@@ -373,8 +349,7 @@ def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large
 
 @router.get("/player/wave")
 def wave(request: Request, con: DB, song: str) -> Response:
-    """How loud the song is along its length, for the stage's waveform (static/player.js): [] where ffmpeg cannot
-    read the file. Kept a year, as the address changes with the file (`v`)."""
+    """[] where ffmpeg cannot read the file."""
     levels = audio.envelope(_file(request, con, song))
     data = json.dumps(levels, separators=(",", ":"))
     return Response(data, media_type="application/json", headers=SAVED if levels else BRIEF)
@@ -382,28 +357,25 @@ def wave(request: Request, con: DB, song: str) -> Response:
 
 @router.get("/player/feel")
 def feel(request: Request, con: DB, song: str) -> Response:
-    """What the analysis container heard in the song, for the visualizer (static/feel.js reads it): its genre,
-    tempo and beats, its moods second by second and where it changes (library/sense). Without the analysis, or
-    before the song's file is heard, the answer is {} and the visualizer works the feel out from the sound."""
+    """What the analysis container heard (library/sense), {} without it: the visualizer then works it out."""
     _file(request, con, song)
     try:
         data = sense.feel(con, request.app.state.settings.data_dir, stats.file_song(con, song))
-    except (sqlite3.Error, ValueError, KeyError):  # (a broken store must not stop the music)
+    except (sqlite3.Error, ValueError, KeyError):  # a broken store must not stop the music
         data = None
     return Response(json.dumps(data or {}, separators=(",", ":")), media_type="application/json", headers=BRIEF)
 
 
 @router.get("/player/lyrics")
 def song_lyrics(request: Request, con: DB, song: str) -> JSONResponse:
-    """The lyrics in the song's file, for the stage: whether they have times, and each line with its second (null
-    without), no lines where it has none (library/lyrics.lines). Kept briefly: the Lyrics job may write some."""
+    """Kept briefly: the Lyrics job may write some."""
     synced, lines = lyrics.lines(audio.read_lyrics(_file(request, con, song)) or "")
     return JSONResponse({"synced": synced, "lines": lines}, headers=BRIEF)
 
 
 @router.get("/player/headphones")
 def headphones(q: Annotated[str, Query(max_length=80)] = "") -> JSONResponse:
-    """The headphones AutoEq has a correction for, by name, for the equalizer (static/eq.js)."""
+    """Headphones AutoEq has a correction for (static/eq.js)."""
     try:
         return JSONResponse(autoeq.search(q), headers=BRIEF)
     except autoeq.AutoEqError as e:

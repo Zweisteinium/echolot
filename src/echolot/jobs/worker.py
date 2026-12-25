@@ -1,14 +1,7 @@
-"""The worker: starts due jobs (schedule.py), each in its own thread.
-
-Jobs sharing a resource run one at a time: a due job waits and keeps its turn. A running job of a lower
-priority gives way instead: it ends after its songs in progress, the urgent one starts at once, and the
-one that gave way goes on later as it was started, without the songs it did (Run.skip). That survives a
-restart (meta "resume"): a deploy pauses the jobs, so they give way and go on when Echolot is back.
-Pausing stops new starts and makes runs give way. A Run now while paused runs anyway; the jobs it starts
-(Run.after) wait for the resume and run as scheduled (trigger "after": the songs' waits count).
-A run that Echolot's stop cut off goes on after the restart; one still open in the jobs table without a stop
-before (a crash) once.
-"""
+"""Starts due jobs (schedule.py), each in its own thread, one at a time per resource. A lower priority run gives
+way
+to a higher one and later goes on without its done songs (meta "resume", survives a restart). Pausing also makes
+runs give way. A run cut off by a stop goes on after the restart, one cut off by a crash once."""
 
 import collections
 import contextlib
@@ -66,39 +59,39 @@ from echolot.settings import auth, options, sources
 from echolot.settings.vault import Vault
 
 log = logging.getLogger(__name__)
-TICK = 20  # seconds between looks at the schedule
+TICK = 20  # s between looks at the schedule
 RESUME = "resume"  # meta key of Worker.resume
 RESUME_FOR = "resume_for"  # meta key of Worker.resume_for
-CRASHED = "crashed"  # meta key: the jobs that go on after a crash and have not ended a run since
+CRASHED = "crashed"  # meta key: jobs going on after a crash that have not ended a run since
 INTERRUPTED = "interrupted (Echolot stopped)"
-EXPECTED = (soulseek.DaemonError, availability.NothingChecked)  # reported in one line, without a traceback
+EXPECTED = (soulseek.DaemonError, availability.NothingChecked)  # one line, no traceback
 
 
 class Run:
-    """One run of a job: what the job functions get."""
+    """What job functions get."""
 
     def __init__(self, job: schedule.JobInfo, settings: Settings, vault: Vault, trigger: str) -> None:
         self.job, self.settings, self.vault, self.trigger = job, settings, vault, trigger
         self.stop = threading.Event()
-        self.progress = ""  # one line: what it does now
-        self.done = self.total = 0  # for the progress bar; total 0: unknown
-        self.log: collections.deque[tuple[str, str]] = collections.deque(maxlen=bus.LOG_LINES)  # (time, line)
-        self.lines = 0  # noted so far (the bus publishes the new ones)
+        self.progress = ""
+        self.done = self.total = 0  # total 0: unknown
+        self.log: collections.deque[tuple[str, str]] = collections.deque(maxlen=bus.LOG_LINES)
+        self.lines = 0
         self._noted = threading.Lock()
         self.started = db.now()
-        self.after: set[str] = set()  # jobs to start when this one ends
-        self.give_way = threading.Event()  # end after the songs in progress: a more urgent job is due, or paused
-        self.budget: int | None = None  # songs left by the run that gave way (None: the job's own batch)
-        self.left = 0  # songs left when it gave way
-        self.cut_off = False  # Echolot stops: it goes on after the restart
-        self.skip: frozenset[str] = frozenset()  # songs (or files) the runs it goes on from did
-        self.handled: set[str] = set()  # songs this run did: handed on when it gives way
+        self.after: set[str] = set()
+        self.give_way = threading.Event()  # end after the songs in progress
+        self.budget: int | None = None  # songs left by the run that gave way (None: the job's batch)
+        self.left = 0
+        self.cut_off = False  # goes on after the restart
+        self.skip: frozenset[str] = frozenset()  # done by the runs it goes on from
+        self.handled: set[str] = set()  # done by this run, handed on when it gives way
         self.fetching: dict[str, dict[str, Any]] = {}  # song key -> acquire.track's state
-        self.queue: list[str] = []  # the songs a run of a few means to do, in order (Buy shows the gates')
-        self.while_paused = False  # started by hand while paused: the pause leaves it alone
-        self.only: set[int] | None = None  # by hand for these users' songs (None: everyone's)
-        self.claim_resource: Callable[[Run], None] = lambda run: None  # Worker._claim
-        self.start_job: Callable[[str], None] = self.after.add  # Worker.follow
+        self.queue: list[str] = []  # the order of a small run (Buy shows the gates')
+        self.while_paused = False  # started by hand while paused: the pause leaves it
+        self.only: set[int] | None = None  # by hand for these users (None: everyone's)
+        self.claim_resource: Callable[[Run], None] = lambda run: None
+        self.start_job: Callable[[str], None] = self.after.add
 
     @property
     def paths(self) -> filing.Paths:
@@ -114,37 +107,33 @@ class Run:
         return db.connect(self.settings.db_path)
 
     def say(self, progress: str, done: int | None = None, total: int | None = None) -> None:
-        """`done` of `total` count the run's own songs; the bar adds the skipped ones."""
+        """`done` and `total` count this run's songs, the bar adds the skipped ones."""
         self.progress = progress
         if done is not None:
             self.done, self.total = len(self.skip) + done, len(self.skip) + total if total else 0
 
     def claim(self) -> None:
-        """For a JobInfo.beside job: its work needs the resource now, the less urgent runs give way."""
+        """For a `beside` job: less urgent runs give way now."""
         self.claim_resource(self)
 
     def start(self, name: str) -> None:
-        """Start the job `name` now as one of `after` (beside this run if it uses another resource)."""
         self.start_job(name)
 
     def todo(self, rows: list, key: Callable[[Any], str] = lambda r: r["key"]) -> list:
-        """`rows` without those the runs this one goes on from did."""
         return [r for r in rows if key(r) not in self.skip] if self.skip else rows
 
     def of(self, n: int, total: int) -> str:
-        """'n of total' counted on from the skipped songs: 14 of 63, not 1 of 50."""
+        """Counted on from the skipped songs: 14 of 63, not 1 of 50."""
         return f"{len(self.skip) + n} of {len(self.skip) + total}"
 
     def ending(self, n: int, total: int) -> bool:
-        """Whether a run's loop ends before its n-th of `total` items: stopped, or giving way (the items from the
-        n-th on are left for the run that goes on later: left)."""
+        """Whether a loop ends before item n: stopped, or giving way (the rest is `left`)."""
         if not (self.stop.is_set() or self.give_way.is_set()):
             return False
         self.left = 0 if self.stop.is_set() else total - n + 1
         return True
 
     def each[T](self, todo: Sequence[T], name: Callable[[T], str]) -> Iterator[T]:
-        """The items of a run's loop, each named in the progress line as its turn comes, until the run ends (ending)."""
         for n, item in enumerate(todo, 1):
             if self.ending(n, len(todo)):
                 return
@@ -152,29 +141,26 @@ class Run:
             yield item
 
     def gave_way(self) -> str:
-        """The summary's tail of a run that gave way."""
         return f"; {self.left} left" if self.left else ""
 
     def note(self, line: str) -> None:
-        """A line for the run's live log on the jobs page."""
         with self._noted:
             self.log.append((datetime.datetime.now().strftime("%H:%M:%S"), line))
             self.lines += 1
 
     def noted(self) -> tuple[int, list[tuple[str, str]]]:
-        """How many lines were noted, and the newest of them (log), at one moment."""
+        """(count, newest lines) at one moment."""
         with self._noted:
             return self.lines, list(self.log)
 
 
 def upkeep(run: Run) -> str:
-    """The library upkeep job: the day's copy of the database (db.daily_backup), users, review decisions, rescan,
-    merges, the artists of Search songs (credits), playlists, slskd's share, hearts, the hourly snapshot, what is due
-    once a day (_daily); downloads past their time; then it starts the jobs something waits for
-    (WAITING)."""
+    """Library upkeep: database copy, users, review decisions, rescan, merges, credits, playlists, slskd share,
+    hearts,
+    hourly snapshot, daily work, expired downloads, then starting WAITING jobs."""
     with contextlib.closing(run.connect()) as con:
         parts = []
-        if copied := db.daily_backup(con, run.settings.db_path):  # first: before anything of today changes it
+        if copied := db.daily_backup(con, run.settings.db_path):  # first: before anything changes today
             parts.append(copied)
         if svc := navidrome.service(con, run.vault):
             try:
@@ -185,7 +171,7 @@ def upkeep(run: Run) -> str:
                 parts.append(f"Navidrome's users not read: {e}")
         if adopted := sources.adopt(con):
             parts.append(f"adopted: {adopted}")
-        scanned = catalog.scan(con, run.paths.tracks)  # first: a library half gone stops here, before decisions act
+        scanned = catalog.scan(con, run.paths.tracks)  # first: a half-gone library stops here, before decisions act
         if applied := review.apply_due(run, con):
             parts.append(f"review: {'; '.join(applied)}")
         if compared := review.compare_open(con, run.paths.music):
@@ -232,32 +218,30 @@ def upkeep(run: Run) -> str:
 
 
 def _daily(run: Run, con: sqlite3.Connection) -> list[str]:
-    """Upkeep's work once a day (meta "purged"): the purge, what Home and the lists' pages offer and show, and the
-    database's statistics. What it did."""
+    """Once a day (meta "purged")."""
     today, parts = datetime.date.today().isoformat(), []
     if db.get_meta(con, "purged") == today:
         return parts
     if gone := filing.purge(run.paths):
         parts.append(f"purged {', '.join(gone)}")
         originals.forget(con, gone)
-    named.forget(con)  # (artists no song credits any more)
+    named.forget(con)  # artists no song credits any more
     if shown := covers.fill_shown(con, run):
         parts.append(f"{shown} covers of list releases noted")
-    if not options.get(con, options.Existing).folder:  # (offered on the settings page and Home)
+    if not options.get(con, options.Existing).folder:  # offered on the settings page and Home
         found = json.dumps(existing_library.suggest(run.paths.music))
         with con:
             db.set_meta(con, existing_library.OFFER, found)
-    con.execute("PRAGMA optimize")  # the query planner's statistics, renewed where the tables grew
+    con.execute("PRAGMA optimize")  # renews the query planner's statistics
     with con:
         db.set_meta(con, "purged", today)
     return parts
 
 
-# job -> whether something waits for it. New songs are searched, and a new file gets its lyrics, cover, tags and genre
-# as it arrives: these are what missed it (a service down, a restart), what is from before, and what a setting changed
+# job -> whether something waits: what was missed, is older or a setting changed
 WAITING: dict[str, Callable[[sqlite3.Connection, Run], bool]] = {
     "search_new": lambda con, run: bool(acquire.unsearched(con)),
-    "fallback": lambda con, run: bool(acquire.fallback_songs(con)),  # (a site was down, or a day or a week is over)
+    "fallback": lambda con, run: bool(acquire.fallback_songs(con)),  # a site was down, or a day or week passed
     "bandcamp": lambda con, run: bandcamp.waits(con),
     "lyrics": lyrics.waits,
     "covers": covers.waits,
@@ -265,15 +249,15 @@ WAITING: dict[str, Callable[[sqlite3.Connection, Run], bool]] = {
     "genres": genres.due,
     "loudness": lambda con, run: levels.due(con),
     "faces": lambda con, run: bool(named.due(con)),
-    "export": lambda con, run: exports.waiting(con) and not exports.BUSY.is_set(),  # (one cut off by a restart)
+    "export": lambda con, run: exports.waiting(con) and not exports.BUSY.is_set(),  # one cut off by a restart
 }
 
 
 def _rested(con: sqlite3.Connection, name: str) -> bool:
-    """Whether a job of WAITING last started long enough ago (JobInfo.waits): what it could not do waits on."""
+    """Last start at least JobInfo.waits ago."""
     last = con.execute("SELECT started FROM jobs WHERE name = ?", (name,)).fetchone()
     then = datetime.datetime.fromisoformat(last[0]) if last and last[0] else datetime.datetime.min
-    now = datetime.datetime.now()  # (before `then`: the clock went back)
+    now = datetime.datetime.now()  # the clock went back
     return now < then or now - then >= datetime.timedelta(minutes=schedule.BY_NAME[name].waits or 0)
 
 
@@ -281,10 +265,10 @@ RESHARE_SECONDS = 3600
 
 
 def _reshare(run: Run, con: sqlite3.Connection) -> str:
-    """slskd scans its share only at its start: after a library change it is asked to rescan (at most every
-    RESHARE_SECONDS), else it offers the old names of upgraded files and their downloads fail."""
+    """slskd scans its share only at start: without a rescan it offers upgraded files' old names and downloads
+    fail."""
     if not run.vault.get(con, slskd.SECRET):
-        return ""  # no slskd set up
+        return ""  # no slskd
     state = "{}:{}".format(*con.execute("SELECT count(*), coalesce(max(mtime), 0) FROM files").fetchone())
     last = float(db.get_meta(con, "shares_scanned", "0") or 0)
     if state == db.get_meta(con, "shares_state") or time.time() - last < RESHARE_SECONDS:
@@ -334,19 +318,19 @@ FUNCTIONS: dict[str, Callable[[Run], str]] = {
 class Worker:
     def __init__(self, settings: Settings, vault: Vault) -> None:
         self.settings, self.vault = settings, vault
-        self.runs: dict[str, Run] = {}  # running, by job name
-        self.requested: dict[str, set[int] | None] = {}  # job -> for these users' songs (None: all)
-        self.followups: set[str] = set()  # requested by another job (Run.after), not by hand
+        self.runs: dict[str, Run] = {}
+        self.requested: dict[str, set[int] | None] = {}  # job -> users (None: all)
+        self.followups: set[str] = set()  # requested by another job, not by hand
         self.resume: dict[str, tuple[int, str, frozenset[str]]] = {}  # gave way: songs left, trigger, done
-        self.resume_for: dict[str, set[int]] = {}  # those of resume that were for these users' songs only
-        self.last: dict[str, Run] = {}  # each job's last finished run (its log stays on the jobs page)
+        self.resume_for: dict[str, set[int]] = {}  # those limited to these users
+        self.last: dict[str, Run] = {}
         self._lock = threading.Lock()
         self._wake = threading.Event()
-        self.changed = threading.Event()  # a run started or ended (the bus publishes at once)
+        self.changed = threading.Event()  # a run started or ended: the bus publishes at once
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._looked = time.monotonic()  # when it last looked for what needs the admin (a start is no trouble)
-        self.new_files = genres.NewFiles(settings, vault)  # (Genres and BPM: new files heard outside the jobs)
+        self._looked = time.monotonic()  # last notices check (a start is no trouble)
+        self.new_files = genres.NewFiles(settings, vault)  # new files are heard outside the jobs
 
     def start(self) -> None:
         with contextlib.closing(db.connect(self.settings.db_path)) as con:
@@ -357,8 +341,8 @@ class Worker:
         self.new_files.start()
 
     def _interrupted(self, con: sqlite3.Connection) -> None:
-        """The runs still open: those stop() handed on, and after a crash the others too, but no job twice in a row
-        (it may be what kills the worker). A run that goes on is no failure (ok NULL)."""
+        """Hand on the runs still open, but after a crash no job twice in a row (it may be the killer). Not a
+        failure."""
         crashed = set(json.loads(db.get_meta(con, CRASHED) or "[]"))
         rows = con.execute("SELECT name FROM jobs WHERE started IS NOT NULL AND finished IS NULL").fetchall()
         names = [r["name"] for r in rows if r["name"] in FUNCTIONS]
@@ -390,15 +374,14 @@ class Worker:
                 run.stop.set()
             try:
                 self._save_resume(cancelled)
-            except sqlite3.Error as e:  # (busy: they go on as after a crash)
+            except sqlite3.Error as e:  # busy: they go on as after a crash
                 log.warning("the runs to go on with not stored: %s", e)
         if self._thread:
             self._thread.join(timeout=wait)
         self.new_files.close()
 
     def trigger(self, name: str, only: int | None = None) -> bool:
-        """Start a job as soon as its resource is free, also while paused; `only`: for that user's songs
-        (a request for everyone's covers it)."""
+        """Start once its resource is free, also while paused. A request for everyone's covers `only`."""
         if name not in FUNCTIONS:
             return False
         with self._lock:
@@ -407,8 +390,7 @@ class Worker:
         return True
 
     def follow(self, name: str) -> None:
-        """Start a job as if another one asked for it (Run.start, a link pasted on Buy): for everyone, for what
-        waits, not while paused."""
+        """As if another job asked: for everyone, not while paused."""
         if name not in FUNCTIONS:
             return
         with self._lock:
@@ -416,22 +398,19 @@ class Worker:
         self._wake.set()
 
     def state(self) -> tuple[dict[str, Run], set[str]]:
-        """The runs in progress and the jobs asked for, at one moment."""
         with self._lock:
             return dict(self.runs), set(self.requested)
 
     def published(self) -> tuple[dict[str, Run], bus.Asked, set[str]]:
-        """What the bus publishes: the runs in progress, the jobs asked for with their users, the follow-ups."""
+        """What the bus publishes: runs, asked jobs with users, follow-ups."""
         with self._lock:
             asked = {k: set(v) if v is not None else None for k, v in self.requested.items()}
             return dict(self.runs), asked, set(self.followups)
 
     def wake(self) -> None:
-        """Look at the schedule now (a pause or resume)."""
         self._wake.set()
 
     def finished(self) -> dict[str, Run]:
-        """Since Echolot started."""
         with self._lock:
             return dict(self.last)
 
@@ -455,7 +434,7 @@ class Worker:
             self._wake.clear()
 
     def _notices(self) -> None:
-        """Tell the admin what needs them (jobs/notices), beside the jobs: a service may take its time."""
+        """Beside the jobs: a service may take its time."""
         con = db.connect(self.settings.db_path)
         try:
             notices.check(con, self.vault, self.settings.library_dir)
@@ -472,12 +451,12 @@ class Worker:
             last = {r["name"]: r["started"] for r in con.execute("SELECT name, started FROM jobs")}
         now = datetime.datetime.now()
         with self._lock:
-            if self._stop.is_set():  # (stop has handed its runs on)
+            if self._stop.is_set():  # stop has handed its runs on
                 return
             for r in self.runs.values():
                 if paused and not r.while_paused:
                     r.give_way.set()
-            # per resource the run holding it: the most urgent one not giving way
+            # per resource the most urgent run not giving way
             running: dict[str, Run] = {}
             for r in self.runs.values():
                 held = running.get(r.job.resource)
@@ -514,8 +493,8 @@ class Worker:
                     self.requested.pop(job.name, None)
                     self.followups.discard(job.name)
                     if theirs is not None and (followup or due):
-                        self._request_after(job.name)  # (everyone's come after this run)
-                # manual: whatever the songs' waits; after: started by another job, with their waits
+                        self._request_after(job.name)  # everyone's come after this run
+                # manual ignores waits, after follows them
                 trigger = "after" if followup else "resume" if resume else "schedule"
                 run = Run(job, self.settings, self.vault, "manual" if by_hand or how == "manual" else trigger)
                 run.budget, run.only, run.skip = budget, only, skip
@@ -526,15 +505,14 @@ class Worker:
                 self.changed.set()
 
     def _claim(self, run: Run) -> None:
-        """Run.claim."""
         with self._lock:
             for r in self.runs.values():
                 if r is not run and r.job.resource == run.job.resource and r.job.priority < run.job.priority:
                     r.give_way.set()
 
     def _request_after(self, name: str) -> None:
-        """A job another one asked for, for everyone, as scheduled; with the lock held."""
-        bus.ask(self.requested, self.followups, "follow", name)  # (one asked for by hand stays so)
+        """With the lock held."""
+        bus.ask(self.requested, self.followups, "follow", name)  # one asked for by hand stays so
 
     def _run(self, run: Run) -> None:
         name = run.job.name
@@ -580,7 +558,7 @@ class Worker:
             self.changed.set()
 
     def _goes_on(self, name: str, run: Run, left: int) -> None:
-        """The run is resumed later, with `left` songs (0: unknown, the job's own batch); with the lock held."""
+        """Resume later with `left` songs (0: the job's batch). Lock held."""
         self.resume[name] = (left, run.trigger, run.skip | run.handled)
         if run.only is not None:
             self.resume_for[name] = run.only
@@ -592,8 +570,7 @@ class Worker:
         self.resume_for = {n: set(users) for n, users in theirs.items() if n in self.resume}
 
     def _save_resume(self, cancelled: Sequence[tuple[str, str]] = ()) -> None:
-        """Store self.resume (and resume_for) for a restart, and that the runs `cancelled` (when, job) are over; with
-        the lock held."""
+        """Persist resume state and close the `cancelled` runs (when, job). Lock held."""
         saved = json.dumps({n: [left, how, sorted(skip)] for n, (left, how, skip) in self.resume.items()})
         theirs = json.dumps({n: sorted(users) for n, users in self.resume_for.items()})
         with contextlib.closing(db.connect(self.settings.db_path)) as con, con:

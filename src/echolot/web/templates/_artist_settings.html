@@ -1,6 +1,4 @@
-{# a followed artist's settings, in the page's dialog (web/artists.settings): their songs only on SoundCloud, their
-   artist on Spotify, both shared by everyone who follows them, and the user's own Navidrome playlist of them while
-   they still have one (following makes none) #}
+{# shared by all followers, but the Navidrome playlist is the user's own #}
 {% from "_icons.html" import icon %}
 {% set sc = settings.soundcloud %}
 {% set action = '/artists/' ~ aid ~ '/settings' %}

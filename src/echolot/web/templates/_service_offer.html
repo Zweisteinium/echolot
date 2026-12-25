@@ -1,4 +1,3 @@
-{# offered after a Navidrome admin's login while Echolot has no service account (web/admin.py) #}
 <form class="card offer" method="post" action="/settings/service/mine">{{ csrf_input }}
   <input type="hidden" name="next" value="{{ request.url.path }}">
   <div>

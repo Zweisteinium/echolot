@@ -1,9 +1,7 @@
-"""A library file as the player streams it (web/player.py): whole, or the part a Range asks for, with its embedded
-pictures hidden. A browser that finds a picture in a file reads megabytes more of it before the song starts
-(Chromium, measured: some 5 MB, 12 s on a 4 Mbit/s line, 0.6 s without the picture). A hidden picture keeps its
-place and size, so every byte stays where the file has it: only a few bytes of a header change. FLAC: its PICTURE
-block becomes PADDING. MP3: the ID3 frame APIC becomes XPIC. MP4: the atom covr becomes free. Ogg (Opus, Vorbis):
-METADATA_BLOCK_PICTURE becomes XETADATA_BLOCK_PICTURE, and its page's checksum is computed again."""
+"""A library file for the player, whole or by Range, with its embedded pictures hidden.
+
+A browser that finds a picture reads megabytes more before the song starts (Chromium: some 5 MB, 12 s on a 4 Mbit/s
+line, 0.6 s without). A hidden picture keeps its place and size, so only a few header bytes change."""
 
 import functools
 import re
@@ -16,9 +14,9 @@ from typing import BinaryIO
 from fastapi import Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-Patch = tuple[int, bytes]  # (offset in the file, the bytes the player gets there instead)
+Patch = tuple[int, bytes]  # (offset, replacement bytes)
 CHUNK = 64 * 1024
-BLOCKS = 256  # at most this many FLAC blocks, ID3 frames or MP4 atoms read: a broken header is no endless loop
+BLOCKS = 256  # bound on FLAC blocks, ID3 frames or MP4 atoms: a broken header loops no further
 PICTURE_KEY = re.compile(rb"(?i)metadata_block_picture=")
 
 
@@ -36,7 +34,7 @@ def _flac(f: BinaryIO) -> list[Patch]:
         last, kind, size = head[0] & 0x80, head[0] & 0x7F, int.from_bytes(head[1:], "big")
         if kind == 6:
             out.append((at, bytes([last | 1])))
-        elif kind == 4 and size > 4096:  # (a picture as a comment, as Ogg files have it)
+        elif kind == 4 and size > 4096:  # a picture as a comment, as in Ogg
             out += [(at + 4 + m.start(), b"X") for m in PICTURE_KEY.finditer(f.read(size))]
         at += 4 + size
         if last:
@@ -45,15 +43,14 @@ def _flac(f: BinaryIO) -> list[Patch]:
 
 
 def _id3(f: BinaryIO) -> list[Patch]:
-    """Before an MP3's sound: ID3v2.2 names its pictures PIC, 2.3 and 2.4 APIC. An unsynchronised tag may have its
-    frame headers changed: left as it is."""
+    """ID3v2.2 names pictures PIC, 2.3 and 2.4 APIC. Unsynchronised tags are left: their headers may be altered."""
     f.seek(0)
     head = f.read(10)
     major, flags, end = head[3], head[5], 10 + _syncsafe(head[6:10])
     if major not in (2, 3, 4) or flags & 0x80:
         return []
     at, width, out = 10, 6 if major == 2 else 10, []
-    if flags & 0x40 and major > 2:  # (an extended header: its size counts itself in 2.4, not in 2.3)
+    if flags & 0x40 and major > 2:  # extended header: its size includes itself in 2.4, not 2.3
         f.seek(10)
         size = f.read(4)
         at += _syncsafe(size) if major == 4 else 4 + int.from_bytes(size, "big")
@@ -64,7 +61,7 @@ def _id3(f: BinaryIO) -> list[Patch]:
         frame = f.read(width)
         name = frame[:3] if major == 2 else frame[:4]
         size = frame[3:6] if major == 2 else frame[4:8]
-        if not name.strip(b"\0"):  # (the padding after the last frame)
+        if not name.strip(b"\0"):  # padding
             break
         if name in (b"PIC", b"APIC"):
             out.append((at, b"X"))
@@ -73,7 +70,7 @@ def _id3(f: BinaryIO) -> list[Patch]:
 
 
 def _mp4(f: BinaryIO, size: int) -> list[Patch]:
-    """moov/udta/meta/ilst/covr, wherever moov lies (an M4A's moov is often behind its sound)."""
+    """moov/udta/meta/ilst/covr, moov anywhere (often behind the sound)."""
     out: list[Patch] = []
 
     def walk(at: int, end: int, path: tuple[bytes, ...]) -> None:
@@ -94,7 +91,7 @@ def _mp4(f: BinaryIO, size: int) -> list[Patch]:
                 out.append((at + 4, b"free"))
             elif inside in ((b"moov",), (b"moov", b"udta"), (b"moov", b"udta", b"meta", b"ilst")):
                 walk(at + width, at + n, inside)
-            elif inside == (b"moov", b"udta", b"meta"):  # (iTunes': a full box, its version and flags first)
+            elif inside == (b"moov", b"udta", b"meta"):  # iTunes' meta is a full box: version and flags first
                 f.seek(at + width)
                 full = f.read(12)[8:12] == b"hdlr"
                 walk(at + width + (4 if full else 0), at + n, inside)
@@ -123,7 +120,7 @@ def _ogg_crc(page: bytes) -> int:
 
 
 def _ogg(f: BinaryIO) -> list[Patch]:
-    """The comment packet's pages, the first ones of the stream: a key cut by a page's end stays as it is."""
+    """A key cut by a page's end stays."""
     out, at = [], 0
     for _ in range(BLOCKS):
         f.seek(at)
@@ -138,7 +135,7 @@ def _ogg(f: BinaryIO) -> list[Patch]:
                 page[m.start()] = ord("X")
             page[22:26] = b"\0\0\0\0"
             out += [(at + m.start(), b"X") for m in hits] + [(at + 22, _ogg_crc(page).to_bytes(4, "little"))]
-        if int.from_bytes(head[6:14], "little") not in (0, 2**64 - 1):  # (a page with sound: the comments came before)
+        if int.from_bytes(head[6:14], "little") not in (0, 2**64 - 1):  # a page with sound: comments came before
             break
         at += len(page)
     return out
@@ -163,7 +160,6 @@ def _patches(path: str, size: int, mtime: int) -> tuple[Patch, ...]:
 
 
 def patches(path: Path) -> tuple[Patch, ...]:
-    """What hides the file's embedded pictures: nothing for a file without one. Kept per file and version."""
     st = path.stat()
     return _patches(str(path), st.st_size, st.st_mtime_ns)
 
@@ -188,8 +184,7 @@ def _chunks(path: Path, start: int, end: int, fixes: tuple[Patch, ...]) -> Itera
 
 
 def _span(request: Request, size: int, validators: tuple[str, str]) -> tuple[int, int] | None:
-    """[start, end) of the one range asked for, else None (the whole file): browsers ask for one at a time. An
-    If-Range for another version of the file gets it whole."""
+    """[start, end) of a single range, else None; also when If-Range names another version."""
     asked, since = request.headers.get("range", ""), request.headers.get("if-range")
     m = re.fullmatch(r"bytes=(\d*)-(\d*)", asked.strip())
     if not m or not (m[1] or m[2]) or (since is not None and since not in validators):
@@ -200,13 +195,12 @@ def _span(request: Request, size: int, validators: tuple[str, str]) -> tuple[int
 
 
 def answer(request: Request, path: Path, media_type: str | None, headers: dict[str, str]) -> Response:
-    """The file for the player: by Range, its pictures hidden."""
     fixes = patches(path)
     if not fixes:
         return FileResponse(path, media_type=media_type, headers=headers)
     st = path.stat()
     size, modified = st.st_size, formatdate(st.st_mtime, usegmt=True)
-    tag = f'"{zlib.crc32(f"{st.st_mtime_ns}:{size}".encode()):x}-hidden"'  # (not the file's own: other bytes)
+    tag = f'"{zlib.crc32(f"{st.st_mtime_ns}:{size}".encode()):x}-hidden"'  # not the file's own ETag: other bytes
     out = headers | {"accept-ranges": "bytes", "etag": tag, "last-modified": modified}
     start, end, status = 0, size, 200
     if (span := _span(request, size, (tag, modified))) is not None:

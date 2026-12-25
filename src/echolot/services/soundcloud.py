@@ -1,7 +1,5 @@
-"""SoundCloud's web API with a user's browser OAuth token (SoundCloud gives out no app keys): the account,
-its library's sets, search, streams. Downloads go through yt-dlp. The token lasts a day; token_of renews it
-with the login's refresh token, as the browser does.
-"""
+"""SoundCloud's web API with a user's browser OAuth token (there are no app keys). It lasts a day and is renewed
+with the refresh token."""
 
 import base64
 import datetime
@@ -23,16 +21,16 @@ if TYPE_CHECKING:
     from echolot.settings.vault import Vault
 
 API = "https://api-v2.soundcloud.com"
-SECURE = "https://secure.soundcloud.com"  # its login server: renews tokens
-TOKEN = "soundcloud.token"  # TOKEN:<user id>: one login per user
-REFRESH = "soundcloud.refresh_token"  # REFRESH:<user id>: the browser's cookie oauth_refresh_token, works once
-RENEW_BEFORE = 3600  # s before a token expires that it is renewed
-RETRY_AFTER = 900  # s after a renewal failed (SoundCloud not reachable) before the next try
-LIKES_IMAGE = "/static/soundcloud-likes.png"  # the likes' cover (SoundCloud has none: tools/icons.py draws it)
+SECURE = "https://secure.soundcloud.com"  # login server, renews tokens
+TOKEN = "soundcloud.token"  # TOKEN:<user id>
+REFRESH = "soundcloud.refresh_token"  # REFRESH:<user id>: cookie oauth_refresh_token, works once
+RENEW_BEFORE = 3600  # s before expiry
+RETRY_AFTER = 900  # s after a failed renewal
+LIKES_IMAGE = "/static/soundcloud-likes.png"  # SoundCloud has none, tools/icons.py draws it
 
 log = logging.getLogger(__name__)
-_renewing = locks.Lock("soundcloud-renewal")  # one at a time, of any process: a second refresh would be refused
-_failed: dict[int, float] = {}  # user id -> when a renewal last failed
+_renewing = locks.Lock("soundcloud-renewal")  # across processes: a second refresh would be refused
+_failed: dict[int, float] = {}  # user id -> last failed renewal
 
 
 def token_name(user_id: int) -> str:
@@ -44,20 +42,19 @@ def refresh_name(user_id: int) -> str:
 
 
 def token_of(con: sqlite3.Connection, vault: "Vault", user_id: int) -> str | None:
-    """The user's token, renewed first when it expires within RENEW_BEFORE (the new pair is stored at once:
-    the old refresh token is used up); else the stored one. A copy of another Echolot's database leaves the
-    renewal to that one (Vault.owns): both hold the same refresh token, and it works once."""
+    """Renewed within RENEW_BEFORE of expiry, the pair stored at once as the old refresh token is spent. A database
+    copy leaves renewal to the original (Vault.owns): a refresh token works once."""
     token = vault.get(con, token_name(user_id))
     waiting = time.time() < _failed.get(user_id, 0) + RETRY_AFTER
     if not (token and _due(token)) or waiting or not vault.owns(con):
         return token
     with _renewing:
-        token = vault.get(con, token_name(user_id)) or token  # (another thread may have renewed it)
+        token = vault.get(con, token_name(user_id)) or token  # another thread may have renewed it
         if not _due(token) or not (refresh := vault.get(con, refresh_name(user_id))):
             return token
         try:
             new, refresh = renew(token, refresh)
-        except Refused as e:  # used up or logged out: of no more use
+        except Refused as e:  # used up or logged out
             log.warning("soundcloud: the token of user %s is not renewed: %s", user_id, e)
             with con:
                 vault.delete(con, refresh_name(user_id))
@@ -70,7 +67,7 @@ def token_of(con: sqlite3.Connection, vault: "Vault", user_id: int) -> str | Non
             with con:
                 vault.set(con, token_name(user_id), new)
                 vault.set(con, refresh_name(user_id), refresh)
-        except sqlite3.Error as e:  # (the old pair works no more: only a new login helps)
+        except sqlite3.Error as e:  # the old pair is spent: only a new login helps
             log.error("soundcloud: the renewed token of user %s could not be stored: %s", user_id, e)
             return new
         _failed.pop(user_id, None)
@@ -83,7 +80,6 @@ def _due(token: str) -> bool:
 
 
 def any_token(con: sqlite3.Connection, vault: "Vault") -> str | None:
-    """The oldest connected user's token, for what any account may fetch (artwork, downloads)."""
     users = [r[0] for r in con.execute("SELECT id FROM users WHERE NOT disabled ORDER BY id")]
     return next((t for uid in users if (t := token_of(con, vault, uid))), None)
 
@@ -93,11 +89,11 @@ class SoundCloudError(RuntimeError):
 
 
 class Refused(SoundCloudError):
-    """SoundCloud refused a refresh token: used already, or the login ended."""
+    """Refresh token used already or login ended."""
 
 
 def _claims(token: str) -> dict[str, Any]:
-    """What a JWT token says about itself; {} for older ones (2-…)."""
+    """A JWT's claims, {} for older (2-...) tokens."""
     try:
         part = token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
@@ -107,7 +103,7 @@ def _claims(token: str) -> dict[str, Any]:
 
 
 def expires(token: str) -> datetime.datetime | None:
-    """When the token expires: login tokens are JWTs that last a day; older ones (2-…) don't say."""
+    """None if the token doesn't say."""
     try:
         return datetime.datetime.fromtimestamp(int(_claims(token)["exp"]), datetime.UTC)
     except (KeyError, TypeError, ValueError):
@@ -115,8 +111,7 @@ def expires(token: str) -> datetime.datetime | None:
 
 
 def renew(token: str, refresh: str) -> tuple[str, str]:
-    """A new (token, refresh token), asked of the login server as SoundCloud's website does (the token's
-    client id, no secret). A refresh token works once: Refused after."""
+    """Asked as the website does (client id, no secret). Refused once a refresh token is used."""
     client = _claims(token).get("client_id")
     if not client:
         raise SoundCloudError("The refresh token needs the token beside it (the one that starts with eyJ).")
@@ -127,7 +122,7 @@ def renew(token: str, refresh: str) -> tuple[str, str]:
         with urllib.request.urlopen(req, timeout=20) as r:
             d = json.load(r)
     except urllib.error.HTTPError as e:
-        if e.code in (400, 401):  # {"error": "invalid_grant"}
+        if e.code in (400, 401):  # invalid_grant
             raise Refused("SoundCloud refused the refresh token (used already, copied wrong or logged out).") from e
         raise SoundCloudError(f"SoundCloud: HTTP {e.code} renewing the token") from e
     except (OSError, ValueError, http.client.HTTPException) as e:
@@ -160,19 +155,17 @@ def _get(token: str, path: str) -> Any:
 
 
 def me(token: str) -> dict[str, Any]:
-    """The account: user (the name in its links), name, avatar, likes count."""
     d = _get(token, "/me")
     return {"user": d.get("permalink") or "", "name": d.get("username") or "",
             "avatar": d.get("avatar_url"), "likes": d.get("likes_count") or 0}  # fmt: skip
 
 
 def sets(token: str) -> list[dict[str, Any]]:
-    """The sets in the account's library, own and liked: url, name, owner, songs, image, own."""
     out = []
     for it in _get(token, "/me/library/all?limit=200").get("collection") or []:
         kind, p = it.get("type") or "", it.get("playlist") or {}
         if kind not in ("playlist", "playlist-like") or not p.get("permalink_url"):
-            continue  # stations and other generated lists can't be followed
+            continue  # stations and generated lists can't be followed
         out.append({"url": p["permalink_url"], "name": p.get("title") or "",
                     "owner": (p.get("user") or {}).get("username") or "", "songs": p.get("track_count") or 0,
                     "image": (p.get("artwork_url") or "").replace("-large.", "-t500x500.") or None,
@@ -181,7 +174,7 @@ def sets(token: str) -> list[dict[str, Any]]:
 
 
 def artwork(token: str, track_id: str) -> str | None:
-    """A track's artwork (500 px), else its uploader's picture; None if it has neither."""
+    """500 px, else the uploader's picture, else None."""
     d = _get(token, f"/tracks/{track_id}")
     url = d.get("artwork_url") or (d.get("user") or {}).get("avatar_url")
     return url.replace("-large.", "-t500x500.") if url else None
@@ -190,26 +183,23 @@ def artwork(token: str, track_id: str) -> str | None:
 def _user(d: dict[str, Any]) -> dict[str, Any]:
     out = {"id": str(d["id"]), "name": d.get("username") or "", "page_name": d.get("permalink") or ""}
     out |= {"page": d.get("permalink_url") or f"https://soundcloud.com/{d.get('permalink') or ''}"}
-    avatar = d.get("avatar_url") or ""  # (SoundCloud's grey stand-in for a profile without one: none)
+    avatar = d.get("avatar_url") or ""  # the grey stand-in picture
     out |= {"avatar": None if not avatar or "default_avatar" in avatar else avatar}
     return out | {"followers": d.get("followers_count") or 0, "uploads": d.get("track_count") or 0}
 
 
 def find_users(token: str, query: str, limit: int = 50) -> list[dict[str, Any]]:
-    """The profiles a search by name finds, the best first: id, name, page_name (its address's name), page,
-    followers, uploads (how many tracks)."""
     found = _get(token, f"/search/users?limit={limit}&q={urllib.parse.quote(query)}").get("collection") or []
     return [_user(d) for d in found if d.get("id")]
 
 
 def user(token: str, user_id: str) -> dict[str, Any]:
-    """A profile, as find_users gives it (its count of uploads tells whether any came or went)."""
+    """upload count tells whether tracks came or went."""
     return _user(_get(token, f"/users/{user_id}"))
 
 
 def profile(token: str, page: str) -> dict[str, Any]:
-    """The profile of a link to it (or to one of its pages: soundcloud.com/<name>/tracks), as user gives it;
-    SoundCloudError if the link is no profile's."""
+    """The profile of a link to it or one of its pages, else SoundCloudError."""
     name = urllib.parse.urlparse(page if "://" in page else f"https://{page}").path.strip("/").split("/")[0]
     if not name:
         raise SoundCloudError("That is no SoundCloud profile's link.")
@@ -219,13 +209,12 @@ def profile(token: str, page: str) -> dict[str, Any]:
     return _user(d)
 
 
-UPLOADS_PAGE = 200  # tracks a request lists
+UPLOADS_PAGE = 200  # tracks per request
 
 
 def uploads(token: str, user_id: str) -> list[dict[str, Any]]:
-    """A profile's own tracks, the newest first (no reposts): id, title and artist (as uploaded), length (s:
-    the whole track, also of one SoundCloud only previews), url (its page), released (YYYY-MM-DD), isrc, policy
-    (ALLOW; SNIP: previews only, a label's release; BLOCK)."""
+    """Own tracks, newest first. length is the whole track even if previewed. policy: ALLOW, SNIP (label release,
+    previews only) or BLOCK."""
     out, path = [], f"/users/{user_id}/tracks?limit={UPLOADS_PAGE}&linked_partitioning=1"
     while path:
         page = _get(token, path)
@@ -241,13 +230,11 @@ def uploads(token: str, user_id: str) -> list[dict[str, Any]]:
 
 
 def tracks(token: str, ids: list[str]) -> list[dict[str, Any]]:
-    """Up to 50 tracks at once (id, policy, snipped, ...); one deleted or private is left out."""
     return list(_get(token, f"/tracks?ids={','.join(ids)}") or [])
 
 
 def stream(token: str, page: str) -> str:
-    """The URL of a track's best stream of STREAMS (HLS or a file: ffmpeg reads both); SoundCloudError if it
-    has only encrypted ones. A track this account may only preview gives the snippet."""
+    """SoundCloudError if only encrypted streams. Preview-only accounts get the snippet."""
     t = _get(token, f"/resolve?url={urllib.parse.quote(page, safe='')}")
     codings = [c for c in (t.get("media") or {}).get("transcodings") or [] if c.get("url")]
     rank = {kind: n for n, kind in enumerate(STREAMS)}
@@ -259,7 +246,7 @@ def stream(token: str, page: str) -> str:
     return _get(token, best["url"].removeprefix(API) + ("&" if "?" in best["url"] else "?") + query)["url"]
 
 
-STREAMS = ("hls:audio/mp4", "progressive:audio/mpeg", "hls:audio/mpeg", "hls:audio/ogg")  # best first
+STREAMS = ("hls:audio/mp4", "progressive:audio/mpeg", "hls:audio/mpeg", "hls:audio/ogg")
 
 
 def _kind(coding: dict[str, Any]) -> str:
@@ -268,8 +255,7 @@ def _kind(coding: dict[str, Any]) -> str:
 
 
 def states(token: str) -> dict[str, str]:
-    """Per list page, a value that changes with the list (three requests): the likes
-    ('<count>:<newest like>:<its track>') and every library set ('<songs>:<last change>')."""
+    """A value per list that changes with it (three requests)."""
     me = _get(token, "/me")
     newest = (_get(token, f"/users/{me['id']}/track_likes?limit=1").get("collection") or [{}])[0] or {}
     track = (newest.get("track") or {}).get("id") or ""
@@ -283,7 +269,7 @@ def states(token: str) -> dict[str, str]:
 
 
 def liked(token: str, page: str) -> dict[str, str]:
-    """Track id -> when the likes page's account liked it (a request per 200)."""
+    """A request per 200."""
     user = _get(token, f"/resolve?url={urllib.parse.quote(page.rstrip('/').removesuffix('/likes'), safe='')}")
     out: dict[str, str] = {}
     path = f"/users/{user['id']}/track_likes?limit=200"
@@ -296,16 +282,14 @@ def liked(token: str, page: str) -> dict[str, str]:
     return out
 
 
-PLAYS = 7  # an upload played 10^PLAYS times is as well known as songs get (Hit.known)
+PLAYS = 7  # 10^PLAYS plays is Hit.known 1
 
 
 def known(plays: int) -> float:
-    """How well known an upload played this often is (Hit.known)."""
     return min(1.0, math.log10(1 + plays) / PLAYS)
 
 
 def search(token: str, query: str, limit: int = 20) -> list["Hit"]:
-    """SoundCloud's search results as discover.Hit, best first, names split as for downloads (artist_title)."""
     from echolot.library.discover import Hit
     from echolot.library.tagging import clean_title
     from echolot.services.ytdlp import artist_title

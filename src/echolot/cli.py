@@ -14,7 +14,7 @@ LOG_FORMAT = "%(levelname)s:     %(name)s: %(message)s"
 
 
 def _user(args: argparse.Namespace, settings: Settings) -> int:
-    """Users and rights: the way back in when no admin is left (there is no password to reset)."""
+    """Users and rights, the way back in when no admin is left."""
     from echolot import db
     from echolot.settings import auth
 
@@ -44,9 +44,7 @@ def _user(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _library(args: argparse.Namespace, settings: Settings) -> int:
-    """`library rescan`: the scans the library jobs make (Echolot's folder, your music folder's), at once;
-    --accept-missing takes one that sees far fewer files than the last (refused otherwise: a library half
-    mounted)."""
+    """`library rescan`. --accept-missing takes a far smaller scan (else refused: maybe half mounted)."""
     from echolot import db
     from echolot.library import catalog, existing
     from echolot.settings import options
@@ -71,8 +69,7 @@ def _library(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _tags(args: argparse.Namespace, settings: Settings) -> int:
-    """`tags normalize`, with the jobs paused and idle (they write the same files). Old tags go to
-    <data>/tag-backups/normalize-<time>.jsonl, the report beside it; conflicts go to review."""
+    """`tags normalize`, with the jobs paused: they write the same files. The old tags are saved first."""
     import datetime
     import json
 
@@ -158,8 +155,8 @@ def _secret(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _jobs(args: argparse.Namespace, settings: Settings) -> int:
-    """status prints `paused: yes|no` first (for scripts). A pause reaches running jobs within the worker's
-    tick; --wait returns once none runs (1 after --timeout)."""
+    """status prints `paused: yes
+    no` first, for scripts."""
     import time
 
     from echolot import db
@@ -191,8 +188,6 @@ def _jobs(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _genres(args: argparse.Namespace, settings: Settings) -> int:
-    """`genres load`: take over a model, labels and stored analysis made elsewhere. `genres status`: how far the
-    library is. `genres retry`: ask again about the files that failed."""
     from echolot import db
     from echolot.library import sense
     from echolot.settings import options

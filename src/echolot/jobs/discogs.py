@@ -1,9 +1,7 @@
-"""Which releases of the library's Spotify songs Discogs lacks, and what to submit for them. A list's releases
-(by album and first artist) are looked up on Discogs, one search each; one it lists as a download (format
-File) is done. For the others the release on Beatport (a download store, as Discogs wants: it takes no
-streaming-only release) is read for the suggestion: label, catalogue number, UPC, tracks. Stored in
-`discogs` for the Discogs page. Only with Discogs on (settings section discogs, a token in the vault); the
-page's Check asks for one list's releases never looked at, or all again. Nothing is submitted."""
+"""Which releases of the lists' library songs Discogs lacks, with a submission suggestion from Beatport (Discogs
+takes
+no streaming-only release). Only with Discogs on, only for the lists the page's Check asks for. Nothing is
+submitted."""
 
 import contextlib
 import functools
@@ -23,13 +21,13 @@ if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
 log = logging.getLogger(__name__)
-REQUEST = "discogs_request"  # meta: what the Discogs page asked to check, JSON {"list": key, "again": bool}
+REQUEST = "discogs_request"  # meta: JSON {"list": key, "again": bool}
 SONGS = (
     "SELECT s.key, s.artist, s.artists, s.album, s.released, s.tracks, s.file, l.key AS list_key, "
     "l.title AS list_title FROM songs s JOIN list_songs ls ON ls.song_key = s.key JOIN lists l ON l.key = ls.list_key "
     "WHERE s.service = 'spotify' AND s.file IS NOT NULL AND s.album > ''"
 )
-VERSION = re.compile(  # what a store adds to a title and Discogs leaves out (or the other way round)
+VERSION = re.compile(  # what a store adds to a title and Discogs leaves out, or the reverse
     r"\s*[(\[](?:original|extended|radio|club)(?:\s+(?:mix|edit|version))?[)\]]"
     r"|\s+-\s+(?:original|extended)\s+mix$|\s+-?\s*\b(?:ep|single)$",
     re.I,
@@ -38,17 +36,17 @@ VERSION = re.compile(  # what a store adds to a title and Discogs leaves out (or
 
 @dataclass
 class Album:
-    """A release of library songs: the album Spotify names, by the songs' first artist."""
+    """An album Spotify names, by the songs' first artist."""
 
     key: str
     artist: str
     title: str
     released: str = ""
-    tracks: int = 0  # on the release, as Spotify counts them
-    artists: list[str] = field(default_factory=list)  # every artist of its songs
+    tracks: int = 0
+    artists: list[str] = field(default_factory=list)
     songs: list[str] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
-    lists: dict[str, str] = field(default_factory=dict)  # key -> title
+    lists: dict[str, str] = field(default_factory=dict)
 
 
 def words(text: str) -> str:
@@ -60,21 +58,18 @@ def _core(text: str) -> str:
 
 
 def same_title(a: str, b: str) -> str:
-    """'exact' when two titles are the same but for case and punctuation, 'close' when only a store's
-    additions differ (Extended Mix, EP), else ''."""
+    """'exact' (case and punctuation aside), 'close' (only store additions differ) or ''."""
     if words(a) and words(a) == words(b):
         return "exact"
     return "close" if _core(a) and _core(a) == _core(b) else ""
 
 
-@functools.lru_cache(maxsize=1 << 16)  # (the sidebar's count asks for every album of the lists: album_keys)
+@functools.lru_cache(maxsize=1 << 16)  # the sidebar count asks for every album of the lists
 def album_key(artist: str, title: str) -> str:
     return f"{words(artist)}|{words(title)}"
 
 
 def album_keys(con: sqlite3.Connection, uid: int | None = None) -> set[str]:
-    """The keys of albums() (of all lists, a user's: those they follow), without the albums: what the count of
-    releases to add needs."""
     sql = (
         "SELECT DISTINCT s.artist, s.album FROM songs s JOIN list_songs ls ON ls.song_key = s.key "
         "WHERE s.service = 'spotify' AND s.file IS NOT NULL AND s.album > ''"
@@ -85,8 +80,6 @@ def album_keys(con: sqlite3.Connection, uid: int | None = None) -> set[str]:
 
 
 def albums(con: sqlite3.Connection, list_key: str | None = None, uid: int | None = None) -> dict[str, Album]:
-    """The releases of the library songs (with a file) of a list, or of all lists (a user's: those they
-    follow), by key."""
     sql, args = SONGS, []
     if list_key:
         sql, args = sql + " AND l.key = ?", [list_key]
@@ -106,14 +99,11 @@ def albums(con: sqlite3.Connection, list_key: str | None = None, uid: int | None
 
 
 def _by(names: list[str], others: list[str]) -> bool:
-    """Whether two artist lists share a name."""
     return bool({words(n) for n in names} & {words(n) for n in others} - {""})
 
 
 def match(a: Album, releases: list[discogs.Release]) -> tuple[str, dict[str, Any] | None]:
-    """(listed, the download release) when Discogs has the album as a download (format File); (digital, a
-    release of it) when only in other formats (vinyl, CD); (missing, None) when not at all. Same title, an
-    artist of its songs among the release's (or Various), the exact title first."""
+    """(listed, the File release), (digital, one in other formats) or (missing, None)."""
     fits = []
     for r in releases:
         how = same_title(a.title, r.title)
@@ -128,8 +118,6 @@ def match(a: Album, releases: list[discogs.Release]) -> tuple[str, dict[str, Any
 
 
 def in_store(a: Album) -> dict[str, Any]:
-    """The album's release on Beatport (beatport.release), {} when Beatport has none: the same title, an
-    artist in common, the one with Spotify's number of tracks and date first."""
     fits = []
     for h in beatport.search(f"{a.artist} {a.title}"):
         how = same_title(a.title, str(h.get("release_name") or ""))
@@ -141,7 +129,7 @@ def in_store(a: Album) -> dict[str, Any]:
 
 
 def genres(con: sqlite3.Connection, run: "Run") -> dict[str, str]:
-    """Library file -> its genre in Navidrome (the first), for the page's genre filter; {} without Navidrome."""
+    """Library file -> first Navidrome genre, {} without Navidrome."""
     svc = navidrome.service(con, run.vault)
     if svc is None:
         return {}
@@ -184,7 +172,7 @@ def run(run: "Run") -> str:
             run.note(f"{a.artist} – {a.title}: {e}")
             failed.append(str(e))
             continue
-        store = None  # (not looked)
+        store = None
         if state != "listed" and store_ok:
             try:
                 store = in_store(a)
@@ -212,6 +200,6 @@ def _store(con: sqlite3.Connection, a: Album, state: str, found: dict | None, st
             "INSERT INTO discogs (album, artist, title, state, found, store, genre, checked) VALUES (?, ?, ?, ?, ?, ?, "
             "?, ?) ON CONFLICT (album) DO UPDATE SET artist = excluded.artist, title = excluded.title, state = "
             "excluded.state, found = excluded.found, store = coalesce(excluded.store, discogs.store), genre = "
-            "excluded.genre, checked = excluded.checked",  # (a store not looked at this time keeps the last one)
+            "excluded.genre, checked = excluded.checked",
             (a.key, a.artist, a.title, state, json.dumps(found) if found else None, store_json, genre, now),
         )

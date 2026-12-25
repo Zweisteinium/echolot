@@ -1,5 +1,4 @@
-{# the jobs card, a card per task. Polled while something runs and morphed in, so
-   scrolling, selections and open infos/logs stay (base.html, data-info) -#}
+{# morphed while polled, so scrolling, selections and open folds stay (base.html data-info) -#}
 {% from "_icons.html" import echo, icon -%}
 {% set STEP_ICONS = {'sync': 'spotify', 'soundcloud': 'soundcloud', 'youtube': 'youtube', 'search_new': 'soulseek', 'sweep': 'soulseek'} -%}
 {% macro show(line, step='') -%}
@@ -34,7 +33,7 @@
   {% elif s.last and s.last.started %}{{ show(s.last.message or 'done', steps[s.job.name]) }}
   {% else %}<span class="fact-text">{{ 'nothing to check yet' if s.idle else 'not run yet' }}</span>{% endif %}
   <div class="step-foot">
-    {# a tile is narrow: what starts the job in full is its title, and in the card's info #}
+    {# a narrow tile: the full text is its title and in the card's info #}
     {% set started = s.job.started_by and s.rule is none %}<span class="step-rule" title="Runs {{ rule_words(s) }}">{{ icon('clock', 12) }} {{ 'when needed' if started else rule_words(s) }}</span>
     {% if run %}<span class="ok-text">now</span>{% elif s.last and s.last.started %}<span title="Last run {{ s.last.started }}">{{ s.last.started|ago }}</span>{% endif %}
   </div>
@@ -56,8 +55,7 @@
       <h3>{{ task.label }}</h3>
       <button type="button" class="info-toggle" data-info="job-about-{{ task.name }}" aria-controls="job-about-{{ task.name }}" aria-expanded="false" aria-label="What {{ task.label }} does" title="What it does">{{ icon('info', 16) }}</button>
     </div>
-    {# its state, a band from the name to the buttons: the logo and a swell while it runs (base.html draws it),
-       else the next run at its end (style.css .job-state) #}
+    {# base.html draws the swell, style.css .job-state #}
     <div class="job-status">
       <span class="job-state {{ style }}{{ ' live' if t.running }}">{% if t.running %}{{ echo('logo') }}{% endif %}<span>{{ state }}</span>
       {%- if t.running %}<span class="job-swell" aria-hidden="true"><canvas></canvas></span>
@@ -71,7 +69,6 @@
       {% if own and user.can('run') %}<form method="post" action="/jobs/mine" hx-post="/jobs/mine" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="what" value="{{ own[0] }}"><button>{{ own[1] }}</button></form>{% endif %}
       {% else %}
       {% if t.running %}<form method="post" action="/jobs/stop" hx-post="/jobs/stop" hx-target="#jobs" hx-swap="morph">{{ csrf_input }}<input type="hidden" name="names" value="{{ names }}"><button title="Songs in progress end first">{{ icon('stop', 14) }} Stop</button></form>{% endif %}
-      {# (while one job of the task runs, the buttons of the others stay) #}
       {% for label, jobs, hint in task.buttons if not jobs|select('in', t.running|map(attribute='job.name')|list)|list %}
       {% set ask = task.confirm.get(label) %}<form method="post" action="/jobs/start" hx-post="/jobs/start" hx-target="#jobs" hx-swap="morph"{% if ask %} hx-confirm="{{ ask }}"{% endif %}>{{ csrf_input }}<input type="hidden" name="names" value="{{ jobs|join(',') }}"><button title="{{ hint }}">{{ label }}</button></form>
       {% endfor %}

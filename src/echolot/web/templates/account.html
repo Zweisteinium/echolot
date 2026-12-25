@@ -28,7 +28,7 @@
     <noscript><button>Save</button></noscript>
   </form>
   <script>
-    document.querySelector(".look").addEventListener("change", ({ target }) => {  // (shown at once, in the player's page around this one too)
+    document.querySelector(".look").addEventListener("change", ({ target }) => {  // also in the player's page around this one
       for (const page of new Set([document, window.top.document])) {
         if (target.value) page.documentElement.dataset[target.name] = target.value;
         else delete page.documentElement.dataset[target.name];

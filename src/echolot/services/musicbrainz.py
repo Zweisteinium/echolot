@@ -1,8 +1,5 @@
-"""MusicBrainz: which of its artists a page on Spotify or Deezer is (musicbrainz.org/ws/2, read only, no key).
-Its editors keep artists of one name apart and link each to their pages elsewhere, so it tells whether a Deezer
-artist and a Spotify artist are one (artists.musicbrainz). It allows a request a second from a client that names
-itself (USER_AGENT), so requests are PAUSE apart; when busy it answers 503, and the request is made again after its
-Retry-After, TRIES times at most."""
+"""MusicBrainz: whether a Deezer and a Spotify artist page are one artist (read only, no key). One request a second
+from a named client, a 503 is retried after Retry-After."""
 
 import http.client
 import json
@@ -16,19 +13,19 @@ from echolot import __version__, locks
 
 API = "https://musicbrainz.org/ws/2"
 USER_AGENT = f"Echolot/{__version__} ( https://github.com/Zweisteinium/echolot )"
-PAUSE = 1.1  # seconds between two requests
-TRIES = 4  # a request made at most this often while MusicBrainz is busy
-LONGEST = 10  # seconds: the longest wait a Retry-After gets
+PAUSE = 1.1  # s between requests
+TRIES = 4  # while busy
+LONGEST = 10  # s, longest Retry-After honoured
 TIMEOUT = 20
 _PACE = locks.Pace("musicbrainz")
 
 
 class MusicBrainzError(RuntimeError):
-    """MusicBrainz did not answer as expected (message for the log)."""
+    """Message for the log."""
 
 
 def _get(path: str, query: list[tuple[str, str]]) -> dict[str, Any] | None:
-    """MusicBrainz's answer; None: it knows nothing of that (404)."""
+    """None on 404."""
     url = f"{API}/{path}?{urllib.parse.urlencode([*query, ('fmt', 'json')])}"
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     for _ in range(TRIES):
@@ -48,13 +45,11 @@ def _get(path: str, query: list[tuple[str, str]]) -> dict[str, Any] | None:
 
 
 def _after(value: str | None) -> int:
-    """Seconds to wait after a 503: its Retry-After (1 to LONGEST), else 1."""
     return min(max(int(value), 1), LONGEST) if value and value.isdigit() else 1
 
 
 def artists_of(pages: list[str]) -> dict[str, set[str]]:
-    """The MusicBrainz artists (ids) linked to each page (an artist's address on Spotify or Deezer), in one request
-    (up to 100 pages); a page it doesn't know, or whose links ended, is left out."""
+    """MusicBrainz artist ids per page URL (100 at most), pages unknown or with ended links left out."""
     found = _get("url", [*(("resource", p) for p in pages), ("inc", "artist-rels")]) or {}
     out = {}
     for page in found.get("urls", [found] if "resource" in found else []):
@@ -65,14 +60,12 @@ def artists_of(pages: list[str]) -> dict[str, set[str]]:
 
 
 def pages_of(artist_id: str) -> list[str]:
-    """The pages elsewhere (addresses) MusicBrainz links one of its artists to, those that ended left out."""
     found = _get(f"artist/{artist_id}", [("inc", "url-rels")]) or {}
     return [r["url"]["resource"] for r in found.get("relations") or [] if r.get("url") and not r.get("ended")]
 
 
 def credits_of(isrc: str) -> list[str]:
-    """The artists MusicBrainz credits on the recordings of an ISRC, each as it lists them (a duo stays one), in
-    one request; [] when it knows none, or its recordings of the ISRC credit different artists."""
+    """Credited artists of an ISRC, a duo stays one. [] when unknown or the recordings disagree."""
     found = _get(f"isrc/{urllib.parse.quote(isrc)}", [("inc", "artist-credits")]) or {}
     lists = {_credit(r) for r in found.get("recordings") or []}
     return list(lists.pop()) if len(lists) == 1 else []

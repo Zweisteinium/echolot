@@ -1,5 +1,4 @@
-{# a followed artist's page: which of their songs come in, with how many each step brings and what it means; a change
-   answers with this again and asks for the discography anew (web/artists.settings) #}
+{# a change also asks for the discography anew #}
 {% from "_macros.html" import STEPS, takes_steps %}
 {% set action = '/artists/' ~ aid ~ '/settings' %}
 <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-swap="outerHTML" class="artist-steps" id="artist-steps">{{ csrf_input }}

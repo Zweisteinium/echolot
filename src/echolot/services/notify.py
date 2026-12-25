@@ -1,12 +1,10 @@
-"""Messages to the admin's phone or chat: ntfy (a topic's address), or a webhook that takes JSON (Discord, Slack,
-Mattermost, Home Assistant and most others read one of its fields). The address and the token are in the vault: who
-knows them can read along or write there."""
+"""Messages to the admin by ntfy or a JSON webhook. Address and token are secrets (read and write access)."""
 
 import json
 import urllib.error
 import urllib.request
 
-ADDRESS, TOKEN = "notify.address", "notify.token"  # vault names
+ADDRESS, TOKEN = "notify.address", "notify.token"
 TIMEOUT = 15
 
 
@@ -16,7 +14,7 @@ class NotifyError(RuntimeError):
 
 class _Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: object) -> None:
-        """No redirect is followed: the token goes to the address given, and nowhere else."""
+        """No redirects: the token must go to the given address only."""
         return None
 
 

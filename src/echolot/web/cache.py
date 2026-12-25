@@ -1,10 +1,7 @@
-"""Figures the pages share (the library's counts and rings, the lists' tiers, the tab counts), computed for every
-client at once: a value younger than FRESH seconds answers; one younger than STALE answers too while a thread
-computes it anew; an older one, or none, is computed before the page. A request that changed the database
-drops them all (common.get_db), so the page after a change shows it; WARM seconds after the last change a
-thread computes those a page asked for in the last RECENT seconds again, so that page need not wait. The jobs write
-in a process of their own: a value that took less than QUICK is computed anew once the database's files changed, so
-a new song shows at once. A slower one answers once more while a thread computes it anew."""
+"""Figures the pages share, computed once for all clients.
+
+Younger than FRESH they answer, younger than STALE they answer while a thread renews them. A request that changed
+the database drops them all. The jobs write from another process, seen by the database files' stamp."""
 
 import contextlib
 import logging
@@ -18,10 +15,10 @@ from typing import Any, NamedTuple
 
 from echolot import db
 
-FRESH, STALE, WARM = 30, 120, 3  # seconds; WARM 0: not computed again after a change
-RECENT = 900  # seconds
+FRESH, STALE, WARM = 30, 120, 3  # seconds; WARM: this long after a change, dropped values are computed again (0: never)
+RECENT = 900  # seconds since a page asked, to still be warmed
 log = logging.getLogger(__name__)
-QUICK = 0.05  # seconds
+QUICK = 0.05  # seconds; a value computed quicker is renewed on any change of the database
 Compute = Callable[..., Any]
 Stamp = tuple[int, ...]
 
@@ -31,11 +28,11 @@ class Kept(NamedTuple):
     value: Any
     compute: Compute
     took: float
-    stamp: Stamp  # the database's files when its computing began
+    stamp: Stamp  # the database's files when computing began
 
     def age(self, path: str) -> float:
-        """Its seconds. From before a change a quick one counts as STALE, a slow one as no longer FRESH once it has
-        served 20 times what it took."""
+        """Seconds. After a change a quick value counts as STALE, a slow one as not FRESH once it has served 20 times
+        its computing time."""
         age = time.monotonic() - self.at
         if self.stamp == _stamp(path):
             return age
@@ -45,7 +42,7 @@ class Kept(NamedTuple):
 
 
 _values: dict[tuple, Kept] = {}
-_asked: dict[tuple, float] = {}  # when a page last asked for each
+_asked: dict[tuple, float] = {}
 _computing: defaultdict[tuple, threading.Lock] = defaultdict(threading.Lock)
 _generation = 0
 _dropped: dict[tuple, Compute] = {}  # to compute again after a change
@@ -54,7 +51,7 @@ _timer: threading.Timer | None = None
 
 
 def _stamp(path: str) -> Stamp:
-    """Changes with every commit: the size and time of the database and its log."""
+    """Size and time of the database and its WAL: change with every commit."""
     out: list[int] = []
     for file in (path, f"{path}-wal"):
         try:
@@ -66,7 +63,7 @@ def _stamp(path: str) -> Stamp:
 
 
 def get(con: Connection, compute: Compute, *args: Any) -> Any:
-    """compute(con, *args), shared by the pages asking with the same `args` (the user's scope, a range)."""
+    """compute(con, *args), shared by pages asking with the same args."""
     path = con.execute("PRAGMA database_list").fetchone()["file"]
     key = (path, f"{compute.__module__}.{compute.__qualname__}", *args)
     _asked[key] = time.monotonic()
@@ -79,7 +76,7 @@ def get(con: Connection, compute: Compute, *args: Any) -> Any:
         if lock.acquire(blocking=False):
             threading.Thread(target=_renew, args=(key, compute, lock), daemon=True).start()
         return hit.value
-    with lock:  # concurrent pages wait for the one computation
+    with lock:  # concurrent pages wait for one computation
         hit = _values.get(key)
         return hit.value if hit and hit.age(path) < FRESH else _compute(con, key, compute)
 
@@ -96,20 +93,19 @@ def _renew(key: tuple, compute: Compute, lock: threading.Lock) -> None:
     try:
         with contextlib.closing(db.connect(key[0])) as con:
             _compute(con, key, compute)
-    except Exception:  # the page keeps the value it has, or computes it
+    except Exception:  # the page keeps the old value, or computes it
         log.exception("computing %s", key[1])
     finally:
         lock.release()
 
 
 def clear() -> None:
-    """Drop every value: the database changed."""
     global _generation, _timer
     with _lock:
         _generation += 1
         if WARM:
-            since, kept = time.monotonic() - RECENT, list(_values.items())  # (a renew may add one meanwhile)
-            for key in [k for k, at in list(_asked.items()) if at < since]:  # (each list ever opened, else)
+            since, kept = time.monotonic() - RECENT, list(_values.items())  # a renewal may add one meanwhile
+            for key in [k for k, at in list(_asked.items()) if at < since]:  # else every list ever opened stays
                 _asked.pop(key, None)
                 _dropped.pop(key, None)
             _dropped.update({key: v.compute for key, v in kept if key in _asked})
@@ -123,7 +119,6 @@ def clear() -> None:
 
 
 def _warm() -> None:
-    """Compute the dropped values again (each unless a page computes it already)."""
     with _lock:
         todo = dict(_dropped)
         _dropped.clear()

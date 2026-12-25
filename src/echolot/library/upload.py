@@ -1,10 +1,7 @@
-"""Files uploaded by hand: for missing songs, or better copies of library songs (the upload dialog on Missing,
-the Overview and the list pages). They wait in inbox/upload/<batch>/, each checked once (audio.prepare; its
-length, quality and tags kept beside it as <n>.json). Each file's song is found among the user's songs, a
-missing one first; how it fits (length, quality, the audio against the release's) is shown for information.
-Imported, a file is that song whatever its names or length (as Perfect match in review): a missing song gets
-it, a library song only a better copy (compare); the download source is "by hand". The rest of the batch is
-deleted, as is a batch left alone for KEEP_SECONDS."""
+"""Files uploaded by hand: missing songs, or better copies of library songs. They wait in inbox/upload/<batch>/,
+each checked once, its song is guessed, and an imported file is that song whatever its names or length. The rest
+of the batch is deleted, as is a batch left alone for KEEP_SECONDS.
+"""
 
 import dataclasses
 import json
@@ -27,16 +24,14 @@ if TYPE_CHECKING:
     from echolot.settings.vault import Vault
 
 KEEP_SECONDS = 24 * 3600  # a batch nobody imported or cancelled is deleted after this
-QUIETER = 3.0  # dB (RMS) under your copy from which an upload is no better: recorded at a lower volume
-QUIET_PEAK = -9.0  # dBFS: a file peaking lower is flagged (releases peak near 0; recorded at 25 %: -12)
+QUIETER = 3.0  # dB RMS under your copy from which an upload is no better: recorded at a lower volume
+QUIET_PEAK = -9.0  # dBFS, releases peak near 0 (recorded at 25 %: -12)
 BATCH = re.compile(r"[0-9a-f]{16}")
 
 
 @dataclass
 class File:
-    """An uploaded file as checked: n (its place in the batch), name (as uploaded), path (after prepare), tier
-    (catalog.QUALITY), tags (artist, title; the Spotify track and ISRC a recorder or tagger wrote), error (no
-    usable audio), what the spectrum check saw (source, band), levels (peak, rms: dBFS)."""
+    """An uploaded file as checked. n: its place in the batch, path: after audio.prepare."""
 
     n: int
     name: str
@@ -47,8 +42,8 @@ class File:
     artist: str = ""
     title: str = ""
     error: str = ""
-    source: str = ""  # a fake FLAC: the lossy file it was made from, as the lossy checks estimate it
-    band: int = 0  # Hz up to which it has sound (a lossy encoder's edge; 0: none, its full range)
+    source: str = ""  # a fake FLAC: the lossy file the spectrum check estimates it was made from
+    band: int = 0  # Hz up to which it has sound (a lossy encoder's edge), 0: full range
     peak: float | None = None
     rms: float | None = None
     spotify_id: str = ""
@@ -57,18 +52,17 @@ class File:
 
 @dataclass
 class Fit:
-    """A file as a song: its length off the song's (s), and its audio against the release's preview and your
-    copy (identity.against): the fingerprint's share of equal bits (the recording from identity.SAME; another
-    song about 0.55) and the waveform's correlation (the same master and mix from identity.WAVE_SAME); None:
-    unknown."""
+    """A file as a song: diff is its length off the song's (s). fingerprint is the share of equal bits (same
+    recording from identity.SAME, another song about 0.55), waveform the correlation (same master from
+    WAVE_SAME), against the release's preview and your copy."""
 
     diff: float | None
     fingerprint: float | None = None
     waveform: float | None = None
     copy_fingerprint: float | None = None
     copy_waveform: float | None = None
-    preview_id: int | None = None  # the Deezer track of the preview it was held against (fit)
-    apple: str = ""  # else the Apple Music page of it (identity.apple)
+    preview_id: int | None = None  # the Deezer track of the preview
+    apple: str = ""  # else its Apple Music page
 
 
 def folder(paths: Paths, batch: str) -> Path:
@@ -78,7 +72,7 @@ def folder(paths: Paths, batch: str) -> Path:
 
 
 def start(paths: Paths) -> str:
-    """A new, empty batch (the dialog opened); files come one by one (add)."""
+    """A new, empty batch."""
     purge(paths)
     batch = secrets.token_hex(8)
     folder(paths, batch).mkdir(parents=True)
@@ -89,8 +83,7 @@ _NUMBER = threading.Lock()  # files added at the same time get numbers of their 
 
 
 def add(paths: Paths, batch: str, name: str, fileobj: Any, keep_hires: bool = False) -> File:
-    """Save an uploaded file into the batch as its next number and check it (audio.prepare, length, quality,
-    tags). ValueError when the batch is gone (cancelled)."""
+    """Save and check an uploaded file as the batch's next number. ValueError when the batch is gone."""
     d = folder(paths, batch)
     with _NUMBER:
         if not d.is_dir():
@@ -101,7 +94,7 @@ def add(paths: Paths, batch: str, name: str, fileobj: Any, keep_hires: bool = Fa
         stem, ext = re.sub(r"[^\w\-. ()&',!]+", "_", Path(base).stem), Path(base).suffix.lower()
         stem = stem.encode()[:120].decode("utf-8", "ignore") or "file"
         dest = d / f"{n:02d} {stem}{ext}"
-        dest.touch()  # (the number is taken)
+        dest.touch()  # the number is taken
     with dest.open("wb") as out:
         shutil.copyfileobj(fileobj, out)
     f = File(n, base)
@@ -117,26 +110,25 @@ def add(paths: Paths, batch: str, name: str, fileobj: Any, keep_hires: bool = Fa
         f.spotify_id, f.isrc = audio.read_spotify_id(prepared.path), audio.read_isrc(prepared.path).upper()
     except audio.Rejected as e:
         f.error = str(e)
-    if d.is_dir():  # (cancelled meanwhile: nothing to keep)
+    if d.is_dir():  # cancelled meanwhile
         _save(d, f)
     return f
 
 
 def tier(path: Path, kbps: int, fake: bool) -> str:
-    """The quality tier of a file (catalog.QUALITY), as the library counts it."""
     return catalog.Entry(f"-/-{path.suffix}", 0, kbps, fake).quality
 
 
 def files(paths: Paths, batch: str) -> list[File]:
     d = folder(paths, batch)
     out = []
-    # only the batch's own records ("01.json"): an upload named "x.json" is saved as "01 x.json"; and only
-    # files inside the batch, whatever a record says
+    # only the batch's own records ("01.json", an upload named "x.json" is saved as "01 x.json"), and only files
+    # inside the batch, whatever a record says
     for p in sorted(p for p in d.glob("*.json") if re.fullmatch(r"\d+\.json", p.name)) if d.is_dir() else []:
         raw = json.loads(p.read_text())
         path = Path(raw["path"]) if raw.get("path") else None
         raw["path"] = path if path and path.resolve().parent == d.resolve() else None
-        out.append(File(**{k: v for k, v in raw.items() if k in _FIELDS}))  # (a field gone since: dropped)
+        out.append(File(**{k: v for k, v in raw.items() if k in _FIELDS}))  # a field gone since is dropped
     return out
 
 
@@ -149,8 +141,7 @@ def _save(d: Path, f: File) -> None:
 
 
 def tagged(con: sqlite3.Connection, f: File, songs: dict[str, sqlite3.Row]) -> str | None:
-    """The song a file's tags name exactly: its Spotify track (the song's own, or the release Spotify plays it
-    as: availability replaced), else its ISRC (a missing song first). None: no such tag or song."""
+    """The song a file's tags name: its Spotify track (also as relinked), else its ISRC, a missing song first."""
     if f.error:
         return None
     if f.spotify_id:
@@ -168,9 +159,7 @@ def tagged(con: sqlite3.Connection, f: File, songs: dict[str, sqlite3.Row]) -> s
 
 
 def guess(f: File, songs: list[sqlite3.Row]) -> str | None:
-    """The song a file most likely is: by its tags and file name (rules.identify), then by its title and artist
-    anywhere in them; missing songs first, then the closest in length. Only songs whose core title is in the
-    file's names count; None when nothing names one."""
+    """The song a file most likely is, of those whose core title its names hold, missing songs first."""
     if f.error:
         return None
     stem = re.sub(r"^\d{2} ", "", Path(f.path).stem if f.path else f.name)
@@ -183,7 +172,7 @@ def guess(f: File, songs: list[sqlite3.Row]) -> str | None:
         match, _ = rules.identify(s["artist"], s["title"], [f.artist], f.title, stem, [], f.seconds, s["length"], 6)
         score = {"exact": 3, "probable": 2}.get(match or "", 0)
         if not score and any(f" {w} " in rules.words(f"{f.artist} {stem}") for w in rules.artist_words(s["artist"])):
-            score = 1  # the title and the artist somewhere (never another artist's song of that title)
+            score = 1  # the title and the artist somewhere, never another artist's song of that title
         if score:
             cand = (score, needs(s), -abs((f.seconds or 0) - (s["length"] or 0)), s["key"])
             best = max(best, cand) if best else cand
@@ -191,9 +180,8 @@ def guess(f: File, songs: list[sqlite3.Row]) -> str | None:
 
 
 def _by_title(f: File, stem: str, songs: list[sqlite3.Row]) -> str | None:
-    """A file that names no artist (no tags, a name of the title alone): the one song whose whole title it has,
-    version words and all, within 2 s. Two such songs: none (never a guess)."""
-    if not f.seconds or f.artist or " - " in stem:  # (an artist named: guess's rules, another's title is not his)
+    """For a file naming no artist: the one song with its whole title within 2 s. Two such: none."""
+    if not f.seconds or f.artist or " - " in stem:  # an artist named: guess's rules apply
         return None
     names = {k for k in (rules.title_key(f.title), rules.title_key(stem)) if k}
     fits = [s for s in songs if rules.title_key(s["title"]) in names and abs(f.seconds - (s["length"] or 0)) <= 2]
@@ -201,11 +189,10 @@ def _by_title(f: File, stem: str, songs: list[sqlite3.Row]) -> str | None:
 
 
 def names(f: File) -> tuple[str, str]:
-    """The artist and title a file names: its tags, else its file name ("Artist - Title", without a track
-    number); ('', '') when neither does."""
+    """(artist, title) by tags, else by the file name, ('', '') if neither."""
     if f.artist and f.title:
         return f.artist, f.title
-    stem = re.sub(r"^\d{2} ", "", Path(f.path).stem if f.path else Path(f.name).stem)  # (its number in the batch)
+    stem = re.sub(r"^\d{2} ", "", Path(f.path).stem if f.path else Path(f.name).stem)  # its number in the batch
     stem = re.sub(r"^\d{1,3}\s*[-._)]\s*", "", stem)  # "01 - ", "01. "
     artist, sep, title = stem.partition(" - ")
     if sep and artist.strip() and title.strip():
@@ -215,28 +202,22 @@ def names(f: File) -> tuple[str, str]:
 
 @dataclass
 class Release:
-    """What the release check found of a file (release): the release (its names, album, year, cover and where
-    it is: discover.Result), how the file fits its 30 s preview (fit: the length off it, fingerprint,
-    waveform) and what that says (verdict): 'released' (the release's recording, at the release's length),
-    'resembles' (the recording in another edit or length, or unclear) or '' (named so, its audio not
-    compared: no preview)."""
+    """A release the file may be. verdict: 'released' (its recording and length), 'resembles' (another edit or
+    length, or unclear) or '' (only the names, no preview)."""
 
     result: discover.Result
     fit: Fit
     verdict: str
 
 
-CANDIDATES = 3  # releases named as the file whose previews are held against it (a request each)
-NEAR = 6.0  # s: a file this much off the release's length (or 3 %) is the release's edit
+CANDIDATES = 3  # previews compared, a request each
+NEAR = 6.0  # s (or 3 %) off the release's length that is still its edit
 
 
 def release(f: File, artist: str, title: str, search: Any, loose: bool = False) -> Release | None:
-    """Is the file a release? A catalogue search (`search`: a query -> discover.Hit list, Deezer's, which
-    gives previews) for its names (`loose`: by its title alone too when that finds none: released under
-    another artist name); the CANDIDATES first results with the file's core title, each one's preview held
-    against the file (the fingerprint: the recording; then the best one's waveform: the master and mix).
-    None: nothing named so, or only other recordings (fingerprint OTHER or less); the search's errors are
-    raised (catalogs.CatalogError)."""
+    """Is the file a release? Searches the catalogue (Deezer: it gives previews) for its names, with `loose`
+    also by title alone (released under another name). None when nothing is named so or only other recordings.
+    Raises catalogs.CatalogError."""
     if f.error or f.path is None or not artist.strip() or not title.strip():
         return None
     core = rules.title_key(rules.segments(title)[0])
@@ -258,7 +239,7 @@ def release(f: File, artist: str, title: str, search: Any, loose: bool = False) 
         rank = (fp >= identity.SAME and _near(f.seconds, r.seconds), fp)
         if best is None or rank > best[0]:
             best = (rank, r, fp, clip)
-    if best is None:  # no preview to compare: by its names only
+    if best is None:
         return Release(named[0], Fit(_diff(f.seconds, named[0].seconds)), "") if named else None
     (released, _), r, fp, clip = best
     if fp <= identity.OTHER:
@@ -277,8 +258,7 @@ def _diff(seconds: float, length: float) -> float | None:
 
 
 def have_as(con: sqlite3.Connection, paths: Paths, f: File, title: str) -> str:
-    """The library file that is the same audio as the upload (a like title and length: recordings.already),
-    as its path; '' when there is none."""
+    """The library file with the same audio as the upload, '' if none."""
     if f.error or f.path is None or not title:
         return ""
     e = recordings.already(paths, f.path, title, f.seconds, recordings.Index(catalog.Catalog.from_db(con)))
@@ -286,25 +266,23 @@ def have_as(con: sqlite3.Connection, paths: Paths, f: File, title: str) -> str:
 
 
 def needs(song: sqlite3.Row) -> bool:
-    """A song without its own file: missing, or covered by a close match (another version)."""
+    """Missing, or covered by a close match (another version)."""
     return not song["file"] or bool(song["close_match"])
 
 
 def copy_label(song: sqlite3.Row) -> str:
-    """What the library has of a song: "FLAC", "fake FLAC", "160 kbps"."""
     return {"lossless": "FLAC", "fake": "fake FLAC"}.get(song["quality"] or "", f"{song['kbps'] or '?'} kbps")
 
 
-# what a lossy file's quality is worth in kbps, for a fake FLAC by the source the spectrum check estimates
+# a fake FLAC's worth in kbps, by the source the spectrum check estimates
 SOURCE_KBPS = {"~128 kbps": 128, "~160-192 kbps": 176, "~256 kbps / V0": 256}
 MORE = 1.25  # a better lossy copy has a quarter more
-SLACK = 1000  # Hz: a band less lower is the same (above 19 kHz a few hundred Hz go unheard; 128 kbps stops at 16)
+SLACK = 1000  # Hz: a band less lower is the same (above 19 kHz a few hundred go unheard, 128 kbps stops at 16)
 
 
 def worth(tier: str, kbps: int, source: str = "") -> float:
-    """A copy's quality as kbps: genuine lossless beyond any, a fake FLAC its source's (lossprint's: "AAC ~258
-    kbps"; unknown: 128), a lossy file its own, unless its sound is cut off far under it (a quarter: made from
-    a lesser file, as a 320 kbps MP3 from a 128 kbps one; the spectrum check's buckets stay within that)."""
+    """A copy's quality as kbps. A lossy file a quarter above its estimated source (e.g. 320 from a 128 MP3)
+    counts as that source, the spectrum check's buckets stay within that."""
     if tier == "lossless":
         return float("inf")
     guessed = re.fullmatch(r"\w+ ~(\d+) kbps", source)
@@ -315,15 +293,13 @@ def worth(tier: str, kbps: int, source: str = "") -> float:
 
 
 def _band(spectrum: dict | None) -> int:
-    """Hz up to which a file has sound: a steep edge's (a lossy encoder's), else 0 (its full range)."""
     s = spectrum or {}
     steep = s.get("verdict") == "lossy" or (s.get("drop_db") or 0) >= 20
     return int(s.get("cutoff_hz") or 0) if steep else 0
 
 
 def _spectrum(path: Path) -> dict:
-    """A lossy upload's spectrum (audio.spectrum: its encoder's edge, or a lower one it was made from); {} when
-    unreadable."""
+    """{} when unreadable."""
     try:
         return audio.spectrum(path)
     except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -332,22 +308,16 @@ def _spectrum(path: Path) -> dict:
 
 @dataclass
 class Copy:
-    """An upload against the song's copy in the library: better (really: by its quality and its sound's
-    range) and why, in a few words."""
+    """An upload against the song's copy in the library."""
 
     better: bool
     why: str
-    quieter: float = 0.0  # dB (RMS) under your copy, from QUIETER on
+    quieter: float = 0.0  # dB RMS under your copy, from QUIETER on
 
 
 def compare(paths: Paths, f: File, song: sqlite3.Row) -> Copy | None:
-    """Whether the file is a better copy than the song's (None: the song has none of its own; a close match is
-    another version). Genuine lossless beats lossy or fake; else its worth (a fake FLAC: its source's) must be
-    a quarter more than the copy's and its sound reach as high (the copy measured the same way): a 256 kbps
-    source made into a FLAC beats a 123 kbps Opus, a 128 kbps one does not. A lossy upload is measured as the
-    copy is: cut off far under its bitrate (made from a lesser file) it counts as its source, and must reach
-    higher than the copy. One QUIETER than the copy is no better whatever its quality (recorded at a lower
-    volume)."""
+    """None when the song has no copy of its own. Genuine lossless beats lossy or fake, else it must be worth a
+    quarter more and its sound reach as high. A file QUIETER than the copy is no better, whatever its quality."""
     if needs(song):  # nothing to compare with
         return None
     have = copy_label(song)
@@ -362,12 +332,12 @@ def compare(paths: Paths, f: File, song: sqlite3.Row) -> Copy | None:
         return Copy(ok, "genuine lossless" + ("" if ok else f", like your {have}"))
     if song["quality"] == "lossless":
         return Copy(False, "your copy is genuine lossless")
-    seen = _spectrum(f.path) if f.tier.startswith("lossy") and f.path else {}  # (measured only here: it counts)
+    seen = _spectrum(f.path) if f.tier.startswith("lossy") and f.path else {}  # measured only here, where it counts
     source, f_band = f.source or seen.get("source", ""), f.band or _band(seen)
     mine = worth(f.tier, f.kbps, source)
     theirs = worth(song["quality"], song["kbps"] or 0, song["fake_source"] or "")
     what = f"{source} source" if f.tier == "fake" and source else f"{f.kbps} kbps"
-    cut = f.tier.startswith("lossy") and mine < f.kbps  # (its bits are more than its sound)
+    cut = f.tier.startswith("lossy") and mine < f.kbps  # its bits are more than its sound
     what += f", cut off like {source}" if cut else ""
     if mine < max(theirs * MORE, theirs + 1):
         return Copy(False, f"{what}, your copy {have}")
@@ -380,38 +350,35 @@ def compare(paths: Paths, f: File, song: sqlite3.Row) -> Copy | None:
 
 
 def importable(f: File, song: sqlite3.Row | None, copy: Copy | None, fit: Fit | None = None) -> bool:
-    """Imported for a missing song, or as a better copy; not when it sounds like another recording than the
-    release's or your copy (unless imported anyway, by hand)."""
+    """For a missing song, or a better copy. Not another recording (unless imported by hand)."""
     return song is not None and not f.error and (copy is None or copy.better) and not sounds_different(fit)
 
 
-WAVE_OTHER = 0.3  # waveform under this: another song (with a weak fingerprint, sounds_different)
+WAVE_OTHER = 0.3  # waveform under this with a weak fingerprint: another song
 
 
 def _scores(fp: float | None, wave: float | None) -> str:
-    """Scores for a reason: "fingerprint 0.56, waveform 0.11" (1: the same audio)."""
+    """e.g. "fingerprint 0.56, waveform 0.11" (1: the same audio)."""
     return ", ".join(f"{name} {v:.2f}" for name, v in (("fingerprint", fp), ("waveform", wave)) if v is not None)
 
 
 def _other(fp: float | None, wave: float | None) -> bool:
-    """Another recording: by its fingerprint, or a weak one with a waveform unlike it."""
     return fp is not None and (fp <= identity.OTHER or (fp < identity.SAME and wave is not None and wave < WAVE_OTHER))
 
 
 def like_copy(fit: Fit | None) -> bool:
-    """The file sounds like your copy: two of three agree, so a preview unlike both is another release under
-    the ISRC (Deezer's for Metallica - For Whom The Bell Tolls is a brass band's cover)."""
+    """Two of three agree, so a preview unlike both is another release under the ISRC (Deezer's for Metallica -
+    For Whom The Bell Tolls is a brass band's cover)."""
     return fit is not None and fit.copy_fingerprint is not None and fit.copy_fingerprint >= identity.SAME
 
 
 def unlike_preview(fit: Fit | None) -> str:
-    """The scores of a file the release's preview calls another recording ('' when it does not)."""
     return _scores(fit.fingerprint, fit.waveform) if fit and _other(fit.fingerprint, fit.waveform) else ""
 
 
 def different(fit: Fit | None, copy: bool = False) -> str:
-    """Why the file's audio is another recording: than the release's preview (unless it sounds like your copy),
-    or than your copy (without a preview; with `copy` also with one); '' when not, or unknown."""
+    """Why the audio is another recording than the release's preview or your copy (`copy`: check the copy even
+    with a preview), '' if not or unknown."""
     if fit is None:
         return ""
     if (scores := unlike_preview(fit)) and not like_copy(fit):
@@ -421,28 +388,23 @@ def different(fit: Fit | None, copy: bool = False) -> str:
     return ""
 
 
-AS_LISTED = 3  # s: a recording of the list's own track this close to its length is the song
+AS_LISTED = 3  # s: a recording of the list's own track this close in length is the song
 
 
 def recorded_different(fit: Fit | None, as_listed: bool, unsure: bool) -> tuple[str, str]:
-    """(why a recording is another recording than the song: different, '' if not; a note when it is filed
-    though a reference disagrees). It is the song when it sounds like the release's preview (your copy may be
-    the odd one), or when it is the list's own track as Spotify lists it (recording.as_listed) and as long:
-    then the preview may be another release under the ISRC; else different(), with your copy when Spotify
-    plays another release that may be another recording (`unsure`). One like your copy is the song too, the
-    preview unlike both being another release (like_copy)."""
+    """(why a recording is not the song, a note when it is filed though a reference disagrees). `as_listed`
+    (recording.as_listed): the list's own track, `unsure`: Spotify may play another recording."""
     if fit is None or heard_same(fit):
         return "", ""
     why = different(fit, copy=unsure)
     if why and as_listed and fit.diff is not None and abs(fit.diff) <= AS_LISTED:
         return "", f"the song as its playlist has it, though {why}"
-    if not why and (scores := unlike_preview(fit)):  # (like your copy)
+    if not why and (scores := unlike_preview(fit)):  # like your copy
         return "", f"it sounds like your copy, though not like the release's preview ({scores})"
     return why, ""
 
 
 def heard_same(fit: Fit | None) -> bool:
-    """The file sounds like the release's preview."""
     return fit is not None and fit.fingerprint is not None and fit.fingerprint >= identity.SAME
 
 
@@ -451,9 +413,8 @@ def sounds_different(fit: Fit | None) -> bool:
 
 
 def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path) -> Fit | None:
-    """How the file fits the song: its length, and its audio against the release's preview (not its ISRC tag:
-    a tool that fetched it by the song's ISRC tags it so whatever it found) and against your copy in `tracks`
-    (not a close match: another version)."""
+    """Against the release's preview, not the file's ISRC tag (a tool that fetched by ISRC tags whatever it
+    found), and against your copy (not a close match)."""
     if song is None or f.error or f.path is None:
         return None
     diff = round(f.seconds - song["length"]) if f.seconds and song["length"] else None
@@ -462,7 +423,7 @@ def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path
     ref = identity.reference(con, isrc, length) if isrc else None
     if ref is not None and (row := con.execute("SELECT deezer_id FROM refs WHERE isrc = ?", (isrc,)).fetchone()):
         out.preview_id = row[0]
-    if ref is None and isrc and length and not rules.mix_cut(song["title"]):  # Apple Music's, by the names
+    if ref is None and isrc and length and not rules.mix_cut(song["title"]):  # by the names
         ref = identity.apple(con, isrc, song["artist"], song["title"], length)
         if ref is not None and (row := con.execute("SELECT url FROM apple_refs WHERE isrc = ?", (isrc,)).fetchone()):
             out.apple = row[0]
@@ -479,15 +440,14 @@ def fit(con: sqlite3.Connection, f: File, song: sqlite3.Row | None, tracks: Path
     return out
 
 
-Score = tuple[str, str, str] | None  # (text, ok|warn|bad, what it says); None: not known
+Score = tuple[str, str, str] | None  # (text, ok|warn|bad, what it says), None: not known
 
 
 Check = tuple[str, str, list[Score], str, str]  # (name, what it is, [fingerprint, waveform], why neither, its page)
 
 
 def checks(fit: Fit | None, song: sqlite3.Row | None) -> list[Check]:
-    """The audio check for the dialog, a row per reference (the release's preview, with its page; your
-    copy, if the song has one): (name, what it is, [fingerprint, waveform], why it has neither, its page)."""
+    """The audio check for the dialog, a row per reference."""
     if fit is None or song is None:
         return []
     what = "The release's 30 s preview on Deezer, found by the song's ISRC"
@@ -521,7 +481,6 @@ def _no_preview(song: sqlite3.Row) -> str:
 
 
 def release_checks(found: Release) -> list[Check]:
-    """The release check for the dialog, as checks shows it: the release's preview, with its Deezer page."""
     what = f"The 30 s preview of {found.result.artist} – {found.result.title}"
     scores = graded(found.fit.fingerprint, found.fit.waveform, "the release's preview")
     page = next((h.url for h in found.result.sources if h.source == "deezer" and h.url), "")
@@ -529,8 +488,7 @@ def release_checks(found: Release) -> list[Check]:
 
 
 def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None = None) -> list[tuple[str, str, str]]:
-    """Short labels for a file as its song: "Looks right" (a song you have: "Better than your 160 kbps"), or
-    what is off; a copy no better than yours is "Not better than your FLAC". (text, style ok|warn|bad, detail)"""
+    """(text, ok|warn|bad, detail) labels for a file as its song."""
     if f.error:
         return [("Not audio", "bad", f.error)]
     if song is None:
@@ -555,7 +513,7 @@ def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None
         scores = _scores(mine, my_wave)
         detail = f"The release's recording, but another than your copy ({scores}): was yours another song?"
         out.append(("Unlike your copy", "warn", detail))
-    elif scores := unlike_preview(fit):  # (like your copy: different() let it pass)
+    elif scores := unlike_preview(fit):  # like your copy: different() let it pass
         detail = f"It sounds like your copy, not like the release's preview ({scores}): another release under its ISRC?"
         out.append(("Unlike the preview", "warn", detail))
     elif wave is not None and wave < identity.WAVE_SAME:
@@ -571,7 +529,7 @@ def labels(f: File, song: sqlite3.Row | None, fit: Fit | None, copy: Copy | None
 
 
 def file_notes(f: File) -> list["Label"]:
-    """What the file itself shows, whatever song it is: a FLAC made from a lossy file, a quiet recording."""
+    """What the file itself shows, whatever song it is."""
     out = []
     if f.tier == "fake":
         out.append(("Fake FLAC", "warn", "A FLAC made from a lossy file (spectrum check)"))
@@ -581,12 +539,11 @@ def file_notes(f: File) -> list["Label"]:
     return out
 
 
-Label = tuple[str, str, str]  # (text, style ok|warn|bad, what it says)
+Label = tuple[str, str, str]  # (text, ok|warn|bad, what it says)
 
 
 def found_labels(f: File, found: Release | None, have: str, failed: str) -> list[Label]:
-    """Short labels for a file that is none of your songs, by its release check (release): a release can be
-    imported into your library."""
+    """Labels for a file that is none of your songs, by its release check."""
     if f.error:
         return [("Not audio", "bad", f.error)]
     out = [("Not checked", "warn", failed)] if failed else []
@@ -613,11 +570,11 @@ def _mmss(seconds: float) -> str:
 
 @dataclass
 class _Run:
-    """What filing a song needs of a job run (arrivals.finish: tags, cover, artist picture)."""
+    """What arrivals.finish needs of a job run."""
 
     paths: Paths
     vault: "Vault"
-    data: Path | None = None  # the data folder: the covers job's list of the files done (covers.note_done)
+    data: Path | None = None  # for covers.note_done
     stop: threading.Event = dataclasses.field(default_factory=threading.Event)
 
 
@@ -634,13 +591,10 @@ def import_files(
     review: dict[int, tuple[str, str]] | None = None,
     close: dict[int, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str | None]]:
-    """File the chosen files (n -> song key) as their songs, as by Perfect match: a missing song gets the file
-    (one covered by a close match too: the version stays, unless n is in `remove`), a library song the file in
-    place of its copy (filing.file_into replace); then delete the batch. `source`: as History shows it
-    (manual, mitschnitt); `origins`: where each came from (origin.KINDS); `review`: n -> (what the file is,
-    why) of a file filed on a probable match, which waits in Review; `close`: n -> (artist, title) of a file
-    filed as a close match under that name (_file_close). One line per file, with the song key when the song
-    has the file now."""
+    """File the chosen files (n -> song key) as their songs, then delete the batch. `remove`: files whose
+    song's close match goes too. `source`: as History shows it, `origins`: origin.KINDS. `review`: n -> (what the
+    file is, why), filed as probable. `close`: n -> (artist, title), filed as a close match. Returns (line, key if
+    the song has the file now) per file."""
     by_n = {f.n: f for f in files(paths, batch)}
     out = []
     for n, key in sorted(chosen.items()):
@@ -654,7 +608,7 @@ def import_files(
         covered = song["file"] if song["close_match"] else None  # the version it was covered by: stays, or `remove`
         want, fake, have = Want.of(song), f.tier == "fake", None if covered else song["file"]
         if not have:
-            _link(con, key, want, f.seconds)  # this file whatever its length, not another version's of the same name
+            _link(con, key, want, f.seconds)  # this file whatever its length, not a namesake version
         kind = (origins or {}).get(n, "")
         what, why = (review or {}).get(n, ("", ""))
         info = {
@@ -674,7 +628,7 @@ def import_files(
                 origin.note(con, key, dest.relative_to(paths.tracks).as_posix(), kind)
         if not have and action in ("new", "upgrade", "duplicate"):
             _link(con, key, want, f.seconds)
-        elif have and dest and action == "upgrade":  # linked to its new copy, whatever that copy's length
+        elif have and dest and action == "upgrade":  # linked to the new copy, whatever its length
             e = next((x for x in catalog.Catalog.from_db(con).entries if paths.tracks / x.path == dest), None)
             if e is not None:
                 link = json.dumps([e.path.partition("/")[0], e.title, round(e.duration)])
@@ -701,9 +655,7 @@ def _file_close(
     source: str,
     remove: bool,
 ) -> list[tuple[str, str | None]]:
-    """File an upload as a close match of a song without its own copy, as Review's Close match does
-    (review._close_kept): under what it is (`name`: artist, title), the song linked to it and searched for
-    still; a close match it had stays a file of its own, or goes (`remove`). Its lines (import_files)."""
+    """File as a close match of a song without its own copy (as review._close_kept), which stays searched for."""
     key, song_name = song["key"], f"{song['artist']} – {song['title']}"
     if song["file"] and not song["close_match"]:
         return [(f"{song_name}: not imported, it has its own copy", None)]
@@ -717,12 +669,12 @@ def _file_close(
             with con:
                 con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (old[1], key))
         return [(f"{song_name}: not imported as a close match ({action})", None)]
-    with con:  # (as review._link: the close match's length, as its title can reduce to the song's)
+    with con:  # as review._link: the close match's length, as its title can reduce to the song's
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
         link = json.dumps([*name, round(audio.probe(dest)[0])])
         con.execute("UPDATE songs SET link = ?, close_match = 1 WHERE key = ?", (link, key))
     if action in ("new", "upgrade"):
-        finish(run, con, dest, Want.of(song))  # the wanted song's cover; the tags: the name given (the link)
+        finish(run, con, dest, Want.of(song))  # the wanted song's cover, the tags from the link
     where = dest.relative_to(paths.tracks).as_posix()
     out: list[tuple[str, str | None]] = [(f"{song_name}: filed as a close match: {where}", key)]
     if old and remove and old[0] != where:
@@ -733,12 +685,12 @@ def _file_close(
 def keep_for_review(
     con: sqlite3.Connection, paths: Paths, f: File, song: sqlite3.Row, found: str, reason: str, source: str
 ) -> bool:
-    """Keep a file that is not filed for Review (Worth a look, inbox/review/): what it is (`found`, 'Artist -
-    Title', the name Close match gives it) and why it was not filed. False when the same file waits there."""
+    """Keep a file that is not filed for Review. `found`: 'Artist - Title' of what it is. False when the same
+    file waits there."""
     if f.path is None or not f.path.is_file():
         return False
     kept = filing.keep(paths, f.path, song["artist"], song["title"], source)
-    if not kept.exists():  # (an identical one is kept)
+    if not kept.exists():  # an identical one is kept
         return False
     info = {"source": source, "song": song["key"], "artist": song["artist"], "title": song["title"], "found": found}
     info |= {"file_name": f.name, "wanted_seconds": round(song["length"] or 0), "fake": int(f.tier == "fake")}
@@ -747,7 +699,7 @@ def keep_for_review(
 
 
 def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) -> tuple[str, None]:
-    """The close match a song was covered by, retired with its upload; not while another song has that file."""
+    """Retire the close match a song was covered by, unless another song has that file."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (path, key)).fetchone():
         return (f"{path}: kept, another song has it", None)
     entry = catalog.entry(con, path)
@@ -758,8 +710,8 @@ def _remove_close(con: sqlite3.Connection, paths: Paths, key: str, path: str) ->
 
 
 def _link(con: sqlite3.Connection, key: str, want: Want, seconds: float = 0) -> None:
-    """The song is its library file <artist> - <title> whatever its length (as review links it); with
-    `seconds`, the one of that length (a close match's version can reduce to the same title)."""
+    """Link the song to <artist> - <title> whatever its length, with `seconds` to the one of that length (a close
+    match's version can reduce to the same title)."""
     link = [want.artist, want.title, round(seconds)] if seconds else [want.artist, want.title]
     with con:
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
@@ -771,7 +723,6 @@ def cancel(paths: Paths, batch: str) -> None:
 
 
 def purge(paths: Paths, older: float = KEEP_SECONDS) -> None:
-    """Delete the batches left alone for a day."""
     base = paths.inbox("upload")
     for d in base.iterdir() if base.is_dir() else []:
         if d.is_dir() and BATCH.fullmatch(d.name) and time.time() - d.stat().st_mtime > older:

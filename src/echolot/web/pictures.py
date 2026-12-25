@@ -1,5 +1,4 @@
-"""The pages' pictures, each about as large as it is shown: another size at its host, or a small copy of the one in
-a song's file (player.cover)."""
+"""Pictures about as large as shown: another size at the host, or a small copy of the one in a file."""
 
 import re
 import shutil
@@ -9,12 +8,8 @@ import zlib
 from typing import Any
 from urllib.parse import quote
 
-SIZES = {
-    "row": 96,
-    "tile": 320,
-    "large": 640,
-}  # px of a copy: a row's 40 px, a tile's 176, the player's and a page's head
-_HOSTED = (  # what names the size in an address at its host -> its row, tile and large
+SIZES = {"row": 96, "tile": 320, "large": 640}  # px: a row's 40, a tile's 176, the player's and a page's head
+_HOSTED = (  # the size's place in a host's address -> row, tile, large
     (re.compile(r"(?<=//i\.scdn\.co/image/ab67616d0000)[0-9a-f]{4}"), ("4851", "1e02", "b273")),
     (re.compile(r"(?<=//i\.scdn\.co/image/ab6761610000)[0-9a-f]{4}"), ("f178", "5174", "e5eb")),
     (re.compile(r"(?<=//mosaic\.scdn\.co/)\d+(?=/)"), ("60", "300", "640")),
@@ -23,12 +18,11 @@ _HOSTED = (  # what names the size in an address at its host -> its row, tile an
     (re.compile(r"(?<=/)\d+x\d+(?=[a-z]{2}(?:-\d+)?\.\w+$)"), ("80x80", "300x300", "600x600")),  # Apple
     (re.compile(r"(?<=-)(?:t\d+x\d+|large)(?=\.\w+$)"), ("large", "t300x300", "t500x500")),  # SoundCloud
 )
-SMALL_BYTES = 8 * 1024  # a picture up to this size goes out as it is
+SMALL_BYTES = 8 * 1024  # up to this size a picture goes out as it is
 _turns = threading.BoundedSemaphore(4)  # ffmpeg runs at a time (some 40 ms each)
 
 
 def thumb(url: str | None, size: str) -> str:
-    """A picture's address in one of SIZES, where its host has it."""
     if not url:
         return ""
     if url.startswith("/player/cover?"):
@@ -42,27 +36,26 @@ def thumb(url: str | None, size: str) -> str:
 
 
 def version(s: Any) -> str:
-    """Changes with the song's file, its cover included."""
+    """Changes with the file, its cover included."""
     return f"{zlib.crc32(f'{s["file"]}:{s["size"]}:{s["mtime"]}'.encode()):x}"
 
 
 def in_file(s: Any, size: str) -> str:
-    """The picture in a song's file, at an address browsers keep until the file changes."""
+    """Cached by the browser until the file changes."""
     return thumb(f"/player/cover?song={quote(s['key'], safe='')}&v={version(s)}", size)
 
 
 def of_song(s: Any, size: str) -> str:
-    """A library song's cover: its own release's, else the one in its file."""
+    """Its release's cover, else the file's."""
     return thumb(s["image"], size) or in_file(s, size)
 
 
 def of_album(a: dict[str, Any], size: str) -> str:
-    """An album's cover: its release's, else the one in its first song's file."""
     return thumb(a["image"], size) or in_file(a["songs"][0], size)
 
 
 def shrink(data: bytes, size: str) -> bytes:
-    """A picture as a JPEG at most SIZES[size] wide; as it is where it is small already or ffmpeg cannot read it."""
+    """As it is if small or unreadable by ffmpeg."""
     if len(data) <= SMALL_BYTES or not shutil.which("ffmpeg"):
         return data
     scale = f"scale='min({SIZES[size]},iw)':-2:flags=area"

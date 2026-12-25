@@ -1,10 +1,6 @@
-"""What each song counts as on the pages, kept ready: song_facts (a narrow row per song) and user_songs (whose
-lists hold it). The rings, the tiers and the lists' columns are sums over these rows instead of joins over songs,
-files, availability and the searches (at 100k songs some 20-150 ms a page instead of 0.5-2.5 s).
-
-Triggers note each song whose inputs change (facts_dirty). The worker folds the noted songs in (fold) within
-seconds. Reads stay exact meanwhile: tables() lays the noted songs, worked out as they are now, over the stored
-rows, and works everything out live where check() has not set the rows up for this code (a test, a tool)."""
+"""What each song counts as on the pages, kept ready in song_facts and user_songs: at 100k songs 20-150 ms a page
+instead of 0.5-2.5 s. Triggers note changed songs (facts_dirty), the worker folds them in, and tables() works
+noted ones out live meanwhile, so reads stay exact."""
 
 import hashlib
 import logging
@@ -14,43 +10,42 @@ from echolot import db, locks
 from echolot.library import catalog, origin, recording
 
 log = logging.getLogger(__name__)
-FACTS = "facts"  # meta: the signature of the code the stored rows and triggers follow (check)
-FOLD = 5000  # songs folded in one transaction
-# a song as recording._mark sees it (keep in step with recording.marks and origin.marks); s: songs, f: its
-# file, av: its availability
-TIER = "coalesce(f.tier, f.quality)"  # tier is set by the library job; until then the quality
-OWN = "(s.file IS NOT NULL AND NOT s.close_match)"  # its own copy, not only a close match
-UNPLAYABLE = ("taken_down", "blocked", "gone")  # availability states of a song that plays nowhere (jobs/availability)
+FACTS = "facts"  # meta: signature of the code the stored rows and triggers follow
+FOLD = 5000  # songs folded per transaction
+# a song as recording._mark sees it (keep in step with recording.marks and origin.marks)
+# s: songs, f: its file, av: its availability
+TIER = "coalesce(f.tier, f.quality)"  # tier is set by the library job
+OWN = "(s.file IS NOT NULL AND NOT s.close_match)"
+UNPLAYABLE = ("taken_down", "blocked", "gone")  # availability states of a song that plays nowhere
 GONE = f"(s.unavailable IS NOT NULL OR av.state IN {UNPLAYABLE})"  # Spotify no longer plays it
-HELD = f"s.key IN ({recording.HELD})"  # Spotify has nothing better of it
-ORIGINAL = f"s.key IN ({origin.BEST})"  # its file is the artist's own release
-THE_ONLY = f"s.service = '{catalog.LOCAL}'"  # an unreleased song: its file is the only copy there is
-# at the best quality there is: genuine lossless, held, gone from Spotify, the artist's own release, unreleased
+HELD = f"s.key IN ({recording.HELD})"  # Spotify has nothing better
+ORIGINAL = f"s.key IN ({origin.BEST})"  # the artist's own release
+THE_ONLY = f"s.service = '{catalog.LOCAL}'"  # unreleased: its file is the only copy
+# at the best quality there is
 _BETTER_NONE = f"f.quality = 'lossless' OR {HELD} OR {ORIGINAL} OR {THE_ONLY} OR (s.key LIKE 'spotify:%' AND {GONE})"
 BEST = f"({OWN} AND ({_BETTER_NONE}))"
 LOOSEST = 4  # tries after which Soulseek searches at its loosest (jobs/acquire.LOOSEN)
-# searched everywhere in vain: Soulseek at its loosest, YouTube and SoundCloud too (not cut short)
+# searched everywhere in vain
 SEARCHED_OUT = (
     f"s.key IN (SELECT song_key FROM attempts WHERE tries >= {LOOSEST} AND last_fallback > 0 "
     "AND coalesce(fallback_result, '') NOT LIKE '%\"failed\":%')"
 )
-# gone from Spotify (or Spotify has nothing better) and searched out: left out of the Best share (an unreleased
-# song whose file is gone: nothing searches it, there is no other copy)
+# nothing better to find anywhere: left out of the Best share
 WIPED = f"((({GONE} OR {HELD}) AND {SEARCHED_OUT}) OR {THE_ONLY})"
-RECORDING = "coalesce(nullif(upper(replace(s.isrc, '-', '')), ''), s.key)"  # one per ISRC, as recordings.twins
-LIVE = (  # song_facts' columns, worked out from the songs `s` (and FROM, for a WHERE)
+RECORDING = "coalesce(nullif(upper(replace(s.isrc, '-', '')), ''), s.key)"  # as recordings.twins
+LIVE = (  # song_facts' columns, from songs `s`
     "SELECT s.key, EXISTS (SELECT 1 FROM list_songs WHERE song_key = s.key) AS wanted, s.file, "
     f"{TIER} AS tier, coalesce(f.quality = 'fake', 0) AS fake, s.file IS NOT NULL AND s.close_match AS close, "
     f"coalesce({BEST}, 0) AS best, coalesce({WIPED}, 0) AS wiped, {RECORDING} AS recording "
     "FROM songs s LEFT JOIN files f ON f.path = s.file LEFT JOIN availability av ON av.song_key = s.key"
 )
-LIVE_USERS = (  # user_songs' rows, worked out from the lists the users follow (and FROM, for an AND)
+LIVE_USERS = (  # user_songs' rows
     "SELECT DISTINCT src.user_id, ls.song_key FROM list_songs ls JOIN sources src ON src.key = ls.list_key "
     "WHERE src.enabled AND src.user_id IS NOT NULL"
 )
 NOTED = "SELECT key FROM facts_dirty"
 _LISTED = "SELECT 1 FROM list_songs ls JOIN sources src ON src.key = ls.list_key WHERE src.enabled AND src.user_id = ?"
-WATCH = {  # table -> (the columns a song's facts read, SQL of the songs (key) a row is about: {row} is NEW or OLD)
+WATCH = {  # table -> (columns the facts read, SQL of the song keys a row is about, {row} is NEW or OLD)
     "songs": ("key, file, close_match, unavailable, service, isrc", "SELECT {row}.key AS key"),
     "files": ("path, tier, quality", "SELECT key FROM songs WHERE file = {row}.path"),
     "availability": ("song_key, state, detail", "SELECT {row}.song_key AS key"),
@@ -65,7 +60,7 @@ WATCH = {  # table -> (the columns a song's facts read, SQL of the songs (key) a
 
 
 def _triggers() -> list[str]:
-    """No OR IGNORE: the statement that fires a trigger imposes its own conflict policy on the trigger's."""
+    """No OR IGNORE: the firing statement's conflict policy overrides the trigger's."""
     out = []
     for table, (columns, songs) in WATCH.items():
         new = "n.key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM facts_dirty d WHERE d.key = n.key)"
@@ -83,8 +78,7 @@ _CHECKING = locks.Lock("facts")
 
 
 def check(con: sqlite3.Connection) -> None:
-    """Set the triggers up for this code and note every song once when they or the facts' SQL changed, or when
-    a migration took a trigger away (both processes call it as they start)."""
+    """Recreates the triggers and notes every song when they or the SQL changed, or a migration dropped one."""
     with _CHECKING:
         named = "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'facts!_%' ESCAPE '!'"
         have = [r[0] for r in con.execute(named)]
@@ -103,8 +97,7 @@ def check(con: sqlite3.Connection) -> None:
 
 
 def fold(con: sqlite3.Connection, limit: int = FOLD) -> int:
-    """Work out up to `limit` noted songs into the stored rows: how many (0: none waited)."""
-    con.execute("BEGIN IMMEDIATE")  # (no song changes between working it out and taking its note away)
+    con.execute("BEGIN IMMEDIATE")  # no song may change between working it out and dropping its note
     try:
         keys = [r[0] for r in con.execute("SELECT key FROM facts_dirty LIMIT ?", (limit,))]
         if keys:
@@ -125,9 +118,6 @@ def fold(con: sqlite3.Connection, limit: int = FOLD) -> int:
 
 
 def tables(con: sqlite3.Connection) -> tuple[str, str]:
-    """FROM sources (song facts, user songs) that are exact now: the stored tables while no song waits to be
-    folded; else those with the waiting songs worked out live laid over them; everything live where check() has
-    not set the rows up for this code."""
     if db.get_meta(con, FACTS) != SIGNATURE:
         return f"({LIVE})", f"({LIVE_USERS})"
     if not con.execute("SELECT 1 FROM facts_dirty LIMIT 1").fetchone():
@@ -138,8 +128,7 @@ def tables(con: sqlite3.Connection) -> tuple[str, str]:
 
 
 def mine(con: sqlite3.Connection, uid: int | None, column: str = "s.key") -> tuple[str, tuple]:
-    """(SQL condition, args): `column` is a song on the lists the user follows; always true for None. A check
-    per row on user_songs' key, quick for one song and for all."""
+    """(SQL condition, args): `column` is a song on the user's followed lists, always true for None."""
     if uid is None:
         return "1", ()
     live = f"EXISTS ({_LISTED} AND ls.song_key = {column})"

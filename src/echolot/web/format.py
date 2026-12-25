@@ -1,4 +1,4 @@
-"""Template filters: numbers, sizes, times, schedules, prices, job lines."""
+"""Template filters."""
 
 import json
 import re
@@ -21,12 +21,12 @@ def size(b: int | None) -> str:
 
 
 def pct(part: int, whole: int) -> int:
-    """Whole percent, rounded down (100 only when complete)."""
+    """rounded down: 100 only when complete"""
     return 100 * part // whole if whole else 0
 
 
 def share(part: int, whole: int) -> str:
-    """One decimal, rounded down (100.0 only when complete); '< 0.1' for a tiny non-zero share."""
+    """rounded down, '< 0.1' for a tiny share"""
     if not whole:
         return "0.0"
     tenths = 1000 * part // whole
@@ -46,7 +46,6 @@ def _parse(value: str | int) -> datetime:
 
 
 def ago(value: str | int | None) -> str:
-    """'5 min ago' for a local ISO timestamp or unix time."""
     if not value:
         return "never"
     s = (datetime.now() - _parse(value)).total_seconds()
@@ -61,7 +60,6 @@ def until(value: str | int | None) -> str:
 
 
 def minutes(rule: int | list[str] | None) -> str:
-    """'every 30 min', 'every 2 h', 'at 20:00, Sat and Sun at 15:00' or 'off'."""
     if rule is None:
         return "off"
     if isinstance(rule, list):
@@ -70,7 +68,6 @@ def minutes(rule: int | list[str] | None) -> str:
 
 
 def _times(rule: list[str]) -> str:
-    """Fixed times in words: those of every day behind one "at", the others behind their days."""
     daily = [entry for entry in rule if " " not in entry]
     out = ["at " + ", ".join(daily)] if daily else []
     for days, _, at in (entry.partition(" ") for entry in rule if " " in entry):
@@ -80,7 +77,7 @@ def _times(rule: list[str]) -> str:
 
 
 def mmss(seconds: float | None) -> str:
-    """3:05, an hour or more 1:58:20; – for none."""
+    """– for none."""
     if not seconds:
         return "–"
     h, m, s = int(seconds) // 3600, int(seconds) // 60 % 60, int(seconds) % 60
@@ -90,8 +87,8 @@ def mmss(seconds: float | None) -> str:
 SOURCES = {"soulseek": "Soulseek", "youtube": "YouTube", "soundcloud": "SoundCloud", "spotify": "Spotify"}
 SOURCES |= {"soundcloud-search": "SoundCloud", "manual": "By hand", "mitschnitt": "Mitschnitt"}
 SOURCES |= {"bandcamp": "Bandcamp", "dropbox": "Dropbox", "deezer": "Deezer"}
-SOURCES["echolot"] = "Echolot"  # the lists Echolot keeps itself (Downloads, the Unreleased lists)
-SOURCES["artist"] = "Artists"  # the artists followed (library/artists)
+SOURCES["echolot"] = "Echolot"  # Echolot's own lists (Downloads, Unreleased)
+SOURCES["artist"] = "Artists"
 
 
 def source(name: str | None) -> str:
@@ -103,7 +100,7 @@ def span(seconds: float | None) -> str:
 
 
 def playtime(seconds: float | None) -> str:
-    """A playlist's length: '42 min', '2 h 15 min', from 10 h on whole hours ('31 h', '612 h')."""
+    """'42 min', '2 h 15 min', from 10 h '31 h'."""
     minutes = round((seconds or 0) / 60)
     h, m = divmod(minutes, 60)
     if not h:
@@ -115,7 +112,6 @@ CURRENCIES = {"EUR": "{} €", "USD": "${}", "GBP": "£{}", "JPY": "¥{}"}  # ot
 
 
 def price(amount: float | None, currency: str = "", free: bool = False) -> str:
-    """'free', '1.50 €', '$1.50', '2.00 AUD', or '1.50' while the currency is unknown."""
     if free or amount == 0:
         return "free"
     if amount is None:
@@ -123,23 +119,21 @@ def price(amount: float | None, currency: str = "", free: bool = False) -> str:
     return CURRENCIES.get(currency, "{} " + currency).format(f"{amount:.2f}").strip()
 
 
-_SCORE = re.compile(r"\((0\.\d{2})\)")  # an audio comparison's score in a reason: "differs from the release (0.62)"
+_SCORE = re.compile(r"\((0\.\d{2})\)")  # an audio comparison's score in a reason: "(0.62)"
 
 
 def scores(text: str | None) -> str:
-    """A reason with its audio scores as shares: "(0.62)" -> "(62 % alike)"."""
+    """ "(0.62)" -> "(62 % alike)"."""
     return _SCORE.sub(lambda m: f"({round(float(m.group(1)) * 100)} % alike)", text or "")
 
 
 def sentence(text: str | None) -> str:
-    """A badge's text in sentence case: its first letter capital, the rest as it is ("fake FLAC": "Fake FLAC")."""
+    """Only the first letter changes ("fake FLAC": "Fake FLAC")."""
     return text[:1].upper() + text[1:] if text else ""
 
 
 def breakable(text: str | None) -> Markup:
-    """A name that wraps even where a word of it is wider than its place (a long one without spaces, like
-    Some_Song_Extended_Mix): a word of 25 letters or more may break after - _ . / and every 15 letters. Only there
-    (<wbr>, nothing changes when it is copied); a shorter word stays whole, as the browser would keep it."""
+    """A word of 25 letters or more may break after - _ . / and every 15 letters (<wbr>, not copied)."""
     out = []
     for i, part in enumerate(re.split(r"(\S{25,})", text or "")):
         if i % 2:
@@ -151,17 +145,16 @@ def breakable(text: str | None) -> Markup:
 
 
 def width(text: str | None) -> int:
-    """How wide a text shows, in Latin letters: a wide character (Chinese, Japanese, Korean, most emoji) counts two."""
+    """Width in Latin letters: a wide character counts two."""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text or "")
 
 
-_FEATURING = re.compile(r"(\s+(?:feat\.?|ft\.|featuring)\s+)", re.I)  # where a credit names who sings with them
+_FEATURING = re.compile(r"(\s+(?:feat\.?|ft\.|featuring)\s+)", re.I)
 
 
 def credit(artist: str | None, artists: str | Sequence[str] | None = None) -> list[tuple[str, bool]]:
-    """A song's artists as shown, in parts: a name (True, its page: artist_url) or what joins two. The names the
-    platform credits (`artists`: a list or its JSON) where it credits more than one, joined by commas; else
-    `artist` as it is, cut only at a word like "feat.", never at "&", "," or "x": band names have those."""
+    """A credit in parts: (name, True) or what joins two. Several platform credits are joined by commas; else
+    `artist` is cut only at "feat.", never at "&", "," or "x": band names have those."""
     names = json.loads(artists) if isinstance(artists, str) else artists or []
     names = list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
     if len(names) > 1:
@@ -171,12 +164,10 @@ def credit(artist: str | None, artists: str | Sequence[str] | None = None) -> li
 
 
 def credit_names(artist: str | None, artists: str | Sequence[str] | None = None) -> list[str]:
-    """The names of a song's credit that lead to an artist's page (credit)."""
     return [text for text, name in credit(artist, artists) if name]
 
 
 def artist_url(name: str) -> str:
-    """The page of an artist by their name (web/artists.named): the followed artist's own where Echolot knows them."""
     return "/artists/named?" + urlencode({"name": name})
 
 
@@ -192,7 +183,7 @@ FILTERS["playtime"] = playtime
 FILTERS["artist_url"] = artist_url
 
 
-OUTCOMES = {  # a song outcome in a job's line -> (icon, tone); the word is the hover text
+OUTCOMES = {  # outcome in a job line -> (icon, tone), the word is the hover text
     "new": ("add", "ok"),
     "upgrade": ("arrow-up", "ok"),
     "linked": ("link", "ok"),
@@ -201,13 +192,13 @@ OUTCOMES = {  # a song outcome in a job's line -> (icon, tone); the word is the 
     "failed": ("close", "bad"),
     "bad file": ("block", "bad"),
 }
-SAID = {"upgrade": "upgraded"}  # an outcome's word where the action's name reads wrong after a count
+SAID = {"upgrade": "upgraded"}  # the word where the action's name reads wrong after a count
 _COUNT = re.compile(r"(\d+)(?: of (\d+))?(?: ([a-z][\w '’()-]*))?", re.ASCII)  # "43 lists", "163 of 200 songs"
 
 
 @dataclass(frozen=True)
 class Fact:
-    """A piece of a job's line: a count (n [of a total] label, an outcome with its icon) or plain text."""
+    """A count or plain text."""
 
     n: int | None = None
     of: int | None = None
@@ -224,9 +215,8 @@ def _fact(part: str) -> Fact | None:
 
 
 def facts(line: str | None, step: str = "") -> list[Fact]:
-    """A job's line in pieces: "163 of 200 songs: 4 interrupted, 158 not found" is a count of a total and
-    two outcomes. Clauses split at "; ", head and rest at ": "; a part is counts only if every ", " piece is
-    one (song names stay text). A leading head equal to the step name is dropped (the tile shows it)."""
+    """ "163 of 200 songs: 4 interrupted, 158 not found" in pieces. Clauses split at "; ", head at ": ". A part is
+    counts only if every ", " piece is one (song names stay text). A head equal to the step name is dropped."""
     out = []
     for clause in (line or "").split("; "):
         head, colon, rest = clause.partition(": ")

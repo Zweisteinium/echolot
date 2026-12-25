@@ -1,5 +1,4 @@
-{# a list's songs it does not take (web/held.context), in the list page's Held back dialog: those waiting for a
-   choice by why (an artist's doubted ones by the profile Spotify credits, one question each, else by release), those left out; a choice swaps the whole section -#}
+{# an artist's doubted songs are asked per profile Spotify credits; a choice swaps the whole section -#}
 {% macro both(rows, yes, no) %}<form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
         <input type="hidden" name="key" value="{{ lst.key }}">{% for r in rows %}<input type="hidden" name="song" value="{{ r.key }}">{% endfor %}
         <button name="choice" value="keep">{{ yes }}</button><button name="choice" value="out">{{ no }}</button>

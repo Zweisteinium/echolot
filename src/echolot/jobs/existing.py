@@ -1,5 +1,4 @@
-"""The Your music folder job: reads your music folder (library/existing.scan), matches the songs to it, and in Copy
-mode files a copy of each song found there in Echolot's folder (take_in)."""
+"""The Your music folder job: scan it, match the songs and in Copy mode file copies in Echolot's folder."""
 
 import contextlib
 import json
@@ -19,7 +18,7 @@ from echolot.settings import options
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
-FAILED = "existing_failed"  # meta: {path: size} of your files a copy failed for (not tried again while unchanged)
+FAILED = "existing_failed"  # meta: {path: size} of your files a copy failed for, not retried while unchanged
 
 
 def run(run: "Run") -> str:
@@ -40,23 +39,22 @@ def run(run: "Run") -> str:
 
 
 def take_in(run: "Run", con: sqlite3.Connection) -> str:
-    """Each song whose copy is a file of your library gets a copy in Echolot's folder, checked and filed as a
-    download is (audio.prepare, filing.file_into): it stands in for yours from then on (existing.entries). It
-    replaces a worse copy of Echolot's own (yours ranked above it). Your file stays as it is."""
+    """Copy each song found in your library into Echolot's folder, replacing a worse copy of Echolot's own.
+    Your file stays as it is."""
     failed = json.loads(db.get_meta(con, FAILED) or "{}")
     copied = json.loads(db.get_meta(con, existing.COPIED) or "{}")
     sizes = dict(con.execute(f"SELECT path, size FROM files WHERE NOT {existing.OWN}").fetchall())
-    order = "service != 'spotify', key"  # one song per file, Spotify's if it has one: its twins follow it (match_songs)
+    order = "service != 'spotify', key"  # one song per file, Spotify's first: its twins follow (match_songs)
     rows = con.execute(f"SELECT * FROM songs WHERE file LIKE '{existing.PREFIX}%' ORDER BY {order}").fetchall()
     first = {r["file"]: r for r in reversed(rows)}
     todo = run.todo([r for f, r in first.items() if failed.get(f) != sizes.get(f)][::-1])
     staging = run.paths.inbox("existing")
     staging.mkdir(parents=True, exist_ok=True)
-    for left in staging.iterdir():  # (of a run that broke off)
+    for left in staging.iterdir():  # from a broken-off run
         left.unlink()
     keep_hires = options.get(con, options.Files).keep_hires
     counts: Counter[str] = Counter()
-    full = ""  # why the disk took no copy: the rest waits
+    full = ""  # why the disk took no copy
     try:
         for n, song in enumerate(todo, 1):
             if run.ending(n, len(todo)):
@@ -85,8 +83,7 @@ def take_in(run: "Run", con: sqlite3.Connection) -> str:
 
 
 def _copy_in(run: "Run", con: sqlite3.Connection, song: sqlite3.Row, tmp: Path, keep_hires: bool) -> str:
-    """A song's file of yours copied to `tmp`, checked and filed: file_into's action, or 'failed' ('not copied': it
-    could not be read, tried again). A full or read-only disk raises OSError."""
+    """file_into's action or 'failed'. A full or read-only disk raises OSError."""
     try:
         shutil.copy2(run.paths.tracks / song["file"], tmp)
         prepared = audio.prepare(tmp, keep_hires)

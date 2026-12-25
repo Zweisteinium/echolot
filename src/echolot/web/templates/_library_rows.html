@@ -1,7 +1,5 @@
-{# rows of the Library's songs (home.library), from its first or as the page scrolls: a last row loads the next.
-   Each plays the songs as shown from it on (queue): its cover is the button, its title a shortcut for the pointer
-   (inline, so the song panel's button stays on its last line). An artist's page has them too (rows_url: where
-   the next come from) #}
+{# the last row loads the next; the title is inline so the panel button stays on its last line.
+   rows_url: an artist page's next rows #}
 {% from "_macros.html" import credit_links, quality, song_more %}
 {% from "_icons.html" import play_marks %}
 {% for s in rows %}

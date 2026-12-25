@@ -1,8 +1,6 @@
 {% from "_icons.html" import icon %}{% from "_macros.html" import song_more %}{% from "_discover_macros.html" import play_button, song_line, wish_badge, get_action, play_here %}
-{# the songs the user downloaded here or gave a heart in a player (discover._wished), and where each is. The page's one poll: every 2 s while one is fetched,
-   every 5 s while one waits for its job or for its file to play, and at once when the tab comes back. It brings the
-   state of the results on their way along (their "shown" ids) and their ▶ once here, out of band. (#wished has no
-   input: it only spares htmx an empty match) #}
+{# the page's one poll: 2 s while fetching, 5 s while waiting. Also updates the shown results oob.
+   #wished only spares htmx an empty match #}
 {% set every = {'fast': '2s', 'slow': '5s'}.get(pace) %}
 <section class="card discover discover-wished" id="wished" hx-get="/discover/wished" hx-swap="morph" hx-include="#discover-results [name=shown], #wished"
          hx-trigger="wished from:body{% if every %}, every {{ every }}[document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document{% endif %}"{% if not wished %} hidden{% endif %}>

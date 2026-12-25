@@ -1,9 +1,6 @@
-"""A song's BPM as a DJ would count it, judged from several voices: TempoCNN (its peak and a strong second one),
-Essentia's multifeature and degara counts, beat_this, the file's BPM tag, Beatport and a BPM in the title. Every
-voice and its x1/2, x2, x2/3 and x3/2 are candidates, scored by the voices at that tempo (less at an octave),
-TempoCNN's probability and the genre's tempo bands (its own, then its parents'). The exact value comes from the most
-precise audio voice; a reference (the title, Beatport, the tag) replaces it only within 1 %. Sure: two independent
-methods hear the pulse and the level is settled."""
+"""A song's BPM as a DJ would count it. Every voice (TempoCNN, Essentia, beat_this, tag, Beatport, title) and its
+x1/2, x2, x2/3 and x3/2 are candidates, scored by the voices at that tempo, TempoCNN's probability and the genre's
+tempo bands."""
 
 import math
 import re
@@ -12,9 +9,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-SAME = 0.025  # two tempos within 2.5 % are the same
-# Each voice's say: beat_this weighs most (more without a genre band: it counts like the people who annotated its
-# training data); multifeature and degara share their front end and count on a coarse grid above ~150 BPM
+SAME = 0.025  # within 2.5 % is the same tempo
+# beat_this weighs most (more without a genre band), multifeature and degara share their front end and count on a
+# coarse grid above ~150 BPM
 WEIGHT = {
     "bt": 1.5,
     "bt_free": 2.2,
@@ -22,7 +19,7 @@ WEIGHT = {
     "mf": 0.6,
     "dg": 0.4,
     "tag": 0.6,
-    "tag_bp": 0.8,  # the tag of a file bought at Beatport: like an ISRC match (often half the DJ count)
+    "tag_bp": 0.8,  # a Beatport-bought file's tag, often half the DJ count
     "bp_isrc": 0.8,
     "bp_title": 0.4,
     "title": 2.0,
@@ -39,22 +36,20 @@ SOURCE = {
 }
 PRECISE = ("cnn", "bt", "dg", "mf", "cnn2")  # who gives the exact value, best first
 REFS = ("title", "bp", "tag")
-REFERENCES = {"tag", "Beatport", "title"}  # the references by SOURCE name: one method for "sure"
-REF = 0.01  # a reference replaces the exact value only this close to it
+REFERENCES = {"tag", "Beatport", "title"}  # by SOURCE name, one method for "sure"
+REF = 0.01  # a reference replaces the exact value only this close
 TITLE = re.compile(r"\b(\d{2,3}(?:[.,]\d)?)\s*bpm\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class Voices:
-    """What each estimator and reference said about a song's tempo."""
-
     multifeature: float | None = None
     degara: float | None = None
     deeptemp: np.ndarray | None = None  # 256 numbers, 30..285 BPM
     deepsquare: np.ndarray | None = None
     curve: tuple[int, ...] = ()
-    beat_this: tuple[float, float] | None = None  # (tempo, share), only for imported songs
-    tag: float | None = None  # the file's own BPM tag, as it came
+    beat_this: tuple[float, float] | None = None  # (tempo, share), imported songs only
+    tag: float | None = None
     tag_beatport: bool = False
     beatport: tuple[float, str] | None = None  # (bpm, "isrc" | "title")
     title: str = ""
@@ -64,11 +59,11 @@ class Voices:
 class Tempo:
     bpm: float
     sure: bool
-    via: str  # "yours", "title", "judged"
-    voices: tuple[str, ...]  # the voices at that tempo or an octave of it
-    said: dict[str, float] = field(default_factory=dict)  # what each voice counted
+    via: str
+    voices: tuple[str, ...]  # voices at that tempo or an octave of it
+    said: dict[str, float] = field(default_factory=dict)
     in_band: bool = True
-    tempos: tuple[tuple[float, float], ...] = ()  # (BPM, share of the song) when parts run at another tempo
+    tempos: tuple[tuple[float, float], ...] = ()  # (BPM, share of the song) when parts differ
 
 
 def near(a: float | None, b: float | None, tol: float = SAME) -> bool:
@@ -76,8 +71,6 @@ def near(a: float | None, b: float | None, tol: float = SAME) -> bool:
 
 
 def cnn_voices(p: np.ndarray) -> dict[str, tuple[float, float]]:
-    """TempoCNN's peak (summed over +-2 BPM, its value interpolated) and a second peak when it is strong and not an
-    octave of the first."""
     sm = np.convolve(p, np.ones(5), "same")
     top = int(np.argmax(sm))
     top = max(0, top - 2) + int(np.argmax(p[max(0, top - 2) : top + 3]))
@@ -94,14 +87,13 @@ def cnn_voices(p: np.ndarray) -> dict[str, tuple[float, float]]:
 
 
 def several(curve: tuple[int, ...], main: float, share: float = 0.2) -> tuple[tuple[float, float], ...]:
-    """((tempo, share of the song), ...) when TempoCNN's curve (one tempo per ~6 s patch) holds a second tempo besides
-    the main one, neither it nor an octave of it, for at least `share` of the song and twice in a row; else ().
-    Patches without a tempo (the lowest bin) and the last, cut short, are left out."""
+    """A second tempo of TempoCNN's curve (one per ~6 s) for `share` of the song. The lowest bin (no tempo) and the
+    last, cut patch are left out."""
     c = np.array([x for x in curve[:-1] if x > 31], float)
     if len(c) < 6 or not main:
         return ()
     f = np.log2(c / main)
-    f -= np.round(f)  # octave-folded distance to the main tempo, -0.5..0.5
+    f -= np.round(f)  # octave-folded distance, -0.5..0.5
     on = np.abs(f) < 0.08
     off = np.where(~on)[0]
     if on.mean() < share or not len(off):
@@ -114,7 +106,6 @@ def several(curve: tuple[int, ...], main: float, share: float = 0.2) -> tuple[tu
 
 
 def _voices(voices: Voices, bands: list[tuple[float, float]]) -> tuple[dict[str, tuple[float, float]], np.ndarray]:
-    """{name: (BPM, weight)} of every voice, and TempoCNN's distribution (empty without one)."""
     dists = [np.asarray(x, float) for x in (voices.deeptemp, voices.deepsquare) if x is not None]
     cnn = (dists[0] + dists[1]) / 2 if len(dists) == 2 else dists[0] if dists else np.zeros(0)
     v = cnn_voices(cnn) if len(cnn) else {}
@@ -123,7 +114,7 @@ def _voices(voices: Voices, bands: list[tuple[float, float]]) -> tuple[dict[str,
     if voices.beat_this:
         tempo, share = voices.beat_this
         v["bt"] = (tempo, WEIGHT["bt" if bands else "bt_free"] * min(1, share + 0.3))
-    if voices.tag:  # a store's or download tool's tag: often half or double
+    if voices.tag:  # often half or double
         v["tag"] = (voices.tag, WEIGHT["tag_bp" if voices.tag_beatport else "tag"])
     if voices.beatport:
         v["bp"] = (float(voices.beatport[0]), WEIGHT["bp_" + voices.beatport[1]])
@@ -133,8 +124,7 @@ def _voices(voices: Voices, bands: list[tuple[float, float]]) -> tuple[dict[str,
 
 
 def judge(voices: Voices, bands: list[tuple[float, float]], yours: float | None = None) -> Tempo | None:
-    """The best candidate tempo (see the module's docstring), or None when no voice said anything; `yours` (your
-    correction) wins."""
+    """None when no voice said anything, `yours` wins."""
     if yours:
         return Tempo(yours, True, "yours", ("you",))
     v, cnn = _voices(voices, bands)
@@ -163,7 +153,7 @@ def judge(voices: Voices, bands: list[tuple[float, float]], yours: float | None 
     title = v["title"][0] if "title" in v else None
     heard = [n for n, (e, _) in v.items() if n != "title" and title for m in (1, 2, 0.5) if near(e * m, title)]
     if heard:
-        best = title  # "200 BPM in your body": the title wins when the audio hears that pulse
+        best = title  # the title wins when the audio hears its pulse
     exact = next((v[n][0] * m for n in PRECISE for m in (1, 2, 0.5) if n in v and near(v[n][0] * m, best)), best)
     exact = next((v[n][0] * m for n in REFS for m in (1, 2, 0.5) if n in v and near(v[n][0] * m, exact, REF)), exact)
     backers = sorted({SOURCE[n] for n, (e, _) in v.items() if any(near(e * m, exact) for m in (1, 2, 0.5))})
@@ -174,10 +164,9 @@ def judge(voices: Voices, bands: list[tuple[float, float]], yours: float | None 
         names = set(names)
         return (names - REFERENCES) | ({"references"} if names & REFERENCES else set())
 
-    # Sure: two independent methods (beat_this, TempoCNN, Essentia, the references) hear this pulse, and the level
-    # is settled: two of the three that listen count this very tempo, or the genre's band picked it clearly. A
-    # reference does not settle the level: the bench's figures for "sure" were measured that way. Outside the
-    # bands only when no multiple of it fits them (then the genre is the doubt, not the tempo).
+    # Sure: two independent methods hear this pulse and the level is settled: two listeners count this very tempo,
+    # or the genre's band picked it clearly (a reference does not count, the bench measured "sure" that way).
+    # Outside the bands only when no multiple fits them.
     level = {SOURCE[n] for n, (e, _) in v.items() if near(e, exact)} - REFERENCES
     fits = any(lo <= exact * m <= hi for lo, hi in bands for m in (0.5, 2 / 3, 1.5, 2))
     settled = len(level) >= 2 or (in_band and bool(bands) and margin > 0.8)

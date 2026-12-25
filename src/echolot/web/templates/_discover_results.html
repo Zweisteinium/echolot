@@ -1,6 +1,5 @@
 {% from "_icons.html" import icon, sprite %}{% from "_music.html" import album_tile, icons, playlist_card %}{% from "_discover_macros.html" import song_row %}
-{# Search's answer (discover._answer): its sections Artists, Songs and Playlists, or one alone (only). While a source
-   is still answering the page asks again, and its finds join (discover.STEPS) #}
+{# asks again while sources still answer (discover.STEPS) #}
 {% set follow = link.follow if link else none %}
 {% set asking = coming|join(' and ') %}
 {% set every = only == 'all' %}

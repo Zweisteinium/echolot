@@ -1,5 +1,4 @@
-{# Quality: the synced lists by service, each with its quality, filtered by name. A service's group starts
-   folded to its summary line (opened ones are remembered: base.html, data-remember) #}
+{# groups start folded, opened ones are remembered (base.html data-remember) #}
 {% from "_macros.html" import qbar, share %}
 <section class="card" data-lists>
   <div class="card-head"><h2>Quality by playlist <span class="count">{{ lists|length|num }}</span></h2>
@@ -39,8 +38,6 @@
 </section>
 
 <script>
-  // the lists' filter: rows whose title holds every word typed (any case); a service without one folds away.
-  // A group opened for it closes again when the filter is cleared, and is not remembered open (data-filtered).
   (() => {
     const box = document.querySelector("[data-list-filter]");
     if (!box) return;

@@ -1,15 +1,7 @@
-"""Discover in the players: the Subsonic calls Echolot answers. A gate (nginx in front of Navidrome) sends
-it the searches and every call about an "ex-" id; all else goes to Navidrome directly, so playback never
-needs Echolot and a search falls back to Navidrome's when Echolot does not answer.
+"""Discover in the players: the Subsonic calls Echolot answers.
 
-- search3: Navidrome's answer plus up to EXTRA Discover songs the library lacks (kept: discover_songs).
-- an ex- song: stream (its library file once here, else SoundCloud in full, else a 30 s preview), getCoverArt,
-  getSong.
-- star/unstar on one is a wish (discover_likes); its scrobbles are dropped. Library ids in the same call
-  go on to Navidrome.
-
-Navidrome checks the player's login (u with t and s, or p); Echolot keeps no password. Answers are JSON
-(f=json) or XML."""
+A gate (nginx before Navidrome) sends it searches and every call about an "ex-" id; all else goes to Navidrome, so
+playback never needs Echolot. A star on an ex- song is a wish, its scrobbles are dropped. Navidrome checks the login."""
 
 import asyncio
 import base64
@@ -43,11 +35,11 @@ log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 PREFIX = wishes.PREFIX
 EXTRA = 10  # Discover songs on a search's first page
-WAIT = 4.0  # s for Discover's sources within a player's search
-MIN_QUERY = 3  # characters before Discover is asked too
+WAIT = 4.0  # s within a player's search
+MIN_QUERY = 3  # characters before Discover is asked
 PREVIEW = 30  # s
-AUTH = ("u", "p", "t", "s", "apiKey", "v", "c")  # the login and client parameters
-CHECK_SECONDS = 600  # a login Navidrome accepted is trusted this long
+AUTH = ("u", "p", "t", "s", "apiKey", "v", "c")  # login and client parameters
+CHECK_SECONDS = 600  # s an accepted login is trusted
 API_VERSION = "1.16.1"
 Params = list[tuple[str, str]]
 _checked: dict[str, float] = {}
@@ -55,7 +47,6 @@ _lock = threading.Lock()
 
 
 def _trusted(key: str) -> bool:
-    """Whether Navidrome accepted this login within CHECK_SECONDS."""
     with _lock:
         return time.monotonic() - _checked.get(key, -CHECK_SECONDS) < CHECK_SECONDS
 
@@ -72,18 +63,14 @@ def _one(params: Params, name: str, default: str = "") -> str:
 
 
 async def _params(request: Request) -> Params:
-    """The query string's parameters and, for a form POST, the form's."""
+    """Query and form parameters."""
     items = list(request.query_params.multi_items())
     if request.method == "POST" and "form" in request.headers.get("content-type", ""):
         items += [(k, v) for k, v in (await request.form()).multi_items() if isinstance(v, str)]
     return items
 
 
-# ---------------------------------------------------------------- answers
-
-
 def _answer(params: Params, body: dict[str, Any] | None = None, error: tuple[int, str] | None = None) -> Response:
-    """A Subsonic answer in the format asked for (error: Subsonic's code and message)."""
     out: dict[str, Any] = {
         "status": "failed" if error else "ok",
         "version": API_VERSION,
@@ -102,7 +89,7 @@ def _answer(params: Params, body: dict[str, Any] | None = None, error: tuple[int
 
 
 def _xml(tag: str, value: dict[str, Any]) -> str:
-    """Subsonic XML of a JSON answer: plain values as attributes, objects and lists as children."""
+    """Plain values as attributes, objects and lists as children."""
     attrs, children = [], []
     for k, v in value.items():
         if isinstance(v, dict):
@@ -119,11 +106,8 @@ WRONG_LOGIN = (40, "Wrong user name or password.")
 NOT_FOUND = (70, "Echolot no longer knows this song. Search for it again.")
 
 
-# ---------------------------------------------------------------- Navidrome
-
-
 def _navidrome(con: sqlite3.Connection, method: str, params: Params) -> tuple[int, str, bytes]:
-    """Navidrome's answer to the same call: (status, content type, body)."""
+    """(status, content type, body)"""
     url = f"{navidrome.address(con)}/rest/{method}?{urllib.parse.urlencode(params)}"
     try:
         with urllib.request.urlopen(url, timeout=20) as r:
@@ -142,8 +126,7 @@ def _ok(body: bytes) -> bool:
 
 
 def _user(con: sqlite3.Connection, params: Params) -> auth.User | bool | None:
-    """The login's Echolot user (Navidrome checks it): None if they never logged in to Echolot, False if
-    the login is wrong."""
+    """None: never logged in to Echolot; False: wrong login."""
     login = sorted((k, v) for k, v in params if k in AUTH)
     name = _one(params, "u")
     if not name:
@@ -162,11 +145,8 @@ def _pass_on(con: sqlite3.Connection, method: str, params: Params) -> Response:
     return Response(body, status, media_type=kind or None)
 
 
-# ---------------------------------------------------------------- Discover's songs
-
-
 def _plays(song: dict[str, Any]) -> tuple[str, str, float]:
-    """('soundcloud', page, seconds) in full, ('preview', source, 30), or ('', '', 0)."""
+    """('soundcloud', page, seconds), ('preview', source, 30) or ('', '', 0)."""
     if sc := next((h for h in song["hits"] if h["source"] == "soundcloud" and h["url"]), None):
         return "soundcloud", sc["url"], sc["seconds"] or song["seconds"]
     if pre := next((h for h in song["hits"] if h["preview"]), None):
@@ -174,7 +154,7 @@ def _plays(song: dict[str, Any]) -> tuple[str, str, float]:
     return "", "", 0
 
 
-STATES = {  # wishes.state -> what the artist line adds and the album starts with
+STATES = {  # wishes.state -> artist line and album prefix
     "new": "♥ to add",
     "wished": "on its way",
     "here": "in your library",
@@ -182,14 +162,12 @@ STATES = {  # wishes.state -> what the artist line adds and the album starts wit
 
 
 def _base(sid: str) -> str:
-    """The id without the cover's state suffix ("ex-…~wished": a new state is a new picture to players)."""
+    """Without the cover's state suffix ("ex-…~wished": a new state is a new picture to players)."""
     return sid.split("~", 1)[0]
 
 
 def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> dict[str, Any]:
-    """The song as a Subsonic child, with the fields players expect from Navidrome. Artist line and album say
-    what it is ("Icona Pop · ♥ to add", "♥ to add · Deezer · 30 s preview"); the cover has a badge. A song here
-    plays its library file, in full."""
+    """Artist line and album say what it is ("Icona Pop · ♥ to add")."""
     kind, _, seconds = ("library", "", song["seconds"]) if state == "here" else _plays(song)
     names = ", ".join(discover_page.NAMES.get(h["source"], h["source"]) for h in song["hits"])
     line = f"{song['artist']} · {STATES[state]}"
@@ -225,7 +203,7 @@ def _entry(sid: str, song: dict[str, Any], state: str, starred: str | None) -> d
 
 
 def _found(request: Request, con: sqlite3.Connection, query: str, user: auth.User | None) -> list[dict[str, Any]]:
-    """Discover's hits the library lacks, kept for the player to come back to."""
+    """Kept for the player to come back to."""
     found = discover_page.search(request, con, query, user.id if user else None, wait=WAIT)
     failed = found.failed | dict.fromkeys(found.coming, "no answer in time")
     if failed:
@@ -241,9 +219,6 @@ def _found(request: Request, con: sqlite3.Connection, query: str, user: auth.Use
     wishes.forget_old(con)
     con.commit()
     return out
-
-
-# ---------------------------------------------------------------- the calls
 
 
 def _search3(request: Request, params: Params) -> Response:
@@ -263,7 +238,7 @@ def _search3(request: Request, params: Params) -> Response:
 
 
 def _calls(request: Request, method: str, params: Params) -> Response | tuple[str, dict[str, Any], str]:
-    """Every call but search3: an answer, or ('stream', song, its library file or '') for a stream."""
+    """An answer, or ('stream', song, library file or '')."""
     with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         ids = [_base(v) for k, v in params if k in ("id", "mediaId") and v.startswith(PREFIX)]
         if not ids:
@@ -291,7 +266,7 @@ def _calls(request: Request, method: str, params: Params) -> Response | tuple[st
         if method == "getSong":
             starred = wishes.likes(con, who).get(ids[0])
             return _answer(params, {"song": _entry(ids[0], song, wishes.state(con, who, ids[0]), starred)})
-        if method == "getCoverArt":  # without a state suffix: the current state, not cached
+        if method == "getCoverArt":  # without a state suffix: current state, not cached
             state = next((v for k, v in params if k == "id"), "").partition("~")[2]
             if state in STATES:
                 return _cover(song, state, 86400)
@@ -304,8 +279,7 @@ def _calls(request: Request, method: str, params: Params) -> Response | tuple[st
 
 @router.get("/rest/navidrome/song/{sid}")
 def native_song(request: Request, sid: str) -> Response:
-    """Navidrome's own GET /api/song/<ex- id> (the gate sends it here): Feishin in Navidrome mode asks it
-    for the song that starts playing. The login is Navidrome's JWT."""
+    """Feishin in Navidrome mode asks this for the playing song, with Navidrome's JWT."""
     con = db.connect(request.app.state.settings.db_path)
     try:
         name = _token_user(con, request.headers.get("x-nd-authorization", ""))
@@ -323,7 +297,7 @@ def native_song(request: Request, sid: str) -> Response:
 
 
 def _token_user(con: sqlite3.Connection, header: str) -> str | None:
-    """The user name (sub) of a Navidrome JWT ("Bearer <JWT>"), if Navidrome accepts it."""
+    """The JWT's user (sub), if Navidrome accepts it."""
     token = header.removeprefix("Bearer ").strip()
     try:
         part = token.split(".")[1]
@@ -345,7 +319,7 @@ def _token_user(con: sqlite3.Connection, header: str) -> str | None:
 
 
 def _native(sid: str, song: dict[str, Any], state: str, liked: dict[str, str]) -> dict[str, Any]:
-    """The song as Navidrome's own API describes one."""
+    """As Navidrome's own API describes a song."""
     entry = _entry(sid, song, state, liked.get(sid))
     artist = {"id": entry["artists"][0]["id"], "name": entry["artist"]}
     return {
@@ -399,12 +373,9 @@ async def rest(request: Request, method: str) -> Response:
         return _answer(params, error=(0, "Navidrome is not reachable."))
 
 
-# ---------------------------------------------------------------- listening
-
-
 async def _stream(request: Request, params: Params, song: dict[str, Any], file: str) -> Response:
     tracks = request.app.state.settings.library_dir
-    if file and tracks is not None and (tracks / file).is_file():  # (here: the library's file, never the preview)
+    if file and tracks is not None and (tracks / file).is_file():  # the library's file, never the preview
         return StreamingResponse(_mp3(str(tracks / file)), media_type="audio/mpeg")
     kind, where, _ = _plays(song)
     try:
@@ -421,7 +392,7 @@ async def _stream(request: Request, params: Params, song: dict[str, Any], file: 
 
 
 def _soundcloud_stream(request: Request, page: str) -> str:
-    """The track's stream URL: through SoundCloud's API with any login (quick), else yt-dlp."""
+    """SoundCloud's API with any login, else yt-dlp."""
     with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         token = sc_api.any_token(con, request.app.state.vault)
     if token:
@@ -435,7 +406,7 @@ def _soundcloud_stream(request: Request, page: str) -> str:
 
 
 async def _mp3(url: str) -> AsyncIterator[bytes]:
-    """The stream (or a library file) transcoded to MP3 on the fly; a player that disconnects stops ffmpeg."""
+    """A disconnect stops ffmpeg."""
     args = ["-nostdin", "-loglevel", "error", "-i", url, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"]
     pipe, quiet = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
     p = await asyncio.create_subprocess_exec("ffmpeg", *args, "pipe:1", stdout=pipe, stderr=quiet)
@@ -450,7 +421,7 @@ async def _mp3(url: str) -> AsyncIterator[bytes]:
 
 
 def _preview(hit: dict[str, Any]) -> bytes:
-    """A preview's MP3; Deezer's URLs expire, so Deezer is asked for a fresh one."""
+    """Deezer's URLs expire: ask again."""
     url = hit["preview"]
     if hit["source"] == "deezer" and (track := hit["url"].rstrip("/").rsplit("/", 1)[-1]).isdigit():
         url = catalogs.track(track).get("preview") or url
@@ -459,10 +430,7 @@ def _preview(hit: dict[str, Any]) -> bytes:
         return r.read()
 
 
-# ---------------------------------------------------------------- covers
-
-
-BADGES = {  # state -> (colour, drawing on a 600 x 600 cover, centred at 486, 486)
+BADGES = {  # state -> (colour, drawing on a 600 x 600 cover at 486, 486)
     "new": ("#1f6bcf", '<path d="M486 436v100M436 486h100" stroke="#fff" stroke-width="24" stroke-linecap="round"/>'),
     "wished": (
         "#b7791f",
@@ -479,7 +447,7 @@ NO_COVER = (  # a note on grey
     '<rect width="600" height="600" fill="#2b3240"/><g fill="#5b6578"><circle cx="262" cy="392" r="58"/>'
     '<rect x="296" y="160" width="26" height="236"/><path d="M296 160h130v64H322z"/></g>'
 )
-_covers: dict[str, tuple[bytes, str]] = {}  # picture URL -> (bytes, type), the last ones fetched
+_covers: dict[str, tuple[bytes, str]] = {}  # picture URL -> (bytes, type)
 
 
 def _picture(url: str) -> tuple[bytes, str] | None:
@@ -496,8 +464,7 @@ def _picture(url: str) -> tuple[bytes, str] | None:
 
 
 def _cover(song: dict[str, Any], state: str, keep: int) -> Response:
-    """The picture with a state badge (+, clock, tick) and "30s" for a preview. An SVG embedding the picture:
-    no image library, sharp at any size."""
+    """An SVG embedding the picture with a state badge and "30s" for a preview: no image library needed."""
     picture = _picture(song["cover"]) if song["cover"] else None
     if picture:
         data = base64.b64encode(picture[0]).decode()

@@ -1,5 +1,4 @@
-"""Availability page: songs that no longer play (jobs/availability) and how that changed; Changes page: what
-changed in the lists."""
+"""The Availability and Changes pages."""
 
 from collections import Counter
 

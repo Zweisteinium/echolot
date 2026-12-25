@@ -1,5 +1,4 @@
-{# the Library's playlists: every list the user follows as a cover, filtered by source and sorted in the page
-   (below). Its order as it comes: stats.recent_first #}
+{# filtered and sorted in the page #}
 {% from "_music.html" import icons, playlist_card %}
 {% from "_icons.html" import icon %}
 {% if playlists %}
@@ -15,17 +14,16 @@
 </div>
 <div class="lib-grid" data-lib-grid>
   {% for p in playlists %}
-  {{ playlist_card(p, groups, p.owners if user.everyone and p.owners else '', loop.index0) }}{# (everyone's: two people's likes have one name) #}
+  {{ playlist_card(p, groups, p.owners if user.everyone and p.owners else '', loop.index0) }}{# everyone's: two people's likes share a name #}
   {% endfor %}
 </div>
 <p class="muted" data-lib-none hidden>No playlist of this source.</p>
 <script>
-  // the playlists filtered by source and sorted in the page, both remembered in this browser
   (() => {
     const tools = document.querySelector("[data-lib-tools]"), grid = document.querySelector("[data-lib-grid]");
     const KEY = "echolot:library-playlists", cards = [...grid.children];
     const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-    const named = (card) => card.dataset.name.replace(/^[^\p{L}\p{N}]+/u, "") || card.dataset.name;  // ((My) Mix: under M)
+    const named = (card) => card.dataset.name.replace(/^[^\p{L}\p{N}]+/u, "") || card.dataset.name;  // "(My) Mix" sorts under M
     const by = { recent: (a, b) => a.dataset.order - b.dataset.order, size: (a, b) => b.dataset.size - a.dataset.size,
       name: (a, b) => named(a).localeCompare(named(b)) };
     const show = () => {

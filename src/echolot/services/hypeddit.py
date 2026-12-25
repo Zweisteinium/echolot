@@ -1,15 +1,8 @@
-"""A free download behind a Hypeddit gate, without the clicking. A gate page names its file and the steps it
-asks for (follow on SoundCloud, follow on Instagram, ...), but Hypeddit neither performs nor checks those steps:
-the download request returns the file regardless. A Spotify step it does check, unless the page offers to skip it:
-the request then says the step was skipped, as the page's Skip link does. A gate with an email step wants an
-address (verified once, then sent with the request, so the artist gets it); the verify has a captcha only after
-five failed tries, which a valid address never reaches. Other gate sites (ToneDen, Artist Union, ...) do enforce
-their steps: not here.
-
-    gate = read(url)             # what the gate is
-    file = unlock(gate, email)   # the file it gives: a short-lived link, name, format, size
-    path = fetch(file, folder)   # the file itself
-"""
+"""A free download behind a Hypeddit gate. Hypeddit neither performs nor checks the follow and repost steps. A
+Spotify
+step it checks unless the page offers Skip. An email step needs an address (a captcha only after five failed
+tries).
+Other gate sites do enforce their steps: not here."""
 
 import html
 import http.client
@@ -27,28 +20,27 @@ from echolot.services.bandcamp import USER_AGENT
 BASE = "https://hypeddit.com"
 MAX_BYTES = 1 << 30  # a 24-bit WAV of a long mix is some 300 MB
 _FILE_CHUNK = 1 << 20
-_NET = (OSError, http.client.HTTPException)  # URLError, timeouts, resets, a cut-off body
+_NET = (OSError, http.client.HTTPException)  # URLError, timeouts, resets, cut-off bodies
 
 
 class GateError(RuntimeError):
-    """A gate that gives no file (message for the log)."""
+    """Message for the log."""
 
 
 class NoFile(GateError):
-    """Hypeddit answers that the gate has no file: a store gate dressed as a download, an empty upload, or a step it
-    checks (Spotify without a Skip link)."""
+    """A store gate dressed as a download, an empty upload, or a checked step (Spotify without Skip)."""
 
 
 class Elsewhere(GateError):
-    """The gate leads to a page instead of a file, often the song's Bandcamp page (the message is its address)."""
+    """The gate leads to a page, often Bandcamp (the message is its address)."""
 
 
 @dataclass
 class Gate:
     url: str
     title: str
-    steps: list[str]  # the step codes it asks for, without the download: sc, email, ig, sp, ...
-    skips: list[str]  # the steps sent as skipped: those with a Skip link on the page (not the email, done here)
+    steps: list[str]  # step codes without the download: sc, email, ig, sp, ...
+    skips: list[str]  # sent as skipped: those with a Skip link
     file_id: str
     form: dict[str, str]
     csrf: str
@@ -61,11 +53,11 @@ class Gate:
 
 @dataclass(frozen=True)
 class File:
-    url: str  # where the file is, valid only for a while
+    url: str  # valid only for a while
     name: str
-    ext: str  # wav, mp3, aif, zip, ...
+    ext: str
     size: int
-    kind: str  # the content type Hypeddit reports
+    kind: str  # content type Hypeddit reports
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -75,7 +67,7 @@ def _opener() -> urllib.request.OpenerDirector:
 
 
 def _skips(page: str) -> list[str]:
-    """The steps the page lets a fan skip: its visible Skip links (id skipper..., the step in data-step)."""
+    """Steps with a visible Skip link (id skipper..., step in data-step)."""
     out = []
     for tag in re.findall(r"<(?:a|button)\b[^>]*\bid=\"skipper\w*\"[^>]*>", page):
         step = re.search(r'\bdata-step="(\w+)"', tag)
@@ -85,7 +77,7 @@ def _skips(page: str) -> list[str]:
 
 
 def read(url: str) -> Gate:
-    """The gate at `url` (a hypeddit.com page). GateError if it is none (gone, or a link gate to a store)."""
+    """GateError if it is none (gone, or a link gate to a store)."""
     op = _opener()
     try:
         with op.open(url, timeout=30) as r:
@@ -138,12 +130,11 @@ def _post(gate: Gate, path: str, data: dict[str, str] | list[tuple[str, str]]) -
 
 
 def unlock(gate: Gate, email: str = "") -> File:
-    """The file the gate gives; a gate with an email step needs `email`. GateError if it gives none: NoFile, or
-    Elsewhere for a gate that leads to a page."""
+    """GateError (NoFile, Elsewhere) if it gives none. `email` for an email step."""
     if gate.email:
         if not email:
             raise GateError("wants an email")
-        # registers the address; the download below is the real test, so its answer is not parsed hard
+        # registers the address, the download below is the real test
         res = _post(
             gate,
             "/verifyEmailAddress",
@@ -166,7 +157,7 @@ def unlock(gate: Gate, email: str = "") -> File:
         "sc_comment_text": "",
         "yt_comment_text": "",
         "page": "nonsingle",
-        "is_skippable": "1" if "sp" in gate.skips else gate.form["is_skippable"],  # (as the Skip link sets it)
+        "is_skippable": "1" if "sp" in gate.skips else gate.form["is_skippable"],  # as the Skip link sets it
         "steps": gate.form["nwSteps"],
         "email": email if gate.email else "",
         "download_action": "DOWNLOAD",
@@ -188,13 +179,13 @@ def unlock(gate: Gate, email: str = "") -> File:
         if "sp" in gate.steps and "sp" not in gate.skips:
             raise NoFile("no file without its Spotify step (no Skip link)")
         raise NoFile("no file (a store gate, or an empty upload)")
-    size = int(n) if (n := str(res.get("size"))).isdigit() else 0  # (0: not checked)
+    size = int(n) if (n := str(res.get("size"))).isdigit() else 0  # 0: not checked
     name, ext = str(res.get("name") or gate.title), str(res.get("ext") or "").lower()
     return File(str(res["URL"]), name, ext, size, str(res.get("type") or ""))
 
 
 def fetch(file: File, folder: Path, max_bytes: int = MAX_BYTES) -> Path:
-    """Download `file` into `folder` under its own name; its path. GateError if it does not come whole."""
+    """GateError if it does not come whole."""
     if file.size > max_bytes:
         raise GateError(f"the file is too big ({file.size / 1e6:.0f} MB)")
     if not file.url.lower().startswith("https://"):

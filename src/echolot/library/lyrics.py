@@ -1,22 +1,8 @@
-"""A song's lyrics from LRCLIB, only when they are surely its own. Anyone can add an entry there, and one song
-may have several (each with its own length), so an entry counts only when
-- it names the song: one of the names it credits is one of the song's artists (not just contains one: a
-  "Radiohead Tribute Band" is not Radiohead), and the title is the same once both leave out their noise and
-  what a release adds (" - Radio Edit", "(feat. X)"), with the same version words and featured artists;
-  another version ("Live", "Remix", "Acoustic", "A Cappella") is another song here
-- it is as long as the file, within LENGTH (an edit or an extended mix has its own lines and times)
-- its synced lines all fall inside the file (lines past its end are another recording's).
-Asked by the song's names (artist credit, title, album, the file's length), then by its first artist and the
-title without what a release adds, then a search of those, the nearest fitting entry first. Synced lyrics
-(LRC) are kept over plain ones; an instrumental entry is an answer too (nothing to write).
+"""A song's lyrics from LRCLIB, only when they are surely its own: anyone can add entries there, so an entry must
+name the song (artist, title, version), be as long as the file and keep its synced lines inside it (fits).
 
-A file's lyrics (look_at) are embedded where Navidrome and other players read them (synced ones as LRC lines). A file
-with lyrics of its own keeps them. One LRCLIB has none for is asked again after AGAIN (LRCLIB grows); a file changed in
-the last QUIET seconds waits (it may be being filed or tagged); one that changes later is looked at again.
-
-A file just filed is looked up right away (arrived, from arrivals.finish), by a thread of its own so filing doesn't
-wait: one at a time, each question to LRCLIB given QUICK seconds. One LRCLIB fails on then, and one that waits in
-Review (it may be another song), is left to the job (jobs/lyrics)."""
+They are embedded as players read them, a file with its own keeps them. A new file is looked up at once by a
+thread of its own (arrived), the rest by jobs/lyrics."""
 
 import contextlib
 import datetime
@@ -37,21 +23,21 @@ from echolot.library import audio, catalog, filing, rules
 from echolot.services import lrclib
 from echolot.settings import options
 
-LENGTH = 2.0  # s: an entry further from the file's length is of another recording (LRCLIB's own tolerance)
-LONGEST = 3600  # s: LRCLIB's limit (a longer file is a DJ set: no lyrics of its own)
+LENGTH = 2.0  # s, LRCLIB's own tolerance
+LONGEST = 3600  # s, LRCLIB's limit
 _STAMP = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
 _CREDIT = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|featuring|with|vs\.?|and|und|y|e|et)\s+", re.I)
 _FEAT = re.compile(r"\s*[,;/]\s*|\s+(?:x|feat\.?|ft\.?|featuring|with|vs\.?)\s+", re.I)  # "&" kept: one name
-_TOPIC = re.compile(r"\s+-\s+topic$", re.I)  # YouTube's channel of an artist: "Reinier Zonneveld - Topic"
+_TOPIC = re.compile(r"\s+-\s+topic$", re.I)  # YouTube's artist channels
 _HEADER = re.compile(r"^(?:writers?\s*(?:\(s\))?|written by|composers?|lyrics by|songwriters?|miscellaneous)\b", re.I)
-INSTRUMENTAL = {"instrumental", "inst"}  # a title's words for a version without words
+INSTRUMENTAL = {"instrumental", "inst"}  # title words of a version without words
 _PLACEHOLDER = re.compile(r"^[\s\[\(]*(?:instrumental|instrumentale?|no lyrics|♪+)[\s\]\)]*$", re.I)
-KINDS = ("flac", "mp3", "m4a", "opus", "ogg")  # the files lyrics are embedded in (audio.write_lyrics)
+KINDS = ("flac", "mp3", "m4a", "opus", "ogg")  # files lyrics are embedded in
 AGAIN = datetime.timedelta(days=30)
-QUIET = 600  # s
-WRITTEN = ("synced", "plain")  # states of lyrics Echolot wrote
+QUIET = 600
+WRITTEN = ("synced", "plain")  # states Echolot wrote
 ANSWERS = (*WRITTEN, "instrumental", "none")  # what LRCLIB answered
-QUICK = 8  # s: LRCLIB's time for each question about a file just filed (arrived)
+QUICK = 8  # s per LRCLIB question for a new file
 
 log = logging.getLogger(__name__)
 
@@ -64,9 +50,8 @@ class Lyrics:
 
 
 def find(song: Mapping[str, Any], length: float, album: str | None = None) -> Lyrics | None:
-    """The song's lyrics for a file of `length` seconds (`song`: a songs row; `album`: its own release's, else
-    the list's); None if LRCLIB has none that surely are (fits). Raises LrclibError when LRCLIB fails."""
-    if not length or length > LONGEST or rules.mix_cut(song["title"]):  # a DJ set, or a cut from a DJ mix
+    """`song`: a songs row, `album`: its own release's. Raises LrclibError."""
+    if not length or length > LONGEST or rules.mix_cut(song["title"]):
         return None
     artists = json.loads(song["artists"] or "[]") or [song["artist"]]
     credit, title = ", ".join(artists), song["title"]
@@ -81,7 +66,7 @@ def find(song: Mapping[str, Any], length: float, album: str | None = None) -> Ly
     entries = [e for e in lrclib.search(song["artist"], loose) if fits(song, e, length) is None]
     release = rules.title_key(album or song["album"] or "")
 
-    def order(e: Mapping[str, Any]) -> tuple:  # the release's own album first, then synced, then the nearest
+    def order(e: Mapping[str, Any]) -> tuple:  # the release's album first, then synced, then nearest
         elsewhere = bool(release) and rules.title_key(e.get("albumName") or "") != release
         return elsewhere, not (e.get("syncedLyrics") or "").strip(), abs(float(e["duration"]) - length)
 
@@ -90,7 +75,7 @@ def find(song: Mapping[str, Any], length: float, album: str | None = None) -> Ly
 
 
 def fits(song: Mapping[str, Any], entry: Mapping[str, Any], length: float) -> str | None:
-    """Why an LRCLIB entry is not the song's lyrics for a file of `length` seconds; None if it is."""
+    """Why an entry is not the song's lyrics, None if it is."""
     entry_length = float(entry.get("duration") or 0)
     if not entry_length or abs(entry_length - length) > LENGTH:
         return f"{entry_length:.0f} s long, the file {length:.0f} s"
@@ -106,9 +91,8 @@ def fits(song: Mapping[str, Any], entry: Mapping[str, Any], length: float) -> st
 
 
 def credited(song: Mapping[str, Any], credit: str) -> bool:
-    """One of the names `credit` lists ("A, B", "A & B", "A feat. B") is one of the song's artists (or its
-    English name), whole: "Above" is not "Above & Beyond". A song's name that is several ("A & B" as one
-    string) counts when the credit lists all of them."""
+    """One name in `credit` is one of the song's artists, whole ("Above" is not "Above & Beyond"). A song's name
+    that is several counts when the credit lists them all."""
     names = [n for n in (song["artist"], *json.loads(song["artists"] or "[]"), dict(song).get("artist_alias")) if n]
     credit = _TOPIC.sub("", credit)
     listed = {rules.artist_key(n) for n in [credit, *_CREDIT.split(credit), *_FEAT.split(credit)]} - {""}
@@ -117,22 +101,19 @@ def credited(song: Mapping[str, Any], credit: str) -> bool:
 
 
 def same_title(a: str, b: str) -> bool:
-    """The same title once both leave out their noise and what a release adds (" - Radio Edit", "(Single
-    Version)", "(feat. X)"), with the same version words and featured artists."""
+    """Equal without noise and release additions, with the same version words and featured artists."""
     versions = (set(rules.words(a).split()) ^ set(rules.words(b).split())) & rules.VERSION_WORDS
     return not versions and rules.title_key(_plain(a)) == rules.title_key(_plain(b)) and rules.same_feat(a, b)
 
 
 def _plain(title: str) -> str:
-    """The title without its segments of plain words only (rules.PLAIN_WORDS, years) and featured artists."""
     head, segs = rules.segments(rules.search_title(title))
     keep = [s for s in segs if not all(w in rules.PLAIN_WORDS or w.isdigit() for w in rules.words(s).split())]
     return " ".join([head, *keep])
 
 
 def _lyrics(song: Mapping[str, Any], entry: Mapping[str, Any]) -> Lyrics | None:
-    """An entry's lyrics; none for a song its title calls an instrumental (an entry "Instrumental" too may have
-    the vocal version's words), nor synced lines of only their times."""
+    """None for the words of a song titled instrumental (an "Instrumental" entry may carry the vocal's)."""
     source = f"lrclib:{entry['id']}"
     synced = _tidy(entry.get("syncedLyrics") or "")
     synced = synced if _STAMP.sub("", synced).strip() else ""
@@ -146,9 +127,7 @@ def _lyrics(song: Mapping[str, Any], entry: Mapping[str, Any]) -> Lyrics | None:
 
 
 def _headless(song: Mapping[str, Any], text: str) -> str:
-    """Plain lyrics without a lyrics site's header ("Writer(s): …" or "Miscellaneous" in the first lines, with
-    the artist's and the song's name around it) before the first line sung; other lyrics as they are (a song
-    may start with its title)."""
+    """Without a lyrics site's header ("Writer(s): …") before the first line sung."""
     lines = text.split("\n")
     if not any(_HEADER.match(line.strip()) for line in lines[:4]):
         return text
@@ -167,24 +146,21 @@ def _seconds(m: re.Match) -> float:
     return int(m.group(1)) * 60 + int(m.group(2)) + int(fraction) / 10 ** len(fraction)
 
 
-# ---- LRC, for the player's lyrics (web/player.lyrics)
+# ---- LRC, for the player's lyrics
 _WORD_STAMP = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
 _HEAD = re.compile(r"\[(ar|al|ti|au|lr|length|by|offset|re|tool|ve|la|id|#)\s*:(.*)\]", re.I)
 _OFFSET = re.compile(r"\s*([+-]?\d{1,7})\s*")
-GAP = 5.0  # s without words from which the player shows a line of its own for them
+GAP = 5.0  # s without words from which the player shows an empty line
 
 
 def lines(raw: str) -> tuple[bool, list[tuple[float | None, str]]]:
-    """An embedded text as the player shows it: whether its lines have times, and each line with its second (None
-    in plain lyrics). Of LRC, a line with several stamps comes at each, [offset:] moves all, heads ([ar:]) and
-    stamps of single words go. Lines of one time (a translation) are one, with a line break, as is one without a
-    stamp with the line before it. An empty line is a pause of GAP or more. Few stamps among many lines are no
-    synced lyrics: LRCLIB and others have some with one at the top."""
+    """(timed?, [(second or None, line)]). Lines of one time (a translation) are joined. Few stamps among many
+    lines are not synced lyrics, some entries have one at the top."""
     offset, stamped, plain = 0.0, [], []
     for line in _tidy(raw.replace("\ufeff", "")).split("\n"):
         if head := _HEAD.fullmatch(line.strip()):
             if head[1].lower() == "offset" and (by := _OFFSET.fullmatch(head[2])):
-                offset = int(by[1]) / 1000  # (ms, plus: earlier)
+                offset = int(by[1]) / 1000  # ms, positive is earlier
             continue
         times, rest = [], line.strip()
         while stamp := _STAMP.match(rest):
@@ -208,7 +184,6 @@ def lines(raw: str) -> tuple[bool, list[tuple[float | None, str]]]:
 
 
 def _paused(timed: list[tuple[float, str]]) -> list[tuple[float | None, str]]:
-    """The lines with only those empty ones that are a pause of GAP or more until the next words."""
     out: list[tuple[float | None, str]] = []
     for n, (t, text) in enumerate(timed):
         words = next((later for later, words in timed[n + 1 :] if words), None)
@@ -221,10 +196,8 @@ def _paused(timed: list[tuple[float, str]]) -> list[tuple[float | None, str]]:
 
 
 def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:
-    """The files to look at, the newest first: never looked at, changed since, or without lyrics on LRCLIB (or
-    unreadable) a while ago. One song per file (a Spotify one first: its names and album are the release's),
-    never one that took the file as a close match (another version: its names would find the wrong lyrics).
-    `path`: only that file."""
+    """Files never looked at, changed, or without lyrics a while ago, newest first. One song per file, Spotify
+    first, never a close match (another version's names find wrong lyrics)."""
     again = _again()
     kinds = " OR ".join(f"lower(f.path) LIKE '%.{k}'" for k in KINDS)
     one = " AND f.path = ?" if path else ""
@@ -245,37 +218,36 @@ def due(con: sqlite3.Connection, path: str = "") -> list[sqlite3.Row]:
 
 
 def look_at(tracks: Path, con: sqlite3.Connection, row: sqlite3.Row, arrived: bool = False) -> str:
-    """Look at one file; what came of it (synced, plain, instrumental, none, own, kept, failed, or why it
-    waits). `arrived`: just filed and tagged (arrived), so not waiting for it to settle; LRCLIB failing on it
-    is not noted (the job asks the same day)."""
+    """What came of one file, or why it waits. `arrived`: does not wait for it to settle, and a failure is not
+    noted."""
     path = tracks / row["path"]
     now = _size_mtime(path)
     if now is None:
         return "gone"
     if not arrived and (time.time() - now[1] < QUIET or now != (row["size"], row["mtime"])):
-        return "waits"  # being filed or tagged, or changed since the library's last scan (Echolot's lyrics too)
+        return "waits"  # being filed or tagged, or changed since the last scan
     have = audio.read_lyrics(path)
     if have is None:
-        _note(con, row, "unreadable", "", now)  # (not asked again each run; when it changes, or in a while)
+        _note(con, row, "unreadable", "", now)  # asked again when it changes or in a while
         return "unreadable"
-    if have:  # its own, or the ones Echolot wrote (a retag changed the file since)
+    if have:  # its own, or ones Echolot wrote before a retag
         state = row["state"] if row["state"] in WRITTEN else "own"
         _note(con, row, state, None, now)
         return "kept" if state in WRITTEN else "own"
     if row["state"] in ("instrumental", "none") and row["seen_key"] == row["key"] and row["checked"] >= _again():
-        with con:  # a retag of the same song, still without lyrics: LRCLIB answered lately (asked again in AGAIN)
+        with con:  # retagged, LRCLIB answered lately
             con.execute("UPDATE lyrics SET size = ?, mtime = ? WHERE path = ?", (*now, row["path"]))
         return "kept"
     try:
         found = find(row, row["duration"], row["own_album"])
     except lrclib.LrclibError:
         if not arrived:
-            _note(con, row, "failed", "", now)  # asked again tomorrow (due)
+            _note(con, row, "failed", "", now)  # asked again tomorrow
         return "failed"
     if found is None or found.kind == "instrumental":
         _note(con, row, found.kind if found else "none", found.source if found else "", now)
         return found.kind if found else "none"
-    with filing.LOCK:  # (filing may have put another file there since: its length was not the one asked for)
+    with filing.LOCK:  # filing may have put another file there
         if _size_mtime(path) != now:
             return "waits"
         written = audio.write_lyrics(path, found.text)
@@ -287,17 +259,16 @@ def look_at(tracks: Path, con: sqlite3.Connection, row: sqlite3.Row, arrived: bo
     return found.kind
 
 
-_arrivals: queue.Queue[tuple[Path, filing.Paths, str]] = queue.Queue()  # (database, paths, file) for _look_ups
+_arrivals: queue.Queue[tuple[Path, filing.Paths, str]] = queue.Queue()  # (database, paths, file)
 _thread: list[threading.Thread] = []
 _starting = threading.Lock()
 
 
 def arrived(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> None:
-    """A file just filed and tagged (`rel`, in the library): its lyrics are looked up beside (_look_ups)."""
     if not options.get(con, options.Files).lyrics:
         return
     database = con.execute("PRAGMA database_list").fetchone()[2]
-    if not database:  # (a database in memory: no other connection reaches it)
+    if not database:  # no other connection reaches a memory database
         return
     _arrivals.put((Path(database), paths, rel))
     with _starting:
@@ -307,7 +278,6 @@ def arrived(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> None:
 
 
 def _look_ups() -> None:
-    """The files that arrived, one at a time; what is left when Echolot stops waits for the job."""
     while True:
         database, paths, rel = _arrivals.get()
         try:
@@ -319,10 +289,9 @@ def _look_ups() -> None:
 
 
 def look_up(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> str:
-    """The lyrics of a file just filed (look_at), unless it waits in Review; what came of it."""
     row = next(iter(due(con, rel)), None)
     if row is None:
-        return "nothing to do"  # no file for lyrics, a close match, or one looked at already
+        return "nothing to do"
     if rel in in_review(con, paths):
         return "waits in Review"
     with lrclib.quick(QUICK):
@@ -330,13 +299,12 @@ def look_up(con: sqlite3.Connection, paths: filing.Paths, rel: str) -> str:
 
 
 def in_review(con: sqlite3.Connection, paths: filing.Paths) -> set[str]:
-    from echolot.library import review  # (it files songs, whose lyrics are looked up here)
+    from echolot.library import review  # import cycle
 
     return {i.event["path"] for i in review.items(con, paths.music)["filed"]}
 
 
 def _again() -> str:
-    """The day before which a file without lyrics on LRCLIB is asked about again."""
     return (datetime.date.today() - AGAIN).isoformat()
 
 
@@ -349,7 +317,7 @@ def _size_mtime(path: Path) -> tuple[int, int] | None:
 
 
 def _note(con: sqlite3.Connection, row: sqlite3.Row, state: str, source: str | None, seen: tuple[int, int]) -> None:
-    """Store what came of a file, with the size and mtime it had (`source` None: the one stored stays)."""
+    """`source` None keeps the stored one."""
     today = datetime.date.today().isoformat()
     with con:
         con.execute(

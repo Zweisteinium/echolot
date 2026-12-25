@@ -1,5 +1,4 @@
-{# a combined playlist's form (web/combined, library/combined): its name, the playlists in it, whether it stays in sync
-   or is a copy, its order. lst: the one it changes, none for a new one -#}
+{# lst: the one to change, none for a new one -#}
 {% from "_icons.html" import icon -%}
 {% set copied = lst and lst.copied -%}
 {% if lists|length < 2 and not lst %}
@@ -35,8 +34,7 @@
   <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">{{ 'Save' if lst else 'Create' }}</button></div>
 </form>
 <script>
-  // the playlists in the order they are picked (One after another goes by it, and shows it), found by name, counted;
-  // a name from the words their names share until one is typed; an error is said beside the form as it is
+  // the order of picking counts for "One after another"
   (() => {
     const form = document.getElementById("combine-form"), name = form.elements.name;
     const boxes = [...form.querySelectorAll("input[name=list]")], rows = [...form.querySelectorAll(".combine-row")];

@@ -1,4 +1,4 @@
-{# albums as covers: of the Library (web/home), the last one asking for the next #}
+{# the last asks for the next #}
 {% from "_music.html" import album_tile %}
 {% for a in tiles %}{{ album_tile(a) }}{% endfor %}
 {% if not tiles %}<p class="muted">{% if q %}No album matches “{{ q }}”.{% else %}Only singles so far. “With singles” shows them.{% endif %}</p>{% endif %}

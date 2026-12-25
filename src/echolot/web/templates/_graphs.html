@@ -1,4 +1,4 @@
-{# the Quality page's graphs (pages._graphs); /quality/graphs sends it anew for another stretch #}
+{# /quality/graphs sends it anew for another stretch #}
 {% from "_chart.html" import growth_chart, stack_chart %}
 {% set panels = (('songs', 'Songs', 'the files in the library'), ('size', 'Size', 'the size of the library'), ('quality', 'Quality', 'the quality of ' ~ ('your songs' if o.scoped else 'the songs'))) %}
 {% set show = request.query_params.get('show') if request.query_params.get('show') in ('songs', 'size', 'quality') else 'songs' %}

@@ -1,5 +1,4 @@
-"""Sync page: the playlists of the user's accounts as cards (off, songs, or songs and a playlist) and lists by link.
-Following an artist (web/artists) goes through the same cards. A list two users follow is fetched once; unfollowing
+"""The Sync page: account playlists and lists by link as cards. A list two users follow is fetched once; unfollowing
 deletes nothing."""
 
 import collections
@@ -34,15 +33,18 @@ NOT_READABLE = "Spotify withholds this playlist from private apps. Copy its song
 FRESH_SECONDS = 300
 _found: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}  # (service, user) -> (when, cards)
 _fetching: collections.defaultdict[tuple[str, int], threading.Lock] = collections.defaultdict(threading.Lock)
-JOB = {"spotify": "sync", "soundcloud": "soundcloud", "youtube": "youtube", "deezer": "deezer"}  # reads its lists
+JOB = {
+    "spotify": "sync",
+    "soundcloud": "soundcloud",
+    "youtube": "youtube",
+    "deezer": "deezer",
+}  # the job that reads its lists
 JOB[artists.SERVICE] = "artists"
-ACCOUNTS = ("spotify", "soundcloud", "youtube", "deezer")  # the services whose account lists show as cards
+ACCOUNTS = ("spotify", "soundcloud", "youtube", "deezer")
 FAILED = (spotify.SpotifyError, soundcloud.SoundCloudError, youtube.YouTubeError, deezer.DeezerError)
 
 
 def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
-    """A user's followed lists by key: mode, songs, have, fetched, title, asks (songs waiting for their choice)
-    and drop (a big drop within DROP_SHOWN: songs before, after, when)."""
     counts = {r["key"]: r for r in cache.get(con, stats.lists, None)}
     asks = dict(con.execute(f"SELECT list_key, count(*) FROM list_held WHERE why IN {takes.ASKED} GROUP BY list_key"))
     since = db.now(-DROP_SHOWN)
@@ -59,16 +61,16 @@ def _state(con: sqlite3.Connection, uid: int) -> dict[str, dict[str, Any]]:
     return out
 
 
-RULES = "rules:"  # _state's entry of the followed artists' rules (no list key looks like it)
+RULES = "rules:"  # key of the artists' rules in _state (no list key looks like it)
 
 
 DROPS = "SELECT key, value FROM meta WHERE key LIKE ?"
-DROP_SHOWN = datetime.timedelta(days=14)  # how long a list's card tells of its big drop (jobs/youtube._gone_twice)
+DROP_SHOWN = datetime.timedelta(days=14)  # how long a card tells of a big drop (jobs/youtube._gone_twice)
 
 
 def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, Any]:
     s = state.get(card["key"])
-    if card["service"] == artists.SERVICE:  # (artists.TAKES; None: nobody follows them)
+    if card["service"] == artists.SERVICE:  # artists.TAKES; None: not followed
         card = card | {"takes": state.get(RULES, {}).get(card["key"])}
     if s is None:
         return card | {"mode": "off", "have": None, "in_library": None, "fetched": False, "asks": 0, "drop": None}
@@ -77,8 +79,7 @@ def _card(card: dict[str, Any], state: dict[str, dict[str, Any]]) -> dict[str, A
 
 
 def _cards_of(app: FastAPI, service: str, uid: int) -> list[dict[str, Any]]:
-    """A user's account lists as cards: a fresh cache answers; a stale one answers and is renewed in the
-    background; only the first call waits for the service (concurrent callers share it)."""
+    """A stale cache is renewed in the background; concurrent callers share the first fetch."""
     key = (service, uid)
     cached = _found.get(key)
     if cached and time.time() - cached[0] < FRESH_SECONDS:
@@ -141,7 +142,7 @@ def _soundcloud_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[d
 
 
 def _youtube_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
-    """The playlists in the user's YouTube Music library, Liked Music first (as YouTube Likes)."""
+    """Liked Music first."""
     login = youtube.login_of(con, app.state.vault, uid)
     if not login:
         raise youtube.YouTubeError("YouTube Music is not connected.")
@@ -159,7 +160,7 @@ def _youtube_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict
 
 
 def _deezer_cards(app: FastAPI, con: sqlite3.Connection, uid: int) -> list[dict[str, Any]]:
-    """The connected profile's public playlists, Loved Tracks (as Deezer Likes) first."""
+    """Loved Tracks first."""
     profile = sources.deezer_profile(con, uid)
     if not profile:
         raise deezer.DeezerError("Deezer is not connected.")
@@ -179,7 +180,7 @@ CARDS = {"spotify": _spotify_cards, "soundcloud": _soundcloud_cards, "youtube": 
 @router.get("/sources")
 @router.get("/playlists")
 def sources_redirect(request: Request) -> RedirectResponse:
-    """The page's old addresses."""
+    """old addresses"""
     query = f"?{request.url.query}" if request.url.query else ""
     return RedirectResponse(f"/sync{query}", status_code=301)
 
@@ -189,9 +190,11 @@ def sources_page(request: Request, con: DB) -> HTMLResponse:
     from echolot.web.accounts import connections
 
     followed = collections.Counter(x.service for x in sources.user_lists(con, request.state.user.id))
-    lists = cache.get(con, stats.lists, request.state.user.id)  # the count, and Add music's Record: your own
+    lists = cache.get(con, stats.lists, request.state.user.id)
     record = bool(recording.recordable(con, [r["key"] for r in lists]))
-    count = sum(r["service"] not in (artists.SERVICE, *sources.OWN) for r in lists)  # (synced: not artists, not own)
+    count = sum(
+        r["service"] not in (artists.SERVICE, *sources.OWN) for r in lists
+    )  # synced: neither artists nor Echolot's own
     extra = {"followed": followed, "count": count, "record": record}
     return page(request, "sources.html", nav="sync", **extra, **connections(request, con))
 
@@ -213,7 +216,7 @@ def found(request: Request, con: DB, service: str) -> HTMLResponse:
 
 @router.get("/sources/other", response_class=HTMLResponse)
 def other(request: Request, con: DB) -> HTMLResponse:
-    """The user's followed lists that are not in their accounts (added by link)."""
+    """Followed lists added by link."""
     uid, shown = request.state.user.id, set()
     for service in ACCOUNTS:
         with contextlib.suppress(*FAILED):
@@ -230,21 +233,19 @@ def other(request: Request, con: DB) -> HTMLResponse:
 
 
 def _account_card(key: str, uid: int) -> dict[str, Any] | None:
-    """A list's card from the user's cached account lists."""
     mine = (cards for (_, owner), (_, cards) in _found.items() if owner == uid)
     return next((c for cards in mine for c in cards if c["key"] == key), None)
 
 
 def _db_card(con: sqlite3.Connection, key: str, service: str, url: str) -> dict[str, Any]:
-    """The list as Echolot stored it. The caller checks that the user may see it (or that it is an artist's)."""
+    """The caller checks that the user may see it."""
     row = con.execute("SELECT title, cover_url FROM lists WHERE key = ?", (key,)).fetchone()
     name, image = (row["title"], row["cover_url"]) if row else (url, None)
     return {"key": key, "service": service, "url": url, "name": name, "owner": "", "songs": None, "image": image}
 
 
 def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: str = "", at: str = "") -> Response:
-    """The list's card again (at=link: Search's link card, at=artist: an artist found by Search or on the Artists
-    page), or without script the Sync or Artists page; at=page: the artist's page again."""
+    """The card again (at=link or artist), at=page the artist's page, or without script the page."""
     if at == "page" and (aid := artists.artist_of(card["key"])):
         target = f"/artists/{aid}" + (f"?{urllib.parse.urlencode({'error': error})}" if error else "")
         return Response(headers={"HX-Redirect": target}) if request.headers.get("hx-request") else back(target)
@@ -252,7 +253,7 @@ def _card_answer(request: Request, con: sqlite3.Connection, card: dict, error: s
         c = _card(card, _state(con, request.state.user.id))
         template = {"link": "_discover_link.html", "artist": "_discover_artist.html"}.get(at, "_card.html")
         answer = page(request, template, c=c, error=error, fresh=True)
-        if at == "artist":  # (the Artists page shows the followed ones again)
+        if at == "artist":  # the followed artists are shown again
             answer.headers["HX-Trigger"] = "artists-changed"
         return answer
     home = "/artists" if card["service"] == artists.SERVICE else "/sync"
@@ -271,13 +272,11 @@ def follow(
     which: Annotated[str, Form(alias="takes")] = "",
     spotify_id: Annotated[str, Form()] = "",
 ) -> Response:
-    """Sync a list (songs or playlist) or stop (off: nothing is deleted). at=link: Search's link card; at=artist:
-    Search's artist. An artist followed gets no Navidrome playlist, takes `takes` (artists.TAKES) unless another
-    follower chose already, and is checked against `spotify_id` (the artist followed there, or a link's) unless they have one."""
+    """off deletes nothing. An artist gets no Navidrome playlist and `takes` unless another follower chose."""
     uid = request.state.user.id
     account_card = _account_card(key, uid)
     mine, added = "SELECT 1 FROM sources WHERE user_id = ? AND key = ?", False
-    theirs = not artists.artist_of(key) and con.execute(mine, (uid, key)).fetchone() is None  # (maybe another user's)
+    theirs = not artists.artist_of(key) and con.execute(mine, (uid, key)).fetchone() is None  # maybe another user's
     card = account_card or _db_card(con, "" if theirs else key, service, url) | {"key": key}
     if mode not in MODES or service not in JOB:
         return _card_answer(request, con, card, "Unknown choice.", at)
@@ -293,10 +292,10 @@ def follow(
             if con.execute(mine, (uid, key)).fetchone():
                 sources.remove_list(con, uid, key)
         elif con.execute(mine, (uid, key)).fetchone():
-            if service != artists.SERVICE:  # (an artist's own playlist only goes: web/artists.settings)
+            if service != artists.SERVICE:
                 sources.set_playlist(con, uid, key, mode == "playlist")
         else:
-            # its own key: the posted one may name somebody else's list
+            # its own key: the posted one may name another's list
             shown = mode == "playlist" and service != artists.SERVICE
             key, added = sources.add_list(con, uid, url, "", shown), True
     except ConfigError as e:
@@ -304,10 +303,10 @@ def follow(
     sources.sync_table(con)
     if added and service == artists.SERVICE:
         _followed(con, uid, key, which, spotify_id)
-    if added and not account_card:  # a list by its link: named by its preview
+    if added and not account_card:  # named by its preview
         name, image = _preview(con, request, service, url)
         card |= {"key": key, "name": name, "image": image}
-    if account_card or added:  # until its first read, the list shows the account's name and cover
+    if account_card or added:  # until first read it shows the account's name and cover
         title_sql = "title = CASE WHEN fetched THEN title ELSE ? END, cover_url = coalesce(cover_url, ?)"
         with con:
             con.execute(f"UPDATE lists SET {title_sql} WHERE key = ?", (card["name"], card["image"], key))
@@ -317,9 +316,7 @@ def follow(
 
 
 def _followed(con: sqlite3.Connection, uid: int, key: str, which: str, spotify_id: str) -> None:
-    """An artist just followed: their rule, if nobody else follows them (`which`, else as it was), their artist on
-    Spotify if they have none (`spotify_id`: the one the user follows there, or a link's), and the user's
-    suggestion of them decided."""
+    """Their rule unless someone follows them already, their Spotify artist, and the suggestion decided."""
     others = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id <> ?", (key, uid)).fetchone()
     if not others:
         takes.set_rule(con, key, which if which in artists.TAKES else takes.rule_of(con, key).takes, None)
@@ -334,7 +331,7 @@ def _followed(con: sqlite3.Connection, uid: int, key: str, which: str, spotify_i
 
 
 def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) -> tuple[str, str | None]:
-    """Name and cover of a list before its first read: Spotify's or Deezer's API, else oEmbed."""
+    """Name and cover before the first read."""
     if service == artists.SERVICE:
         try:
             facts = deezer.artist(aid := deezer.artist_id(url) or "")
@@ -349,7 +346,7 @@ def _preview(con: sqlite3.Connection, request: Request, service: str, url: str) 
         except deezer.DeezerError:
             return url, None
     if service == "spotify":
-        try:  # the app's own access, for another user's public playlist
+        try:  # the app's access, for another user's public playlist
             meta = spotify.Spotify(con, request.app.state.vault).playlist(spotify.playlist_id(url) or "")
             return meta["name"], meta["image"]
         except spotify.SpotifyError:
@@ -380,7 +377,7 @@ def add(
         name, image = _preview(con, request, service, canonical)
         playlist = mode != "songs" and service != artists.SERVICE
         key = sources.add_list(con, request.state.user.id, canonical, "", playlist)
-    except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field, the field in view
+    except (ConfigError, deezer.DeezerError) as e:  # the link stays in its field
         return back("/sync#follow", error=str(e), url=url)
     sources.sync_table(con)
     with con:

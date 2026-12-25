@@ -1,4 +1,4 @@
-"""Shared web helpers: a DB connection per request, page rendering, static assets, redirects."""
+"""Shared web helpers."""
 
 import contextlib
 import functools
@@ -22,12 +22,12 @@ from starlette.types import Scope
 from echolot import db
 from echolot.web import cache
 
-ROWS = 100  # a long table's rows at first and per scroll (static/page.js loads the next before the end shows)
+ROWS = 100  # rows at first and per scroll of a long table (static/page.js)
 
 
 def get_db(request: Request) -> Iterator[Connection]:
-    """The request's connection; a request that changed the database drops the shared figures (cache). Not a page that
-    only noted what it showed (a search keeps the songs it offers): Home would be slow after every search."""
+    """A request that changed the database drops the shared figures. Not one that only noted what it showed (search):
+    Home would be slow after every search."""
     con = db.connect(request.app.state.settings.db_path)
     try:
         yield con
@@ -38,16 +38,18 @@ def get_db(request: Request) -> Iterator[Connection]:
             cache.clear()
 
 
-DB = Annotated[Connection, Depends(get_db, scope="function")]  # (closed before the response: the next page is fresh)
+DB = Annotated[
+    Connection, Depends(get_db, scope="function")
+]  # closed before the response, so the next page sees the change
 
 
 def page(request: Request, template: str, status_code: int = 200, **context: Any) -> HTMLResponse:
-    """Render with the flash messages (?ok=, ?error=), the user and the CSRF token."""
+    """Render with flash messages (?ok=, ?error=), user and CSRF token."""
     context.setdefault("ok", request.query_params.get("ok", ""))
     context.setdefault("error", request.query_params.get("error", ""))
     csrf = getattr(request.state, "csrf", "")
     context.setdefault("user", getattr(request.state, "user", None))
-    if not template.startswith("_"):  # a whole page (fragments start with _): the sidebar's counts and lines
+    if not template.startswith("_"):  # fragments start with _
         for name, value in sidebar(request, context["user"]).items():
             context.setdefault(name, value)
         offer = request.app.state.service_offers.get(getattr(context["user"], "id", None))
@@ -59,10 +61,7 @@ def page(request: Request, template: str, status_code: int = 200, **context: Any
 
 
 def sidebar(request: Request, user: Any) -> dict[str, Any]:
-    """The sidebar's parts, rendered with the page so they stay put from page to page: the counts, shared by all
-    pages (web/cache), Missing, Buy, Discogs (None while it is off), the songs waiting in Review and the songs of the
-    user's lists waiting for their choice (Playlists, Artists); the jobs line;
-    the services' last line (accounts.connection_line renews it once the page has loaded)."""
+    """The sidebar, rendered with the page so it stays put between pages."""
     if user is None:
         return {}
     from echolot.library import review, takes
@@ -72,7 +71,7 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
     with contextlib.closing(db.connect(request.app.state.settings.db_path)) as con:
         uid = stats.scope(user)
         counts: dict[str, int | None] = dict(cache.get(con, pages.library_tabs, uid))
-        counts["asks"] = cache.get(con, takes.asks, user.id)  # (their lists' songs waiting for their choice)
+        counts["asks"] = cache.get(con, takes.asks, user.id)  # songs waiting for the user's choice
         counts["artist_asks"] = cache.get(con, takes.asks, user.id, True)
         if library is not None and user.can("review"):
             waiting = cache.get(con, review.waiting_count, library.parent, uid)
@@ -84,21 +83,21 @@ def sidebar(request: Request, user: Any) -> dict[str, Any]:
 
 
 def asset_urls(folder: Path) -> Callable[[str], str]:
-    """/static/<name>?v=<content hash>, so no cache serves an old file after an update."""
+    """/static/<name>?v=<content hash>, so no cache serves an old file."""
     versions = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:10] for p in folder.iterdir() if p.is_file()}
     return lambda name: f"/static/{name}?v={versions[name]}"
 
 
 @functools.cache
 def packed(path: str, coding: str) -> bytes:
-    """A script or style sheet compressed as far as it goes, once: 0.3 s for the largest."""
+    """0.3 s for the largest, so once."""
     data = Path(path).read_bytes()
     return brotli.compress(data) if coding == "br" else gzip.compress(data)
 
 
 class Assets(StaticFiles):
-    """Static files; a hashed address (asset_urls) never changes, so it is cached for a year. Scripts and style sheets
-    go out compressed (packed), as Brotli where the browser takes it (over https), 15 % smaller than gzip."""
+    """A hashed address never changes: cached a year. Scripts and styles go out compressed, Brotli (15 % smaller than
+    gzip) where the browser takes it, which is only over https."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
@@ -116,14 +115,14 @@ class Assets(StaticFiles):
 
 
 class Back(NamedTuple):
-    """A page's back link: the name and address of the page it was opened from, and that page's menu item."""
+    """A page's back link and the menu item it keeps."""
 
     name: str
     href: str
     nav: str
 
 
-PLACES = {  # the pages a back link leads to (came_from): name, menu item
+PLACES = {  # pages a back link leads to: name, menu item
     "/": ("Home", "home"),
     "/search": ("Search", "search"),
     "/sync": ("Sync", "sync"),
@@ -147,10 +146,8 @@ PLACES = {  # the pages a back link leads to (came_from): name, menu item
 
 
 def came_from(request: Request, home: str | Back = "/library") -> Back:
-    """The back link of a page opened from another (a list, a song): the page it came from (the Referer, on this
-    site), with its query, when that is one of PLACES or a playlist's, artist's or song's page; else `home` (one of
-    PLACES, or any page as a Back). The menu goes on showing that page. The page itself (its tabs, a form sent back
-    to it) does not count."""
+    """The back link to the page this one was opened from (Referer, same site), else `home`. The page itself does not
+    count."""
     ref = urllib.parse.urlsplit(request.headers.get("referer", ""))
     href = ref.path + (f"?{ref.query}" if ref.query else "")
     if ref.netloc == request.url.netloc and ref.path != request.url.path:
@@ -166,8 +163,6 @@ def came_from(request: Request, home: str | Back = "/library") -> Back:
 
 
 def _page_of(request: Request, path: str, href: str) -> Back | None:
-    """The back link to a playlist's page (its title), an artist's (their name, once followed), one of their releases
-    or a song's; None for another page."""
     user = getattr(request.state, "user", None)
     if path == "/song":
         return Back("Song", href, "library")
@@ -191,12 +186,11 @@ def _page_of(request: Request, path: str, href: str) -> Back | None:
 
 
 def safe_next(target: str) -> str:
-    """A path on this site to go on to, or / (never another site's address)."""
+    """A path on this site, else /."""
     return target if target.startswith("/") and not target.startswith("//") else "/"
 
 
 def back(path: str, **message: str) -> RedirectResponse:
-    """Redirect to `path` (may end in #section) with ok=… or error=…."""
     path, _, section = path.partition("#")
     query = urllib.parse.urlencode(message)
     joined = f"{path}{'&' if '?' in path else '?'}{query}" if query else path

@@ -1,5 +1,4 @@
-{# the artist page's picture (web/artists): one who may choose it opens the picture dialog by it; one that does not
-   load shows Deezer's (fallback) #}
+{# a picture that does not load shows Deezer's (fallback) #}
 {% from "_icons.html" import icon %}
 {% set inner %}{% if picture %}<img src="{{ picture }}" alt="" referrerpolicy="no-referrer"{% if fallback and fallback != picture %} data-fallback="{{ fallback }}"{% endif %}>{% else %}{{ icon('artist', 40) }}{% endif %}{% endset %}
 {% if may %}<button type="button" class="artist-photo pickable" id="artist-photo"{% if oob %} hx-swap-oob="true"{% endif %} hx-get="/artists/{{ aid }}/pictures" hx-target="#picture-body" data-dialog="picture-dialog" title="Choose their picture" aria-label="Choose their picture">{{ inner }}<span class="artist-photo-change">Change</span></button>

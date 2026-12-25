@@ -1,7 +1,5 @@
-"""A library file's own tags, saved once and never changed (tag_originals): when the file comes into the library
-(filing), else by the File tags job (jobs/filetags) for the files from before. Every field but the pictures: Vorbis
-comments as pairs, ID3 frames as their bytes, MP4 atoms by type. The File tags setting (options.Files.tags) cleans
-what players show (library/cleaning) only in files whose original is saved; put_back brings back what it took."""
+"""A library file's own tags, saved once and never changed (tag_originals), all fields but pictures. Cleaning
+(library/cleaning) only touches files whose original is saved, so put_back can restore."""
 
 import base64
 import io
@@ -15,16 +13,15 @@ from typing import Any
 from echolot import db
 from echolot.library import rules
 
-PICTURES = {"metadata_block_picture", "covr"}  # (and ID3's APIC frames)
+PICTURES = {"metadata_block_picture", "covr"}  # and ID3's APIC
 RELEASE_ID = {  # the MusicBrainz release a file says it is from
     "vorbis": "musicbrainz_albumid",
     "id3": "TXXX:MusicBrainz Album Id",
     "mp4": "----:com.apple.iTunes:MusicBrainz Album Id",
 }
 ALBUM_NAME = {"vorbis": "album", "id3": "TALB", "mp4": "\xa9alb"}
-RETIRED = "/"  # a retired file's original is kept under its inbox place (filing.event_path: /music/inbox/...)
-# the albums whose files all say they are from one MusicBrainz release of that name, which no other album's file
-# is from (agrees)
+RETIRED = "/"  # a retired file's original is kept under its inbox path (/music/inbox/...)
+# albums whose files all name one MusicBrainz release of that name, which no other album's file names
 _NAME = "substr({0}, instr({0}, char(31)) + 1)"
 AGREE = (
     "SELECT o.album FROM tag_originals o WHERE o.album != '' GROUP BY o.album HAVING count(DISTINCT o.release) = 1 "
@@ -34,7 +31,6 @@ AGREE = (
 
 
 def kind(t: Any) -> str:
-    """id3 (MP3, WAV), mp4 (M4A) or vorbis (FLAC, Ogg, Opus)."""
     from mutagen.id3 import ID3
     from mutagen.mp4 import MP4Tags
 
@@ -42,14 +38,13 @@ def kind(t: Any) -> str:
 
 
 def snapshot(path: Path) -> dict[str, Any]:
-    """The file's tags as they are, pictures left out ({"kind": ""} for a file without tags)."""
+    """Without pictures, {"kind": ""} without tags."""
     from mutagen import File
 
     return of(File(path))
 
 
 def of(m: Any) -> dict[str, Any]:
-    """snapshot of a file mutagen read."""
     t = m.tags if m is not None else None
     if t is None:
         return {"kind": ""}
@@ -71,7 +66,6 @@ def of(m: Any) -> dict[str, Any]:
 
 
 def _out(v: Any) -> dict[str, Any]:
-    """One MP4 value as JSON, by its type."""
     from mutagen.mp4 import MP4FreeForm
 
     if isinstance(v, MP4FreeForm):
@@ -102,7 +96,6 @@ def _in(v: dict[str, Any]) -> Any:
 
 
 def atom(raw: Any) -> Any:
-    """An MP4 atom's value from its snapshot (a list, or one value: cpil, pgap)."""
     return [_in(v) for v in raw] if isinstance(raw, list) else _in(raw)
 
 
@@ -115,14 +108,13 @@ def unpack(blob: bytes) -> dict[str, Any]:
 
 
 def frames(snap: dict[str, Any]) -> dict[str, Any]:
-    """An ID3 snapshot's frames by key (HashKey)."""
     from mutagen.id3 import ID3
 
     return dict(ID3(io.BytesIO(base64.b64decode(snap["id3"]))).items()) if snap.get("id3") else {}
 
 
 def values(snap: dict[str, Any], key: str) -> list[str]:
-    """The text values of one field of a snapshot (Vorbis names in any case)."""
+    """Vorbis names in any case."""
     k = snap.get("kind")
     if k == "vorbis":
         return [v for name, v in snap["pairs"] if name.lower() == key.lower()]
@@ -136,14 +128,13 @@ def values(snap: dict[str, Any], key: str) -> list[str]:
 
 
 def release(snap: dict[str, Any]) -> str:
-    """The MusicBrainz release the file says it is from, with the album name it has ('' without one)."""
+    """'mbid\\x1falbum', '' without one."""
     k = snap.get("kind", "")
     mbid = (values(snap, RELEASE_ID[k]) or [""])[0].strip().lower() if k in RELEASE_ID else ""
     return f"{mbid}\x1f{rules.fold(' '.join(values(snap, ALBUM_NAME[k]))).strip()}" if mbid else ""
 
 
 def album_key(albumartist: str, album: str) -> str:
-    """An album as Navidrome tells it apart by name: its album artist and title, case and accents aside."""
     return f"{rules.fold(albumartist).strip()}\x1f{rules.fold(album).strip()}"
 
 
@@ -151,8 +142,7 @@ def album_key(albumartist: str, album: str) -> str:
 
 
 def missing(con: sqlite3.Connection, limit: int = 0) -> list[str]:
-    """Library files without a saved original, or with one of another file (its length differs: replaced by hand).
-    Not your music folder's (library/existing: Echolot never tags those)."""
+    """Files without an original, or whose length differs (replaced by hand). Not your music folder's."""
     sql = (
         "SELECT f.path FROM files f LEFT JOIN tag_originals o ON o.path = f.path WHERE (o.path IS NULL OR "
         "abs(coalesce(o.duration, f.duration, 0) - coalesce(f.duration, o.duration, 0)) > 2) AND f.path NOT LIKE "
@@ -162,8 +152,7 @@ def missing(con: sqlite3.Connection, limit: int = 0) -> list[str]:
 
 
 def save(con: sqlite3.Connection, rel: str, path: Path, again: bool = False) -> bool:
-    """Save the file's tags as its original, unless it has one (`again`: of another file, see missing): True if
-    saved now. A file mutagen can't read gets an empty one (its tags can't be written either)."""
+    """True if saved now. `again` overwrites. An unreadable file gets an empty one."""
     if not again and con.execute("SELECT 1 FROM tag_originals WHERE path = ?", (rel,)).fetchone():
         return False
     from mutagen import File
@@ -186,13 +175,12 @@ def load(con: sqlite3.Connection, rel: str) -> dict[str, Any] | None:
 
 
 def state(con: sqlite3.Connection, rel: str) -> sqlite3.Row | None:
-    """A file's row without its tags: mode (as cleaned: '' never), facts, album."""
+    """Without the tags. mode '' : never cleaned."""
     return con.execute("SELECT path, mode, facts, album FROM tag_originals WHERE path = ?", (rel,)).fetchone()
 
 
 def agrees(con: sqlite3.Connection, album: str) -> bool:
-    """The album's files all say they are from one MusicBrainz release of its name, and no other album's file
-    does: their album facts (cleaning.ALBUM) are the album's (AGREE)."""
+    """Whether the album's files prove their album facts (AGREE's rule for one album)."""
     found = con.execute("SELECT DISTINCT release FROM tag_originals WHERE album = ?", (album,)).fetchall()
     if len(found) != 1 or not found[0][0] or found[0][0].partition("\x1f")[2] != album.partition("\x1f")[2]:
         return False
@@ -201,7 +189,7 @@ def agrees(con: sqlite3.Connection, album: str) -> bool:
 
 
 def note(con: sqlite3.Connection, rel: str, album: str, mode: str | None = None, facts: bool = False) -> None:
-    """The album Echolot tags the file with, and (`mode`) how it is cleaned now."""
+    """The album the file is tagged with, and how it is cleaned."""
     with con:
         if mode is None:
             con.execute("UPDATE tag_originals SET album = ? WHERE path = ? AND album != ?", (album, rel, album))
@@ -211,8 +199,7 @@ def note(con: sqlite3.Connection, rel: str, album: str, mode: str | None = None,
 
 
 def move(con: sqlite3.Connection, old: str, new: str) -> None:
-    """A file renamed, retired (`new` its inbox place: RETIRED) or put back keeps its original (the caller
-    commits). A retired one is in no album."""
+    """Keeps the original across a rename, retire or restore (no commit). A retired one is in no album."""
     if old == new:
         return
     con.execute("DELETE FROM tag_originals WHERE path = ?", (new,))
@@ -221,12 +208,11 @@ def move(con: sqlite3.Connection, old: str, new: str) -> None:
 
 
 def drop(con: sqlite3.Connection, rels: list[str]) -> None:
-    """Files gone from the library lose theirs (the caller commits)."""
+    """No commit."""
     con.executemany("DELETE FROM tag_originals WHERE path = ?", [(r,) for r in rels])
 
 
 def forget(con: sqlite3.Connection, folders: list[str]) -> None:
-    """The retired files of inbox days deleted (filing.purge: their event paths) lose theirs."""
     with con:
         for d in folders:
             con.execute("DELETE FROM tag_originals WHERE substr(path, 1, ?) = ?", (len(d) + 1, d + "/"))
@@ -236,10 +222,8 @@ def forget(con: sqlite3.Connection, folders: list[str]) -> None:
 
 
 def put_back(t: Any, snap: dict[str, Any], skip: Callable[[str], bool]) -> list[str]:
-    """Bring back into the tags `t` (of the same file) what cleaning took from its original: each field the
-    original has that is now gone or holds only some of its values. A field changed otherwise (a value the
-    original lacks: someone's edit since) stays as it is, as do the fields `skip(key)` names (Echolot's own).
-    The keys put back."""
+    """Restores fields that are gone or hold only some of their values. Fields edited otherwise and `skip(key)`
+    ones stay. Returns the keys."""
     k = snap.get("kind")
     if not k or k != kind(t):
         return []
@@ -257,7 +241,9 @@ def put_back(t: Any, snap: dict[str, Any], skip: Callable[[str], bool]) -> list[
             old, now = atom(raw), t.get(key)
             if skip(key) or now == old:
                 continue
-            if isinstance(old, list) and now is not None and not _taken(list(now), old):  # (gone: back, empty too)
+            if (
+                isinstance(old, list) and now is not None and not _taken(list(now), old)
+            ):  # an emptied one comes back too
                 continue
             if not isinstance(old, list) and now is not None:
                 continue
@@ -282,5 +268,5 @@ def _frame_values(frame: Any) -> list[Any]:
 
 
 def _taken(now: list[Any], old: list[Any]) -> bool:
-    """`now` is what cleaning left of `old`: nothing, or some of its values and none of its own."""
+    """`now` is what cleaning left of `old`: a subset, or nothing."""
     return now != old and all(v in old for v in now)

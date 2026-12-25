@@ -1,7 +1,5 @@
-"""The lyrics job: the library's files get their song's lyrics from LRCLIB (library/lyrics: which ones are surely its
-own, and what becomes of a file). A new file gets them as it is filed (lyrics.arrived); this looks at the rest, the
-newest files first, at most PER_RUN a run; LRCLIB failing FAILURES times in a row ends it. A file LRCLIB failed on is
-asked again the next day, so it can't hold up the others run after run."""
+"""The lyrics job: library files get lyrics from LRCLIB, newest first. New files get them when filed.
+A file LRCLIB failed on is asked again the next day, so it can't hold up the others."""
 
 import contextlib
 import sqlite3
@@ -19,12 +17,12 @@ FAILURES = 3
 
 
 def waits(con: sqlite3.Connection, run: "Run") -> bool:
-    """Switched on (Server settings, Files), and files wait to be looked at."""
+    """Switched on and files waiting."""
     return options.get(con, options.Files).lyrics and bool(_todo(con, run))
 
 
 def _todo(con: sqlite3.Connection, run: "Run") -> list[sqlite3.Row]:
-    """The files due, but for those in Review: they may be another song."""
+    """Not those in Review: they may be another song."""
     rows = due(con)
     confirm = in_review(con, run.paths) if rows else set()
     return [r for r in rows if r["path"] not in confirm]
@@ -42,7 +40,7 @@ def run(run: "Run") -> str:
         for row in run.each(todo, lambda r: r["path"]):
             try:
                 outcome = look_at(run.paths.tracks, con, row)
-            except OSError as e:  # (audio.write_lyrics: a full or read-only disk)
+            except OSError as e:  # a full or read-only disk
                 stopped = f"The library can't be written ({e.strerror})"
                 run.note(f"{stopped}: the rest waits for the next run")
                 break

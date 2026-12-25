@@ -1,4 +1,3 @@
-{# YouTube Music's account dialog on the Playlists page: paste the browser login's cookie #}
   {% if s.youtube.error %}<p class="flash error">{{ s.youtube.error }}</p>{% endif %}
   {% if s.youtube.connected %}
   <p class="muted">Echolot reads your YouTube Music library as {{ s.youtube.name }}: your playlists, the private ones too, and your Liked Music. It never changes anything there. The login works until you log out of it.</p>

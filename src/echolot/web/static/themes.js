@@ -1,8 +1,7 @@
-// Themes for the stage (static/visualizer.js): each a whole other scene instead of the fountain, chosen on the
-// stage's picture settings. They hear the same sound and feel the same song (static/feel.js), and their light
-// gets the same glow.
-// - fluid: ink in water whose own clock is the beat
-// - lab: the song as a desk of instruments: its spectrum, drums, moods, key and curves, in lines and type
+// Themes for the stage: whole other scenes instead of the fountain, hearing the same sound and feel, with the same
+// glow.
+// - fluid: ink in water clocked by the beat
+// - lab: the song as a desk of instruments
 
 const TAU = 2 * Math.PI;
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
@@ -12,9 +11,9 @@ const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau)
 const FULL = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
 
-// a page of text and figures over the drawing (crisp type: the canvas's own 2D drawing), shown with its theme
+// text and figures over the drawing (2D canvas, for crisp type)
 function overlay(kit) {
-  let layer = kit.canvas.parentNode.querySelector(".stage-layer");  // (one made before the drawing was lost and made again)
+  let layer = kit.canvas.parentNode.querySelector(".stage-layer");
   if (!layer) {
     layer = Object.assign(document.createElement("canvas"), { className: "stage-canvas stage-layer" });
     layer.setAttribute("aria-hidden", "true");
@@ -23,7 +22,7 @@ function overlay(kit) {
   const g = layer.getContext("2d");
   return {
     g,
-    fit() {  // (its size: the window's, in device pixels. Shown first: a hidden layer measures 0)
+    fit() {  // (shown first: a hidden layer measures 0)
       layer.hidden = false;
       const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(layer.clientWidth * dpr), h = Math.round(layer.clientHeight * dpr);
       if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
@@ -35,8 +34,8 @@ function overlay(kit) {
   };
 }
 
-// the window's size in device pixels, at most `most` on the short side: for sheets that must keep their content while
-// the drawing's own size follows the frame rate (visualizer.js, pace)
+// the window in device pixels, at most `most` on the short side: for sheets that keep their content while the drawing's
+// size follows the frame rate
 const windowed = (kit, most) => {
   const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.max(kit.canvas.clientWidth, 1) * dpr, h = Math.max(kit.canvas.clientHeight, 1) * dpr, by = Math.min(1, most / Math.min(w, h));
   return [Math.round(w * by), Math.round(h * by)];
@@ -60,20 +59,18 @@ function sheet(kit, filter) {
   };
   return s;
 }
-// ---- fluid: ink in water, a real simulation of its flow (Jos Stam's "Stable Fluids"). The beat is the water's own
-// clock: it surges on each beat and glides on slowly to the next, so all that moves moves with the song. A bar's first
-// beat opens a bloom in the middle, the third sends two jets apart, the beats between them set a ring turning, and
-// with each bar the whole water turns the other way. The voice and melody are two currents that wander, left and right
-// as loud as the song's two sides. A build draws everything in, the drop bursts it open, a quiet stretch stills it
+// ---- fluid: a real flow simulation (Jos Stam's "Stable Fluids"). It surges on each beat and glides to the next. A
+// bar's first beat blooms, the third sends jets apart, the others turn a ring, and each bar the water turns the other
+// way. Voice and melody are two currents. A build draws in, the drop bursts, a quiet stretch stills it
 const SIM = 128, MOST = 16;
-const EARLY = 0.035, RISE = 0.09;  // (early: a beat's clock runs behind the sound by the ears' window, seconds. rise: how long before its beat the water begins to surge)
+const EARLY = 0.035, RISE = 0.09;  // (early: the beat's clock runs behind the sound, seconds. rise: how long before its beat the water surges)
 const SPLAT = `#version 300 es
 precision highp float;
 uniform sampler2D u_src;
 uniform vec2 u_size, u_scale;   // (scale: from the sheet's parts to the short side's)
 uniform int u_n;
-uniform vec4 u_at[${MOST}];     // x, y (0 to 1), size²
-uniform vec3 u_add[${MOST}];    // a push (x, y, in sim cells a second) or a colour
+uniform vec4 u_at[${MOST}];
+uniform vec3 u_add[${MOST}];
 out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy / u_size;
@@ -89,10 +86,10 @@ const STIR = `#version 300 es
 precision highp float;
 uniform sampler2D u_vel;
 uniform vec2 u_size, u_scale;
-uniform vec4 u_field;           // turn, pull in, and the middle (x, y)
+uniform vec4 u_field;
 uniform float u_dt;
 out vec4 o;
-void main() {  // the whole water turned (the bass) and drawn to the middle (a build)
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size, p = (uv - u_field.zw) * u_scale;
   float r = length(p) + 1e-3, near = exp(-r * r * 3.0);
   vec2 v = texture(u_vel, uv).xy + u_dt * near * (u_field.x * vec2(-p.y, p.x) / r - u_field.y * p / r) * ${SIM}.0;
@@ -115,7 +112,7 @@ uniform sampler2D u_vel, u_curl;
 uniform vec2 u_size;
 uniform float u_curlBy, u_dt;
 out vec4 o;
-void main() {  // the eddies kept turning (vorticity confinement)
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
   float l = texture(u_curl, uv - vec2(e.x, 0)).x, r = texture(u_curl, uv + vec2(e.x, 0)).x;
   float b = texture(u_curl, uv - vec2(0, e.y)).x, t = texture(u_curl, uv + vec2(0, e.y)).x, c = texture(u_curl, uv).x;
@@ -130,7 +127,7 @@ precision highp float;
 uniform sampler2D u_vel;
 uniform vec2 u_size;
 out vec4 o;
-void main() {  // how much flows out of each cell (the walls give it back)
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
   vec2 c = texture(u_vel, uv).xy;
   float l = texture(u_vel, uv - vec2(e.x, 0)).x, r = texture(u_vel, uv + vec2(e.x, 0)).x;
@@ -147,7 +144,7 @@ uniform sampler2D u_p, u_div;
 uniform vec2 u_size;
 uniform float u_keep;
 out vec4 o;
-void main() {  // one turn of the pressure's solving (Jacobi). With u_keep below 1: last frame's, faded
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
   if (u_keep < 1.0) { o = vec4(u_keep * texture(u_p, uv).x, 0.0, 0.0, 1.0); return; }
   float l = texture(u_p, uv - vec2(e.x, 0)).x, r = texture(u_p, uv + vec2(e.x, 0)).x;
@@ -159,7 +156,7 @@ precision highp float;
 uniform sampler2D u_p, u_vel;
 uniform vec2 u_size;
 out vec4 o;
-void main() {  // the pressure taken away: water that neither gathers nor thins
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
   float l = texture(u_p, uv - vec2(e.x, 0)).x, r = texture(u_p, uv + vec2(e.x, 0)).x;
   float b = texture(u_p, uv - vec2(0, e.y)).x, t = texture(u_p, uv + vec2(0, e.y)).x;
@@ -168,10 +165,10 @@ void main() {  // the pressure taken away: water that neither gathers nor thins
 const CARRY = `#version 300 es
 precision highp float;
 uniform sampler2D u_vel, u_src;
-uniform vec2 u_size, u_cell;    // (cell: one sim cell, 0 to 1)
+uniform vec2 u_size, u_cell;
 uniform float u_dt, u_fade;
 out vec4 o;
-void main() {  // what the water carries, moved along by it and fading
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size;
   vec2 from = uv - u_dt * texture(u_vel, uv).xy * u_cell;
   o = vec4(texture(u_src, from).rgb / (1.0 + u_fade * u_dt), 1.0);
@@ -183,7 +180,7 @@ uniform vec2 u_size, u_cell;
 uniform vec3 u_below, u_above;
 uniform float u_flash;
 out vec4 o;
-void main() {  // the ink, lit from above as if it had depth, on the song's dark
+void main() {
   vec2 uv = gl_FragCoord.xy / u_size;
   vec3 c = texture(u_dye, uv).rgb;
   float l = length(texture(u_dye, uv - vec2(u_cell.x, 0)).rgb), r = length(texture(u_dye, uv + vec2(u_cell.x, 0)).rgb);
@@ -214,7 +211,7 @@ function fluid(kit) {
     set?.(prog.at);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-  const splats = (target, list) => {  // up to MOST at a time into a pair of sheets
+  const splats = (target, list) => {
     for (let i = 0; i < list.length; i += MOST) {
       const some = list.slice(i, i + MOST);
       some.forEach((q, j) => { at.set([q.x, q.y, q.size * q.size, 0], 4 * j); add.set(q.add, 3 * j); });
@@ -237,23 +234,21 @@ function fluid(kit) {
       const [sw, sh] = windowed(kit, SIM);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
       dye.size(...windowed(kit, small || f.light ? 512 : 720));
-      // positions in parts of the short side from the middle, to the sheet's 0 to 1
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
       const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
       const drip = (x, y, colour, size) => inks.push({ ...spot(x, y), size, add: colour });
       const wide = 0.7 + 0.3 / swing, b = now.beat;
-      // the clock of the beats: the song's, met smoothly, else a slow breath that a kick by ear hurries along
       sure = b.lock > (sure ? 0.35 : 0.5);
-      const stride = b.period >= 0.36 ? 1 : b.bar & 1 ? b.bar : 2, period = sure ? b.period * stride : 1.9;  // (a fast song: each second beat, or each bar of three)
+      const stride = b.period >= 0.36 ? 1 : b.bar & 1 ? b.bar : 2, period = sure ? b.period * stride : 1.9;
       const first = b.count - b.inBar, pos = (b.pos + EARLY / b.period - first) / stride;
       const rise = Math.min(RISE, 0.2 * period);
       x += (dt * (sure ? clamp(1 + 3 * wrapped(pos - x), 0.4, 1.6) : 1 + 2.5 * heard.kick)) / period;
       const since = around(x + rise / period, 1) * period, slow = 0.28 * period, ebb = (t) => Math.exp(-(t - rise) / slow);
       const surge = Math.max(since < rise ? smooth(since / rise) : ebb(since), ebb(since + period)), usual = (rise / 2 + slow * (1 - Math.exp((rise - period) / slow))) / period;
       deep = follow(deep, (sure ? 0.82 : 0.5) * (1 - 0.6 * now.hush), dt, 1);
-      const flowing = dt * speed * (1 - deep + (deep * surge) / usual);  // (the water's own time: as much a beat as passes, most of it on the beat)
+      const flowing = dt * speed * (1 - deep + (deep * surge) / usual);
       const live = (0.35 + 0.65 * lively) * still, force = (0.5 + 0.9 * I) * live * swing * (1 - 0.5 * now.hush) * clamp(4 * heard.loud) * (0.6 + 0.4 * hits) * (sure ? 1 : 0.7), ink = 1 + 1.3 * (1 - lively);
-      if (song !== now.song) {  // a new song: its colours let into the water, softly
+      if (song !== now.song) {
         song = now.song;
         for (let i = 0; i < 5; i++) {
           const a = jet + i * 1.3, r = 0.15 + 0.2 * Math.random(), x = Math.cos(a) * r, y = Math.sin(a) * r;
@@ -266,14 +261,14 @@ function fluid(kit) {
         count = sure ? Math.round(pos) * stride : count + 1;
         const inBar = around(count, b.bar), bars = Math.floor(count / b.bar), place = stride > 1 ? (inBar ? 1 : 2 * around(bars, 2)) : inBar;
         if (place === 0) spin = -spin;
-        mid = [0.3 * Math.sin(0.9 * bars) * (aspect > 1 ? 1 : 0.4), 0.13 * Math.sin(1.7 * bars + 1)];  // (each bar's middle a little elsewhere)
+        mid = [0.3 * Math.sin(0.9 * bars) * (aspect > 1 ? 1 : 0.4), 0.13 * Math.sin(1.7 * bars + 1)];
         jet += 2.39996;
         if (dt && force > 0.03) for (let j = 0, n = Math.max(Math.round((place === 0 ? 4 : 2) * detail), 1); j < n; j++) {
           const a = jet + (j * TAU) / n, cx = Math.cos(a), cy = Math.sin(a), hit = place === 0 ? force : 0.75 * force;
           push(mid[0] + cx * 0.03, mid[1] + cy * 0.03, cx * (0.9 + 2.4 * hit), cy * (0.9 + 2.4 * hit), (0.035 + 0.02 * hit) * wide);
           drip(mid[0] + cx * 0.04, mid[1] + cy * 0.04, scaled(j % 2 && n > 3 ? p.b : place === 2 ? p.c : p.a, ink * (place === 0 ? 0.2 + 0.5 * hit : 0.25 + 0.8 * hit)), (0.022 + 0.012 * hit) * wide);
         }
-        if (dt && force > 0.03 && place % 2) for (let j = 0; j < 6; j++) {  // (the back beat)
+        if (dt && force > 0.03 && place % 2) for (let j = 0; j < 6; j++) {
           const a = jet + (j * TAU) / 6, cx = Math.cos(a), cy = Math.sin(a), at = 0.24, by = spin * (0.5 + 1.7 * force);
           push(mid[0] + cx * at, mid[1] + cy * at, -cy * by, cx * by, 0.035);
           drip(mid[0] + cx * at, mid[1] + cy * at, scaled(p.b, ink * (0.15 + 0.5 * force)), 0.018);
@@ -286,22 +281,20 @@ function fluid(kit) {
         drip(hx, hy, scaled(p.hot, 0.15 + 0.4 * heard.high * live), 0.012);
         push(hx, hy, -hy * 3 * live, hx * 3 * live, 0.02);
       }
-      // the voice and the melody: two currents, left and right, as loud as the song's two sides
       let l2 = 0, r2 = 0;
       for (let i = 0; i < heard.left.length; i += 4) { l2 += heard.left[i] * heard.left[i]; r2 += heard.right[i] * heard.right[i]; }
       const both = l2 + r2 || 1;
       sides = [follow(sides[0], l2 / both, dt, 0.3), follow(sides[1], r2 / both, dt, 0.3)];
-      const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2);  // (a melody without words moves it too)
+      const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2);
       wander += flowing * (0.25 + 1.1 * heard.mid) * still;
       if (sung > 0.03) for (const [side, share] of [[-1, sides[0]], [1, sides[1]]]) {
         const x = side * (0.22 + 0.12 * Math.sin(wander * 0.7 + side)), y = 0.24 * Math.sin(wander * 1.13 + side * 2.1);
         const dx = side * 0.084 * Math.cos(wander * 0.7 + side), dy = 0.27 * Math.cos(wander * 1.13 + side * 2.1), d = Math.hypot(dx, dy) || 1;
-        const by = sung * share * 2;  // (as much ink in a calm song, only slower)
+        const by = sung * share * 2;
         const flow = 80 * by * (0.5 + 0.7 * lively) * flowing;
         push(x, y, (dx / d) * flow, (dy / d) * flow, 0.03);
         drip(x, y, scaled(tint(p.a, p.b, 0.5 + 0.5 * Math.sin(wander * 0.4)), 2 * ink * by * flowing), 0.022);
       }
-      // the drop: a burst all around, in the warm colour and white
       if (now.dropped) {
         const d = now.drop;  // (as big as the drop)
         flash = Math.max(flash, d);
@@ -312,7 +305,7 @@ function fluid(kit) {
         }
       }
       flash *= Math.exp(-dt / 0.35);
-      flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * Math.max(lag, 0.75));  // (the light swells in, never within a frame)
+      flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * Math.max(lag, 0.75));
       turn = follow(turn, spin * (0.12 * force + 0.45 * now.tension) * still, dt, 0.3 * lag);
 
       gl.disable(gl.BLEND);
@@ -320,7 +313,7 @@ function fluid(kit) {
       if (inks.length) splats(dye, inks.splice(0));
       const middle = (u) => gl.uniform2f(u.u_scale, sw / SIM, sh / SIM);
       const calmWater = 0.35 + 1.2 * now.hush + 0.4 * (1 - lively), fade = (0.2 + 0.55 * I + 0.35 * lively) * (1 - 0.5 * now.tension) + 0.4 * now.hush;
-      const steps = Math.min(Math.ceil(flowing * 50), 4), step = flowing / steps;  // (where it runs fast: in smaller steps, else the ink tears)
+      const steps = Math.min(Math.ceil(flowing * 50), 4), step = flowing / steps;  // (smaller steps where it runs fast, else the ink tears)
       for (let n = 0; n < steps; n++) {
         run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still * spiral, 0.5, 0.5); gl.uniform1f(u.u_dt, step); });
         vel.swap();
@@ -354,12 +347,8 @@ function fluid(kit) {
 }
 const tint = (a, b, f) => [mix(a[0], b[0], f), mix(a[1], b[1], f), mix(a[2], b[2], f)];
 
-// ---- lab: the song as a desk of instruments, in thin lines and small type, one accent (the song's colour)
-// and one alarm (a build, the drop). In the middle the tempo and a dial: the whole song's energy around it with the
-// playhead, the bar's sixteen steps and the stereo field as a scope's trace. Left the spectrum, its last seconds as
-// a waterfall and the drums on the beat grid. Right the moods ranked (each is its own measure, so no radar), the key
-// on the Camelot wheel and the levels. Below the song's line: what has been heard, its energy, its parts. All of it
-// keeps clear of the stage's controls while they show, and takes their room while they rest
+// ---- lab: instruments in thin lines and small type, one accent (the song's colour) and one alarm (a build, the drop).
+// It keeps clear of the stage's controls while they show
 const PITCH = { C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11 };
 const camelot = (key) => {  // "G minor" → [6, "A"]: the wheel DJs mix by (neighbours sound well together)
   const m = /^([A-G][#b]?)\s+(major|minor)$/i.exec(key || "");
@@ -367,9 +356,8 @@ const camelot = (key) => {  // "G minor" → [6, "A"]: the wheel DJs mix by (nei
   const minor = m[2].toLowerCase() === "minor", major = minor ? (PITCH[m[1]] + 3) % 12 : PITCH[m[1]];
   return [((major * 7 + 8) % 12) || 12, minor ? "A" : "B"];
 };
-// the tempo shown, in whole beats a minute: the song's own (the one by its title: its saved feel), unless the beat heard is
-// surely another for a while. Half or double the tempo is the same tempo, and the figure holds within 1.5 beats a minute,
-// so the beat's small wobbles do not show. Each frame: what to show (0: nothing yet)
+// the tempo shown: the song's saved one unless the beat heard is clearly another for a while. Half or double counts as
+// the same, and it holds within 1.5 BPM
 function pace(now) {
   const fold = (a, b) => { let r = a / b; while (r > Math.SQRT2) r /= 2; while (r < Math.SQRT1_2) r *= 2; return r; };
   let song = null, promised = 0, shown = 0, other = 0;
@@ -386,10 +374,8 @@ function pace(now) {
     return shown;
   };
 }
-// the stage's controls on the page: the top line's and the foot's parts, each a box with how much it shows (seen, as
-// it fades) and how much room the page leaves it (on). The page makes room as soon as one starts to show, in a moment
-// (well before it is clear), and takes the room back only once it is gone. Each frame: the boxes, and the room between
-// them (top, bottom) for the page
+// the stage's controls: each a box with how visible (seen) and whether the page leaves it room (on). The page makes
+// room as soon as one starts to show and takes it back once gone
 function chrome(kit) {
   const parts = [...kit.canvas.parentNode.querySelectorAll(".stage-top > *, .stage-foot > *")], range = document.createRange();
   const styles = parts.map((el) => [getComputedStyle(el), getComputedStyle(el.parentNode), el.parentNode.classList.contains("stage-foot")]);
@@ -399,11 +385,11 @@ function chrome(kit) {
     room.top = 10; room.bottom = h - 10;
     parts.forEach((el, i) => {
       const box = boxes[i], [own, row, foot] = styles[i], words = el.classList.contains("stage-from");
-      if (words) range.selectNodeContents(el);  // (the line of where it plays from: only its words)
+      if (words) range.selectNodeContents(el);
       const r = words && !el.textContent.trim() ? null : (words ? range : el).getBoundingClientRect();
       box.seen = r && r.width > 0 && r.height > 0 ? Number(own.opacity) * Number(row.opacity) : 0;
       box.on = follow(box.on, box.seen > 0.02 ? 1 : 0, dt, 0.06);
-      if (box.seen) Object.assign(box, { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });  // (gone: where it was)
+      if (box.seen) Object.assign(box, { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
       if (box.on < 0.001) return;
       if (foot) room.bottom = Math.min(room.bottom, mix(h - 10, box.y - 10, box.on));
       else room.top = Math.max(room.top, mix(10, box.y + box.h + 6, box.on));
@@ -428,15 +414,14 @@ const FALL = `#version 300 es
 precision highp float;
 uniform sampler2D u_hist;
 uniform vec4 u_box;           // where it is on the sheet: x, y, width, height
-uniform float u_head;         // the newest row
+uniform float u_head;
 uniform vec3 u_tone, u_two, u_hot;
 out vec4 o;
 void main() {  // the spectrum's last seconds: low notes left, the newest row at the top
   vec2 uv = (gl_FragCoord.xy - u_box.xy) / u_box.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
   float v = texture(u_hist, vec2(uv.x, fract(u_head - (1.0 - uv.y)))).r;
-  // a ramp in the song's colours, each step brighter: quiet black, the first colour dim and full, the second, white hot.
-  // (Half of a song's sound is under 0.35, a tenth over 0.7)
+  // ramp in the song's colours, quiet black to white hot (half of a song's sound is under 0.35, a tenth over 0.7)
   vec3 c = u_tone * 0.25 * smoothstep(0.18, 0.4, v);
   c = mix(c, u_tone * 0.8, smoothstep(0.4, 0.6, v));
   c = mix(c, u_two, smoothstep(0.6, 0.8, v));
@@ -451,10 +436,10 @@ function lab(kit) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, COLS, ROWS, 0, gl.RED, gl.FLOAT, new Float32Array(COLS * ROWS));
   for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   const matrix = new Float32Array(16), peaks = new Float32Array(COLS), heardAt = new Float32Array(600), events = [], lanes = [];
-  const traces = Array.from({ length: 3 }, () => new Float32Array(512)), tempo = pace(now), room = chrome(kit);  // (the scope's last three frames)
+  const traces = Array.from({ length: 3 }, () => new Float32Array(512)), tempo = pace(now), room = chrome(kit);
   const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"], held = [{ v: -90, at: 0 }, { v: -90, at: 0 }];
-  const TICKS = [100, 1000, 10000].map((hz) => Math.log(hz / 20) / Math.log(1000));  // (where 100 Hz, 1 kHz and 10 kHz are on the spectrum)
-  const shows = { dial: 0, spectrum: 0, drums: 0, key: 0 };  // (how much each part that may not fit shows)
+  const TICKS = [100, 1000, 10000].map((hz) => Math.log(hz / 20) / Math.log(1000));
+  const shows = { dial: 0, spectrum: 0, drums: 0, key: 0 };
   let order = MOODS.slice(), sorted = 0, head = 0, rowAt = 0, alarm = 0, lastPart = -1, locked = false, counted = false, numbered = false, built = 0, song = null, known = null, songAge = 0;
   let rmsL = -90, rmsR = -90, corr = 0, shortTerm = -90;
   const note = (t, what) => { events.unshift({ t, what }); events.length = Math.min(events.length, 4); };
@@ -467,14 +452,14 @@ function lab(kit) {
       const beat = now.beat, info = now.info, curves = now.curves, length = info?.length || c.length || 0, accent = p.a, hot = p.hot, warn = p.warm;
       // the song's build, its drop and where in the bar it is (feel.js): read here only
       const build = now.tension, dropped = now.dropped;
-      // (the beat as it sounds: the clock runs a little behind it. Counted only while the ear knows it, and the bar's place too)
+      // (the beat as it sounds: the clock runs a little behind. Only while the ear knows it)
       const pos = beat.pos + beat.late / beat.period, first = beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0;
       const sure = beat.lock > (counted ? 0.4 : 0.6), placed = sure && beat.placed > (numbered ? 0.4 : 0.6), inBar = (((Math.floor(pos) - first) % beat.bar) + beat.bar) % beat.bar;
       counted = sure; numbered = placed;
       // what happened: a new song, a part, a build, the drop, the beat found
       if (song !== now.song) { song = now.song; known = null; songAge = 0; events.length = 0; lastPart = -1; heardAt.fill(0); }
       songAge += dt;
-      if (info && known !== info) { known = info; note(t, "Song analyzed"); }  // (the analysis comes a moment after the song)
+      if (info && known !== info) { known = info; note(t, "Song analyzed"); }
       if (!info && known !== false && songAge > 2) { known = false; note(t, "Listening by ear"); }
       if (info?.parts && now.part !== lastPart) { if (lastPart >= 0) note(t, `Part ${now.part + 1} of ${info.parts.length}`); lastPart = now.part; }
       if (dropped) { alarm = 1; note(t, "Drop"); }
@@ -493,11 +478,11 @@ function lab(kit) {
       corr = follow(corr, l2 * r2 > 1e-12 ? lr / Math.sqrt(l2 * r2) : 0, dt, 0.3);
       if (length && t < length) { const i = Math.floor((t / length) * heardAt.length); heardAt[i] = Math.max(heardAt[i], clamp(heard.peak)); }
       sorted += dt;
-      if (beat.barHit || (beat.lock < 0.5 && sorted > 2)) {  // (the moods sorted again on each bar, or each 2 s without a beat, not each frame)
+      if (beat.barHit || (beat.lock < 0.5 && sorted > 2)) {
         order = MOODS.slice().sort((a, b) => (now.traits[b] || 0) - (now.traits[a] || 0));
         sorted = 0;
       }
-      // the waterfall's newest rows, 30 a second (on a slow frame the same one more than once: its 6 s stay 6 s)
+      // 30 rows a second (a slow frame repeats one, so 6 s stay 6 s)
       rowAt = Math.min(rowAt + dt, 0.25);
       if (rowAt > 1 / 30) {
         row.set(heard.wide);
@@ -514,8 +499,7 @@ function lab(kit) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.BLEND);
 
-      // the layout, in the room the controls leave: three columns over the song's line. Narrower: the dial over the
-      // drums, or beside them on a low screen. What does not fit fades out, and back in when the controls rest
+      // three columns over the song's line, narrower screens stack them. What does not fit fades out
       const { boxes, top, bottom } = room(h, dt), wide = w >= 900 && h >= 540, low = !wide && w > 1.3 * h, m = wide ? 32 : 16;
       const lineH = wide ? 60 : low ? 40 : 52, line = { x: m, y: bottom - lineH, w: w - 2 * m, h: lineH }, hb = top + 12, panels = hb + 32, under = line.y - (low ? 28 : 44);
       const css = (cl, a = 1) => `rgba(${Math.round(255 * clamp(cl[0]))},${Math.round(255 * clamp(cl[1]))},${Math.round(255 * clamp(cl[2]))},${a})`;
@@ -526,11 +510,11 @@ function lab(kit) {
           words = `${words.trimEnd()}…`;
         }
         const tw = g.measureText(words).width, x0 = align === "left" ? x : align === "right" ? x - tw : x - tw / 2;
-        for (const b of boxes) if (b.seen && x0 < b.x + b.w + 4 && x0 + tw > b.x - 4 && y - size < b.y + b.h + 2 && y + 0.3 * size > b.y - 2) alpha *= clamp(1 - b.seen / 0.05);  // (never over a control)
+        for (const b of boxes) if (b.seen && x0 < b.x + b.w + 4 && x0 + tw > b.x - 4 && y - size < b.y + b.h + 2 && y + 0.3 * size > b.y - 2) alpha *= clamp(1 - b.seen / 0.05);
         if (alpha < 0.01) return;
         g.textAlign = align; g.fillStyle = colour ? css(colour, alpha) : `rgba(200,208,222,${alpha})`; g.fillText(words, x, y);
       };
-      const fits = (part, yes) => (shows[part] = follow(shows[part], yes ? 1 : 0, dt, 0.12));  // (out of the way, or back, in a moment)
+      const fits = (part, yes) => (shows[part] = follow(shows[part], yes ? 1 : 0, dt, 0.12));
       const corners = (x, y, bw, bh, a = 1) => {  // (corners only: a frame that does not box things in)
         const q = 7;
         pen.ink(dim, 0.2 * a, 1);
@@ -567,7 +551,7 @@ function lab(kit) {
       const drumBox = wide ? { x: m, y: under - 84, w: side, h: 84 } : low ? { x: w * 0.52, y: under - 76, w: w * 0.48 - m, h: 76 } : { x: m, y: under - 76, w: w - 2 * m, h: 76 };
       const drumsOn = wide ? 1 : fits("drums", drumBox.y - 20 >= (low ? panels - 20 : bpmY + 26));
       let dialRoom = wide ? Math.min(w - 2 * side - 6 * m, under - 16 - dialTop) : low ? Math.min(w * 0.44, under - 8 - dialTop) : Math.min(w - 2 * m, drumBox.y - 28 - dialTop);
-      if (!wide) {  // (a spectrum too where there is room: under the dial on a narrow screen, over the drums on a low one)
+      if (!wide) {
         const sp = low ? { x: drumBox.x, y: panels, w: drumBox.w, h: Math.min(130, drumBox.y - 28 - panels) } : { x: m, w: w - 2 * m, h: Math.min(150, drumBox.y - 28 - dialTop - (w - 2 * m) - 34) };
         if (!low) { sp.y = drumBox.y - 28 - sp.h; if (sp.h > 50) dialRoom = Math.min(dialRoom, sp.y - 34 - dialTop); }
         spectrum(sp, fits("spectrum", sp.h > 50) * clamp(sp.h / 50));
@@ -579,7 +563,7 @@ function lab(kit) {
       write(cx, bpmY + 20, said.filter(Boolean).join(" · "), 0.55, "center", 11, 400, null, wide ? w - 2 * side - 4 * m : low ? w * 0.48 - m : w - 2 * m);
       if (dialOn > 0) {  // (the dial: left out where there is no room for it)
         const ink = (colour, a, width) => pen.ink(colour, a * dialOn, width);
-        if (curves?.energy?.length && length) {  // the whole song's energy around the dial, its parts, the playhead
+        if (curves?.energy?.length && length) {
           const e = curves.energy, N = Math.min(e.length, 300), at = clamp(t / length);
           for (let i = 0; i <= N; i++) {
             const f2 = i / N, v = e[Math.min(Math.floor(f2 * (e.length - 1)), e.length - 1)] / 255, a = f2 * TAU, r = R * (1.02 + 0.18 * v);
@@ -595,7 +579,7 @@ function lab(kit) {
           ink(on ? (down ? hot : accent) : dim, on ? 1.4 : down ? 0.34 : 0.14, on ? 3 : 2);
           arc(cx, cy, R * 0.78, (i / steps) * TAU + 0.03, ((i + 1) / steps) * TAU - 0.03, 4);
         }
-        // the stereo field (a goniometer: the middle up, the sides across). A quick stroke is dim, as on a scope
+        // the stereo field (goniometer: mid up, sides across)
         const scope = traces.pop();
         for (let i = 0; i < 256; i++) { const a = heard.left[i * 2] || 0, b = heard.right[i * 2] || 0; scope[2 * i] = (b - a) * 0.7071; scope[2 * i + 1] = (a + b) * 0.7071; }
         traces.unshift(scope);
@@ -609,13 +593,11 @@ function lab(kit) {
         ink(dim, 0.12, 1).at(cx - R * 0.6, cy, 0).to(cx + R * 0.6, cy, 0).at(cx, cy - R * 0.6, 0).to(cx, cy + R * 0.6, 0);
         write(cx, cy - R * 0.64, "M", 0.3 * dialOn, "center", 10); write(cx - R * 0.66, cy + 4, "L", 0.3 * dialOn, "center", 10); write(cx + R * 0.66, cy + 4, "R", 0.3 * dialOn, "center", 10);
       }
-      // what happened, in one line over the song's line (not on a low screen)
       if (events.length && !low) {
         const words = events.slice().reverse().map((e) => `${clock(e.t)} ${e.what}`).slice(wide ? 0 : -2).join("   ·   ");
         write(w / 2, line.y - 27, words, 0.5, "center", 11, 400, null, w - 2 * m);
       }
 
-      // the song's line: what has been heard, its energy over the whole length, the parts, the playhead
       corners(line.x, line.y, line.w, line.h);
       write(line.x, line.y - 9, `Song · ${clock(t)} of ${clock(length)}`);
       if (wide) write(line.x + line.w, line.y - 9, "Heard · energy · parts", 0.4, "right");
@@ -637,11 +619,10 @@ function lab(kit) {
         pen.ink(hot, 1.3, 1.5).at(x, line.y - 3, 0).to(x, line.y + line.h + 3, 0);
       }
 
-      // the drums: 2 bars on the beat grid, the newest at the right edge
       const span = (beat.period || 0.5) * 2 * beat.bar;
       for (let i = lanes.length - 1; i >= 0; i--) if (t - lanes[i].t > span || lanes[i].t > t + 1) lanes.splice(i, 1);
       if (drumsOn > 0) {
-        const d = drumBox, lx = d.x + 58, lw = d.w - 62;  // (the lanes, after their names)
+        const d = drumBox, lx = d.x + 58, lw = d.w - 62;
         corners(d.x, d.y, d.w, d.h, drumsOn);
         write(d.x, d.y - 9, "Drums · 2 bars", 0.55 * drumsOn);
         if (sure) for (let b = Math.ceil((t - span - beat.anchor) / beat.period); ; b++) {
@@ -675,7 +656,6 @@ function lab(kit) {
           gl.uniform3fv(fall.at.u_tone, accent); gl.uniform3fv(fall.at.u_two, p.b); gl.uniform3fv(fall.at.u_hot, hot);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
-        // right: the moods (now, and a mark for the whole song), the key, the levels
         const rx = w - m - side, meter = (y, name, v, colour, value, mark = null, from = 0, a = 1) => {
           const x0 = rx + 84, x1 = rx + side - 52;
           write(rx + 4, y + 4, name, 0.45 * a);
@@ -725,7 +705,7 @@ function lab(kit) {
     },
   };
 }
-// points of the page (x right, y down) to the pen's lines (at depth 7 a line has the width it is given, and full light)
+// page points (x right, y down) to the pen's lines (at depth 7 a line has its given width and full light)
 const lineView = (m, w, h) => { m.fill(0); m[0] = 14 / w; m[5] = -14 / h; m[12] = -7; m[13] = 7; m[15] = 7; return m; };
 
 export const THEMES = { fluid, lab };

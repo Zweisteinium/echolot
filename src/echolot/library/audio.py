@@ -1,18 +1,5 @@
-"""Downloads before they are filed: checked, repaired and normalised (ffprobe, ffmpeg, mutagen), the lossy
-checks, tags and embedded covers.
-
-prepare(), which every download goes through:
-  1. the codec must match the extension, else Rejected; a FLAC must decode without errors and as long as its
-     header says, a lossy file to any sound at all, else Damaged
-  2. a FLAC mutagen cannot read (junk before the header) is remuxed, else re-encoded; stray bytes after its
-     last frame are cut (cut_tail)
-  3. WAV, AIFF and ALAC become FLAC (exact_flac)
-  4. FLAC above 48 kHz becomes 44.1 or 48 kHz, 24 bit (inaudible, half the size), unless keep_hires
-  5. the spectrum check: a lossless file with an encoder's low-pass edge is fake (made from lossy); an edge
-     from TRACES_FROM up only with the encoder's traces below it (a mastering filter cuts there too)
-  6. lossprint (ECHOLOT_LOSSPRINT, default on) decides with the spectrum check (judge); each FLAC's checks
-     go to lossy-checks.jsonl in the data folder
-"""
+"""Downloads before they are filed: checked, repaired and normalised (prepare), the lossy checks, tags and
+embedded covers (ffprobe, ffmpeg, mutagen)."""
 
 import base64
 import contextlib
@@ -35,7 +22,7 @@ from echolot.library import frames
 
 log = logging.getLogger(__name__)
 
-AUDIO = ["flac", "wav", "aiff", "m4a", "mp3", "opus", "ogg", "webm", "aac"]  # preference order
+AUDIO = ["flac", "wav", "aiff", "m4a", "mp3", "opus", "ogg", "webm", "aac"]  # in preference order
 LOSSLESS = {"flac", "wav", "aiff"}
 CODECS = {  # extension -> codecs a file with it may hold
     "flac": ("flac",), "mp3": ("mp3",), "m4a": ("aac", "alac"), "aac": ("aac",),
@@ -44,7 +31,7 @@ CODECS = {  # extension -> codecs a file with it may hold
 }  # fmt: skip
 
 
-READ_ONLY: set[Path] = set()  # folders Echolot only reads: your music folder (library/existing.setup)
+READ_ONLY: set[Path] = set()  # folders Echolot only reads: your music folder
 OURS: set[Path] = set()  # Echolot's own folders inside one of those
 
 
@@ -53,11 +40,11 @@ class ReadOnly(PermissionError):
 
 
 def guard(path: Path) -> None:
-    """Refuse to change, move or delete a file in a folder Echolot only reads (the last line: the jobs pass
-    such files by, and the folder should be mounted read-only too)."""
+    """Refuse a change in a READ_ONLY folder. The last line of defence: the jobs pass such files by and the folder
+    should be mounted read-only too."""
     if not READ_ONLY:
         return
-    for place in (path.resolve(), Path(os.path.abspath(path))):  # (a link inside the folder may lead out of it)
+    for place in (path.resolve(), Path(os.path.abspath(path))):  # a link inside the folder may lead out of it
         if any(place.is_relative_to(r) for r in READ_ONLY) and not any(place.is_relative_to(o) for o in OURS):
             raise ReadOnly(f"{path} is in your music folder, which Echolot only reads")
 
@@ -67,11 +54,11 @@ class Rejected(Exception):
 
 
 class Damaged(Rejected):
-    """A FLAC with overwritten or missing bytes (noise, gaps, wrong seeks) or cut off (its header still
-    claims the whole song), or a lossy file without any sound (all zeros)."""
+    """A FLAC with overwritten or missing bytes or cut off (its header still claims the whole song), or a lossy
+    file without any sound."""
 
 
-SHORT = 0.5  # s: decoding this much shorter than the header says is cut off (a short last frame is less)
+SHORT = 0.5  # s: decoding this much shorter than the header is cut off (a short last frame is less)
 
 
 FIRST_STREAM = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries"]
@@ -82,10 +69,10 @@ def _run(args: list[str], timeout: float = 600) -> subprocess.CompletedProcess:
 
 
 def stream(path: Path, field: str) -> str:
-    """One field of the first audio stream ('' if unknown); only the first value (ffprobe may print "flac,")."""
+    """One field of the first audio stream, '' if unknown. Only the first value: ffprobe may print "flac,"."""
     try:
         r = _run([*FIRST_STREAM, f"stream={field}", "-of", "csv=p=0", str(path)], 60)
-    except (OSError, subprocess.TimeoutExpired):  # (a hanging file: unknown, so prepare rejects it)
+    except (OSError, subprocess.TimeoutExpired):  # a hanging file: unknown, so prepare rejects it
         return ""
     line = r.stdout.decode(errors="replace").strip().splitlines()
     return line[0].split(",")[0].strip() if line else ""
@@ -101,15 +88,15 @@ def probe(path: Path) -> tuple[float, int]:
         if info is None:
             return 0.0, 0
         length = float(getattr(info, "length", 0) or 0)
-        bitrate = getattr(info, "bitrate", 0) or (path.stat().st_size * 8 / length if length else 0)  # (some m4a: 0)
+        bitrate = getattr(info, "bitrate", 0) or (path.stat().st_size * 8 / length if length else 0)  # some m4a: 0
         return length, int(bitrate / 1000)
     except Exception:
         return 0.0, 0
 
 
 def levels(path: Path) -> tuple[float | None, float | None]:
-    """(peak, RMS) of the whole file in dBFS, all channels; None where unreadable or silent. Releases peak
-    near 0 dB; one recorded at 25 % volume about -12 dB."""
+    """(peak, RMS) in dBFS, None where unreadable or silent. Releases peak near 0 dB, one recorded at 25 % volume
+    about -12 dB."""
     stats = "astats=measure_perchannel=none:measure_overall=Peak_level+RMS_level"
     cmd = ["ffmpeg", "-v", "info", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", stats, "-f", "null", "-"]
     try:
@@ -136,8 +123,8 @@ def _flac_ok(path: Path) -> bool:
 
 
 def _stream_bytes(path: Path) -> tuple[int, int]:
-    """(start, end) of a FLAC's stream in its file: after a leading ID3v2 tag, before a trailing ID3v1 or APE
-    tag (a decoder reads those as broken frames)."""
+    """(start, end) of the FLAC stream without a leading ID3v2 or trailing ID3v1/APE tag, which a decoder reads as
+    broken frames."""
     size = path.stat().st_size
     with open(path, "rb") as f:
         head = f.read(10)
@@ -149,7 +136,7 @@ def _stream_bytes(path: Path) -> tuple[int, int]:
         start += 10 if head[5] & 0x10 else 0  # ID3v2 footer
     if tail[-128:-125] == b"TAG":
         end = 128
-    # APEv2 footer: "APETAGEX", version, size (items + footer), count, flags (bit 31: a header too)
+    # APEv2 footer: "APETAGEX", version, size, count, flags (bit 31: a header too)
     ape = tail[-end - 32 : len(tail) - end]
     if ape[:8] == b"APETAGEX":
         end += int.from_bytes(ape[12:16], "little") + (32 if int.from_bytes(ape[20:24], "little") >> 31 else 0)
@@ -160,8 +147,8 @@ COUNTED = ["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]  # volumed
 
 
 def damage(path: Path) -> str:
-    """Why a FLAC's audio is damaged, '' if it is not. Decoded in full with frame checksums: a CRC error,
-    lost frames or a cut-off end is damage; bytes after the last frame are not."""
+    """Why a FLAC is damaged, '' if not: CRC errors, lost frames or a cut-off end. Bytes after the last frame are
+    fine."""
     from mutagen.flac import FLAC
 
     try:
@@ -170,7 +157,7 @@ def damage(path: Path) -> str:
         header = info.total_samples * info.channels
     except Exception:  # unreadable: prepare() repairs or rejects it
         start, end, header = 0, path.stat().st_size, 0
-    stream = f"subfile,,start,{start},end,{end},,:{path}"  # the FLAC stream without the tags around it
+    stream = f"subfile,,start,{start},end,{end},,:{path}"
     checked = ["-nostats", "-loglevel", "level+info", "-err_detect", "crccheck+bitstream+buffer"]
     try:
         r = _run(["ffmpeg", *checked, "-i", stream, *COUNTED])
@@ -189,7 +176,7 @@ def damage(path: Path) -> str:
 
 
 def _plays(path: Path) -> bool:
-    """Whether a file decodes to any sound at all: ffprobe takes one of zeros for the codec its name says."""
+    """Decodes to any sound at all: ffprobe takes a file of zeros for the codec its name says."""
     try:
         r = _run(["ffmpeg", "-v", "info", "-nostats", "-i", str(path), *COUNTED])
     except (OSError, subprocess.TimeoutExpired):
@@ -197,13 +184,12 @@ def _plays(path: Path) -> bool:
     return any(int(n) for n in re.findall(r"n_samples: (\d+)", r.stderr.decode(errors="replace")))
 
 
-TAIL = 200_000  # bytes read before the last frame's longest: more than the stray ones seen (some 5 KB)
+TAIL = 200_000  # bytes read before the longest last frame: more than the stray ones seen (some 5 KB)
 
 
 def cut_tail(path: Path) -> bool:
-    """Cut the stray bytes after a FLAC's last frame, on which Chrome ends the song some 2.5 s early. Everything
-    before them stays as it is, and only when the audio then has the MD5 its header names: else, and for a
-    clean file, nothing changes. A tag after the audio stays."""
+    """Cut the stray bytes after a FLAC's last frame, on which Chrome ends the song some 2.5 s early. Only when the
+    audio then has the MD5 of its header, else nothing changes. A tag after the audio stays."""
     from mutagen.flac import FLAC
 
     tmp = path.with_name(path.name + ".tmp")
@@ -226,7 +212,7 @@ def cut_tail(path: Path) -> bool:
                 tmp.replace(path)
                 log.info("%s: %s stray bytes after its audio cut", path.name, len(data) - cut)
                 return True
-    except Exception as e:  # (the file stays as it came: it plays, but for its end in Chrome)
+    except Exception as e:  # the file stays as it came: it plays, but for its end in Chrome
         log.warning("%s: bytes after its audio not looked at: %s", path.name, e)
     finally:
         tmp.unlink(missing_ok=True)
@@ -234,14 +220,13 @@ def cut_tail(path: Path) -> bool:
 
 
 def _pcm_md5(path: Path, bits: int) -> str:
-    """MD5 of a FLAC's decoded samples, as STREAMINFO has it; "" if it does not decode."""
+    """As STREAMINFO has it, "" if it does not decode."""
     r = _run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", f"pcm_s{bits}le", "-f", "md5", "-"])
     said = r.stdout.decode(errors="replace").strip()
     return said.removeprefix("MD5=") if r.returncode == 0 else ""
 
 
 def _to_flac(src: Path, dest: Path, *extra: str) -> bool:
-    """src's first audio stream encoded (or copied) into dest as FLAC, with the tags; False if that failed."""
     tmp = dest.with_name(dest.name + ".tmp")
     out = ["-map_metadata", "0", "-f", "flac", str(tmp)]
     r = _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:a:0", *extra, *out])
@@ -253,9 +238,8 @@ def _to_flac(src: Path, dest: Path, *extra: str) -> bool:
 
 
 def exact_flac(path: Path, codec: str) -> Path:
-    """A lossless original (WAV, AIFF, ALAC) as FLAC. Integer samples must decode identical, else the original
-    stays; above 24 bit as 32-bit FLAC (ffmpeg would cut to 24). Floats (pcm_f32/64) become 32-bit integers
-    (FLAC has none): only what is below about -180 dB or above 0 dBFS goes."""
+    """A lossless original as FLAC. Integer samples must decode identical, else the original stays. Above 24 bit a
+    32-bit FLAC (ffmpeg would cut to 24), floats become 32-bit integers: only below -180 dB or above 0 dBFS goes."""
     floating = codec.startswith("pcm_f")
     said = (stream(path, f) for f in ("bits_per_raw_sample", "bits_per_sample"))
     bits = max((int(v) for v in said if v.isdigit()), default=0)
@@ -272,8 +256,8 @@ def exact_flac(path: Path, codec: str) -> Path:
 
 
 def envelope(path: Path, points: int = 400) -> list[int]:
-    """How loud a song is along its length, for the player's waveform: `points` levels from 0 to 100, each its
-    stretch's loudness (RMS) against the song's loud parts; [] if the file does not decode."""
+    """For the player's waveform: `points` loudness (RMS) levels from 0 to 100 against the loud parts, [] if the
+    file does not decode."""
     cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "4000", "-f", "s16le", "-"]
     try:
         r = _run(cmd, 60)
@@ -289,7 +273,7 @@ def envelope(path: Path, points: int = 400) -> list[int]:
 
 
 def pcm_digest(path: Path) -> str:
-    """MD5 of the decoded audio as 32-bit integers (exact up to 32-bit samples); "" if undecodable."""
+    """MD5 of the audio decoded as s32 (exact up to 32 bit), "" if undecodable."""
     cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "s32le", "-c:a", "pcm_s32le", "-"]
     md5, size = hashlib.md5(), 0
     try:
@@ -313,8 +297,7 @@ class Prepared:
 
 
 def prepare(path: Path, keep_hires: bool = False) -> Prepared:
-    """Check and normalise a download (module doc); Rejected if no usable audio. The returned path may be a
-    converted file."""
+    """Every download goes through this. Rejected if no usable audio. The returned path may be a converted file."""
     ext = path.suffix.lower().lstrip(".")
     codec = stream(path, "codec_name")
     if not codec or not codec.startswith(CODECS.get(ext, ("-",))):
@@ -323,7 +306,7 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
     if ext == "flac" and (why := damage(path)):
         path.unlink(missing_ok=True)
         raise Damaged(why)
-    repaired = ext != "flac" or _flac_ok(path)  # else remux, or re-encode
+    repaired = ext != "flac" or _flac_ok(path)
     if not (repaired or _to_flac(path, path, "-c", "copy") or _to_flac(path, path, "-c:a", "flac")):
         path.unlink(missing_ok=True)
         raise Rejected("unreadable FLAC")
@@ -338,7 +321,7 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
             raise Damaged("damaged file (no sound in it)")
         return Prepared(path, False, None)
     rate = int(stream(path, "sample_rate") or 0)
-    if ext == "flac" and rate > 48000 and not keep_hires:  # (an original exact_flac kept is left alone)
+    if ext == "flac" and rate > 48000 and not keep_hires:  # an original exact_flac kept is left alone
         target = "44100" if rate % 44100 == 0 else "48000"
         resample = ["-af", "aresample=resampler=soxr:precision=28", "-ar", target]
         bits = ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"]
@@ -357,7 +340,7 @@ def prepare(path: Path, keep_hires: bool = False) -> Prepared:
 # ---------------------------------------------------------------- lossprint, the second lossy check
 
 LOSSPRINT_FAKE = 0.9  # P(transcode) from which lossprint alone makes a FLAC lossy (99.8% of 4,162 test transcodes)
-LOSSPRINT_DOUBT = 0.5  # up to LOSSPRINT_FAKE: doubtful (a label, no decision)
+LOSSPRINT_DOUBT = 0.5  # doubtful from here: a label, no decision
 FAMILIES = {
     "mp3": "MP3",
     "ffmpeg_aac": "AAC",
@@ -366,20 +349,18 @@ FAMILIES = {
     "wma": "WMA",
     "mp2": "MP2",
     "musepack": "Musepack",
-}  # lossprint's encoder families (it reports every AAC encoder as ffmpeg_aac)
+}  # it reports every AAC encoder as ffmpeg_aac
 _one_at_a_time = threading.Semaphore(1)  # about 450 MB per run
 _log_lock = threading.Lock()
 
 
 def lossprint_on() -> bool:
-    """ECHOLOT_LOSSPRINT: on (default) or off."""
     return os.environ.get("ECHOLOT_LOSSPRINT", "on").strip().lower() != "off"
 
 
 def lossprint(path: Path, background: bool = False) -> dict | None:
-    """lossprint's judgement of a FLAC: {"p": P(made from lossy), "encoder", "kbps"} (its guesses), {"error":
-    why} when it cannot judge (over 2 channels, under 2 s, unreadable), None if not installed. A CNN on six
-    excerpts' spectrograms; deterministic, about 3 s per file. `background`: lowest CPU priority."""
+    """{"p": P(made from lossy), "encoder", "kbps"}, {"error": why} when it cannot judge (over 2 channels, under
+    2 s), None if not installed. About 3 s per file."""
     exe = shutil.which("lossprint")
     if not exe:
         return None
@@ -400,11 +381,9 @@ def lossprint(path: Path, background: bool = False) -> dict | None:
 
 
 def judge(spec: dict, lp: dict | None) -> tuple[str, str]:
-    """(lossy | doubtful | ok, the likely source of a lossy one). Lossy: the spectrum check's verdict whatever
-    lossprint says (it misses some old encoders whose low-pass shows), or lossprint from LOSSPRINT_FAKE (it
-    hears Opus, V0, AAC 256, MP3 320 behind a clipped master); doubtful: lossprint from LOSSPRINT_DOUBT. The
-    source: lossprint's guess, else the spectrum's band ("~128 kbps"); when both find it lossy, lossprint's
-    only if it names a bitrate."""
+    """(lossy | doubtful | ok, the likely source). The spectrum check's lossy stands whatever lossprint says (which
+    misses some old encoders), and lossprint adds what hides from it (Opus, V0, AAC 256, MP3 320 behind a clipped
+    master)."""
     p = lp.get("p") if lp else None
     heard = ""
     if p is not None and p >= LOSSPRINT_FAKE:
@@ -418,7 +397,7 @@ def judge(spec: dict, lp: dict | None) -> tuple[str, str]:
 
 
 def streaminfo_md5(path: Path) -> str:
-    """A FLAC's audio MD5 from STREAMINFO (a retag keeps it); "" if unreadable or unset."""
+    """From STREAMINFO (a retag keeps it), "" if unreadable or unset."""
     try:
         from mutagen.flac import FLAC
 
@@ -437,12 +416,12 @@ def _checks_file() -> Path:
 
 
 def arrivals() -> Checks:
-    """The checks on arrival both tools judged, the latest per audio."""
+    """Both tools' checks on arrival, the latest per audio."""
     found: Checks = {}
     try:
         with open(_checks_file()) as f:
             for line in f:
-                with contextlib.suppress(ValueError, KeyError, TypeError):  # (a line cut short)
+                with contextlib.suppress(ValueError, KeyError, TypeError):  # a line cut short
                     d = json.loads(line)
                     if d["md5"] and "p" in d["lossprint"]:
                         found[d["md5"]] = d["spectrum"], d["lossprint"]
@@ -452,8 +431,7 @@ def arrivals() -> Checks:
 
 
 def _log_checks(path: Path, spec: dict, lp: dict | None, label: str) -> None:
-    """One line per checked FLAC in CHECKS. The STREAMINFO MD5 finds the file later (filing
-    renames it)."""
+    """The STREAMINFO MD5 finds the file later, after filing renamed it."""
     md5 = streaminfo_md5(path)
     now = db.now()
     size = path.stat().st_size if path.exists() else 0
@@ -477,17 +455,15 @@ def _log_checks(path: Path, spec: dict, lp: dict | None, label: str) -> None:
 
 DROP_DB = 30.0  # dB fall within ~1 kHz that counts as an encoder low-pass
 MAX_LOSSY_CUT = 20400  # Hz: edges above are anti-alias filters of genuine masters
-TRACES_FROM = 19000  # Hz: an edge from here up may be a mastering filter: lossy only with the encoder's traces
-FLICKER = 0.03  # traces: share of bins below the edge flipping between hole and content per frame
+TRACES_FROM = 19000  # Hz: from here up an edge may be a mastering filter, lossy only with the encoder's traces
+FLICKER = 0.03  # share of bins below the edge flipping between hole and content per frame
 
 
 def spectrum(path: Path) -> dict:
-    """Is this "lossless" file made from MP3/AAC? Lossy encoders cut with a steep low-pass (MP3 128k ~16 kHz,
-    192k ~19 kHz, V0/256k ~19.5-20 kHz); CD audio rolls off gradually up to ~22 kHz. Three 15 s excerpts give
-    a power spectrum; the steepest drop from 12 kHz to Nyquist is the edge. From TRACES_FROM up it also needs
-    the encoder's traces (_flicker): genuine files through steep 19.5 and 20 kHz filters stayed under 0.027,
-    MP3 320/V0 transcodes mostly far above. verdict: lossy (with the likely source), ok, or unknown (too short
-    or quiet). MP3 320 without an edge and AAC near 20 kHz go unseen; they are nearly transparent."""
+    """Is this "lossless" file made from MP3/AAC? Their encoders cut with a steep low-pass (MP3 128k ~16 kHz, 192k
+    ~19 kHz, V0/256k ~19.5-20 kHz), CD audio rolls off gradually. From TRACES_FROM up the encoder's traces are
+    needed too: genuine files through steep 19.5-20 kHz filters stayed under 0.027. MP3 320 without an edge and AAC
+    near 20 kHz go unseen, nearly transparent."""
     r = _run([*FIRST_STREAM, "stream=sample_rate:format=duration", "-of", "json", str(path)], 60)
     info = json.loads(r.stdout or b"{}")
     sr = int((info.get("streams") or [{}])[0].get("sample_rate") or 0)
@@ -534,15 +510,13 @@ def spectrum(path: Path) -> dict:
 
 
 def _flicker(pieces: list, sr: int, cut: int) -> float | None:
-    """An encoder's traces below its edge: it gives the top bands' bits to some frames (~23 ms) and none to
-    others, so a bin there flips between content and a hole (25 dB under the band); filtered audio does not.
-    The share of flips in the 2.2 kHz below the edge, over loud frames well above 16-bit rounding; None when
-    too few."""
+    """An encoder gives the top bands' bits to some frames (~23 ms) and none to others, so bins below its edge flip
+    between content and a hole (25 dB under the band), filtered audio's don't. The share of flips, or None."""
     nfft = 1024
     win = np.hanning(nfft).astype(np.float32)
     f = np.fft.rfftfreq(nfft, 1 / sr)
     band, mid = (f >= cut - 2500) & (f < cut - 300), (f >= 1000) & (f < 8000)
-    floor = 10 * np.log10(nfft / 4 * 1e-10)  # 16-bit rounding noise per bin, about
+    floor = 10 * np.log10(nfft / 4 * 1e-10)  # about 16-bit rounding noise per bin
     flips = frames = 0
     for x in pieces:
         if len(x) < nfft * 4:
@@ -563,7 +537,7 @@ def _flicker(pieces: list, sr: int, cut: int) -> float | None:
 
 
 def _easy_tags(path: Path):
-    """mutagen's easy tags of the file ({} if none); raises if unreadable."""
+    """{} if none, raises if unreadable."""
     from mutagen import File
 
     m = File(path, easy=True)
@@ -584,7 +558,7 @@ def read_tags(path: Path) -> tuple[list[str], str]:
 
 
 def read_credit(path: Path) -> tuple[str, str]:
-    """(artist, title) tags for showing ('' where missing)."""
+    """(artist, title) for showing, '' where missing."""
     try:
         t = _easy_tags(path)
         return ", ".join(v.strip() for v in t.get("artist") or [] if v.strip()), ((t.get("title") or [""])[0]).strip()
@@ -593,7 +567,6 @@ def read_credit(path: Path) -> tuple[str, str]:
 
 
 def read_isrc(path: Path) -> str:
-    """The ISRC tag ('' if none)."""
     try:
         return (_easy_tags(path).get("isrc") or [""])[0].strip()
     except Exception:
@@ -604,7 +577,7 @@ SPOTIFY_ID = re.compile(r"[0-9A-Za-z]{22}")
 
 
 def read_spotify_id(path: Path) -> str:
-    """The SPOTIFY_TRACK_ID tag a recorder such as Mitschnitt writes ('' if none or malformed)."""
+    """Written by a recorder such as Mitschnitt, '' if none or malformed."""
     from mutagen import File
 
     try:
@@ -650,8 +623,7 @@ LYRICS_TAGS = ("lyrics", "unsyncedlyrics", "unsynced lyrics", "syncedlyrics")  #
 
 
 def read_lyrics(path: Path, kind: type | None = None) -> str | None:
-    """The file's embedded lyrics ('' if none; None if it cannot be read): Vorbis comments (LYRICS and
-    kin), ID3 USLT or SYLT, MP4 ©lyr. `kind`: mutagen's class for it (else sniffed)."""
+    """The embedded lyrics, '' if none, None if unreadable. `kind`: mutagen's class, else sniffed."""
     from mutagen import File
     from mutagen.mp4 import MP4
 
@@ -662,7 +634,7 @@ def read_lyrics(path: Path, kind: type | None = None) -> str | None:
         t = a.tags
         if t is None:
             return ""
-        if hasattr(t, "getall"):  # ID3 (MP3; WAV and AIFF keep one too)
+        if hasattr(t, "getall"):  # ID3 (MP3, WAV, AIFF)
             texts = [str(f.text) for f in t.getall("USLT")]
             texts += ["\n".join(str(line) for line, _ in f.text) for f in t.getall("SYLT")]
         elif isinstance(a, MP4):
@@ -675,20 +647,19 @@ def read_lyrics(path: Path, kind: type | None = None) -> str | None:
 
 
 def write_lyrics(path: Path, text: str) -> bool:
-    """Embed lyrics (LRC lines or plain text) where Navidrome and other players read them: LYRICS (FLAC, Ogg,
-    Opus), USLT (MP3), ©lyr (M4A); True if they read back as written. In place only where the tags fit the
-    file's padding (no audio moves); else into a copy that replaces the file whole, so a crash or a full disk
-    mid-write never leaves half a file. A full or read-only disk raises OSError: no file's fault."""
+    """Embed lyrics where players read them, True if they read back as written. In place only when the tags fit the
+    padding, else a whole copy replaces the file: a crash or full disk never leaves half a file. A full or
+    read-only disk raises OSError."""
     guard(path)
     from mutagen import File
 
     try:
-        kind = type(File(path))  # (the copy's name doesn't tell: sniffed, a FLAC behind an ID3 tag looks like MP3)
+        kind = type(File(path))  # the copy's name doesn't tell: a FLAC behind an ID3 tag looks like MP3
         try:
             if not _put_lyrics(path, kind, text, _in_padding):
                 return False
         except _Grows:
-            spare = path.with_name(f".{path.name}.lyrics-tmp")  # (no audio name: scans pass it by)
+            spare = path.with_name(f".{path.name}.lyrics-tmp")  # no audio name: scans pass it by
             if shutil.disk_usage(path.parent).free < 2 * path.stat().st_size:
                 raise OSError(errno.ENOSPC, "too little space for a copy", str(path.parent)) from None
             try:
@@ -713,15 +684,14 @@ class _Grows(Exception):
 
 
 def _in_padding(info) -> int:
-    """mutagen's padding function for a save in place: keep the padding left, or refuse (before writing)."""
+    """mutagen padding function: keep the padding, or refuse before writing."""
     if info.padding < 0:
         raise _Grows
     return info.padding
 
 
 def _put_lyrics(path: Path, kind: type, text: str, padding) -> bool:
-    """Set and save the lyrics tag (write_lyrics) of a file of mutagen's `kind` with its `padding` function;
-    False: not a kind with one."""
+    """False: a kind without a lyrics tag."""
     from mutagen.flac import FLAC
     from mutagen.id3 import USLT
     from mutagen.mp3 import MP3
@@ -733,7 +703,7 @@ def _put_lyrics(path: Path, kind: type, text: str, padding) -> bool:
         return False
     a = kind(path)
     if padding and isinstance(a, OggOpus) and getattr(a.tags, "_pad_data", b""):
-        raise _Grows  # (mutagen keeps that data and skips the padding function: the packet would grow in place)
+        raise _Grows  # mutagen keeps that data and skips the padding function: the packet would grow in place
     if a.tags is None:
         a.add_tags()
     if isinstance(a, MP4):
@@ -766,7 +736,7 @@ def has_picture(path: Path) -> bool:
             return bool(a.tags and a.tags.get("covr"))
         if isinstance(a, OggOpus | OggVorbis):
             return bool(a.get("metadata_block_picture"))
-        if isinstance(a, WAVE | AIFF):  # its ID3 is a chunk of the file, not in front of it
+        if isinstance(a, WAVE | AIFF):  # ID3 is a chunk here, not in front of the file
             return bool(a.tags and a.tags.getall("APIC"))
         try:
             return any(k.startswith("APIC") for k in ID3(path))
@@ -777,7 +747,6 @@ def has_picture(path: Path) -> bool:
 
 
 def picture(path: Path) -> bytes | None:
-    """The file's embedded picture (the first one), None if it has none or cannot be read."""
     from mutagen import File
     from mutagen.flac import FLAC, Picture
     from mutagen.id3 import ID3
@@ -802,7 +771,7 @@ def picture(path: Path) -> bytes | None:
 
 
 def embed_cover(path: Path, jpg: bytes, replace: bool = False) -> bool:
-    """Embed a JPEG as front cover unless the file has a picture (replace: in place of its pictures)."""
+    """Embed a JPEG as front cover, only into a file without a picture unless `replace`."""
     guard(path)
     from mutagen import File
     from mutagen.aiff import AIFF
@@ -817,7 +786,7 @@ def embed_cover(path: Path, jpg: bytes, replace: bool = False) -> bool:
         return False
     try:
         a = File(path)
-        if a is None:  # no audio mutagen knows: nothing is written in front of it
+        if a is None:  # unknown to mutagen: nothing is written in front of it
             return False
         pic = Picture()
         pic.type, pic.mime, pic.data = 3, "image/jpeg", jpg

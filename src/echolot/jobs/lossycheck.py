@@ -1,9 +1,5 @@
-"""The library's lossy check, by hand (downloads are judged as they arrive: audio.prepare): every library
-FLAC not checked yet through both checks (audio.judge; lossprint at the lowest CPU priority), stored in
-lossy_checks. Once per audio (the STREAMINFO MD5): neither a retag nor a download judged on arrival
-(audio.arrivals) is checked again. apply turns the verdicts into marks (lossy_sourced): lossy marks, ok and
-doubtful unmark. ECHOLOT_LOSSPRINT off: nothing.
-"""
+"""The library's lossy check, by hand, for FLACs not yet checked, once per audio (STREAMINFO MD5). apply turns
+verdicts into marks. ECHOLOT_LOSSPRINT off: nothing."""
 
 import contextlib
 import datetime
@@ -24,8 +20,7 @@ def run(run: "Run") -> str:
         return "off (ECHOLOT_LOSSPRINT)"
     with contextlib.closing(run.connect()) as con:
         checks = {r["path"]: r for r in con.execute("SELECT * FROM lossy_checks")}
-        flacs = (  # (an unreleased song's file was checked once, when it was uploaded: library/unreleased; of your
-            # own library only the songs' copies: library/existing)
+        flacs = (  # unreleased files were checked at upload, your own library only for the songs' copies
             "SELECT path, size, mtime FROM files WHERE lower(path) LIKE '%.flac' AND path NOT LIKE ? AND (path NOT "
             "LIKE '../%' OR path IN (SELECT file FROM songs)) ORDER BY path"
         )
@@ -53,13 +48,12 @@ def run(run: "Run") -> str:
 
 
 def _stale(row: sqlite3.Row, check: sqlite3.Row | None) -> bool:
-    """Not checked, or changed since (its size or mtime; a retag too: _one tells it by the audio MD5)."""
+    """Not checked or changed since. A retag too: _one tells by the audio MD5."""
     return check is None or (check["size"], check["mtime"]) != (row["size"], row["mtime"])
 
 
 def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row | None, arrived: audio.Checks) -> str:
-    """Check one library FLAC (its old check, or the one on arrival, stands for the same audio); its verdict, or
-    why none."""
+    """The verdict, or why none. The old or arrival check stands for the same audio."""
     path = run.paths.tracks / row["path"]
     if not path.is_file():
         return "gone"
@@ -87,8 +81,7 @@ def _one(run: "Run", con: sqlite3.Connection, row: sqlite3.Row, old: sqlite3.Row
 
 
 def apply(con: sqlite3.Connection) -> tuple[list[str], list[str]]:
-    """The stored verdicts of the files as they are now (their size and mtime) applied to the marks: (the files
-    marked made from lossy, those unmarked); the songs' tiers follow."""
+    """(marked, unmarked) from the verdicts that match the files' size and mtime."""
     current = (
         "SELECT c.path, c.spectrum, c.lossprint, c.verdict, l.stem IS NOT NULL AS marked "
         "FROM lossy_checks c JOIN files f ON f.path = c.path AND f.size = c.size AND f.mtime = c.mtime "

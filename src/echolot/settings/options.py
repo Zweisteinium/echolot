@@ -1,7 +1,5 @@
-"""Settings by section (table settings, one JSON value each), each a pydantic model with defaults: an unsaved
-section reads as its defaults, a stored value that no longer validates falls back field by field. The schedule
-is a section too (jobs/schedule); the lists are in the sources table.
-"""
+"""Settings by section (one JSON value each in table settings), pydantic models with defaults. An invalid stored
+value falls back field by field."""
 
 import json
 import re
@@ -12,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from echolot import db
 
-Right = Literal["review", "upload", "run"]  # auth.PERMISSIONS, for non-admins
+Right = Literal["review", "upload", "run"]  # auth.PERMISSIONS
 
 
 class Section(BaseModel):
@@ -72,7 +70,7 @@ class Files(Section):
         return v
 
 
-OWN_FOLDERS = ("tracks", "playlists", "inbox")  # Echolot's folders in the music directory (filing.Paths)
+OWN_FOLDERS = ("tracks", "playlists", "inbox")  # Echolot's own folders in the music directory
 
 
 class Existing(Section):
@@ -88,7 +86,7 @@ class Existing(Section):
     @classmethod
     def _folder(cls, v: str) -> str:
         v = v.strip()
-        if v in (".", "./", "/music", "/music/"):  # (all of the music directory but Echolot's own folders)
+        if v in (".", "./", "/music", "/music/"):  # the whole music directory
             return "."
         v = v.removeprefix("/music/").strip("/")
         parts = v.split("/") if v else []
@@ -189,7 +187,7 @@ BY_NAME = {s.SECTION: s for s in SECTIONS}
 
 
 class OptionsError(ValueError):
-    """Invalid settings (message for the user)."""
+    """Message for the user."""
 
 
 def raw(con: sqlite3.Connection, section: str) -> Any:
@@ -211,7 +209,7 @@ def get[S: Section](con: sqlite3.Connection, model: type[S]) -> S:
         return model()
     try:
         return model.model_validate(stored)
-    except ValidationError:  # keep what is still valid
+    except ValidationError:  # keep what is valid
         good = {}
         for name, value in stored.items():
             try:
@@ -223,7 +221,7 @@ def get[S: Section](con: sqlite3.Connection, model: type[S]) -> S:
 
 
 def validate[S: Section](model: type[S], value: Any) -> S:
-    """A section from user input, or OptionsError with every problem."""
+    """OptionsError lists every problem."""
     try:
         return model.model_validate(value if value is not None else {})
     except ValidationError as err:
@@ -236,7 +234,6 @@ def put(con: sqlite3.Connection, value: Section) -> None:
 
 
 def update[S: Section](con: sqlite3.Connection, model: type[S], **changes: Any) -> S:
-    """Change some fields of a section (validated), keep the others."""
     new = validate(model, {**get(con, model).model_dump(), **changes})
     put(con, new)
     return new

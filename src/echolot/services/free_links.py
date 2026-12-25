@@ -1,7 +1,6 @@
-"""Free downloads outside Bandcamp linked from a song's SoundCloud page (buy link, description): a gate
-(Hypeddit, ToneDen, ...) wants a follow, repost or email, so it is listed (Hypeddit's Echolot gets on request:
-services/hypeddit); a Dropbox file Echolot fetches itself (curl as Echolot, https only). A download that is a zip
-gives the song in it (unpack); one without the song says what it holds (NoTrack)."""
+"""Free downloads outside Bandcamp linked from a SoundCloud page: gates are listed (services/hypeddit gets
+Hypeddit's),
+Dropbox files are fetched with curl."""
 
 import collections
 import re
@@ -13,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from echolot.library import audio, rules
-from echolot.services.bandcamp import USER_AGENT as USER_AGENT  # (re-exported)
+from echolot.services.bandcamp import USER_AGENT as USER_AGENT  # re-exported
 from echolot.services.bandcamp import curl
 
 GATES = {
@@ -25,25 +24,25 @@ GATES = {
     "downloadgater.com": "DownloadGater",
 }
 URL = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.I)
-DROPBOX = re.compile(r"https://(?:www\.)?dropbox\.com/(?:scl/f[io]|s|sh)/", re.I)  # a shared file or folder
-DROPBOX_FILE = re.compile(r"https://(?:www\.)?dropbox\.com/(?:scl/fi|s)/", re.I)  # a file (a folder: by hand)
-FILES = {"wav", "flac", "aiff", "aif", "mp3", "m4a", "zip"}  # what a Dropbox link names that is fetched
+DROPBOX = re.compile(r"https://(?:www\.)?dropbox\.com/(?:scl/f[io]|s|sh)/", re.I)
+DROPBOX_FILE = re.compile(r"https://(?:www\.)?dropbox\.com/(?:scl/fi|s)/", re.I)  # a file (folders: by hand)
+FILES = {"wav", "flac", "aiff", "aif", "mp3", "m4a", "zip"}
 MAX_BYTES = 1 << 30  # a 24-bit WAV of a long mix is some 300 MB
 
 
 class LinkError(RuntimeError):
-    """A file that did not come (message for the log)."""
+    """Message for the log."""
 
 
 class NoTrack(Exception):
-    """A download without a file of the song; the message says what it is: "20 Serum presets, no audio"."""
+    """No file of the song, the message says what there is: "20 Serum presets, no audio"."""
 
     def __init__(self, what: str, by_hand: bool = False) -> None:
         super().__init__(what)
-        self.by_hand = by_hand  # it may hold the song, in a form Echolot can't open
+        self.by_hand = by_hand  # may hold the song in a form Echolot can't open
 
 
-KINDS = {  # extension -> what files of it are (one, several); others go by their extension
+KINDS = {  # extension -> (one, several)
     **dict.fromkeys(("fxp", "fxb", "h2p", "nmsv"), ("a plugin preset", "plugin presets")),
     "vital": ("a Vital preset", "Vital presets"),
     "serumpreset": ("a Serum preset", "Serum presets"),
@@ -53,23 +52,23 @@ KINDS = {  # extension -> what files of it are (one, several); others go by thei
     **dict.fromkeys(("jpg", "jpeg", "png", "gif", "webp"), ("a picture", "pictures")),
     **dict.fromkeys(("zip", "rar", "7z"), ("an archive", "archives")),
 }
-EXTRAS = ("a text file", "a picture")  # beside other files, not named: a read-me, the cover
-PLUGINS = {b"XfsX": "Serum"}  # an .fxp preset's plugin, by the ID in its header (bytes 16 to 20)
-CANDIDATES = 4  # a zip's songs whose length is compared with the song's
-SAMPLES = 12  # more audio files than this, none named like the song: a sample pack
+EXTRAS = ("a text file", "a picture")  # not named beside other files
+PLUGINS = {b"XfsX": "Serum"}  # by the plugin ID in an .fxp header (bytes 16 to 20)
+CANDIDATES = 4  # zip songs compared by length
+SAMPLES = 12  # more audio files, none named like the song: a sample pack
 
 
 @dataclass(frozen=True)
 class Link:
     url: str
-    site: str  # its proper name: Hypeddit, Dropbox, ...
-    label: str  # what the uploader calls it on the buy button ("Free Download"), else ''
-    fetch: bool  # a file Echolot downloads itself (else: by hand)
-    paste: bool = False  # a short link Echolot can't follow: someone pastes where it leads (services/short_links)
+    site: str  # as written: Hypeddit, Dropbox
+    label: str  # the buy button's label, '' else
+    fetch: bool  # Echolot downloads it itself
+    paste: bool = False  # an unfollowable short link to paste
 
 
 def links(purchase_url: str | None, purchase_title: str | None, description: str | None) -> list[Link]:
-    """The free downloads named in a SoundCloud track's buy link and description, files Echolot fetches first."""
+    """Echolot's own fetches first."""
     found: dict[str, Link] = {}
     for text in (purchase_url, description):
         for m in URL.finditer(text or ""):
@@ -90,7 +89,6 @@ def _link(url: str, label: str | None) -> Link | None:
 
 
 def fetch(link: Link, folder: Path) -> Path:
-    """Download a Dropbox file into `folder` under its own name; its path. LinkError if it does not come."""
     if not (link.fetch and DROPBOX_FILE.match(link.url)):
         raise LinkError(f"not a file to fetch: {link.url[:80]}")
     parts = urllib.parse.urlsplit(link.url)
@@ -110,8 +108,9 @@ def fetch(link: Link, folder: Path) -> Path:
 
 
 def unpack(path: Path, title: str, seconds: float = 0) -> Path:
-    """The audio file a download is: itself, or a zip's song (the one nearest `seconds` long, else named most
-    like `title`, lossless first), unpacked beside it and the zip removed. NoTrack if it holds none."""
+    """The download itself, or a zip's song (nearest `seconds`, else named most like `title`, lossless first), with
+    the zip
+    removed. NoTrack if none."""
     ext = _ext(path.name)
     if ext in audio.CODECS:
         return path
@@ -124,7 +123,7 @@ def unpack(path: Path, title: str, seconds: float = 0) -> Path:
             raise NoTrack(f"{_kind(ext, head)[0]}, no audio")
         with zipfile.ZipFile(path) as zf:
             return _song(zf, path.parent, title, seconds)
-    except (RuntimeError, NotImplementedError, zipfile.BadZipFile, EOFError) as e:  # a password, a broken zip
+    except (RuntimeError, NotImplementedError, zipfile.BadZipFile, EOFError) as e:  # password or broken zip
         raise NoTrack("A zip Echolot can't open", by_hand=True) from e
     finally:
         path.unlink(missing_ok=True)
@@ -135,7 +134,7 @@ def _song(zf: zipfile.ZipFile, folder: Path, title: str, seconds: float) -> Path
     tracks = [i for i in files if _ext(i.filename) in audio.CODECS and 0 < i.file_size <= MAX_BYTES]
     if not tracks:
         raise NoTrack(f"{_contents(zf, files)}, no audio" if files else "An empty zip")
-    best: dict[str, zipfile.ZipInfo] = {}  # per name, its best format
+    best: dict[str, zipfile.ZipInfo] = {}  # best format per name
     for i in sorted(tracks, key=lambda i: _order(_ext(i.filename))):
         best.setdefault(Path(_name(i)).stem.lower(), i)
     said = set(rules.words(title).split())
@@ -148,7 +147,7 @@ def _song(zf: zipfile.ZipFile, folder: Path, title: str, seconds: float) -> Path
     if len(ranked) > SAMPLES and not likeness(ranked[0])[0]:
         raise NoTrack(f"{len(tracks)} audio files, none named like the song")
     out = [_extract(zf, i, folder) for i in ranked[: CANDIDATES if seconds else 1]]
-    pick = min(out, key=lambda p: abs(audio.probe(p)[0] - seconds)) if seconds else out[0]  # (ties: by name)
+    pick = min(out, key=lambda p: abs(audio.probe(p)[0] - seconds)) if seconds else out[0]  # ties: by name
     for p in out:
         if p != pick:
             p.unlink(missing_ok=True)
@@ -163,7 +162,7 @@ def _extract(zf: zipfile.ZipFile, i: zipfile.ZipInfo, folder: Path) -> Path:
 
 
 def _contents(zf: zipfile.ZipFile, files: list[zipfile.ZipInfo]) -> str:
-    """What a zip holds, its main kinds: "20 Serum presets", "3 MIDI files and a project file"."""
+    """ "20 Serum presets", "3 MIDI files and a project file"."""
     kinds = collections.Counter(_kind(_ext(i.filename), _head(zf, i)) for i in files)
     main = [k for k in kinds if k[0] not in EXTRAS] or list(kinds)
     shown = sorted(main, key=lambda k: -kinds[k])[:2]
@@ -188,7 +187,7 @@ def _head(zf: zipfile.ZipFile, i: zipfile.ZipInfo) -> bytes:
 
 
 def _name(i: zipfile.ZipInfo) -> str:
-    """A zipped file's name; one zipped without the UTF-8 flag (on a Mac) is UTF-8 all the same, not cp437."""
+    """Zips made on a Mac lack the UTF-8 flag but are UTF-8, not cp437."""
     name = Path(i.filename).name
     if i.flag_bits & 0x800:
         return name

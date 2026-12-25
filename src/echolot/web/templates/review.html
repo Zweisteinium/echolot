@@ -75,9 +75,7 @@
   {% call how('review-cards', 'A song\'s downloads share one card, the likeliest first.') %}Taking one as a Perfect or Close match discards the others. Decisions apply within a few minutes. Until then, <em>Revert</em> takes one back.{% endcall %}
 </section>
 <script>
-  // keys (not while typing): J and K move between the open downloads on view, Space plays the one marked, P, C
-  // and N answer it (Perfect, Close, No match). A first press only marks one, so a key never answers a download
-  // that was not marked on screen. After an answer the mark goes on with the next open one.
+  // J/K move, Space plays, P/C/N answer. A first press only marks, so a key never answers an unmarked download
   (() => {
     const open = () => [...document.querySelectorAll(".download:not(.settled):not(.reference)")].filter((r) => !r.closest("details:not([open])"));
     const KEYS = ["j", "k", "p", "c", "n", " "];
@@ -94,8 +92,8 @@
     const ANSWERS = { p: "Perfect match", c: "Close match", n: "No match" };
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
-      if (document.querySelector("dialog[open]")) return;  // (it keeps its keys)
-      const key = e.key?.toLowerCase();  // (none: a field the browser fills in)
+      if (document.querySelector("dialog[open]")) return;  // it keeps its keys
+      const key = e.key?.toLowerCase();  // undefined when the browser fills in a field
       if (!KEYS.includes(key) || (key === " " && e.target.closest("button, a, summary"))) return;
       const rows = open();
       if (!rows.length) return;
@@ -110,7 +108,7 @@
         if (button) { answered = true; button.click(); }
       }
     });
-    // the answered card is swapped: mark the next open download on view, so the next key acts on what is seen
+    // mark the next open one, so the next key acts on what is seen
     document.body.addEventListener("htmx:afterSettle", () => {
       if (!answered || !gone()) return;
       answered = false;

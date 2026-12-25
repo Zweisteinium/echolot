@@ -1,13 +1,12 @@
-"""How long each request takes: a Server-Timing header (the browser's network panel shows it) and a log line for
-a slow one. Pure ASGI, so it adds nothing to streamed answers (audio, downloads)."""
+"""Request times as a Server-Timing header and a log line for slow ones. Pure ASGI: nothing added to streams."""
 
 import logging
 import time
 from typing import Any
 
 log = logging.getLogger(__name__)
-SLOW_MS = 1000  # a request whose answer starts later than this is logged
-WAITS = {"/player/warm", "/api/recorder/poll"}  # (these answer once something is ready)
+SLOW_MS = 1000
+WAITS = {"/player/warm", "/api/recorder/poll"}  # these answer once something is ready
 
 
 class Timing:

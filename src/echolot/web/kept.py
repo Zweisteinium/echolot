@@ -1,5 +1,4 @@
-"""What the services said of an artist, a release or a song, kept FRESH s for the pages that show it (web/artists,
-web/discography, web/discover)."""
+"""What the services said of an artist, release or song, kept for the pages."""
 
 import sqlite3
 import threading
@@ -13,7 +12,7 @@ from echolot.services import deezer
 FRESH = 3600  # s
 MISSED = 300  # s a "not there" is kept: it may only have been asked too early
 MOST = 2000  # answers kept, the oldest go first
-_kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, of which) -> (when, answer)
+_kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, which) -> (when, answer)
 _lock = threading.Lock()
 
 
@@ -46,8 +45,7 @@ def clear() -> None:
 
 
 def artist(con: sqlite3.Connection, aid: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """An artist's facts and releases on Deezer (deezer.artist, albums). A followed one's page opens without Deezer
-    too: named as their list is, without releases of Deezer's. DeezerError for another."""
+    """Deezer's facts and releases. A followed artist's page opens without Deezer too."""
     try:
         return get("deezer", aid, lambda: (deezer.artist(aid), deezer.albums(aid)))
     except deezer.DeezerError:

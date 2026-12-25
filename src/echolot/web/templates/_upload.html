@@ -1,4 +1,3 @@
-{# the upload dialog's body: pick (rows: _upload_row.html), then done #}
 <div class="upload"{% if step == 'pick' %} data-batch="{{ batch }}" data-song="{{ song.key if song else '' }}"{% endif %}>
 {% if step == 'pick' %}
   <h2>Upload {{ 'a file for ' ~ song.artist ~ ' – ' ~ song.title if song else 'files' }}</h2>

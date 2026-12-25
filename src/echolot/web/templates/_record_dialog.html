@@ -1,4 +1,3 @@
-{# the Record dialog's form (recorders.record_dialog) #}
 {% from "_icons.html" import icon %}
 {% set nothing = not choices[0].songs %}
 <form method="post" action="/recordings" class="record-form" hx-post="/recordings" hx-disabled-elt="find .dialog-actions .primary">{{ csrf_input }}

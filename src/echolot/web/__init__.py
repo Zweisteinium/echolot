@@ -1,4 +1,4 @@
-"""The web UI and HTTP API: create_app wires the routers, the login check, the templates and the worker's process."""
+"""The web UI and HTTP API."""
 
 import logging
 from collections.abc import AsyncIterator
@@ -113,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     try:
         facts.check(con)
         if settings.library_dir is not None:
-            existing.setup(con, settings.library_dir.parent)  # (your music folder: never written)
+            existing.setup(con, settings.library_dir.parent)  # your music folder is never written
         with con:
             secrets.claim(con)
         if not secrets.owns(con):
@@ -122,11 +122,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.info("adopted: %s", adopted)
         if account := soulseek.first_account(con, secrets, settings.daemon_dir):
             log.info("Soulseek: a new account for the daemon, %s", account)
-    except OSError as e:  # (the daemon folder not writable: the account is set by hand then)
+    except OSError as e:  # daemon folder not writable: the account is set by hand
         log.warning("no Soulseek account made: %s", e)
     finally:
         con.close()
-    worker = WorkerClient(settings)  # the jobs run in a process of their own (jobs/supervisor.py)
+    worker = WorkerClient(settings)  # jobs run in their own process (jobs/supervisor.py)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -142,8 +142,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Echolot", version=__version__, lifespan=lifespan, dependencies=csrf, **docs)
     app.state.settings, app.state.worker = settings, worker
     app.state.vault, app.state.throttle = secrets, auth.Throttle()
-    app.state.service_offers = {}  # user id -> (Navidrome name, password): offered as the service account
-    app.state.service_lines = {}  # user id -> the sidebar's last services line (accounts.connection_line)
+    app.state.service_offers = {}  # user id -> (Navidrome name, password) offered as service account
+    app.state.service_lines = {}  # user id -> last services line
     app.middleware("http")(access.authenticate)
     app.middleware("http")(access.secure_headers)
     # around the app's middlewares; Starlette skips audio, images, streams and ranges
@@ -154,11 +154,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.filters.update(FILTERS, thumb=thumb, in_file=in_file)
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
     templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
-    templates.env.globals["unavailable_why"] = stats.UNAVAILABLE  # (a badge's hover text: why a source has no song)
+    templates.env.globals["unavailable_why"] = stats.UNAVAILABLE
     templates.env.globals.update(version=__version__, commit=COMMIT)
-    templates.env.globals["credit"] = credit  # (a song's artists, each a link: _macros.credit_links)
+    templates.env.globals["credit"] = credit
     templates.env.globals["asset"] = asset_urls(HERE / "static")
-    templates.env.globals["at_home"] = player.at_home  # (Streaming quality's Automatic: the files as they are)
+    templates.env.globals["at_home"] = player.at_home  # Automatic streaming quality: original files at home
     app.state.templates = templates
     for module in ROUTERS:
         app.include_router(module.router)
@@ -170,34 +170,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
-        """Browsers get an error page, scripts JSON."""
+        """Error page for browsers, JSON for scripts."""
         if exc.status_code >= 400 and "text/html" in request.headers.get("accept", ""):
             message = NO_PAGE if exc.detail in ("Not Found", "Method Not Allowed") else exc.detail
-            # (the page counts the navigation's: not on the loop)
+            # counts for the navigation: off the loop
             return await run_in_threadpool(error_page, request, exc.status_code, message)
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(RequestValidationError)
     async def odd_input(request: Request, exc: RequestValidationError) -> Response:
-        """A field missing or odd: as http_error; scripts learn which one, a page's own request a sentence."""
+        """Scripts learn which field, a page's request gets a sentence."""
         if "text/html" in request.headers.get("accept", "") or request.headers.get("hx-request"):
             return await http_error(request, HTTPException(422, ODD_INPUT))
         return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(deezer.DeezerError)
     async def deezer_away(request: Request, exc: deezer.DeezerError) -> Response:
-        """A page that is made of Deezer's facts, while Deezer is down or limits us."""
         log.info("%s: %s", request.url.path, exc)
         return await http_error(request, HTTPException(502, "Deezer did not answer. Try it again in a minute."))
 
     @app.exception_handler(Exception)
     async def broken(request: Request, exc: Exception) -> Response:
-        """A bug (the server logs it): as http_error, plain JSON when not even the error page can be shown."""
+        """A bug (logged): as http_error, plain JSON if even the error page fails."""
         try:
             response = await http_error(request, HTTPException(500, BROKEN))
         except Exception:
             response = JSONResponse({"detail": BROKEN}, status_code=500)
-        response.headers.update(access.SECURE_HEADERS)  # (this answer passes no middleware)
+        response.headers.update(access.SECURE_HEADERS)  # this answer passes no middleware
         return response
 
     @app.get("/favicon.ico", include_in_schema=False)
@@ -206,7 +205,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        """The web server answers (the container's health); the worker's state beside it."""
+        """The web server's health, the worker's state beside it."""
         return {"status": "ok", "version": __version__, "commit": COMMIT, "worker": worker.health().word}
 
     return app

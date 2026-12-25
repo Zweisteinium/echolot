@@ -1,16 +1,11 @@
-// A song's menu (templates/_player.html, web/songmenu.py): the ⋯ beside a song (data-song-menu: its key, with
-// data-title and data-artist) opens it under itself. One menu for the page, filled for the song: Play next and Add
-// to queue (the player's engine, static/player.js: the window's above when this page is in the player's frame),
-// Add to playlist (the user's own, or a new one), Go to artist, Like (Navidrome's star: POST /player/like) and
-// About this song (the song panel). On a touch screen a swipe over a song's row queues it too. What it needs of a song is asked as the pointer or the focus reaches its ⋯.
-// It follows the ARIA menu button pattern: ↑ ↓ Home End move, → opens a part, ← or Esc goes back, Tab or a click
-// beside it closes it, and the focus goes back to the ⋯.
+// The menu behind a song's ⋯ (ARIA menu button pattern), one per page and filled per song. On touch screens a swipe
+// over a row queues it too.
 (() => {
   "use strict";
   const menu = document.getElementById("song-menu");
   if (!menu) return;
   const KEPT_MS = 30000;  // what was asked about a song answers its menu again for this long
-  const known = new Map();  // song key -> { at, entry, about }: promises of its player entry and its menu facts
+  const known = new Map();
   const part = (name) => menu.querySelector(`[data-part="${name}"]`);
   const item = (act) => menu.querySelector(`[data-part] > [data-act="${act}"]`);
   const form = menu.querySelector("[data-new]");
@@ -24,7 +19,7 @@
   };
   const get = (url) => fetch(url, { headers: { Accept: "application/json" } }).then(answer);
   const post = (url, fields) => fetch(url, { method: "POST", body: new URLSearchParams(fields), headers: { Accept: "application/json", "X-CSRF-Token": csrf() } }).then(answer);
-  const ask = (key) => {  // its entry as the player takes it (null: no file to play) and the menu's facts (null: none)
+  const ask = (key) => {  // (null entry: no file to play)
     const hit = known.get(key);
     if (hit && Date.now() - hit.at < KEPT_MS) return hit;
     if (known.size > 200) known.clear();
@@ -34,7 +29,7 @@
     known.set(key, value);
     return value;
   };
-  // a heart given elsewhere (the player's line, static/player.js): its song is asked again at its menu's next opening
+  // a heart given elsewhere: ask again at the next opening
   const hearted = (e) => known.delete(e.detail?.song);
   try {
     window.top.addEventListener("echolot:liked", hearted);
@@ -42,17 +37,16 @@
     addEventListener("pageshow", (e) => { if (e.persisted) window.top.addEventListener("echolot:liked", hearted); });
   } catch (e) {}
   const icon = (name) => menu.querySelector(`template[data-icon="${name}"]`).content.firstElementChild.cloneNode(true);
-  const entry = (tag, props, name, text) => {  // a menu item of a part's list: its icon and its words
+  const entry = (tag, props, name, text) => {
     const el = Object.assign(document.createElement(tag), props);
     el.setAttribute("role", "menuitem");
     el.append(icon(name), Object.assign(document.createElement("span"), { textContent: text }));
     return el;
   };
 
-  // ---- its parts: the song's, Add to playlist, Go to artist
   const items = () => [...part(shown).querySelectorAll('[role="menuitem"]')].filter((el) => !el.hidden && !el.closest("[hidden]"));
   const focus = (el) => el?.focus({ preventScroll: true });
-  const show = (name, at = null) => {  // a part, the focus on `at` or its first item (a list's: the first after Back)
+  const show = (name, at = null) => {
     shown = name;
     for (const p of menu.querySelectorAll("[data-part]")) p.hidden = p.dataset.part !== name;
     form.hidden = true;
@@ -60,7 +54,7 @@
     place();
     focus(at || items()[name === "song" ? 0 : 1] || items()[0]);
   };
-  const fresh = (s) => {  // before its facts come: what the row tells
+  const fresh = (s) => {
     menu.setAttribute("aria-label", s.title || "Song");
     for (const act of ["next", "queue", "like", "playlists", "artist"]) item(act).hidden = false;
     item("artists").hidden = item("album").hidden = true;
@@ -68,7 +62,7 @@
     item("like").querySelector("[data-label]").textContent = "Like";
     item("artist").href = `/search?${new URLSearchParams({ q: s.artist || s.title })}`;
   };
-  const fill = (s) => {  // then as they come: whether it plays (and is liked), its artists, whether it goes on playlists
+  const fill = (s) => {
     s.entry.then((found) => {
       if (song !== s) return;
       for (const act of ["next", "queue", "like"]) item(act).hidden = found === null;
@@ -90,7 +84,7 @@
   };
 
   // ---- opening and closing
-  const place = () => {  // under its ⋯ from its left edge (the right edges level near the window's), or above it near
+  const place = () => {  // under the ⋯, or above it near the bottom. A phone: the window's width
     // the window's bottom; a phone: the window's width
     if (!opener || !menu.matches(":popover-open")) return;
     const r = opener.getBoundingClientRect(), narrow = innerWidth < 600, high = menu.offsetHeight, wide = menu.offsetWidth;
@@ -109,7 +103,7 @@
     song = { key: d.songMenu, title: d.title || "", artist: d.artist || "", ...ask(d.songMenu) };
     fresh(song);
     fill(song);
-    try { menu.showPopover({ source: button }); } catch (e) { menu.showPopover(); }  // (its invoker: a click on it closes it)
+    try { menu.showPopover({ source: button }); } catch (e) { menu.showPopover(); }
     button.setAttribute("aria-expanded", "true");
     show("song");
   };
@@ -118,9 +112,9 @@
     if (e.newState !== "closed") return;
     const back = menu.contains(document.activeElement) && !switching, button = opener;
     button?.setAttribute("aria-expanded", "false");
-    if (back) setTimeout(() => focus(button));  // (Esc, Tab or a choice: the focus back on its ⋯)
+    if (back) setTimeout(() => focus(button));
   });
-  // a press on the ⋯ whose menu is open closes it (the press may close it first: a browser that has no invoker)
+  // (a browser without invokers may close the menu before this press)
   document.addEventListener("pointerdown", () => { pressed = menu.matches(":popover-open") ? opener : null; }, true);
   document.addEventListener("click", (e) => {
     const button = e.target.closest?.("[data-song-menu]");
@@ -137,12 +131,11 @@
   document.addEventListener("focusin", early);
   addEventListener("resize", close);
 
-  // ---- the choices
   const queue = async (s, soon) => {
     const P = window.EcholotPlayer;
     if (!P?.playNext) return say("Reload the page to queue songs.", "error");  // (a player from before an update)
     const playing = !!P.state().song;
-    if (!playing) { P.prime?.(); if (matchMedia("(min-width: 721px)").matches) P.listen?.(); }  // (within the click: the audio may start later)
+    if (!playing) { P.prime?.(); if (matchMedia("(min-width: 721px)").matches) P.listen?.(); }  // (within the click, so audio may start later)
     const found = await s.entry;
     if (!found) return say("No file of this song to play.", "error");
     if (soon) P.playNext([found]);
@@ -183,11 +176,11 @@
   const add = async (s, key, name) => {
     try {
       const done = await post("/playlists/add", { list: key, song: s.key });
-      known.delete(s.key);  // (its playlists changed)
+      known.delete(s.key);
       say(done.said || `Added to “${name}”.`);
     } catch (err) { say(err.said || "That did not work. Try it again.", "error"); }
   };
-  const making = () => {  // New playlist: its name in place of the item
+  const making = () => {
     item("new").hidden = true;
     form.hidden = false;
     form.elements.name.value = "";
@@ -221,10 +214,8 @@
     } catch (err) { say(err.said || "That did not work. Try it again.", "error"); }
   });
 
-  // ---- a swipe over a song's row: to the left it plays next, to the right it goes to the end of the queue. The strip
-  // the row leaves free says which, and fills once letting go does it. (style.css: a row's cells leave the browser only
-  // the scrolling up and down)
-  const FAR = 72, SLOP = 12, EDGE = 24;  // px: a swipe that counts, one that is meant, the screen's edges (the phone's own Back)
+  // ---- swipe over a row: left plays next, right queues (style.css leaves the browser only the vertical scroll)
+  const FAR = 72, SLOP = 12, EDGE = 24;  // px. The edges are left to the phone's own Back gesture
   const strip = Object.assign(document.createElement("div"), { className: "swipe-strip", ariaHidden: "true" });
   let swipe = null;
   const settle = (row) => {
@@ -276,7 +267,7 @@
     const { on, row, button, armed, soon } = swipe;
     swipe = null;
     if (!on) return;
-    const swallow = (c) => { c.preventDefault(); c.stopPropagation(); };  // (the swipe is no tap on the row)
+    const swallow = (c) => { c.preventDefault(); c.stopPropagation(); };
     addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => removeEventListener("click", swallow, { capture: true }), 60);
     settle(row);
@@ -288,7 +279,7 @@
 
   menu.addEventListener("keydown", (e) => {
     const typing = e.target.matches("input");
-    if (typing && e.key === "Escape") {  // (the name's field: back to New playlist)
+    if (typing && e.key === "Escape") {
       e.preventDefault();
       form.hidden = true;
       item("new").hidden = false;

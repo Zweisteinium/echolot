@@ -1,6 +1,5 @@
-"""yt-dlp for SoundCloud lists and downloads and the search fallback (YouTube, SoundCloud), from the home IP
-(YouTube refuses VPN exits). The SoundCloud token goes in a private netrc file, never on the command line (ps).
-"""
+"""yt-dlp for SoundCloud and the search fallback, from the home IP (YouTube refuses VPN exits). The token goes in a
+private netrc file, never on the command line (ps)."""
 
 import contextlib
 import hashlib
@@ -18,20 +17,18 @@ from echolot.library.rules import tidy_name, title_key
 
 log = logging.getLogger(__name__)
 
-NETRC_DAYS = 2  # a netrc file older than this goes (its token lasted a day)
-# a list or a download: spaced requests, asked again on trouble (SoundCloud and YouTube block bursts). A search a
-# person waits for (Search) is a few requests, asked once
+NETRC_DAYS = 2  # days (its token lasted one)
+# spaced and retried, as SoundCloud and YouTube block bursts. Search is a few requests, asked once
 GENTLE = ["--sleep-requests", "1.5", "--extractor-retries", "8"]
 RETRIES = ["--retry-sleep", "extractor:exp=10:300", "--retry-sleep", "http:exp=10:300"]
-# originals first (kept lossless), then the best streams
+# originals first, then the best streams
 SC_FORMATS = "download/http_aac_256/hls_aac_256/hls_aac_160k/http_mp3_1_0/hls_mp3_1_0/bestaudio/best"
 UNSOLVED = re.compile(r"Error solving|solving failed|No supported JavaScript runtime")  # YouTube's JS challenges
-_unsolved_logged = threading.Event()  # once a process
+_unsolved_logged = threading.Event()
 
 
 def _found(e: dict[str, Any], url: str) -> dict[str, Any]:
-    """A search's result (YtDlp.search). Its picture: SoundCloud's in the size Search shows (its original can be a
-    print scan's)."""
+    """SoundCloud's picture at Search size (the original can be a print scan)."""
     pictures = [t["url"] for t in e.get("thumbnails") or [] if t.get("url")]
     out = {"url": url, "page": e.get("webpage_url") or url, "title": e.get("title") or ""}
     out["artist"], out["uploader"] = e.get("artist") or "", e.get("uploader") or e.get("channel") or ""
@@ -42,13 +39,12 @@ def _found(e: dict[str, Any], url: str) -> dict[str, Any]:
 
 
 class SearchFailed(RuntimeError):
-    """A search that failed (a bot check, a block, no network): not the same as one without results."""
+    """A block or no network, not: no results."""
 
 
 class YtDlp:
     def __init__(self, private: Path, sc_token: str | None = None) -> None:
-        """private: a directory only Echolot reads, for the netrc file (one per token: accounts run side by
-        side)."""
+        """private: a folder only Echolot reads, for one netrc per token."""
         self.netrc: Path | None = None
         if sc_token:
             private.mkdir(parents=True, exist_ok=True)
@@ -57,7 +53,7 @@ class YtDlp:
             with os.fdopen(fd, "w") as f:
                 f.write(f"machine soundcloud login oauth password {sc_token}\n")
             for stale in private.glob("netrc*"):
-                with contextlib.suppress(OSError):  # (gone meanwhile: another client's cleanup)
+                with contextlib.suppress(OSError):  # another client cleaned it up
                     if stale.stat().st_mtime < time.time() - NETRC_DAYS * 86400:
                         stale.unlink()
 
@@ -81,9 +77,8 @@ class YtDlp:
     def listing(
         self, url: str, stop: threading.Event, empty: bool = False
     ) -> tuple[list[tuple[str, str]] | None, dict[str, Any]]:
-        """(id, url) of a SoundCloud list's tracks in order, and its info; None if listing failed. Liked sets
-        are left out (follow a set as its own list). SoundCloud answers bursts with 429 or an empty page: asked
-        again, unless the list is known to be `empty`."""
+        """None if listing failed. Liked sets are left out. Bursts get 429 or an empty page: retried unless
+        `empty`."""
         for attempt in range(6):
             r = self.run(["--flat-playlist", "-J", url], stop, 600)
             if r.returncode == 0:
@@ -103,8 +98,7 @@ class YtDlp:
         return None, {}
 
     def video_ids(self, url: str, stop: threading.Event) -> list[str] | None:
-        """The videos of a YouTube playlist in order, also those that no longer play (YouTube Music leaves
-        them out); None if listing failed."""
+        """Includes dead videos, None if listing failed."""
         r = self.run(["--flat-playlist", "-J", url], stop, 600)
         if r.returncode != 0:
             log.warning("youtube: listing %s failed: %s", url, r.stderr.strip()[-300:])
@@ -118,9 +112,7 @@ class YtDlp:
     def download(
         self, tracks: list[tuple[str, str]], folder: Path, stop: threading.Event, longest: float | None = None
     ) -> list[dict[str, str]]:
-        """Download (id, url) tracks into folder: [{id, uploader, artist, title, duration, path}] of the
-        finished ones, thumbnails as <id>.jpg; one longer than `longest` s is skipped. After a 429 the rest is
-        tried again after a pause."""
+        """Tracks over `longest` s are skipped. After a 429 the rest is retried after a pause."""
         only = ["--match-filter", f"duration <=? {int(longest)}"] if longest else []
         folder.mkdir(parents=True, exist_ok=True)
         done_file, batch = folder / "done.tsv", folder / "batch.txt"
@@ -153,7 +145,7 @@ class YtDlp:
         return list(done.values())
 
     def meta(self, url: str, stop: threading.Event) -> dict[str, Any] | None:
-        """A track's metadata without downloading; formats [] = SoundCloud hands it out to nobody."""
+        """formats [] means SoundCloud hands it to nobody."""
         r = self.run(["-J", "--skip-download", "--ignore-no-formats-error", url], stop, 300)
         try:
             return json.loads(r.stdout)
@@ -163,9 +155,7 @@ class YtDlp:
     # ------------------------------------------------------------ search fallback
 
     def search(self, query: str, site: str, stop: threading.Event, most: int = 5, quick: bool = False) -> list[dict]:
-        """Up to `most` results, site youtube or soundcloud: [{url, page, title, uploader, artist, duration,
-        cover, plays, year}]. `quick`: for a person waiting (Search), not spaced. SearchFailed when yt-dlp failed
-        without any (a bot check, a block, no network)."""
+        """`quick`: a person waits, not spaced. SearchFailed when it failed without any result."""
         prefix = f"ytsearch{most}:" if site == "youtube" else f"scsearch{most}:"
         r = self.run(["--flat-playlist", "-j", prefix + query], stop, 20 if quick else 300, gentle=not quick)
         if r.returncode != 0 and not r.stdout.strip() and not stop.is_set():
@@ -181,9 +171,8 @@ class YtDlp:
         return out
 
     def fetch(self, url: str, dest: Path, stop: threading.Event, info: dict | None = None) -> tuple[Path | None, str]:
-        """Best audio of a found video or track as dest.<ext>: (path, '') or (None, why). `info`: its metadata
-        (meta), so YouTube is not asked for it again (half of a video's time: its player and JavaScript). A
-        YouTube 403 is asked once more, anew (it hands out a new stream)."""
+        """(path, '') or (None, why). Passing `info` saves half the time (player and JavaScript). A 403 is retried
+        anew."""
         got, why = self._fetch(url, dest, stop, info)
         if got is None and "403" in why and not stop.is_set():
             got, why = self._fetch(url, dest, stop)
@@ -212,7 +201,7 @@ class YtDlp:
 
 
 def _communicate(p: subprocess.Popen, stop: threading.Event, timeout: float) -> tuple[str, str]:
-    """communicate() that gives up when `stop` is set."""
+    """Gives up when `stop` is set."""
     result: list[tuple[str, str]] = []
     t = threading.Thread(target=lambda: result.append(p.communicate()), daemon=True)
     t.start()
@@ -231,8 +220,7 @@ def _communicate(p: subprocess.Popen, stop: threading.Event, timeout: float) -> 
 
 
 def _without_warnings(err: str) -> str:
-    """yt-dlp's stderr without its warnings and their indented lines, as with --no-warnings. The first warning
-    that YouTube's JavaScript challenges went unsolved is logged: YouTube then gives fewer formats, silently."""
+    """As --no-warnings, but logs once that JS challenges went unsolved: YouTube then silently gives fewer formats."""
     kept, warning = [], False
     for line in err.splitlines():
         warning = line.startswith("WARNING:") or (warning and line[:1].isspace())
@@ -244,16 +232,15 @@ def _without_warnings(err: str) -> str:
     return "\n".join(kept)
 
 
-ARTISTS = re.compile(r"\s*[,，;]\s*|\s+[/xX&]\s+|\s+feat\.?\s+|\s+ft\.?\s+")  # between artists ("KI/KI" is one)
-PREMIERE = re.compile(r"^(?:\S+\s+)?premiere\s*[:|]\s*", re.I)  # a channel's "Premiere: Artist - Title"
+ARTISTS = re.compile(r"\s*[,，;]\s*|\s+[/xX&]\s+|\s+feat\.?\s+|\s+ft\.?\s+")  # "KI/KI" is one artist
+PREMIERE = re.compile(r"^(?:\S+\s+)?premiere\s*[:|]\s*", re.I)  # "Premiere: Artist - Title"
 
 
 def artist_title(uploader: str, artist: str, title: str) -> tuple[str, str]:
-    """A SoundCloud track's artist and title: 'Artist - Title' from the title, else the artist field,
-    else the uploader; the first artist only. Names as written ("everything falls apart :(")."""
+    """From "Artist - Title" in the title, else the artist field or uploader, first artist only."""
     title = PREMIERE.sub("", title or "")
     m = re.match(r"^(?P<a>[^-]{1,60}?)\s+-\s+(?P<t>.+)$", title)
-    if m and title_key(m.group("t")):  # "Song - Original Mix" is a title, not "Artist - Title"
+    if m and title_key(m.group("t")):  # "Song - Original Mix" is a title
         a, t = m.group("a"), m.group("t")
     else:
         a = artist if artist and artist != "NA" else uploader

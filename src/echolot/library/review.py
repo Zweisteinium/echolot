@@ -1,11 +1,6 @@
-"""Review: songs filed on a probable match (rules.identify) or put up again (recheck), as 'Please confirm',
-and rejected downloads kept in inbox/review/ (filing.keep), as 'Worth a look'. Both take the same three
-answers, applied once UNDO_SECONDS old (until then Revert takes it back):
-  Perfect match (ok, accept)    it is the song: a kept download is filed and tagged as the song
-  Close match (close)           another version, taken for the song: the file is (or gets) named what it
-                                is, 'Artist - Title', and the song linked to it (songs.close_match)
-  No match (wrong, discard)     not the song: the file goes, that download is never taken for the song
-                                again, and a song that had it is searched again
+"""Review: songs filed on a probable match or put up again ('Please confirm'), and rejected downloads kept in
+inbox/review/ ('Worth a look'). Answers: Perfect match (the song), Close match (another version, named as what
+it is) or No match (retired and never taken for that song again), applied after UNDO_SECONDS.
 """
 
 import datetime
@@ -29,7 +24,7 @@ if TYPE_CHECKING:
 
 KEPT = MUSIC + "inbox/review/"
 DECISIONS = {"filed": ("ok", "close", "wrong"), "kept": ("accept", "close", "discard")}
-DEEZER = {"store": "Deezer", "by": "ISRC"}  # (Item.preview: where the release's preview is, what found it)
+DEEZER = {"store": "Deezer", "by": "ISRC"}
 APPLE = {"store": "Apple Music", "by": "names"}
 LABELS = {"ok": "Perfect match", "accept": "Perfect match", "close": "Close match", "wrong": "No match"}
 LABELS["discard"] = LABELS["wrong"]
@@ -51,7 +46,6 @@ def songs_of(con: sqlite3.Connection, uid: int) -> set[str]:
 
 
 def theirs(con: sqlite3.Connection, uid: int, event_id: int) -> bool:
-    """The download is for one of the user's songs."""
     row = con.execute("SELECT song FROM events WHERE id = ?", (event_id,)).fetchone()
     return bool(row and row["song"]) and rules.norm_key(row["song"]) in songs_of(con, uid)
 
@@ -59,7 +53,7 @@ def theirs(con: sqlite3.Connection, uid: int, event_id: int) -> bool:
 @dataclass
 class Item:
     event: sqlite3.Row
-    kind: str  # filed (a probable match in the library) or kept (a rejected download)
+    kind: str  # filed (probable, in the library) or kept (rejected)
     file: Path  # Echolot's path of the audio
     length: float  # of the wanted song, 0 = unknown
     decision: str | None  # made but not applied yet
@@ -76,7 +70,7 @@ class Item:
 
     @property
     def artists(self) -> str:
-        """All the wanted song's artists (a remixer can be the only difference), else the event's one."""
+        """All the wanted song's artists: a remixer can be the only difference."""
         return ", ".join(dict.fromkeys(n for n in self.song_artists if n))
 
     @property
@@ -85,13 +79,12 @@ class Item:
 
     @cached_property
     def download(self) -> tuple[str, str, bool]:
-        """(artist, title, another artist) of the download by its tags; another artist when they name none of
-        the song's artists (a video's artist tag is often its channel, its title then 'Artist - Title').
-        Without tags, or with the song's own (Echolot tagged an accepted file): the name it came as."""
+        """(artist, title, another artist) of the download by its tags, else the name it came as. A video's artist tag
+        is often its channel, with the title 'Artist - Title'."""
         e = self.event
         try:
             st = self.file.stat()
-        except OSError:  # (taken or purged meanwhile)
+        except OSError:  # taken or purged meanwhile
             artist, title = "", ""
         else:
             artist, title = _credit(self.file, st.st_mtime_ns, st.st_size)
@@ -102,9 +95,8 @@ class Item:
 
     @property
     def performance(self) -> bool:
-        """Another performance of the piece: named as the song, but not the release's audio, and none of the
-        song's performers named (the artists after the first that its title does not name: a composer's
-        piece played by others)."""
+        """Named as the song, but not the release's audio and none of its performers (the artists after the first): a
+        composer's piece played by others."""
         e = self.event
         if self.kind != "kept" or "differs" not in (e["audio"] or "") or (e["reason"] or "").startswith("title '"):
             return False
@@ -114,20 +106,18 @@ class Item:
 
     @property
     def quality(self) -> str:
-        """The download's quality tier (catalog.QUALITY), for its chip."""
         e = self.event
         return catalog.Entry(f"-/-.{e['ext'] or ''}", 0, e["kbps"] or 0, bool(e["fake"])).quality
 
     @property
     def folder(self) -> str:
-        """The folder a Soulseek download was in at its peer (often the album: "Total Bootlegs Volume 3")."""
+        """A Soulseek download's folder at its peer, often the album."""
         parts = re.split(r"[/\\]", self.event["peer_path"] or "")
         return parts[-2] if len(parts) > 1 else ""
 
     @property
     def copy_says(self) -> int:
-        """What the comparison with your copy says (compare_open, else the download's own check): 0 the same
-        audio, 1 nothing or a likeness, 2 another version (or unlike it)."""
+        """By the comparison with your copy: 0 the same audio, 1 unknown or alike, 2 another version."""
         compared, heard = self.event["compared"] or "", self.event["audio"] or ""
         if compared.startswith(SAME_AUDIO) or "same audio as your copy" in heard:
             return 0
@@ -135,17 +125,14 @@ class Item:
 
     @property
     def copy_alike(self) -> bool:
-        """The comparison with your copy finds the same recording (another master, or the same mix in parts)."""
         return (self.event["compared"] or "").startswith(("same recording", "same mix"))
 
     @property
     def heard_release(self) -> str:
-        """What the release's preview said of the download's audio (without what your copy said)."""
         return " · ".join(x for x in (self.event["audio"] or "").split(" · ") if x and "your copy" not in x)
 
     @property
     def heard_copy(self) -> str:
-        """How alike the download is to your copy by its check at download ("61 % alike"), '' without one."""
         m = re.search(rf"{rules.UNLIKE_COPY} \((\d\.\d+)\)", self.event["audio"] or "")
         return f"{round(float(m[1]) * 100)} % alike" if m else ""
 
@@ -155,28 +142,25 @@ class Item:
 
     @property
     def version(self) -> str:
-        """What makes the download another version of the song by its names ("Chuckie remix"), '' if nothing."""
         e = self.event
         return next((v for n in (e["found"], e["file_name"]) if n and (v := rules.version_named(e["title"], n))), "")
 
     @property
     def length_off(self) -> bool:
-        """The download is another length than the song (as it is listed now: a video's length can change)."""
+        """By the song's length as listed now: a video's can change."""
         seconds = self.event["seconds"]
         return bool(seconds and self.length) and not rules.same_length(seconds, self.length)
 
     @property
     def preview_says(self) -> int:
-        """What the release's preview says (identity.check, e.audio): 0 its audio (or its ISRC tag), 1 unclear or
-        not heard, 2 other audio."""
+        """identity.check: 0 the release's audio (or ISRC tag), 1 unclear or unheard, 2 other audio."""
         audio_ = self.event["audio"] or ""
         return 0 if "of the release" in audio_ or audio_.startswith("ISRC") else 2 if "differs" in audio_ else 1
 
     @property
     def preview(self) -> dict | None:
-        """The release's preview the download was held against (identity.check): the Deezer release under the
-        song's ISRC (reference), else Apple Music's by its names (apple), when it is as long as the song. Its
-        page, the store, what found it, and Apple's preview address; None when there is none."""
+        """The release preview the download was held against (Deezer by ISRC, else Apple Music by names), when it is
+        as long as the song."""
         e = self.event
         off = abs(e["ref_duration"] - self.length) if self.length and e["ref_duration"] else 0
         if e["ref_id"] and e["ref_heard"] and off <= identity.REF_LENGTH:
@@ -188,23 +172,21 @@ class Item:
 
     @property
     def verdict(self) -> tuple[str, str, str]:
-        """(words, style, why) of the download's badge: what its evidence says, strongest first. The same audio
-        as your copy, then the release's preview, then the names (a probable match the rules keep for you, a
-        reject by its names or length). `why`: the matcher's words for a verdict by names ('' for one by audio,
-        whose evidence the card shows beside it)."""
+        """(words, style, why) of the badge, the strongest evidence first: your copy, the release's preview, the
+        names. `why` is '' for a verdict by audio."""
         e, (match, reason) = self.event, self.judged
         if self.copy_says == 0:
             words = "Same audio as your copy" if self.kind == "kept" else "Same audio as the copy it replaced"
-            return words, "ok", ""  # (the evidence line says it: Your copy: same audio)
+            return words, "ok", ""
         if reason.startswith(recording.DIFFERENT):
             return "Sounds different", "bad", reason
-        if rules.OTHER_VERSION in reason:  # its names: a remix, live, instrumental (Settings: other versions)
+        if rules.OTHER_VERSION in reason:  # Settings: other versions
             return "Another version", "warn", self.version or reason
-        if self.copy_alike and self.preview_says != 2:  # (the evidence line says how: another master, 12 s shorter)
+        if self.copy_alike and self.preview_says != 2:
             return "Same recording", "ok", ""
-        if e["action"] == "mismatch" and self.length_off:  # (before the preview: its 30 s are in an extended mix too)
+        if e["action"] == "mismatch" and self.length_off:  # before the preview: its 30 s are in an extended mix too
             return "Another length", "warn", reason or f"{round(e['seconds'] or 0)} s, wanted {round(self.length)} s"
-        if self.preview_says == 0:  # (the evidence line has its score)
+        if self.preview_says == 0:
             return "The release's audio", "ok", ""
         if self.preview_says == 2:
             return "Unlike the release", "bad", ""
@@ -217,18 +199,15 @@ class Item:
             )
         if e["action"] == "recheck":
             return "Back for a check", "warn", reason.removeprefix("back in review: ")
-        if "only you can tell" in (e["audio"] or ""):  # (recording.DOUBT, recording.found)
+        if "only you can tell" in (e["audio"] or ""):
             return "Only you can tell", "warn", e["audio"]
-        if match or (self.kind == "filed" and not reason.startswith("title '")):  # (filed on names judged since)
+        if match or (self.kind == "filed" and not reason.startswith("title '")):  # filed on names judged since
             return "Very probably the song", "ok", reason or e["audio"] or ""
         return "Names differ", "warn", reason
 
     @property
     def likelihood(self) -> tuple:
-        """Sort key, likeliest first: the comparison with your copy (the same audio first, then the same
-        recording, another version last), the audio check (the release's audio, unclear or unchecked, other audio), the artist named, named
-        as the song (only another length) before another title, the length within 3 s, how far off, genuine
-        lossless, bitrate."""
+        """Sort key, likeliest first."""
         e, diff = self.event, abs(self.length_diff) if self.length_diff is not None else 10**6
         copy, heard = (self.copy_says, not self.copy_alike), self.preview_says
         lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
@@ -246,11 +225,11 @@ class Item:
 
     @property
     def close_name(self) -> str:
-        """What the download says it is, as 'Artist - Title': the name a close match gets unless edited."""
+        """'Artist - Title' for a close match unless edited."""
         if self.name:
             return self.name
         e = self.event
-        if e["source"] == "mitschnitt" and e["found"]:  # a recording, by the names Spotify plays it as
+        if e["source"] == "mitschnitt" and e["found"]:  # a recording: Spotify's names for it
             return e["found"]
         found = re.split(r"[/\\]", (e["found"] or e["file_name"] or "").strip())[-1]
         stem, dot, ext = found.rpartition(".")
@@ -261,21 +240,18 @@ class Item:
 
 @lru_cache(maxsize=4096)
 def _credit(path: Path, mtime: int, size: int) -> tuple[str, str]:
-    """audio.read_credit of a file as it is (its time and size): the page sorts every download by it, and the
-    files are on a slow disk."""
+    """Cached by time and size: the page sorts every download by it, and the files are on a slow disk."""
     return audio.read_credit(path)
 
 
-# video decorations in a download's name: "(Official Music Video)", "[4K Upgrade]", "• TopPop", "| JCC 2020";
-# not a bracket that names a version ("[Official Remix]")
+# video decorations, never a bracket naming a version ("[Official Remix]")
 _VERSION = r"remix|mix|edit|version|live|remake|rework|bootleg|vip|cover|acoustic"
 _DECOR = r"official|video|visuali[sz]er|lyrics?|4k|hd|hq"
 _VIDEO = [rf"\s*[\(\[](?![^\)\]]*\b(?:{_VERSION})\b)[^\)\]]*\b(?:{_DECOR})\b[^\)\]]*[\)\]]", r"\s+[•|].*$"]
 
 
 def close_guess(found: str, artists: list[str]) -> str:
-    """'Artist - Title' from a download's name: 'Artist - Title' or 'Title - Artist' when a side names one of
-    the song's artists, else the song's artist and the whole name."""
+    """'Artist - Title' from a download's name, which may be 'Title - Artist' or lack the artist."""
     for pat in _VIDEO:
         found = re.sub(pat, "", found, flags=re.I).strip()
     if not found:
@@ -289,13 +265,12 @@ def close_guess(found: str, artists: list[str]) -> str:
 
 
 def names_one(text: str, artists: list[str]) -> bool:
-    """The text names one of the artists (as a whole name, see rules.artist_words)."""
     names = {w for a in artists if a for w in rules.artist_words(a)}
     return any(f" {w} " in rules.words(text) for w in names)
 
 
 def local_file(path: str, music_dir: Path) -> Path | None:
-    """Echolot's path of an event file: library-relative, or under /music/inbox/review/; None outside them."""
+    """Echolot's path of an event file, None outside the library and inbox/review/."""
     if path.startswith(KEPT):
         p, base = music_dir / path.removeprefix(MUSIC), music_dir / "inbox" / "review"
     elif not path.startswith("/"):
@@ -311,7 +286,7 @@ def _resolved(base: Path) -> Path:
     return base.resolve()
 
 
-# reasons by a download's names (identify), judged again by the rules as they are now (judged)
+# reason prefixes of verdicts by names, judged again by the current rules
 BY_NAMES = ("title '", "file name '", "'", "probable")
 
 
@@ -324,9 +299,8 @@ def _judge(
 
 
 def judged(e: sqlite3.Row, wanted: float) -> tuple[str | None, str]:
-    """(match, reason) of a download by its names as the rules judge them now: what they learned since speaks
-    for the downloads waiting in Review too. Its artist counts as found, as it was. A reason by the audio, a
-    block or the artist stays as it was."""
+    """(match, reason) by the current rules, so what they learned applies to waiting downloads too. Reasons by
+    audio, block or artist stay as they were."""
     reason = e["reason"] or ""
     if not (reason.startswith(BY_NAMES) or (e["action"] == "mismatch" and not reason)):
         return e["matched"], reason
@@ -336,17 +310,14 @@ def judged(e: sqlite3.Row, wanted: float) -> tuple[str | None, str]:
 
 
 def settled(e: sqlite3.Row, wanted: float) -> bool:
-    """A probable match a search filed that the rules now find exact (a search files those without review),
-    and no audio against it: nothing to confirm."""
+    """A search's probable match the rules now find exact, with no audio against it: nothing to confirm."""
     match, why = judged(e, wanted)
     exact = match == "exact" or (match == "probable" and rules.CORE_TITLE in why)
     return e["action"] == "new" and exact and "differs" not in (e["audio"] or "")
 
 
 def near_miss(e: sqlite3.Row, wanted: float, versions: str = "review") -> bool:
-    """A rejected download worth a look: the artist matched, the length is not far off, it is not hopeless by
-    the rules as they are now (rules.hopeless, with your copy's comparison), and not another version when
-    those are rejected (`versions`: options.Review)."""
+    """A rejected download worth a look: right artist, not far off, not hopeless by the current rules."""
     if (e["reason"] or "").startswith("artist "):
         return False
     _, why = judged(e, wanted)
@@ -362,7 +333,7 @@ def near_miss(e: sqlite3.Row, wanted: float, versions: str = "review") -> bool:
 
 
 def upgrade(e: sqlite3.Row) -> bool:
-    """A kept download that would replace the song's lossy library copy with genuine lossless."""
+    """Genuine lossless for a song the library has lossy."""
     lossless = (e["ext"] or "") in audio.LOSSLESS and not e["fake"]
     return lossless and e["song_quality"] not in ("lossless", None)
 
@@ -370,9 +341,8 @@ def upgrade(e: sqlite3.Row) -> bool:
 def items(
     con: sqlite3.Connection, music_dir: Path, uid: int | None = None, key: str | None = None
 ) -> dict[str, list[Item]]:
-    """What to look at: probable matches in the library without an applied decision, and kept downloads of
-    songs still missing, or genuine lossless ones of songs the library has lossy (accepting replaces the
-    copy; a SoundCloud song's FLAC always waits here: 'confirm'). Newest first; `key`: that song's only."""
+    """Probable matches without an applied decision, and kept downloads of missing songs or lossless upgrades.
+    Newest first."""
     decisions = {r["id"]: r for r in con.execute("SELECT * FROM review_decisions")}
     one, args = (" AND e.song = ?", (KEPT + "%", rules.norm_key(key))) if key else ("", (KEPT + "%",))
     rows = con.execute(
@@ -393,11 +363,11 @@ def items(
     versions = options.get(con, options.Review).versions
     for e in rows:
         if theirs is not None and rules.norm_key(e["song"]) not in theirs:
-            continue  # another user's song
+            continue
         kind = "filed" if e["action"] in FILED else "kept"
         d = decisions.get(decision_id(e["ts"], e["path"]))
         if (d and d["applied"]) or (kind == "kept" and e["song_file"] and not upgrade(e)):
-            continue  # decided, or the song was found meanwhile
+            continue
         length = e["wanted_length"] or e["wanted_seconds"] or 0
         if (kind == "kept" and not near_miss(e, length, versions)) or (kind == "filed" and settled(e, length)):
             continue
@@ -409,15 +379,12 @@ def items(
 
 
 def waiting(con: sqlite3.Connection, music_dir: Path, key: str | None = None) -> set[str]:
-    """The songs with a kept download on the review page (`key`: only that one), by the page's rules (items),
-    not by the files in inbox/review (a reject of another artist, or far off in length, is kept but not
-    shown). The Missing page's badge and the searches go by it."""
+    """Songs with a kept download the review page shows (a reject kept in inbox/review may not be shown)."""
     return {rules.norm_key(i.event["song"]) for i in items(con, music_dir, key=key)["kept"] if i.event["song"]}
 
 
 def waiting_count(con: sqlite3.Connection, music_dir: Path, uid: int | None = None) -> int:
-    """The songs on the review page with a download no decision was made on yet: the navigation's count.
-    Grouped as groups() does, without its sorting (likelihood reads the files' tags)."""
+    """Songs with an undecided download, grouped as groups() does but without reading tags."""
     open_ = [(k, i.event) for k, rows in items(con, music_dir, uid).items() for i in rows if not i.decision]
     return len({(k, e["song"] or f"event {e['id']}") for k, e in open_})
 
@@ -427,8 +394,7 @@ TAKE = ("ok", "accept", "close")  # decisions that give the song a file
 
 @dataclass
 class Group:
-    """One wanted song and its downloads up for review, the likeliest first. Taking one of its kept downloads
-    (Perfect or Close match) discards the others when it is applied."""
+    """One wanted song and its downloads, likeliest first. Taking a kept one discards the others."""
 
     items: list[Item]
 
@@ -454,18 +420,16 @@ class Group:
 
 
 def groups(found: list[Item]) -> list[Group]:
-    """The items by wanted song: those whose likeliest download is very probably it first (Item.verdict), each
-    in the order of its newest item."""
+    """By wanted song, the very probable ones first, else newest first."""
     by_song: dict[str, list[Item]] = {}
     for i in found:
         by_song.setdefault(i.event["song"] or f"event {i.event['id']}", []).append(i)
     out = [Group(sorted(rows, key=lambda i: i.likelihood)) for rows in by_song.values()]
-    return sorted(out, key=lambda g: g.lead.verdict[1] != "ok")  # the likely songs first (stable: newest first)
+    return sorted(out, key=lambda g: g.lead.verdict[1] != "ok")  # stable sort
 
 
 def partner(con: sqlite3.Connection, e: sqlite3.Row, music_dir: Path) -> Path | None:
-    """The other file of the song a review item is compared with: for a kept download the song's library
-    file (what accepting it would replace), for a filed upgrade the file it replaced (in replaced/)."""
+    """The file a review item is compared with: the song's library file, or the one a filed upgrade replaced."""
     if e["path"].startswith(KEPT):
         return local_file(e["song_file"], music_dir) if e["song_file"] else None
     if e["action"] != "upgrade":
@@ -476,15 +440,14 @@ def partner(con: sqlite3.Connection, e: sqlite3.Row, music_dir: Path) -> Path | 
         "AND id BETWEEN ? AND ?",
         (e["id"] - 4, e["id"] + 4),
     ):
-        was = r["path"].removeprefix(MUSIC + "inbox/replaced/").partition("/")[2]  # <date>/<library path>
+        was = r["path"].removeprefix(MUSIC + "inbox/replaced/").partition("/")[2]
         if was.rsplit(".", 1)[0].lower() == stem and (p := music_dir / r["path"].removeprefix(MUSIC)).is_file():
             return p
     return None
 
 
 def compare_open(con: sqlite3.Connection, music_dir: Path, limit: int = 4) -> int:
-    """Compare up to `limit` open items with their partner file (identity.compare, about 1 s each) and keep
-    the result with the event ('' when there is nothing to compare). Returns how many."""
+    """identity.compare (about 1 s each) for open items not compared yet, '' when there is no partner."""
     todo = [i for rows in items(con, music_dir).values() for i in rows if i.event["compared"] is None][:limit]
     for i in todo:
         other = partner(con, i.event, music_dir)
@@ -498,17 +461,15 @@ SAME_AUDIO = "same audio"  # identity.compare's words for a download that is you
 
 
 def file_same_audio(run: "Run", con: sqlite3.Connection) -> list[str]:
-    """Kept downloads that are genuine lossless and, by their comparison (compare_open), the same audio as the
-    song's lossy copy and as long: your song in better quality, whatever their names. Filed as the upgrade they
-    are, on a probable match (Please confirm), the copy kept 30 days in inbox/replaced (as acquire does at
-    download)."""
+    """File kept lossless downloads with the same audio and length as the song's lossy copy, whatever their names,
+    as a probable upgrade (Please confirm)."""
     done = []
     for i in items(con, run.paths.music)["kept"]:
         e = i.event
         if i.decision or not (e["compared"] or "").startswith(SAME_AUDIO) or not e["song_file"] or not upgrade(e):
             continue
         have = con.execute("SELECT duration FROM files WHERE path = ?", (e["song_file"],)).fetchone()
-        if have is None or not rules.same_length(e["seconds"], have[0]):  # (an edit fading out early: "60 s shorter")
+        if have is None or not rules.same_length(e["seconds"], have[0]):  # e.g. an edit fading out early
             continue
         song = con.execute("SELECT * FROM songs WHERE key = ?", (rules.norm_key(e["song"]),)).fetchone()
         if song is None:
@@ -524,7 +485,6 @@ def file_same_audio(run: "Run", con: sqlite3.Connection) -> list[str]:
 
 
 def find_group(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Group | None:
-    """The group of a download, from its song's items only."""
     row = con.execute("SELECT song FROM events WHERE id = ?", (event_id,)).fetchone()
     for rows in items(con, music_dir, key=row["song"] if row else None).values():
         for g in groups(rows):
@@ -534,7 +494,6 @@ def find_group(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Group
 
 
 def discard_all(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Group:
-    """No match for every kept download of the song that has no decision yet."""
     g = find_group(con, music_dir, event_id)
     if g is None or g.lead.kind != "kept":
         raise ConfigError("These downloads are no longer up for review.")
@@ -549,8 +508,7 @@ def find(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item | None
 
 
 def confirm_all(con: sqlite3.Connection, music_dir: Path, uid: int | None, user_id: int | None) -> int:
-    """Perfect match for every probable match without a decision (Please confirm) of `uid`'s songs (None:
-    everyone's), applied as decide's are; how many."""
+    """Perfect match for every undecided probable match of `uid`'s songs (None: everyone's)."""
     todo = [(i.id, i.event["id"], db.now(), user_id) for i in items(con, music_dir, uid)["filed"] if not i.decision]
     sql = "INSERT OR IGNORE INTO review_decisions (id, event_id, decision, decided, user_id) VALUES (?, ?, 'ok', ?, ?)"
     with con:
@@ -566,7 +524,7 @@ def split_name(name: str) -> tuple[str, str]:
 def decide(
     con: sqlite3.Connection, music_dir: Path, event_id: int, decision: str, name: str = "", user_id: int | None = None
 ) -> Item:
-    """Record a decision (applied when its undo time is over: apply_due) and who made it."""
+    """Record a decision, applied by apply_due after the undo time."""
     g = find_group(con, music_dir, event_id)
     item = next((i for i in g.items if i.event["id"] == event_id), None) if g else None
     if item is None:
@@ -579,7 +537,7 @@ def decide(
     if decision == "close":
         name = "{} - {}".format(*close_target(con, music_dir, name, item.event["artist"], item.file))
     given = (item.id, event_id, decision, name if decision == "close" else None, db.now(), user_id)
-    with con:  # (the library job may have claimed the one before since: then that one is being applied)
+    with con:  # the library job may have claimed an earlier one: it is being applied
         sql = (
             "INSERT INTO review_decisions (id, event_id, decision, name, decided, user_id) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (id) DO UPDATE SET decision = excluded.decision, name = excluded.name, "
@@ -592,8 +550,7 @@ def decide(
 
 
 def close_target(con: sqlite3.Connection, music_dir: Path, name: str, artist: str, own: Path) -> tuple[str, str]:
-    """(artist, title) a close match is filed under: any name, 'Artist - Title' (a title alone takes `artist`,
-    the song's). ConfigError without a title, or when another library file has that name (`own`: the file)."""
+    """(artist, title) for a close match, a title alone takes `artist`. ConfigError when the name is taken."""
     artist, title = split_name(name) if " - " in name else (artist, name.strip())
     if not artist or not title:
         raise ConfigError("A close match needs a name for its file.")
@@ -603,8 +560,7 @@ def close_target(con: sqlite3.Connection, music_dir: Path, name: str, artist: st
 
 
 def _name_taken(con: sqlite3.Connection, music_dir: Path, artist: str, title: str, own: Path) -> str:
-    """The library file with the name a close match would get ('' if none): filing would append the length,
-    and the name is to be the one given."""
+    """A library file already named so: filing would append the length, not keep the given name."""
     paths = filing.Paths(music_dir)
     folder = filing.artist_dir(paths, catalog.Catalog.from_db(con), artist)
     stem = f"{folder.name} - {rules.file_part(title)}"
@@ -617,22 +573,21 @@ def revert(con: sqlite3.Connection, music_dir: Path, event_id: int) -> Item:
     item = find(con, music_dir, event_id)
     if item is None or not item.decision:
         raise ConfigError("There is no pending decision for this download (or it is applied already).")
-    with con:  # (the library job may have claimed it since find: then it is being applied)
+    with con:  # the library job may have claimed it since find
         taken_back = con.execute("DELETE FROM review_decisions WHERE id = ? AND applied IS NULL", (item.id,)).rowcount
     if not taken_back:
         raise ConfigError("This decision is being applied already.")
     return item
 
 
-# ---------------------------------------------------------------- decisions of users who are no admins
+# ---------------------------------------------------------------- decisions of non-admins
 
 
-OVERRIDE_DAYS = 30  # as long as replaced/ keeps a file (filing.KEEP_DAYS): an override can undo it all
+OVERRIDE_DAYS = 30  # as long as replaced/ keeps a file
 
 
 def by_others(con: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Non-admins' decisions of the last OVERRIDE_DAYS, newest first: for an admin to look at (a song is often
-    on several users' lists) and take back (override)."""
+    """Non-admins' decisions, for an admin to override (a song is often on several users' lists)."""
     since = db.now(-datetime.timedelta(days=OVERRIDE_DAYS))
     return con.execute(
         "SELECT r.*, u.name AS user, e.artist, e.title, e.song, e.path FROM review_decisions r "
@@ -643,9 +598,8 @@ def by_others(con: sqlite3.Connection) -> list[sqlite3.Row]:
 
 
 def override(con: sqlite3.Connection, paths: filing.Paths, event_id: int, admin: str) -> str:
-    """An admin takes back a user's decision: one not applied yet is dropped; a taken download (Perfect or
-    Close match) goes back to Please confirm; No match is lifted: the file it retired comes back from
-    replaced/ while it is there, else the song is searched again."""
+    """An admin takes back a user's decision: unapplied ones are dropped, a taken download goes back to Please
+    confirm, No match is lifted (the retired file comes back, else a new search)."""
     d = con.execute(
         "SELECT r.*, e.song, e.path, e.found, e.file_name FROM review_decisions r JOIN events e ON e.id = r.event_id "
         "WHERE r.event_id = ? AND r.overridden IS NULL",
@@ -678,15 +632,13 @@ def override(con: sqlite3.Connection, paths: filing.Paths, event_id: int, admin:
 
 
 def _replaced_file(path: str, paths: filing.Paths) -> Path | None:
-    """Echolot's path of a retired file the events name as /music/inbox/replaced/<...> (None for another)."""
     base = paths.inbox("replaced").resolve()
     p = (paths.music / path.removeprefix(MUSIC)).resolve() if path.startswith(MUSIC) else None
     return p if p is not None and p.is_relative_to(base) else None
 
 
 def _restore(con: sqlite3.Connection, paths: filing.Paths, d: sqlite3.Row) -> str:
-    """The library file a No match retired, back at its place ('' if it is no longer in replaced/, or its
-    place is taken)."""
+    """Bring back the library file a No match retired, '' if it is gone or its place is taken."""
     retired = con.execute(
         "SELECT * FROM events WHERE action = 'retired' AND reason = ? AND ts >= ? ORDER BY id DESC",
         (f"no match in review (was {d['path']})", d["decided"]),
@@ -699,12 +651,12 @@ def _restore(con: sqlite3.Connection, paths: filing.Paths, d: sqlite3.Row) -> st
         filing.place_back(con, paths, src, dest)
     song = rules.norm_key(d["song"]) or None
     names = con.execute("SELECT artist, title FROM songs WHERE key = ?", (song,)).fetchone() if song else None
-    who = {"artist": names[0], "title": names[1]} if names else {}  # (Activity names the song)
+    who = {"artist": names[0], "title": names[1]} if names else {}  # Activity names the song
     filing.event(con, paths, "restored", dest, song=song, reason="No match taken back by an admin", **who)
     catalog.match_songs(con)
     has = con.execute("SELECT file FROM songs WHERE key = ?", (song,)).fetchone() if song else None
-    if names and has and not has[0]:  # No match undid its link: of another length, it is the song's by hand again
-        named = catalog.Catalog.from_db(con).find(names[0], names[1])  # (not a close match: named otherwise)
+    if names and has and not has[0]:  # No match undid its link: of another length, link it by hand again
+        named = catalog.Catalog.from_db(con).find(names[0], names[1])  # not a close match, that is named otherwise
         if any(e.path == d["path"] for e in named) and catalog.link_file(con, song, d["path"]):
             catalog.match_song(con, song)
     return "file back"
@@ -714,7 +666,7 @@ def _restore(con: sqlite3.Connection, paths: filing.Paths, d: sqlite3.Row) -> st
 
 
 def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
-    """Apply the decisions older than UNDO_SECONDS; returns what happened."""
+    """Apply the decisions past their undo time."""
     cutoff = db.now(-datetime.timedelta(seconds=UNDO_SECONDS))
     done = []
     for d in con.execute(
@@ -723,8 +675,7 @@ def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
         "WHERE r.applied IS NULL AND r.decided <= ?",
         (cutoff,),
     ).fetchall():
-        # claimed before it is applied: one taken back or changed since the list was read is left alone
-        # (revert then finds it gone; a changed one is applied as it is now, by a later run)
+        # claimed first: one reverted or changed since the list was read is left alone
         claim = "UPDATE review_decisions SET applied = ? WHERE id = ? AND applied IS NULL AND decided = ?"
         with con:
             claimed = con.execute(claim, (db.now(), d["decision_id"], d["decided"])).rowcount
@@ -732,7 +683,7 @@ def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
             continue
         try:
             result = _apply(run, con, d)
-        except Exception as e:  # keep the others going; the result says what went wrong
+        except Exception as e:  # keep the others going
             result = f"failed: {e}"
         with con:
             con.execute("UPDATE review_decisions SET result = ? WHERE id = ?", (result, d["decision_id"]))
@@ -741,7 +692,7 @@ def apply_due(run: "Run", con: sqlite3.Connection) -> list[str]:
 
 
 def _search_again(con: sqlite3.Connection, key: str, tries: int) -> None:
-    """The song is due for a search now, loosened (as after 2 failed searches)."""
+    """Due for a search now, loosened (as after 2 failed ones)."""
     with con:
         con.execute(
             "INSERT INTO attempts (song_key, tries, last_try) VALUES (?, ?, 0) ON CONFLICT (song_key) "
@@ -751,8 +702,8 @@ def _search_again(con: sqlite3.Connection, key: str, tries: int) -> None:
 
 
 def _link(con: sqlite3.Connection, key: str, artist: str, title: str, close: bool, seconds: float = 0) -> None:
-    """The song is the library song <artist> - <title> whatever its length; close: another version, linked
-    with that version's length (its title can reduce to the song's: catalog.Catalog.song)."""
+    """Link the song to <artist> - <title> whatever its length. A close match stores the length too: its title can
+    reduce to the song's."""
     with con:
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
         link = json.dumps([artist, title, round(seconds)] if close and seconds else [artist, title])
@@ -760,14 +711,12 @@ def _link(con: sqlite3.Connection, key: str, artist: str, title: str, close: boo
 
 
 def search_again(con: sqlite3.Connection, key: str) -> None:
-    """Drop the song's link (a close match) and search for the song itself again."""
     _unlink(con, key)
     _search_again(con, key, 0)
 
 
 def remove_close(con: sqlite3.Connection, paths: filing.Paths, key: str) -> str:
-    """Remove the close match a song is covered by: its file goes to inbox/replaced, and the song is searched
-    again. ConfigError while another song has that file."""
+    """Retire a close match's file and search the song again. Refused while another song has the file."""
     song = con.execute("SELECT * FROM songs WHERE key = ? AND close_match AND file IS NOT NULL", (key,)).fetchone()
     if song is None:
         raise ConfigError("That song is not covered by a close match.")
@@ -788,7 +737,6 @@ def _unlink(con: sqlite3.Connection, key: str) -> None:
 
 
 def _block(con: sqlite3.Connection, key: str, d: sqlite3.Row) -> None:
-    """Never take this download for the song again (its found and file names)."""
     names = [n for n in (d["found"], d["file_name"]) if n]
     if key and names:
         with con:
@@ -823,10 +771,10 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
         return "file gone"
     if decision == "discard":
         p.unlink()
-        _block(con, key, d)  # the search fallback would keep it again
+        _block(con, key, d)  # else the search fallback would keep it again
         return "deleted"
     taken = _close_kept(run, con, d, key, p) if decision == "close" else _accept_kept(run, con, d, key, p)
-    if decision == "accept" and d["source"] == "mitschnitt" and key:  # a recording kept as sounding different
+    if decision == "accept" and d["source"] == "mitschnitt" and key:  # kept as sounding different, but it is the song
         recording.unblock(con, key)  # is the song: what Spotify plays is no other recording
     if gone := _discard_rest(run, con, d, key):
         taken += f"; {gone} other download{'s' if gone != 1 else ''} of the song discarded"
@@ -834,8 +782,8 @@ def _apply(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
 
 
 def _another_songs(con: sqlite3.Connection, key: str, d: sqlite3.Row) -> bool:
-    """Whether a library file is named as another song that has it, and is this song's by its link alone: an answer
-    about this song says nothing about that one's file (but an upgrade is this song's download: it took its place)."""
+    """The file is named as another song that has it, and is this one's by its link alone: leave it. An upgrade is
+    this song's download."""
     if d["action"] == "upgrade":
         return False
     path = d["path"]
@@ -848,12 +796,11 @@ def _another_songs(con: sqlite3.Connection, key: str, d: sqlite3.Row) -> bool:
 
 
 def _confirm(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
-    """Perfect match for a library file: it stays and gets the song's tags (the uploader's may name another
-    song: why it was in review)."""
+    """The file stays and gets the song's tags: the uploader's may name another song."""
     p = run.paths.tracks / d["path"]
     if not p.is_file():
         return "file gone"
-    with filing.LOCK:  # (the lyrics and covers jobs write the library's files too)
+    with filing.LOCK:  # the lyrics and covers jobs write library files too
         if (tags := tagging.for_file(con, d["path"], p)) and tagging.differs(p, tags):
             tagging.write(p, tags)
             return "kept, tagged as the song"
@@ -861,16 +808,15 @@ def _confirm(run: "Run", con: sqlite3.Connection, d: sqlite3.Row) -> str:
 
 
 def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, p: Path) -> str:
-    """File a kept download as the song (Perfect match); one kept as another edit of a library song
-    (recordings.EDIT_REASON) links the song to that file instead."""
+    """File a kept download as the song. One kept as another edit of a library song links to that file instead."""
     paths = run.paths
     want = Want(d["artist"] or "", d["title"] or "", 0, key)
     song = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone() if key else None
     if song:
         want = Want.of(song)
-    if key and (m := recordings.EDIT_RE.fullmatch(d["reason"] or "")):  # another edit of a library song
+    if key and (m := recordings.EDIT_RE.fullmatch(d["reason"] or "")):
         e = catalog.entry(con, m["path"])
-        if e is not None:  # the song is that file: nothing filed twice
+        if e is not None:
             p.unlink()
             recordings.link(con, paths, key, want, e, "confirmed in review: another edit")
             return f"linked {e.path}"
@@ -878,33 +824,31 @@ def _accept_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, 
     own = rules.artist_words(want.artist)
     dur, _ = audio.probe(p)
     cat = catalog.Catalog.from_db(con)
-    # tagged with another artist whose song the library has: one recording under two names (Spotify lists it
-    # twice), so the song is linked to that file
+    # tagged with an artist whose library has the song: one recording listed twice, link to that file
     for other in tag_artists:
         if any(f" {w} " in rules.words(other) for w in own):
             continue
         if hits := cat.find(other, want.title, dur):
             if key:
-                catalog.link_file(con, key, hits[0].path)  # (by its length: the library may have two of that name)
+                catalog.link_file(con, key, hits[0].path)  # by its length: the library may have two of that name
             p.unlink()
             credit = {"song": key or None, "artist": want.artist, "title": want.title, "source": d["source"]}
             reason = f"same recording as {hits[0].path} ({other})"
             filing.event(con, paths, "linked", paths.tracks / hits[0].path, matched="review", reason=reason, **credit)
             return f"linked {hits[0].path}"
-    # it is the song whatever its length: the song's own lossy copy is replaced, under its name (not a file of
-    # another song named alike: no link without a length before it is filed)
+    # replaces the song's own copy under its name, whatever the length (not another song's file named alike)
     own = song["file"] if song and song["file"] and not song["close_match"] else ""
     origin = {"fake": bool(d["fake"]), "url": d["url"] or "", "replaces": own}
     action, dest = filing.file_into(con, paths, p, want, d["source"] or "", match="review", **origin)
     if dest and action in ("new", "upgrade"):
         finish(run, con, dest, want)  # tagged as this song
-    if key and dest and action in ("new", "upgrade", "duplicate"):  # this file whatever its length (another edit)
+    if key and dest and action in ("new", "upgrade", "duplicate"):  # this file whatever its length
         catalog.link_file(con, key, dest.relative_to(paths.tracks).as_posix())
     return f"{action} {dest.relative_to(paths.tracks) if dest else ''}".strip()
 
 
 def _discard_rest(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) -> int:
-    """The song took one of its kept downloads: the others without a decision of their own go (No match)."""
+    """No match for the song's other kept downloads without a decision."""
     decided = {r[0] for r in con.execute("SELECT event_id FROM review_decisions")}
     rows = con.execute(
         "SELECT * FROM events WHERE song = ? AND id != ? AND action IN ('wrong-song', 'mismatch', 'confirm') AND path LIKE ?",
@@ -921,13 +865,12 @@ def _discard_rest(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str)
 
 
 def _close_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, p: Path) -> str:
-    """File a kept download under what it is (the decision's name) and link the song to it."""
     artist, title = split_name(d["close_name"])
     if key:
-        _unlink(con, key)  # filing compares with the song's link: not the old one
+        _unlink(con, key)  # filing compares with the song's link
     want, origin = Want(artist, title, 0, key), {"fake": bool(d["fake"]), "url": d["url"] or ""}
     action, dest = filing.file_into(con, run.paths, p, want, d["source"] or "", match="close", **origin)
-    if key and dest:  # first: the tags are the name given here (tagging reads the link)
+    if key and dest:  # before finish: tagging reads the link
         _link(con, key, artist, title, close=True, seconds=audio.probe(dest)[0])
     if dest and action in ("new", "upgrade"):
         song = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone() if key else None
@@ -936,8 +879,7 @@ def _close_kept(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str, p
 
 
 def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) -> str:
-    """A library file filed under the wanted song's name is another version: rename it to what it is (or,
-    if the library has that version already, retire it) and link the song to it."""
+    """Rename a filed file to what it is (retire it if the library has that version) and link the song."""
     paths = run.paths
     artist, title = split_name(d["close_name"])
     with filing.LOCK:
@@ -945,7 +887,7 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
         entry = next((e for e in cat.entries if e.path == d["path"]), None)
         if entry is None or not (paths.tracks / entry.path).is_file():
             return "file gone"
-        if _another_songs(con, key, d):  # (it keeps the name of its own song)
+        if _another_songs(con, key, d):  # it keeps its own song's name
             folder = entry.path.partition("/")[0]
             _link(con, key, folder, entry.title, close=True, seconds=entry.duration)
             return f"linked {entry.path}"
@@ -960,15 +902,14 @@ def _close_filed(run: "Run", con: sqlite3.Connection, d: sqlite3.Row, key: str) 
         _link(con, key, artist, title, close=True, seconds=entry.duration)
     with filing.LOCK:
         if dest and (tags := tagging.for_file(con, dest.relative_to(paths.tracks).as_posix(), dest, key)):
-            tagging.write(dest, tags)  # the name given, the songs' pages, where it was downloaded
+            tagging.write(dest, tags)
     return result
 
 
-# ---------------------------------------------------------------- again
+# ---------------------------------------------------------------- recheck
 
 
-# where a library file came from: the event that placed it, else (a review accept names no download) the
-# accepted download, else the song's latest
+# where a library file came from: the filing event, else the accepted download, else the latest
 PLACED = "SELECT * FROM events WHERE path = ? AND action IN ('new', 'upgrade') ORDER BY id DESC"
 ACCEPTED = (
     "SELECT e.* FROM review_decisions r JOIN events e ON e.id = r.event_id "
@@ -978,9 +919,8 @@ LATEST = "SELECT * FROM events WHERE song = ? AND found IS NOT NULL ORDER BY id 
 
 
 def recheck(con: sqlite3.Connection, paths: filing.Paths, key: str, reason: str) -> bool:
-    """Put a library song up for review again (Please confirm), e.g. one that may be another version. The
-    event names the download the file came from, so No match blocks it. False if the song has no file or is
-    up for review already."""
+    """Put a library song up for Please confirm again, the event naming its download so No match blocks it. False
+    without a file or if already up."""
     song = con.execute("SELECT * FROM songs WHERE key = ? AND file IS NOT NULL", (key,)).fetchone()
     if song is None or any(i.event["path"] == song["file"] for g in items(con, paths.music).values() for i in g):
         return False

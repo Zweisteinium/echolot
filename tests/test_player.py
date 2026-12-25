@@ -188,7 +188,7 @@ def test_the_shortcuts_are_the_keys_the_player_takes(client: TestClient) -> None
     page = client.get("/").text
     dialog = page.split('<dialog id="shortcuts"')[1].split("<h3>Review</h3>")[0]
     listed = {key.lower() for key in re.findall(r"<kbd>([A-Z])</kbd>", dialog)}
-    script = client.get("/static/player.js").text.split("(listed in _player.html #shortcuts)")[1]
+    script = client.get("/static/player.js").text.split("listed in _player.html #shortcuts")[1]
     assert listed == set(re.findall(r'key === "([a-z])"', script))
 
 

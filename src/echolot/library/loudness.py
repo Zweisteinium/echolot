@@ -1,20 +1,18 @@
-"""How loud each file is (LUFS, EBU R 128), so that the player plays loud and quiet songs evenly (static/player.js).
-The file itself stays as it is. Measured once per audio (table loudness): a retag keeps it."""
+"""Each file's loudness (LUFS, EBU R 128) for the player to even out. Measured once per audio, a retag keeps it."""
 
 import re
 import sqlite3
 import subprocess
 from pathlib import Path
 
-SILENT = -70.0  # ffmpeg's answer for silence: also what a file that does not decode counts as
-WAITING = (  # (its length and bitrate tell another audio at the same place; a retag changes neither)
+SILENT = -70.0  # ffmpeg's answer for silence, also used for undecodable files
+WAITING = (  # length and bitrate tell replaced audio, a retag changes neither
     "FROM files f LEFT JOIN loudness l ON l.path = f.path WHERE f.duration > 0 AND "
     "(l.path IS NULL OR l.duration != f.duration OR l.kbps != f.kbps)"
 )
 
 
 def measure(path: Path) -> float:
-    """The loudness of the whole song, at the lowest CPU priority (some half a second)."""
     cmd = ["nice", "-n", "19", "ffmpeg", "-nostdin", "-v", "info", "-nostats", "-i", str(path), "-map", "0:a:0"]
     try:
         r = subprocess.run([*cmd, "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, timeout=600)
@@ -29,7 +27,6 @@ def due(con: sqlite3.Connection) -> bool:
 
 
 def waiting(con: sqlite3.Connection) -> list[sqlite3.Row]:
-    """The files to measure, the newest first."""
     return con.execute(f"SELECT f.path, f.duration, f.kbps {WAITING} ORDER BY f.rowid DESC").fetchall()
 
 
@@ -39,5 +36,4 @@ def store(con: sqlite3.Connection, row: sqlite3.Row, lufs: float) -> None:
 
 
 def levels(con: sqlite3.Connection) -> dict[str, float]:
-    """Each measured file's loudness; one without sound has none."""
     return dict(con.execute("SELECT path, lufs FROM loudness WHERE lufs > ?", (SILENT,)).fetchall())

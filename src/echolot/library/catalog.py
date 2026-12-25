@@ -1,10 +1,7 @@
-"""The music library: <root>/<Artist>/<Artist> - <Title>.<ext>, and the unreleased songs' files in
-<root>/Unreleased/<Artist> - <Title>.<ext> (library/unreleased).
+"""The music library: <root>/<Artist>/<Artist> - <Title>.<ext>, unreleased songs in <root>/Unreleased/.
 
-scan() keeps the files table in step with the disk; match_songs() finds each song's best copy by the
-same-song rules (rules.py). Only filing.py puts files in or takes them out (an unreleased song's:
-library/unreleased). An unreleased file is its own song's alone: no song is matched to it by names
-(match_songs, Catalog.find), and an unreleased song has no file but its own (its stem).
+An unreleased file is its own song's alone (by stem): it is never matched by names, and an unreleased song has
+no other file.
 """
 
 import json
@@ -19,8 +16,7 @@ from echolot.library import rules
 from echolot.library.audio import AUDIO, LOSSLESS, LOSSPRINT_FAKE, probe
 from echolot.library.rules import artist_keys, mix_cut, same_feat, same_length, title_key, version_words
 
-# files.quality, best first: (key, label); a fake FLAC is a tier of its own here (upgrades, review and recording
-# decide by it)
+# files.quality, best first
 QUALITY = [
     ("lossless", "FLAC"),
     ("fake", "Fake FLAC"),
@@ -28,57 +24,52 @@ QUALITY = [
     ("lossy-mid", "Lossy, medium"),
     ("lossy-low", "Lossy, low"),
 ]
-# what the pages count by (files.tier): a fake FLAC in the tier of the lossy file it was made from
+# files.tier, what the pages count by: a fake FLAC counts as the lossy file it was made from
 TIERS = [t for t in QUALITY if t[0] != "fake"]
-# measured kbps a format needs for high and for medium, a little under the nominal rates (files measure below
-# them): high is transparent for nearly everyone (MP3 V0/320, AAC and Vorbis 192, Opus 128), medium good (MP3
-# V2/192, AAC 128-160, Opus 96)
+# measured kbps for high and medium, a little under the nominal rates because files measure below them
+# (high: MP3 V0/320, AAC/Vorbis 192, Opus 128; medium: MP3 V2/192, AAC 128-160, Opus 96)
 LIMITS = {"mp3": (240, 160), "aac": (190, 120), "vorbis": (190, 120), "opus": (120, 80)}
 CODECS = {"mp3": "mp3", "m4a": "aac", "aac": "aac", "ogg": "vorbis", "opus": "opus", "webm": "opus"}
 _SOURCE = re.compile(r"(?:(mp3|aac|opus|vorbis)\s*)?~(\d+)(?:-\d+)?\s*kbps", re.I)
 
 
 def lossy_tier(codec: str, kbps: float) -> str:
-    """The tier of lossy audio of a codec (CODECS' values; others count as MP3) at a bitrate."""
     high, mid = LIMITS.get(codec, LIMITS["mp3"])
     return "lossy-high" if kbps >= high else "lossy-mid" if kbps >= mid else "lossy-low"
 
 
 def source_tier(source: str | None) -> str | None:
-    """The tier of the lossy file a fake FLAC was made from, by the checks' estimate ("Opus ~131 kbps"; the
-    spectrum's "~256 kbps / V0" as MP3; a range by its lower end)."""
+    """From a check's estimate such as "Opus ~131 kbps" or "~256 kbps / V0" (MP3); a range by its lower end."""
     m = _SOURCE.search(source or "")
     return lossy_tier((m[1] or "mp3").lower(), int(m[2])) if m else None
 
 
-LOCAL = "local"  # the unreleased songs' service (songs.service; their lists' too)
-YOURS = "../"  # how files.path names a file of your music folder (library/existing): relative to tracks/
-OWN = f"NOT path LIKE '{YOURS}%'"  # SQL: a files row of Echolot's own (path: the files column)
-COUNTED = f"({OWN} OR path IN (SELECT file FROM songs))"  # the library's figures: yours only as a song's copy
-UNRELEASED = "Unreleased"  # the folder of the unreleased songs' files (library/unreleased)
+LOCAL = "local"  # songs.service of unreleased songs
+YOURS = "../"  # files.path prefix of your music folder (read-only), relative to tracks/
+OWN = f"NOT path LIKE '{YOURS}%'"  # SQL: a files row of Echolot's own
+COUNTED = f"({OWN} OR path IN (SELECT file FROM songs))"  # the library's figures: your files only as a song's copy
+UNRELEASED = "Unreleased"
 
 
 def unreleased(path: str) -> bool:
-    """An unreleased song's file (a path relative to the library root)."""
     return path.startswith(UNRELEASED + "/")
 
 
-# what filing appends to another version's file of the same name: " (3m43s)", " (3m43s) (2)"
+# what filing appends to another version of the same name: " (3m43s)", " (3m43s) (2)"
 LENGTH_SUFFIX = re.compile(r"\s\(\d+m\d{2}s\)(?:\s\(\d+\))?$")
 
 
 def _akeys(artist: str) -> set[str]:
-    """rules.artist_keys; a name of signs alone ("!!!") is its own key."""
+    """Like rules.artist_keys, but a name of signs alone ("!!!") is its own key."""
     return artist_keys(artist) or {rules.fold(artist).strip()} - {""}
 
 
 def _tkey(title: str) -> str:
-    """rules.title_key; a title of signs alone ("★") is its own key."""
+    """Like rules.title_key, but a title of signs alone ("★") is its own key."""
     return title_key(title) or rules.fold(title).strip()
 
 
 def title_part(stem: str, artist_dir: str) -> str:
-    """Title from '<Artist> - <Title>[ (3m43s)]'."""
     stem = LENGTH_SUFFIX.sub("", stem)
     if stem.lower().startswith(artist_dir.lower() + " - "):
         return stem[len(artist_dir) + 3 :]
@@ -90,25 +81,25 @@ class Entry:
     path: str  # relative to the library root
     duration: float
     kbps: int
-    fake: bool  # made from a lossy file (lossy_sourced); only a lossless format can be
-    source: str = ""  # a fake's source as the checks estimate it (source_tier)
-    isrc: str = ""  # a file of your music folder: its ISRC tag (name)
+    fake: bool  # made from a lossy file, only possible for a lossless format
+    source: str = ""  # a fake's estimated source
+    isrc: str = ""  # your music folder's files: the ISRC tag
     ext: str = field(init=False)
     stem: str = field(init=False)
     title: str = field(init=False)
     akeys: set[str] = field(init=False)
     tkey: str = field(init=False)
-    tkeys: set[str] = field(init=False)  # the title keys it is found by: its own name's, or its tag's and file name's
-    vwords: set[str] | None = field(init=False)  # a file of your music folder: the version words of both its names
-    artists: list[str] = field(init=False, default_factory=list)  # and its artists
-    apart: bool = field(init=False, default=False)  # and never found by its names: the user said what it is
-    picked: str = field(init=False, default="")  # the song they said ('': none)
+    tkeys: set[str] = field(init=False)  # the title keys it is found by
+    vwords: set[str] | None = field(init=False)  # your music folder's files: version words of tag and file name
+    artists: list[str] = field(init=False, default_factory=list)
+    apart: bool = field(init=False, default=False)  # the user said what it is: never found by names
+    picked: str = field(init=False, default="")  # the song key the user chose for it
 
     def __post_init__(self) -> None:
         folder, _, name = self.path.rpartition("/")
         base, _, ext = name.rpartition(".")
         self.ext = ext.lower()
-        self.fake = self.fake and self.ext in LOSSLESS  # (a lossy file under a fake FLAC's name is what it is)
+        self.fake = self.fake and self.ext in LOSSLESS  # a lossy file named .flac is not a fake FLAC
         self.stem = f"{folder}/{base}"
         self.title = title_part(base, folder)
         self.akeys = _akeys(folder)
@@ -116,9 +107,8 @@ class Entry:
         self.tkeys, self.vwords = {self.tkey}, None
 
     def name(self, artists: list[str], titles: list[str], isrc: str = "") -> None:
-        """Match it by these names, not by its path (a file of your music folder, library/existing: its tags and
-        its file name). A song must have the version words of both (a remix tagged with the original's title,
-        "Despacito - Remix.flac" titled "Despacito", is no file of the original)."""
+        """Matched by these names instead of the path (your music folder: tags and file name). A song needs the
+        version words of both, so "Despacito - Remix.flac" tagged "Despacito" is not the original."""
         self.title, self.tkey, self.isrc = titles[0], _tkey(titles[0]), isrc
         self.tkeys = {k for t in titles if (k := _tkey(t))}
         self.vwords = {w for t in titles for w in version_words(t)}
@@ -126,7 +116,7 @@ class Entry:
 
     @property
     def own(self) -> bool:
-        """Echolot's file (else one of your music folder, read-only: library/existing)."""
+        """Echolot's file, else one of your music folder."""
         return not self.path.startswith(YOURS)
 
     @property
@@ -143,12 +133,11 @@ class Entry:
 
     @property
     def tier(self) -> str:
-        """The tier the pages count it in: a fake FLAC's source's (medium if unknown)."""
+        """files.tier; a fake FLAC with an unknown source counts as medium."""
         return (source_tier(self.source) or "lossy-mid") if self.fake else self.quality
 
     def rank(self) -> tuple[int, int, int, int, int]:
-        """Genuine lossless first, Echolot's own before yours among those (a copy it made of yours, even
-        downsampled from hi-res), then the bitrate (yours first only when it is higher)."""
+        """Genuine lossless first and among those Echolot's own (even downsampled from hi-res), then bitrate."""
         own, kbps = int(self.own), 0 if self.fake else self.kbps
         return (int(self.genuine), own if self.genuine else 0, kbps, own, -AUDIO.index(self.ext))
 
@@ -158,15 +147,15 @@ class Catalog:
         self.entries = entries
         self.by_key: dict[tuple[str, str], list[Entry]] = {}
         self.by_stem: dict[str, Entry] = {}
-        self.folders: dict[str, dict[str, int]] = {}  # artist key -> {folder: files} (Echolot's own)
-        self.by_isrc: dict[str, list[Entry]] = {}  # (your music folder's files: their tags)
-        self.picked: dict[str, Entry] = {}  # (your music folder's: the song's key the user said)
+        self.folders: dict[str, dict[str, int]] = {}  # artist key -> {folder: files}, Echolot's own
+        self.by_isrc: dict[str, list[Entry]] = {}  # your music folder's files
+        self.picked: dict[str, Entry] = {}  # song key -> your file the user chose
         for e in entries:
             if e.picked:
                 self.picked[e.picked] = max(e, self.picked.get(e.picked, e), key=Entry.rank)
             if e.apart:
                 continue
-            if not unreleased(e.path):  # (named by its song, never found by names)
+            if not unreleased(e.path):
                 self._index(e)
             if not e.own:
                 if e.isrc:
@@ -188,8 +177,7 @@ class Catalog:
 
     @classmethod
     def from_db(cls, con: sqlite3.Connection, theirs: bool = False) -> "Catalog":
-        """Echolot's own files; `theirs`: your music folder's too (only to match songs: nothing else may act on
-        them)."""
+        """`theirs` adds your music folder's files, only for matching songs: nothing else may act on them."""
         from echolot.library import existing
 
         fakes = dict(con.execute("SELECT stem, source FROM lossy_sourced").fetchall())
@@ -210,9 +198,8 @@ class Catalog:
         link: list[str] | None = None,
         isrc: str = "",
     ) -> list[Entry]:
-        """Library files for a wanted song: a review link wins, then the song's artist, then its other artists
-        (a collaboration listed with the artists swapped), then its ISRC in your music folder's tags. A link's
-        length tells a close match from the song: "Megator (Original Mix)" 6:59 and "Megator" 5:30 share a
+        """A review link wins, then the artist, then the other artists (a collaboration listed swapped), then the
+        ISRC in your files. The link's length matters: "Megator (Original Mix)" 6:59 and "Megator" 5:30 share a
         title key."""
         if link and (hits := self.find(link[0], link[1], link[2] if len(link) > 2 else 0)):
             return hits
@@ -225,8 +212,7 @@ class Catalog:
         return sorted(same, key=Entry.rank, reverse=True)
 
     def find(self, artist: str, title: str, length: float = 0) -> list[Entry]:
-        """Library files that are the same song, best quality first (any length for a DJ-mix cut). By the names its
-        own file gets too (rules.file_part): "Song | Series" is filed as "Song Series"."""
+        """Best first; any length for a DJ-mix cut. Also tries the names as filed (rules.file_part)."""
         if mix_cut(title):
             length = 0
         versions = version_words(title)
@@ -241,7 +227,6 @@ class Catalog:
 
 
 def entry(con: sqlite3.Connection, path: str) -> Entry | None:
-    """One of Echolot's own files by its path, as Catalog.from_db has it; None if the library has no such file."""
     row = con.execute(f"SELECT duration, kbps FROM files WHERE path = ? AND {OWN}", (path,)).fetchone()
     if row is None:
         return None
@@ -253,8 +238,8 @@ def entry(con: sqlite3.Connection, path: str) -> Entry | None:
 
 
 def _estimates(con: sqlite3.Connection, path: str | None = None) -> dict[str, str]:
-    """path -> the lossy check's source estimate (for fakes without their own): lossprint's format and bitrate
-    where it is sure (as audio.judge trusts it), else the spectrum's. `path`: that file's only."""
+    """path -> a lossy check's source estimate: lossprint's where it is sure (as in audio.judge), else the
+    spectrum's."""
     sql = "SELECT path, lossprint, spectrum FROM lossy_checks WHERE verdict != 'ok'"
     rows = con.execute(sql + " AND path = ?", (path,)) if path else con.execute(sql)
     out = {}
@@ -273,22 +258,22 @@ def _estimates(con: sqlite3.Connection, path: str | None = None) -> dict[str, st
 Known = dict[str, tuple[int, int, float, int]]  # path -> (size, mtime, duration, kbps)
 
 
-SHRINK = 0.5  # a walk seeing fewer than this share of the last scan's files (of at least SHRINK_FROM) is refused
+# a scan finding fewer than this share of the last scan's files (once there are SHRINK_FROM) is refused
+SHRINK = 0.5
 SHRINK_FROM = 100
 
 
 def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept: bool = False) -> str:
-    """Bring the files table up to date, probing only new or changed files; `known` may supply their duration
-    and bitrate (size and mtime must match). A walk that sees no files, or far fewer than the last one (a
-    library not or half mounted), changes nothing: its songs would lose their files, their hearts and
-    playlist places, and be searched again. `accept`: a real deletion of that many (echolot library rescan)."""
+    """Updates the files table, probing only new or changed files. A scan that sees no or far fewer files changes
+    nothing (not or half mounted): songs would lose files, hearts and playlist places and be searched again.
+    `accept`: the files really were deleted."""
     if not root.is_dir():
         raise FileNotFoundError(f"library not found: {root}")
     rows = {r[0]: (r[1], r[2]) for r in con.execute("SELECT path, size, mtime FROM files WHERE path NOT LIKE '../%'")}
     known = known or {}
     seen: set[str] = set()
     changed: list[tuple[str, int, int, float, int]] = []
-    unnamed = 0  # files whose name is no text (another encoding): the database can't hold it
+    unnamed = 0  # names that are not UTF-8, the database can't hold them
     for folder in sorted(root.iterdir()):
         if not folder.is_dir() or folder.name.startswith("."):
             continue
@@ -322,18 +307,17 @@ def scan(con: sqlite3.Connection, root: Path, known: Known | None = None, accept
         con.executemany(
             "INSERT INTO files (path, size, mtime, duration, kbps) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, "
-            "duration = excluded.duration, kbps = excluded.kbps, pages = NULL",  # (its tags are read again)
+            "duration = excluded.duration, kbps = excluded.kbps, pages = NULL",  # pages = NULL: tags are read again
             changed,
         )
         con.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in gone])
-        con.executemany("DELETE FROM tag_originals WHERE path = ?", [(p,) for p in gone])  # (library/originals)
+        con.executemany("DELETE FROM tag_originals WHERE path = ?", [(p,) for p in gone])
     out = f"{len(seen)} files, {len(changed)} new or changed, {len(gone)} gone"
     return out + (f", {unnamed} left out: their names are not UTF-8" if unnamed else "")
 
 
 def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
-    """The song is that library file: linked by its name and length (Catalog.song), as an exact match, never
-    searched. False if the file is not in the library."""
+    """Links the song to that file as an exact match, never searched. False if the library has no such file."""
     e = entry(con, rel)
     if e is None:
         return False
@@ -345,15 +329,13 @@ def link_file(con: sqlite3.Connection, key: str, rel: str) -> bool:
 
 
 def match_songs(con: sqlite3.Connection) -> str:
-    """Set each file's quality tier and each song's best library copy (an unreleased song: its own file); only
-    what changed is written (the upkeep matches every few minutes, mostly to the same)."""
     from echolot.library import existing
 
     cat = Catalog.from_db(con, theirs=True)
     songs = con.execute(f"SELECT {MATCHED} FROM songs").fetchall()
     found: list[tuple[str | None, str]] = []
     changed: list[tuple[str | None, str]] = []
-    yours: dict[str, list[str]] = {}  # a file of your music folder -> the songs it matches, played from it or not
+    yours: dict[str, list[str]] = {}  # your file -> the songs it matches
     for song in songs:
         hits = copies(cat, song)
         for e in hits:
@@ -372,18 +354,16 @@ def match_songs(con: sqlite3.Connection) -> str:
     return f"{have} of {len(songs)} songs in the library"
 
 
-# what best needs of a song, and its file
 MATCHED = "key, service, artist, title, length, stem, artists, link, file, isrc"
 
 
 def best(cat: Catalog, song: Mapping[str, Any]) -> str | None:
-    """A song's best library copy (an unreleased song: its own file)."""
     hits = copies(cat, song)
     return hits[0].path if hits else None
 
 
 def copies(cat: Catalog, song: Mapping[str, Any]) -> list[Entry]:
-    """A song's library copies, the best first (an unreleased song: its own file)."""
+    """Best first; an unreleased song has only its own file."""
     stem = song["stem"] or ""
     if song["service"] == LOCAL:
         own = cat.by_stem.get(stem)
@@ -398,8 +378,7 @@ def copies(cat: Catalog, song: Mapping[str, Any]) -> list[Entry]:
 
 
 def match_song(con: sqlite3.Connection, key: str) -> None:
-    """match_songs for one song just found: it has its file at once (the pages show it, the player plays it),
-    not only after the next Library upkeep."""
+    """match_songs for one song just found, so it has its file before the next upkeep."""
     song = con.execute(f"SELECT {MATCHED} FROM songs WHERE key = ?", (key,)).fetchone()
     if song is not None and (path := best(Catalog.from_db(con, theirs=True), song)) != song["file"]:
         with con:
@@ -407,5 +386,4 @@ def match_song(con: sqlite3.Connection, key: str) -> None:
 
 
 def refresh(con: sqlite3.Connection, root: Path, accept: bool = False) -> str:
-    """Rescan the library and match the songs to files (`accept`: scan)."""
     return f"{scan(con, root, accept=accept)}; {match_songs(con)}"

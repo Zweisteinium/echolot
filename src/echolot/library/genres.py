@@ -1,17 +1,16 @@
-"""A song's genre from what the audio models heard (EffNet, MAEST) and what is known about it, applied with a frozen
-model ("bundle", genres.npz) trained elsewhere. First answer wins:
+"""A song's genre from the audio models (EffNet, MAEST) and what is known about it, applied with a frozen model
+(genres.npz) trained elsewhere. First answer wins:
 
-  1. your own label (via "yours"): its most specific yes genre, then ok
-  2. a genre named in the title's version part ("- Tekk Remix"), then a trusted genre word anywhere in the title,
-     unless the learned layer is sure of another branch
-  3. the detectors (one per branch, firing above their thresholds), made as specific as a sub-genre detector allows
-  4. the Discogs release's style the audio backs most, when the learned layer leaves room for it
-  5. the branch the artist's labelled songs agree on (Artists)
-  6. the learned layer (a softmax over the branches), where the audio's top label is on a branch it knows
-  7. the genre the artists' Spotify genres name most often
-  8. the audio models' top label, with a rule against weak hard-dance labels
+  1. your own label
+  2. a genre named in the title, unless the learned layer is sure of another branch
+  3. the branch detectors, made as specific as a sub-genre detector allows
+  4. the Discogs style the audio backs
+  5. the branch the artist's labelled songs agree on
+  6. the learned layer
+  7. the artists' Spotify genres
+  8. the audio's top label
 
-Regional pop (K-pop, J-pop) from the audio becomes Pop: the audio can't hear language."""
+K-pop and J-pop from the audio become Pop: the audio can't hear language."""
 
 import collections
 import json
@@ -31,7 +30,7 @@ FILLER = re.compile(
     re.IGNORECASE,
 )
 SURE = {"yours": 1.0, "title": 0.95, "discogs": 0.9, "artist": 0.8, "rule": 0.4, "-": 0.0}
-# Families of styles the player's visualizer tells apart (Discogs' names and the pipeline's own)
+# style families the player's visualizer tells apart
 KINDS = {
     "hard": "Hard Techno|Schranz|Tekk|Tekno|Hardtekk|Hardcore|Gabber|Speedcore|Frenchcore|Uptempo|Industrial|EBM|"
     "Rhythmic Noise|Power Electronics|Breakcore|Terrorcore|Acid Techno",
@@ -65,22 +64,18 @@ KINDS = {k: set(v.split("|")) for k, v in KINDS.items()}
 
 @dataclass(frozen=True)
 class Heard:
-    """What the audio models heard in a file."""
-
-    effnet: np.ndarray  # 400 style scores, float32
-    embedding: np.ndarray  # 1,280 numbers
-    maest: np.ndarray | None  # 400 style scores, or None (not analysed with MAEST)
+    effnet: np.ndarray  # 400 style scores
+    embedding: np.ndarray
+    maest: np.ndarray | None  # 400 style scores, None without MAEST
 
 
 @dataclass(frozen=True)
 class Label:
-    """Your own judgement of a song."""
-
     yes: tuple[str, ...] = ()
     ok: tuple[str, ...] = ()
     no: tuple[str, ...] = ()
-    typical: bool = False  # this song is typical for its artist
-    learned: bool = True  # among the songs the model learned from: only those speak for their artist
+    typical: bool = False  # typical for its artist
+    learned: bool = True  # only songs the model learned from speak for their artist
 
 
 @dataclass(frozen=True)
@@ -92,7 +87,7 @@ class Song:
     heard: Heard | None = None
     discogs_styles: tuple[str, ...] = ()
     discogs_release: str = ""  # the matched release's title
-    spotify_genres: tuple[tuple[str, ...], ...] = ()  # each artist's genres, in Spotify's order
+    spotify_genres: tuple[tuple[str, ...], ...] = ()  # each artist's, in Spotify's order
     label: Label | None = None
 
 
@@ -102,12 +97,12 @@ class Decision:
     via: str  # "yours", "title", "detected", "discogs", "artist", "learned", "spotify", "audio", "rule", "-"
     second: str | None = None
     unclear: float = 0.0
-    scores: dict[str, float] = field(default_factory=dict)  # the top detector scores, for showing
+    scores: dict[str, float] = field(default_factory=dict)  # top detector scores, for showing
 
 
 @dataclass
 class _Ears:
-    """A song's audio as the pipeline reads it: the audio vote, the learned layer and the detectors."""
+    """A song's audio as the pipeline reads it."""
 
     vote: np.ndarray
     learned: np.ndarray
@@ -116,12 +111,11 @@ class _Ears:
 
 
 def version(title: str) -> str:
-    """The title's version parts: brackets and what follows " - "."""
     return " ".join(" ".join(g for g in m.groups() if g) for m in VERSION.finditer(title))
 
 
 def remixer(title: str) -> str | None:
-    """Who reworked a song ("Dimension Remix" -> "dimension"), or None for the original or its radio edit."""
+    """'dimension' for "Dimension Remix", None for the original or radio edit."""
     v = version(title)
     if not REWORK.search(v):
         return None
@@ -129,7 +123,7 @@ def remixer(title: str) -> str | None:
 
 
 def other_version(title: str, release: str) -> bool:
-    """A remix or edit Discogs found another release of (none of the version's own words in its title)."""
+    """A remix Discogs matched to a release that lacks the version's words."""
     v = version(title)
     if not REWORK.search(v):
         return False
@@ -138,8 +132,6 @@ def other_version(title: str, release: str) -> bool:
 
 
 class Model:
-    """The frozen pipeline: detectors, learned layer, genre tree and options, as the bundle has them."""
-
     def __init__(self, meta: dict, arrays: dict[str, np.ndarray]) -> None:
         if meta.get("format") != FORMAT:
             raise ValueError(f"genre bundle format {meta.get('format')}, this Echolot reads {FORMAT}")
@@ -176,7 +168,6 @@ class Model:
         return cls(json.loads(str(arrays.pop("meta"))), arrays)
 
     def up(self, genre: str | None) -> list[str]:
-        """The genre and its parents."""
         out = []
         while genre:
             out.append(genre)
@@ -184,7 +175,6 @@ class Model:
         return out
 
     def canon(self, name: str) -> str | None:
-        """A genre name as the tree has it ("Hip Hop" -> "Hip-Hop"), or None."""
         if name in self.parent:
             return name
         low = name.lower()
@@ -194,21 +184,17 @@ class Model:
         return found if found in self.parent else None
 
     def branch(self, genre: str | None) -> str | None:
-        """The branch (one of the tree's classes) a genre is under, or None."""
         return next((c for c in self.up(genre) if c in self.branches), None)
 
     def family(self, genre: str | None) -> str | None:
-        """The genre's branch, else its top genre."""
         genre = genre and self.canon(genre)
         return (self.branch(genre) or self.up(genre)[-1]) if genre else None
 
     def bands(self, genre: str | None) -> list[tuple[float, float]]:
-        """The genre's tempo bands up the tree, most specific first."""
         c = self.canon(genre) if genre else None
         return [tuple(self.tempo_bands[x]) for x in self.up(c) if x in self.tempo_bands]
 
     def names(self, text: str) -> set[str]:
-        """The genres a piece of text names (longest names first, never two on the same letters)."""
         t, taken, found = text.lower(), [], set()
         for w, pattern, genre in self.patterns:
             if w not in t:
@@ -220,11 +206,9 @@ class Model:
         return found
 
     def merge(self, vec: np.ndarray) -> np.ndarray:
-        """The 400 scores by merged label (a name Discogs uses twice: the higher score)."""
         return np.maximum.reduceat(np.asarray(vec, np.float32)[self.order], self.starts)
 
     def styles(self, heard: Heard, n: int = 5) -> list[tuple[str, float]]:
-        """The mixed audio vote's top labels."""
         vote = self._vote(heard)
         return [(self.labels[i], float(vote[i])) for i in np.argsort(-vote)[:n]]
 
@@ -249,7 +233,6 @@ class Model:
         return name in self.thr and ears.det.get(name, 0) >= self.thr[name]
 
     def primary(self, label: Label, want: tuple[str, ...] = ("yes", "ok")) -> str | None:
-        """The branch a label stands for: its most specific yes genre's branch (then ok's)."""
         for w in want:
             named = [n for n in self._genres(label, w) if self.branch(n)]
             if named:
@@ -257,7 +240,6 @@ class Model:
         return None
 
     def yours(self, label: Label) -> list[str]:
-        """A label's yes genres, then its ok ones, each most specific first."""
         return [g for w in ("yes", "ok") for g in sorted(self._genres(label, w), key=self._rank)]
 
     def _genres(self, label: Label, state: str) -> list[str]:
@@ -267,7 +249,6 @@ class Model:
         return [n for n, w in states.items() if w == state]
 
     def _rank(self, genre: str) -> tuple:
-        """Most specific first, then by the branches' order (genres without one last), then by name."""
         b = self.branch(genre)
         return -len(self.up(genre)), self.branches.index(b) if b else len(self.branches), genre
 
@@ -280,7 +261,7 @@ class Model:
         genre, via = self._decide(song, ears, others)
         if genre in self.regional and via not in ("title", "discogs", "spotify"):
             genre = self.parent[genre]
-        # Any answer on a branch with sub-genre detectors gets refined, as Discogs' and the detectors' already are
+        # refine with the sub detectors, Discogs' and detected answers already are
         if genre and ears and via not in ("detected", "discogs"):
             genre = self.detected(song, ears, genre)
         return Decision(genre, via, self.second(song, ears, genre), self.unclear(song, ears, genre, via), scores)
@@ -324,14 +305,13 @@ class Model:
         return self.branches.index(b) if b else len(self.branches), -len(self.up(genre)), genre
 
     def _sure_else(self, ears: _Ears, word: str) -> bool:
-        """The learned layer is sure of a branch other than the title word's (on audio it knows)."""
+        """The learned layer, on audio it knows, is sure of another branch than the title word's."""
         p, top = ears.learned, self.labels[int(ears.vote.argmax())]
         sure = top in self.known and p.max() >= self.best["title_main"]
         return sure and self.classes[int(p.argmax())] != self.family(word)
 
     def detected(self, song: Song, ears: _Ears, label: str | None = None) -> str | None:
-        """The genre the detectors name (a label on the fired branch made as specific as a sub detector allows),
-        or, given a label, that label refined by its branch's sub detectors."""
+        """The detectors' genre, or `label` refined by its branch's sub detectors."""
         d = ears.det
         if label is None:
             fired = {b: d[b] for b in self.classes if self.fires(ears, b)}
@@ -350,14 +330,12 @@ class Model:
         return label
 
     def agrees(self, ears: _Ears | None, style: str, gate: float) -> bool:
-        """Whether the learned layer leaves room for a Discogs style: its family gets at least `gate`, or is not
-        one the layer knows."""
+        """The learned layer gives the style's family at least `gate`, or doesn't know it."""
         f = self.family(style)
         return ears is None or f not in self.classes or ears.learned[self.classes.index(f)] >= gate
 
     def spotify(self, song: Song, a: np.ndarray | None) -> str | None:
-        """The genre the artists' Spotify genres name most often; ties go to the one the audio hears more, then
-        to Spotify's order."""
+        """The genre named most often, ties by the audio, then Spotify's order."""
         order = [n for genres in song.spotify_genres for g in genres for n in self._spotify_names(g)]
         if not order:
             return None
@@ -373,13 +351,12 @@ class Model:
         return self.named[genre]
 
     def _apart(self, label: str, g: str | None) -> bool:
-        """Another family, and neither the label's parent nor its child."""
+        """Another family, neither parent nor child."""
         fam = self.family(label)
         return bool(g) and self.family(g) not in (None, fam) and g not in self.up(label) and label not in self.up(g)
 
     def second(self, song: Song, ears: _Ears | None, label: str | None, gate: float = 0.15) -> str | None:
-        """A second genre from another family: another family's detector fires, else a Discogs style of the same
-        version the audio backs."""
+        """A genre from another family: a fired detector, else a Discogs style the audio backs."""
         fam = self.family(label)
         if not label or not fam or ears is None:
             return None
@@ -395,8 +372,7 @@ class Model:
         return max(backed, key=lambda g: a[self.index[g]]) if backed else None
 
     def unclear(self, song: Song, ears: _Ears | None, label: str | None, via: str) -> float:
-        """0 (clear) to about 2: how unsure the deciding stage is, plus 0.25 for every other branch the sources
-        name (MAEST, EffNet, Discogs, a sure learned layer)."""
+        """0 to about 2: the deciding stage's doubt, plus 0.25 per other branch the sources name."""
         sure = SURE.get(via)
         if via == "detected":
             sure = max(ears.det.values(), default=0.0)
@@ -409,19 +385,17 @@ class Model:
         return round(1 - sure + 0.25 * len(fams), 2)
 
     def _scores(self, ears: _Ears) -> dict[str, float]:
-        """The top 5 detector scores; a sub-genre's only where its branch fires."""
         branch = {s["genre"]: s["branch"] for s in self.subs}
         d = [(n, x) for n, x in ears.det.items() if n not in branch or self.fires(ears, branch[n])]
         return dict(sorted(d, key=lambda x: -x[1])[:5])
 
 
 class Artists:
-    """The labelled songs of the library by artist, for the artist rule: built once from every Song that has a
-    label."""
+    """The labelled songs by artist, for the artist rule."""
 
     def __init__(self, model: Model, songs: Iterable[Song]) -> None:
-        self.branches = collections.defaultdict(list)  # artist: [(key, the branch of its label)]
-        self.typical = collections.defaultdict(list)  # artist: [(key, the branch of its yes genres)]
+        self.branches = collections.defaultdict(list)  # artist: [(key, label's branch)]
+        self.typical = collections.defaultdict(list)  # artist: [(key, yes genres' branch)]
         for s in songs:
             if not s.label or not s.label.learned or not (s.label.yes or s.label.ok or s.label.no):
                 continue
@@ -430,8 +404,8 @@ class Artists:
                 self.typical[s.artist.lower()].append((s.key, model.primary(s.label, ("yes",))))
 
     def prior(self, song: Song) -> str | None:
-        """The branch of the artist's other songs: the one their songs marked typical agree on, or at least 3
-        labelled ones that agree 80 %. A remix by someone else goes by the remixer's songs."""
+        """The branch of the typical songs if they agree, else of 3+ labelled ones agreeing 80 %. A remix goes by
+        the remixer."""
         a = remixer(song.title) or song.artist.lower()
         said = {b for k, b in self.typical.get(a, []) if k != song.key and b}
         if len(said) == 1:
@@ -445,8 +419,6 @@ class Artists:
 
 
 def standard(heard: Heard, labels: list[str]) -> tuple[str | None, float]:
-    """The EffNet model's own top style as it comes (the name after "---") and its score: the plain mode without a
-    bundle."""
     if not len(labels) or not len(heard.effnet):
         return None, 0.0
     i = int(np.argmax(heard.effnet))
@@ -454,8 +426,6 @@ def standard(heard: Heard, labels: list[str]) -> tuple[str | None, float]:
 
 
 def kinds(genre: str | None, styles: dict[str, float], model: Model | None) -> dict[str, float]:
-    """How much a song belongs to each family the player's visualizer tells apart: by its genre (and that genre's
-    parents), and by the style scores (any member counts: 1 - the product of what each leaves)."""
     named = (set(model.up(genre)) if model else set()) | {genre} if genre else set()
     out = {}
     for kind, members in KINDS.items():

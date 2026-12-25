@@ -1,6 +1,4 @@
-"""An album's page: its songs in the library, then all of them as Deezer lists the release (library/albums.whole), the
-ones that lack to download one by one or at once. The Library's Albums tab is web/home's, the albums themselves are
-stats.albums."""
+"""An album's page: its songs in the library, then all of them as Deezer lists the release."""
 
 import json
 import sqlite3
@@ -27,16 +25,13 @@ def _album(request: Request, con: sqlite3.Connection, key: str) -> dict[str, Any
 
 
 def _own_rows(album: dict[str, Any]) -> list[dict[str, Any]]:
-    """The album's songs in the library, as _release_songs.html shows a release's."""
     none = dict.fromkeys(("play", "offer", "state", "place", "at"))
     names = ("title", "artist", "length", "track", "disc")
     return [none | {k: s[k] for k in names} | {"own": s, "image": ""} for s in album["songs"]]
 
 
 def _whole(request: Request, con: sqlite3.Connection, album: dict[str, Any]) -> dict[str, Any]:
-    """What the page's songs are, all of the release's where Deezer surely has it: rows, missing (those to download),
-    pace (they are on their way: ask again), release, why (nothing found: said), the album's own songs that release
-    lacks at the end."""
+    """All of the release's songs where Deezer surely has it, the album's own songs it lacks at the end."""
     out = {"album": album, "queue": stats.ALBUM + album["id"], "may": False, "left": [], "aid": "", "rid": ""}
     out |= {
         "credits": len({s["artist"] for s in album["songs"]}) > 1,
@@ -72,7 +67,7 @@ def _whole(request: Request, con: sqlite3.Connection, album: dict[str, Any]) -> 
 
 
 def _on_lists(con: sqlite3.Connection, keys: list[str]) -> list[str]:
-    """The songs that a list has already: searched as that, not downloaded beside it."""
+    """A song a list has already is searched as that, not downloaded beside it."""
     sql = "SELECT DISTINCT ls.song_key FROM list_songs ls JOIN lists l ON l.key = ls.list_key "
     return [
         k for (k,) in con.execute(f"{sql} WHERE ls.song_key IN (SELECT value FROM json_each(?))", (json.dumps(keys),))
@@ -81,7 +76,7 @@ def _on_lists(con: sqlite3.Connection, keys: list[str]) -> list[str]:
 
 @router.get("/albums/of")
 def of_song(request: Request, con: DB, song: str) -> RedirectResponse:
-    """The page of a song's album: its file's, or the search for its name."""
+    """The album of a song's file, else a search for its name."""
     row = stats.playable(con, song, stats.reach(request.state.user))
     if row is None:
         raise HTTPException(404, "That song is not in the library.")
@@ -92,7 +87,6 @@ def of_song(request: Request, con: DB, song: str) -> RedirectResponse:
 
 @router.get("/albums/{key}", response_class=HTMLResponse)
 def album_page(request: Request, con: DB, key: str) -> HTMLResponse:
-    """The album with its songs in the library; the page asks for the whole of it (songs) unless it is."""
     album = _album(request, con, key)
     out = {"rows": _own_rows(album), "queue": stats.ALBUM + key, "may": False, "left": [], "aid": "", "rid": ""}
     out |= {
@@ -110,13 +104,12 @@ def album_page(request: Request, con: DB, key: str) -> HTMLResponse:
 
 @router.get("/albums/{key}/songs", response_class=HTMLResponse)
 def songs(request: Request, con: DB, key: str) -> HTMLResponse:
-    """All of the album's songs, with what it lacks."""
     return page(request, "_album_songs.html", **_whole(request, con, _album(request, con, key)))
 
 
 @router.post("/albums/{key}/get", response_model=None)
 def get_missing(request: Request, con: DB, key: str) -> Response:
-    """Download every song the album lacks; they are tagged as this album's (wishes.of_release)."""
+    """Downloaded songs are tagged as this album's (wishes.of_release)."""
     album = _album(request, con, key)
     found = _whole(request, con, album)
     if found["release"] is None:

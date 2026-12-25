@@ -1,18 +1,6 @@
-"""Unreleased songs and the user's own playlists. Unreleased songs: files that exist nowhere else (a friend's own
-music, customs deleted everywhere), uploaded by hand (web/unreleased) into one of the user's own playlists. Each
-one is its own song (service local, key local:<12 hex>, the names it was given) and its own file,
-tracks/Unreleased/<Artist> - <Title>.<ext> (filing.place_unreleased): kept as uploaded (a WAV or AIFF as FLAC,
-hi-res kept), its tags written once (tagging.write_unreleased). From then on Echolot leaves it alone: nothing
-searches, upgrades, retags, covers, merges or links another song to it (catalog.LOCAL and catalog.unreleased are
-left out wherever those pick songs or files); if its file is gone, Missing says so and nothing looks for it
-(UNAVAILABLE).
-
-The user's own playlists (lists of service local, made in the upload dialog, the Library or a song's menu:
-web/songmenu) hold unreleased songs and any library song (add_to). An unreleased song stays on one of its owner's
-playlists at least, a library song need not.
-
-Before an upload becomes one, the release check (upload.release) asks whether it is released after all; a
-released song goes into the downloads (web/wishes) as any released song (web/unreleased)."""
+"""Unreleased songs (files that exist nowhere else) and the user's own playlists. Each unreleased song is its own
+song (key local:<12 hex>) and file, filed as uploaded. Nothing searches, upgrades, retags, covers, merges or links
+to it, and it stays on at least one of its owner's playlists."""
 
 import json
 import re
@@ -28,20 +16,19 @@ from echolot.library.upload import File
 from echolot.settings.sources import sync_table
 
 LOCAL = catalog.LOCAL
-UNAVAILABLE = "unreleased: there is no other copy"  # (songs.unavailable: nothing better can be had, nothing searches)
-LONGEST_NAME = 80  # characters of a list's name
-MAX_LISTS = 100  # playlists of their own a user can have
+UNAVAILABLE = "unreleased: there is no other copy"  # songs.unavailable: nothing searches it
+LONGEST_NAME = 80  # characters
+MAX_LISTS = 100  # per user
 
 
 class Refused(ValueError):
-    """What the user asked for can't be done (the message says why)."""
+    """What the user asked for can't be done, the message says why."""
 
 
 NOT_YOURS = "That is not one of your playlists any more."
 
 
 def lists(con: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
-    """The user's own playlists (key, title, songs), the oldest first."""
     return con.execute(
         "SELECT s.key, s.title, (SELECT count(*) FROM list_songs ls WHERE ls.list_key = s.key) AS songs "
         "FROM sources s WHERE s.user_id = ? AND s.service = ? ORDER BY s.position, s.added, s.key",
@@ -67,12 +54,11 @@ def _name(con: sqlite3.Connection, user_id: int, name: str, key: str = "") -> st
 
 
 def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
-    """A new playlist of the user's own (at most MAX_LISTS); its key."""
     if len(lists(con, user_id)) >= MAX_LISTS:
         raise Refused(f"You have {MAX_LISTS} playlists of your own already. Delete one to make another.")
     name = _name(con, user_id, name)
     key = f"{LOCAL}:list:{secrets.token_hex(6)}"
-    position = 2_000_000 + len(lists(con, user_id))  # (after the configured lists and the downloads)
+    position = 2_000_000 + len(lists(con, user_id))  # after the configured lists and the downloads
     with con:
         con.execute(
             "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
@@ -80,13 +66,12 @@ def create(con: sqlite3.Connection, user_id: int, name: str) -> str:
             (user_id, key, LOCAL, f"/lists/{key}", name, position, db.now()),
         )
     sync_table(con)
-    with con:  # (no source to fetch it from: listed from the start)
+    with con:  # no source to fetch it from
         con.execute("UPDATE lists SET fetched = 1, fetched_at = ? WHERE key = ?", (db.now(), key))
     return key
 
 
 def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
-    """The list's new name (its playlist follows: playlists.sync_owners)."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     name = _name(con, user_id, name, key)
@@ -96,7 +81,6 @@ def rename(con: sqlite3.Connection, user_id: int, key: str, name: str) -> None:
 
 
 def show_playlist(con: sqlite3.Connection, user_id: int, key: str, on: bool) -> None:
-    """The list as a playlist in the music server, or not (its songs stay either way)."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     with con:
@@ -104,11 +88,10 @@ def show_playlist(con: sqlite3.Connection, user_id: int, key: str, on: bool) -> 
     sync_table(con)
 
 
-DROP = "delete"  # delete's choice for the songs on no other list: deleted with it
+DROP = "delete"  # delete's songs_to: delete them
 
 
 def only_here(con: sqlite3.Connection, user_id: int, key: str) -> list[str]:
-    """The unreleased songs of the list on none of the user's other playlists."""
     sql = (
         "SELECT ls.song_key FROM list_songs ls WHERE ls.list_key = ? AND ls.song_key LIKE 'local:%' "
         "AND NOT EXISTS (SELECT 1 FROM list_songs o "
@@ -119,9 +102,7 @@ def only_here(con: sqlite3.Connection, user_id: int, key: str) -> list[str]:
 
 
 def delete(con: sqlite3.Connection, paths: Paths, user_id: int, key: str, songs_to: str) -> int:
-    """The list and its playlist go. Its songs on no other list of the user's go into the list `songs_to`, or
-    (DROP) are deleted with it (delete_song: their files kept KEEP_DAYS in inbox/replaced/). Returns how many
-    songs were moved or deleted."""
+    """Songs on no other list move to `songs_to` or are deleted (DROP). Returns how many."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     alone = only_here(con, user_id, key)
@@ -134,7 +115,7 @@ def delete(con: sqlite3.Connection, paths: Paths, user_id: int, key: str, songs_
             add_to(con, user_id, songs_to, song)
     with con:
         con.execute("DELETE FROM sources WHERE user_id = ? AND key = ?", (user_id, key))
-    sync_table(con)  # (the list's row goes, and with it its songs: list_songs cascades)
+    sync_table(con)  # list_songs cascades
     return len(alone)
 
 
@@ -144,13 +125,11 @@ def _songs_of(con: sqlite3.Connection, key: str) -> list[tuple[str, str | None]]
 
 
 def in_lists(con: sqlite3.Connection, user_id: int, song: str) -> list[str]:
-    """The keys of the user's own playlists the song is on."""
     sql = "SELECT ls.list_key FROM list_songs ls JOIN sources s ON s.key = ls.list_key WHERE ls.song_key = ? "
     return [r[0] for r in con.execute(sql + "AND s.user_id = ? AND s.service = ?", (song, user_id, LOCAL))]
 
 
 def user_songs(con: sqlite3.Connection, user_id: int) -> list[str]:
-    """The keys of the unreleased songs on the user's playlists."""
     sql = "SELECT DISTINCT ls.song_key FROM list_songs ls JOIN sources s ON s.key = ls.list_key "
     where = "WHERE s.user_id = ? AND s.service = ? AND ls.song_key LIKE 'local:%'"
     return [r[0] for r in con.execute(sql + where, (user_id, LOCAL))]
@@ -167,19 +146,17 @@ _SEEN = (  # a song in a list's history: seen first, or again, today
 
 
 def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
-    """The song at the end of the user's playlist `key` (whether the user may have it there: the caller's). An
-    unreleased song only for a user who has it on a playlist already: the rules for its last playlist and its
-    deletion take its owner as the one whose playlists have it."""
+    """Appends it. The caller checks a library song's access, an unreleased one only its owner may add."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     if con.execute("SELECT 1 FROM songs WHERE key = ?", (song,)).fetchone() is None:
         raise Refused("That song is not in the library.")
-    if song.startswith(f"{LOCAL}:") and not in_lists(con, user_id, song):  # (its owner's playlists rule it)
+    if song.startswith(f"{LOCAL}:") and not in_lists(con, user_id, song):
         raise Refused("That unreleased song belongs to someone else.")
     if con.execute("SELECT 1 FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone():
         raise Refused("It is on that playlist already.")
     today = date.today().isoformat()
-    put = (  # (at the end, in one statement: two songs added at once get a place each)
+    put = (  # one statement: songs added at once get a place each
         "INSERT INTO list_songs (list_key, position, song_key, added) "
         "SELECT ?, coalesce(max(position), -1) + 1, ?, ? FROM list_songs WHERE list_key = ?"
     )
@@ -189,17 +166,15 @@ def add_to(con: sqlite3.Connection, user_id: int, key: str, song: str) -> None:
 
 
 def move(con: sqlite3.Connection, user_id: int, key: str, song: str, to: str) -> None:
-    """The song out of the list `key` into the list `to` (both the user's)."""
     if to == key:
         return
-    if to not in in_lists(con, user_id, song):  # (on it already: only out of this one)
+    if to not in in_lists(con, user_id, song):
         add_to(con, user_id, to, song)
     remove(con, user_id, key, song, moved=True)
 
 
 def remove(con: sqlite3.Connection, user_id: int, key: str, song: str, moved: bool = False) -> None:
-    """A song out of the list (the others keep their order); an unreleased song not out of its last one: it is on
-    at least one of its owner's playlists (else move or delete it)."""
+    """An unreleased song can't leave its last playlist."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     if not moved and song.startswith(f"{LOCAL}:") and in_lists(con, user_id, song) == [key]:
@@ -208,8 +183,7 @@ def remove(con: sqlite3.Connection, user_id: int, key: str, song: str, moved: bo
 
 
 def _take_out(con: sqlite3.Connection, key: str, song: str) -> None:
-    """The song's row out of the list, the rows after it one up (a long playlist is not written again). Two steps
-    through negative positions: the key (list, position) never holds twice."""
+    """Shifts the rows after it up, through negative positions so (list, position) stays unique."""
     row = con.execute("SELECT position FROM list_songs WHERE list_key = ? AND song_key = ?", (key, song)).fetchone()
     if row is None:
         return
@@ -221,8 +195,7 @@ def _take_out(con: sqlite3.Connection, key: str, song: str) -> None:
 
 
 def delete_song(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) -> str:
-    """The unreleased song (on one of the user's playlists) goes: out of their lists, its file into
-    inbox/replaced/<date>/ (kept KEEP_DAYS days, then deleted). Returns its names."""
+    """Removes it, its file goes to inbox/replaced/<date>/. Returns its names."""
     row = con.execute("SELECT * FROM songs WHERE key = ? AND service = ?", (song, LOCAL)).fetchone()
     lists_in = in_lists(con, user_id, song)
     if row is None or not lists_in:
@@ -230,7 +203,7 @@ def delete_song(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) 
     stem = row["stem"] or ""
     on_disk = [p for e in audio.AUDIO if stem and (p := paths.tracks / f"{stem}.{e}").is_file()]
     known = {e.path: e for e in catalog.Catalog.from_db(con).entries}
-    with filing.LOCK:  # (its file, and one of its name the files table does not know yet)
+    with filing.LOCK:  # also a file of its name the files table does not know yet
         for p in on_disk:
             rel = p.relative_to(paths.tracks).as_posix()
             e = known.get(rel) or catalog.Entry(rel, 0, 0, False)
@@ -260,8 +233,7 @@ def _store(con: sqlite3.Connection, key: str, songs: list[tuple[str, str | None]
 
 @dataclass(frozen=True)
 class Names:
-    """What an unreleased song is called, as the user gave it: artist and title (both needed), album (empty: the
-    title, as a single's)."""
+    """As the user gave them. An empty album: the title, as a single."""
 
     artist: str
     title: str
@@ -272,26 +244,23 @@ class Names:
 
 
 def _taken(con: sqlite3.Connection, paths: Paths, name: str, but: str = "") -> bool:
-    """A file of that name is in tracks/Unreleased/, or an unreleased song (but `but`) has it as its stem (its
-    file gone: it is that song's to get back, by replace)."""
     sql = "SELECT 1 FROM songs WHERE service = ? AND stem = ? AND key != ?"
     stem = f"{catalog.UNRELEASED}/{name}"
     return filing.unreleased_taken(paths, name) or con.execute(sql, (LOCAL, stem, but)).fetchone() is not None
 
 
 def file_name(names: Names) -> str:
-    """The file name (without its extension) an unreleased song of these names gets."""
     n = names.clean()
     return filing.unreleased_name(n.artist, n.title)
 
 
 def taken(con: sqlite3.Connection, paths: Paths, names: Names) -> bool:
-    """An unreleased song has these names already (two must differ in their names: "(Custom Edit)")."""
+    """Two must differ in their names ("(Custom Edit)")."""
     return _taken(con, paths, file_name(names))
 
 
 def gone(con: sqlite3.Connection, user_id: int, names: Names) -> list[sqlite3.Row]:
-    """The user's unreleased songs with these names whose file is gone (an upload of it replaces it)."""
+    """The user's songs of these names whose file is gone."""
     n = names.clean()
     stem = f"{catalog.UNRELEASED}/{filing.unreleased_name(n.artist, n.title)}" if n.artist and n.title else ""
     sql = "SELECT * FROM songs WHERE service = ? AND file IS NULL AND stem = ?"
@@ -301,9 +270,8 @@ def gone(con: sqlite3.Connection, user_id: int, names: Names) -> list[sqlite3.Ro
 def add(
     con: sqlite3.Connection, paths: Paths, f: File, names: Names, key: str, note: str = "", cover: bytes | None = None
 ) -> tuple[str, str | None]:
-    """File an uploaded file as a new unreleased song at the end of the list `key` (the user's: checked by the
-    caller): its tags (the names, "Unreleased · <note>", the `cover` if it has none), its file in
-    tracks/Unreleased/, its song. Returns a line for the dialog and the song's key (None: not filed)."""
+    """Files an upload as a new unreleased song on list `key` (ownership checked by the caller). Returns (a line for
+    the dialog, song key or None)."""
     n = names.clean()
     label = f"{n.artist or '?'} – {n.title or '?'}"
     if not n.artist or not n.title:
@@ -317,17 +285,17 @@ def add(
         return f"{label}: not imported ({catalog.UNRELEASED}/{name} is another song's: give it another title)", None
     try:
         tagging.write_unreleased(f.path, n.artist, n.title, n.album, note)
-    except Exception as e:  # (a format the tagger can't write: the file keeps its own tags)
+    except Exception as e:
         tag_note = f" (tags not written: {e})"
     else:
         tag_note = ""
-    if cover:  # (a JPEG, for a file without a picture of its own)
+    if cover:
         audio.embed_cover(f.path, cover)
     song = f"{LOCAL}:{secrets.token_hex(6)}"
     info = {"source": "manual", "matched": "by hand", "song": song, "artist": n.artist, "title": n.title}
     try:
         dest = filing.place_unreleased(con, paths, f.path, name, f.tier == "fake", f.source, reason=note, **info)
-    except FileExistsError:  # (filed meanwhile)
+    except FileExistsError:
         return f"{label}: not imported ({catalog.UNRELEASED}/{name} is another song's: give it another title)", None
     stem = dest.relative_to(paths.tracks).as_posix().rsplit(".", 1)[0]
     with con:
@@ -340,15 +308,13 @@ def add(
     return f"{label}: filed as {dest.relative_to(paths.tracks).as_posix()}{tag_note}", song
 
 
-TWINS = 3  # library files named like an upload whose audio is held against it
+TWINS = 3  # files named like an upload that are compared by audio
 
 
 @dataclass(frozen=True)
 class Twin:
-    """A library file an upload sounds like (twins): its path, its quality, the upload's audio against it
-    (identity.against, on the preview's scales), what that says (verdict: 'same' the same master and mix,
-    'version' the recording in another master, mix or edit, 'resembles' unclear), the unreleased song whose file
-    it is (local: its key, else '') and whether the upload is the better copy."""
+    """A library file an upload sounds like. verdict: same (master and mix), version, or resembles. local: its
+    unreleased song's key, else ''."""
 
     path: str
     quality: str
@@ -361,16 +327,13 @@ class Twin:
 
 
 def _artists(e: catalog.Entry) -> set[str]:
-    """An entry's artist keys: its folder's, an unreleased file's by its name ("<Artist> - <Title>")."""
     if catalog.unreleased(e.path):
         return rules.artist_keys(e.path.rpartition("/")[2].partition(" - ")[0])
     return e.akeys
 
 
 def twins(con: sqlite3.Connection, paths: Paths, f: File, names: Names) -> list[Twin]:
-    """The library files (unreleased ones too) the upload may be: named alike (the title's core, or the artist
-    at a length within 3 s), the TWINS likeliest held against it by their audio; those it sounds like (a
-    fingerprint above identity.OTHER), the likeliest first."""
+    """Library files the upload sounds like, among those named alike, the likeliest first."""
     n = names.clean()
     if f.error or f.path is None or not (n.artist or n.title):
         return []
@@ -388,7 +351,7 @@ def twins(con: sqlite3.Connection, paths: Paths, f: File, names: Names) -> list[
         lib = paths.tracks / e.path
         if not lib.is_file():
             continue
-        # the shorter one's pieces held against the longer one (an edit is in its extended mix)
+        # the shorter one's pieces against the longer
         fp, wave = identity.against(f.path, lib) if e.duration <= f.seconds + 3 else identity.against(lib, f.path)
         if fp is None or fp <= identity.OTHER:
             continue
@@ -412,7 +375,6 @@ def twins(con: sqlite3.Connection, paths: Paths, f: File, names: Names) -> list[
 
 
 def _note(con: sqlite3.Connection, song: str) -> str:
-    """The note an unreleased song's latest file was uploaded with (its event "new")."""
     sql = "SELECT reason FROM events WHERE song = ? AND action = 'new' ORDER BY id DESC"
     row = con.execute(sql, (song,)).fetchone()
     return (row[0] or "") if row else ""
@@ -421,11 +383,8 @@ def _note(con: sqlite3.Connection, song: str) -> str:
 def replace(
     con: sqlite3.Connection, paths: Paths, f: File, user_id: int, song: str, note: str = "", cover: bytes | None = None
 ) -> tuple[str, str | None]:
-    """An uploaded file in place of the file of the unreleased song `song` (on one of the user's lists): a better
-    copy (a friend's WAV of the MP3), or the file again after it was gone. It takes what the song has: its names,
-    artists, album, year, genre, note (or `note`) and cover (or `cover`); the old file goes into
-    inbox/replaced/<date>/ (kept KEEP_DAYS days), back in place if the new one can't be filed. A line for the
-    dialog and the song's key (None: not)."""
+    """A new file for an unreleased song, keeping its names, tags, note and cover unless given. The old file is
+    retired, and put back if filing fails."""
     row = con.execute("SELECT * FROM songs WHERE key = ? AND service = ?", (song, LOCAL)).fetchone()
     if row is None or not in_lists(con, user_id, song):
         return f"{f.name}: not imported (that unreleased song is gone)", None
@@ -441,11 +400,11 @@ def replace(
     try:
         named = (row["artist"], row["title"], row["album"] or "", note, artists)
         tagging.write_unreleased(f.path, *named, extras["year"], extras["genre"])
-    except Exception as e:  # (a format the tagger can't write: the file keeps its own tags)
+    except Exception as e:
         tag_note = f" (tags not written: {e})"
     else:
         tag_note = ""
-    if cover or picture:  # (the new picture, else the old file's, into a file without one)
+    if cover or picture:
         audio.embed_cover(f.path, cover or picture or b"", replace=bool(cover))
     name = row["stem"].removeprefix(catalog.UNRELEASED + "/")
     info = {"source": "manual", "matched": "by hand", "song": song, "artist": row["artist"], "title": row["title"]}
@@ -455,7 +414,7 @@ def replace(
         retired = filing.retire(con, paths, old, why) if old else None
         try:
             dest = filing.place_unreleased(con, paths, f.path, name, f.tier == "fake", f.source, reason=note, **info)
-        except Exception as e:  # (taken meanwhile, or the disk said no: the old file goes back)
+        except Exception as e:  # the old file goes back
             if retired and old:
                 filing.place_back(con, paths, retired, paths.tracks / old.path)
             return f"{label}: not imported ({catalog.UNRELEASED}/{name}: {e})", None
@@ -466,7 +425,6 @@ def replace(
 
 
 def reorder(con: sqlite3.Connection, user_id: int, key: str, order: list[str]) -> None:
-    """The user's list `key` in the order `order` (its songs' keys, each once)."""
     if not owns(con, user_id, key):
         raise Refused(NOT_YOURS)
     here = dict(_songs_of(con, key))
@@ -475,13 +433,12 @@ def reorder(con: sqlite3.Connection, user_id: int, key: str, order: list[str]) -
     _store(con, key, [(k, here[k]) for k in order])
 
 
-LONGEST_FIELD = 200  # characters of a name, the album, the genre or the note
+LONGEST_FIELD = 200  # characters
 
 
 @dataclass(frozen=True)
 class Edit:
-    """What the edit dialog sets of an unreleased song: its artists (each one), title, album, year, genre and
-    the note where it is from."""
+    """What the edit dialog sets."""
 
     artists: tuple[str, ...]
     title: str
@@ -499,8 +456,6 @@ def _song(con: sqlite3.Connection, user_id: int, song: str) -> sqlite3.Row:
 
 
 def details(con: sqlite3.Connection, paths: Paths, user_id: int, song: str) -> dict:
-    """What the edit dialog shows of an unreleased song of the user's: its names (as Edit), its lists, its file
-    (path, format, length, bitrate, sample rate, bits, channels, size, when it was uploaded) and the file's tags."""
     row = _song(con, user_id, song)
     path = paths.tracks / row["file"] if row["file"] else None
     there = path is not None and path.is_file()
@@ -548,9 +503,7 @@ def edit(
     lists_in: list[str],
     cover: bytes | None = None,
 ) -> str:
-    """Set an unreleased song's names, album, year, genre and note (its file renamed to its new names in
-    tracks/Unreleased/, its tags written), its cover (`cover`: a JPEG in place of its picture) and the user's
-    lists it is on (`lists_in`: one at least). Returns what was done; Refused says what can't be."""
+    """Saves the edit, renaming the file and writing its tags. Returns what was done, raises Refused."""
     row = _song(con, user_id, song)
     artists = [a for a in dict.fromkeys(" ".join(a.split()) for a in e.artists) if a]
     title, album, genre, note = (" ".join(v.split()) for v in (e.title, e.album, e.genre, e.note))
@@ -574,7 +527,7 @@ def edit(
     name, old = filing.unreleased_name(shown, title), row["stem"].removeprefix(catalog.UNRELEASED + "/")
     if name != old and _taken(con, paths, name, but=song):
         raise Refused(f"An unreleased song is named {name} already: put what differs into the title.")
-    if name != old:  # (first: a name taken meanwhile changes nothing)
+    if name != old:  # first: a name taken meanwhile changes nothing
         try:
             path = filing.rename_unreleased(con, paths, rel, name, f"names edited by hand: {shown} – {title}")
         except FileExistsError as exc:

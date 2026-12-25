@@ -1,4 +1,4 @@
-"""The Deezer playlists job: the followed playlists that changed, through Deezer's public API."""
+"""The Deezer playlists job, through Deezer's public API."""
 
 import datetime
 import json
@@ -15,21 +15,17 @@ if TYPE_CHECKING:
 
 
 def run(run: "Run") -> str:
-    """Read the followed Deezer playlists (public, no account): one whose checksum changed is read again
-    (_fetch_deezer_list). Its songs come with their ISRC: searched like Spotify's, and recorded through the
-    release that plays on Spotify."""
+    """Read followed playlists whose checksum changed. Songs carry their ISRC."""
     return read_lists(run, "deezer", deezer_api.DeezerError, lambda con, sp, s: _fetch_deezer_list(con, s))
 
 
 def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
-    """Read one list if it changed (its checksum): its songs in order, with when each came into it. True if
-    it was read."""
     pid = deezer_api.playlist_id(s.url) or ""
     meta = deezer_api.playlist(pid)
     profile = sources.deezer_profile(con, s.user_id) if s.user_id is not None else None
     title = deezer_api.title(meta, profile["id"] if profile else None)
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
-    if row and row["fetched"] and meta["checksum"] and row["snapshot"] == meta["checksum"]:  # unchanged
+    if row and row["fetched"] and meta["checksum"] and row["snapshot"] == meta["checksum"]:
         with con:
             unchanged(con, s.key, s.title or title, meta["image"])
         return False
@@ -47,5 +43,4 @@ def _fetch_deezer_list(con: sqlite3.Connection, s: Source) -> bool:
 
 
 def _epoch(when: int | None) -> str | None:
-    """A Unix time as the ISO 8601 _utc reads."""
     return datetime.datetime.fromtimestamp(when, datetime.UTC).isoformat() if when else None

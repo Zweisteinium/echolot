@@ -1,5 +1,4 @@
-{# Deezer's account dialog on the Playlists page: a public profile by its link. Deezer takes no new apps, so
-   there is no login, and private playlists stay out #}
+{# Deezer takes no new apps: no login, no private playlists #}
   {% if s.deezer.connected %}
   <p class="muted">Echolot reads the public playlists of <a href="https://www.deezer.com/profile/{{ s.deezer.id }}" target="_blank" rel="noopener">{{ s.deezer.name }} ↗</a>, your Loved Tracks among them. Sync them under Deezer on this page.</p>
   {% else %}

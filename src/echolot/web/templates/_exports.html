@@ -1,5 +1,4 @@
-{# the user's downloads of a list (web/exports.context): polled while one is made; every button swaps the section.
-   hx-trigger only while one is made, as on the recording panel -#}
+{# hx-trigger only while one is made, or every click inside would request -#}
 {% from "_icons.html" import icon %}
 {% set making = exports|selectattr('state', 'in', ['waiting', 'running'])|list %}
 <section class="card exports" id="exports"{% if not exports %} hidden{% endif %}{% if making %} hx-get="/exports/panel?key={{ lst.key|urlencode }}" hx-trigger="every 3s[document.visibilityState === 'visible']" hx-swap="outerHTML"{% endif %}>

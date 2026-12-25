@@ -1,16 +1,6 @@
-"""The only code that puts files into the library (<music>/tracks/<Artist>/<Artist> - <Title>.<ext>) or
-takes them out, under one lock, keeping the files table current (catalog.scan picks up others' changes):
-  - nothing in the library is overwritten: files are linked into place with an exclusive create
-  - a download of a song the library has is discarded, unless it is genuine lossless and the copy lossy or
-    fake: then it takes over and the old file goes to inbox/replaced/<date>/
-  - another song whose file name is taken (same title, other length) gets its length appended
-  - artist folders match case- and accent-insensitively: one folder per artist
-  - search results must be the requested song (rules.identify); near misses (right artist, 2/3 to 1.5 times
-    the length) are kept in inbox/review/<date>/, other rejects deleted
-  - replaced/ and review/ are emptied after KEEP_DAYS (purge)
-  - an unreleased song's file goes into tracks/Unreleased/ under the names it was given (place_unreleased)
-  - every change is an event (events table)
-  - a file's own tags are saved as it comes (library/originals), and follow it when it is renamed or retired
+"""The only code that puts files into the library (<music>/tracks/<Artist>/<Artist> - <Title>.<ext>) or takes
+them out, under one lock. Nothing in the library is ever overwritten or deleted: a file that leaves it goes to
+inbox/replaced/, purged after KEEP_DAYS.
 """
 
 import datetime
@@ -30,10 +20,10 @@ from echolot.library.identity import UNKNOWN, Evidence
 from echolot.library.rules import artist_key, clean_name, first_artist, identify, mix_cut, norm_key, same_length
 from echolot.settings import options
 
-LOCK = locks.Lock("library")  # one filing at a time, of the web server or the worker
+LOCK = locks.Lock("library")  # across the web server and the worker
 KEEP_DAYS = 30
 FAKE_RULE = "2026-09-01"  # fakes count from here (rejected_before): a new spectrum rule restarts them
-MUSIC = "/music/"  # how events name files outside the library (independent of the mount point)
+MUSIC = "/music/"  # how events name files outside the library, independent of the mount point
 
 
 @dataclass(frozen=True)
@@ -52,8 +42,7 @@ class Paths:
         return self.music / "inbox" / name
 
     def create(self) -> None:
-        """The folders Echolot writes, made as its user (Docker makes a mount's folders as root), and an empty
-        inbox/.ndignore: Navidrome skips the inbox."""
+        """Made as Echolot's user (Docker makes a mount's folders as root). .ndignore: Navidrome skips the inbox."""
         for folder in (self.tracks, self.playlists, *(self.inbox(n) for n in INBOXES)):
             folder.mkdir(parents=True, exist_ok=True)
         if not (ignore := self.music / "inbox" / ".ndignore").exists():
@@ -65,24 +54,21 @@ INBOXES = ("soulseek", "soundcloud", "fallback", "review", "replaced", "upload")
 
 @dataclass
 class Want:
-    """The song a file is meant to be."""
-
     artist: str
     title: str
     length: float = 0
     key: str = ""
     artists: list[str] = field(default_factory=list)
-    isrc: str = ""  # the recording (Spotify), for the audio check
-    alias: str = ""  # the artist's English name (Spotify's, for a name in another script)
+    isrc: str = ""  # for the audio check
+    alias: str = ""  # the artist's English name
 
     @property
     def aliases(self) -> list[str]:
-        """Other names the artist check accepts: the English name and the co-artists ("Kissing Disease - Rausch"
-        for para//e/ and Kissing Disease's "Rausch")."""
+        """Other names the artist check accepts: the English name and the co-artists."""
         return [a for a in [self.alias, *self.artists] if a and a != self.artist]
 
     def heard(self, con: sqlite3.Connection, path: Path) -> Evidence:
-        """What the release's audio says of `path` as this song (identity.check; a DJ-mix cut: a match only)."""
+        """What the release's audio says of `path` as this song. A DJ-mix cut counts as a match only."""
         cut = bool(mix_cut(self.title))
         return identity.check(con, self.isrc, path, cut, self.length, (self.artist, self.title))
 
@@ -96,7 +82,6 @@ class Want:
 
 
 def event_path(paths: Paths, p: Path) -> str:
-    """Library files relative to tracks/, others as /music/<...>."""
     if p.is_relative_to(paths.tracks):
         return p.relative_to(paths.tracks).as_posix()
     if p.is_relative_to(paths.music):
@@ -122,7 +107,7 @@ def event(con: sqlite3.Connection, paths: Paths, action: str, p: Path, **info: o
 
 
 def _place(src: Path, dest: Path) -> None:
-    """Move src to dest without ever replacing an existing file (exclusive hard link, then unlink)."""
+    """Move without ever replacing an existing file."""
     audio.guard(src)
     audio.guard(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -131,10 +116,10 @@ def _place(src: Path, dest: Path) -> None:
     except FileExistsError:
         raise
     except OSError:  # another filesystem, or one without hard links
-        spare = dest.with_name(f".{dest.name}.part")  # (no audio name: scans pass a copy cut off by it)
+        spare = dest.with_name(f".{dest.name}.part")  # no audio name: scans pass a copy cut off by it
         try:
             shutil.copy2(src, spare)
-            with open(dest, "xb"):  # the name is ours, or FileExistsError
+            with open(dest, "xb"):
                 pass
             spare.replace(dest)
         finally:
@@ -143,8 +128,7 @@ def _place(src: Path, dest: Path) -> None:
 
 
 def _free_name(folder: Path, name: str, ext: str, length: float, label: str = "") -> Path:
-    """First unused '<name>.<ext>' in folder (taken by any extension): else with the label ('(SoundCloud)'),
-    else with the length appended."""
+    """First name unused by any extension: else with the label, else with the length appended."""
 
     def taken(n: str) -> bool:
         return any((folder / f"{n}.{e}").exists() for e in audio.AUDIO)
@@ -161,8 +145,7 @@ def _free_name(folder: Path, name: str, ext: str, length: float, label: str = ""
 
 
 def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source: str = "", new: bool = True) -> None:
-    """Record a file just placed in the library (files; lossy_sourced with `source` if fake; its own tags, saved
-    anew for a `new` one, else kept: renamed, put back)."""
+    """Record a placed file. A `new` one has its own tags saved anew: never those of a file there before."""
     st = p.stat()
     dur, kbps = audio.probe(p)
     rel = p.relative_to(paths.tracks).as_posix()
@@ -177,37 +160,33 @@ def _add_file(con: sqlite3.Connection, paths: Paths, p: Path, fake: bool, source
                 "INSERT OR REPLACE INTO lossy_sourced (stem, source, detected) VALUES (?, ?, ?)",
                 (entry.stem, source, datetime.date.today().isoformat()),
             )
-        elif entry.ext in audio.LOSSLESS:  # (the mark of a fake that was there before, deleted by hand)
+        elif entry.ext in audio.LOSSLESS:  # the mark of a fake deleted there by hand
             con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
-    originals.save(con, rel, p, again=new)  # (a new one: never the tags of a file there before)
+    originals.save(con, rel, p, again=new)
 
 
-NAME_BYTES = 200  # an unreleased file's name before its extension, at most (file systems allow 255 bytes)
+NAME_BYTES = 200  # without extension, file systems allow 255
 
 
 def _cut(text: str, size: int) -> str:
-    """`text` cut to at most `size` bytes of UTF-8 (whole characters)."""
     data = text.encode()
     return text if len(data) <= size else data[: max(size, 0)].decode("utf-8", "ignore").rstrip()
 
 
 def unreleased_name(artist: str, title: str) -> str:
-    """An unreleased song's file name (without its extension): '<Artist> - <Title>' in tracks/Unreleased/, cut to
-    NAME_BYTES (the artist to 80 bytes, the title to the rest)."""
+    """'<Artist> - <Title>' cut to NAME_BYTES, the artist to at most 80."""
     a = _cut(clean_name(artist), 80)
     return f"{a} - {_cut(clean_name(title), NAME_BYTES - len(a.encode()) - 3)}"
 
 
 def unreleased_taken(paths: Paths, name: str) -> bool:
-    """An unreleased song has that file name already (by any extension)."""
     return any((paths.tracks / catalog.UNRELEASED / f"{name}.{e}").exists() for e in audio.AUDIO)
 
 
 def place_unreleased(
     con: sqlite3.Connection, paths: Paths, src: Path, name: str, fake: bool, fake_source: str, **info: object
 ) -> Path:
-    """File an unreleased song's file as tracks/Unreleased/<name>.<ext> (library/unreleased), never in place
-    of another: FileExistsError when the name is taken. Recorded (files, an event "new") like any filing."""
+    """File as tracks/Unreleased/<name>.<ext>. FileExistsError when the name is taken."""
     dest = paths.tracks / catalog.UNRELEASED / f"{name}{src.suffix.lower()}"
     with LOCK:
         if unreleased_taken(paths, name):
@@ -219,8 +198,7 @@ def place_unreleased(
 
 
 def rename_unreleased(con: sqlite3.Connection, paths: Paths, rel: str, name: str, reason: str) -> Path:
-    """An unreleased song's file (rel: relative to tracks/) under a new name in tracks/Unreleased/, never in
-    place of another: FileExistsError when the name is taken. Its song's stem follows."""
+    """Rename within tracks/Unreleased/ (rel: relative to tracks/). FileExistsError when the name is taken."""
     src = paths.tracks / rel
     dest = src.with_name(f"{name}{src.suffix}")
     old_stem, new_stem = rel.rsplit(".", 1)[0], f"{catalog.UNRELEASED}/{name}"
@@ -240,7 +218,7 @@ def rename_unreleased(con: sqlite3.Connection, paths: Paths, rel: str, name: str
 
 
 def place_back(con: sqlite3.Connection, paths: Paths, src: Path, dest: Path) -> None:
-    """A retired file back at its library place, fake again if the event that filed it said so."""
+    """A retired file back in its place, fake again if the event that filed it said so."""
     rel = dest.relative_to(paths.tracks).as_posix()
     sql = "SELECT fake FROM events WHERE path = ? AND action IN ('new', 'upgrade') ORDER BY id DESC"
     filed = con.execute(sql, (rel,)).fetchone()
@@ -252,8 +230,8 @@ def place_back(con: sqlite3.Connection, paths: Paths, src: Path, dest: Path) -> 
 
 
 def retire(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, reason: str) -> Path:
-    """Take a library file out into inbox/replaced/<date>/ (kept KEEP_DAYS days); never while the lyrics or
-    covers job writes it (their copy would put it back)."""
+    """Move to inbox/replaced/<date>/. Never while the lyrics or covers job writes the file: their copy would
+    put it back."""
     src = paths.tracks / entry.path
     dest = paths.inbox("replaced") / datetime.date.today().isoformat() / entry.path
     n = 1
@@ -265,15 +243,14 @@ def retire(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, reason: 
         with con:
             con.execute("DELETE FROM files WHERE path = ?", (entry.path,))
             con.execute("DELETE FROM lossy_sourced WHERE stem = ?", (entry.stem,))
-            con.execute("DELETE FROM lyrics WHERE path = ?", (entry.path,))  # (a new file there has its own)
-            originals.move(con, entry.path, event_path(paths, dest))  # (put back, it has them again)
+            con.execute("DELETE FROM lyrics WHERE path = ?", (entry.path,))  # a new file there has its own
+            originals.move(con, entry.path, event_path(paths, dest))
     event(con, paths, "retired", dest, reason=f"{reason} (was {entry.path})", fake=int(entry.fake))
     return dest
 
 
 def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: str, title: str, reason: str) -> Path:
-    """File a library file under what it is (<Artist>/<Artist> - <Title>), e.g. a close match filed under
-    the wanted song's name; the tags follow."""
+    """Refile under what the song is, the tags follow."""
     src = paths.tracks / entry.path
     with LOCK:
         cat = catalog.Catalog.from_db(con)
@@ -300,8 +277,8 @@ def rename(con: sqlite3.Connection, paths: Paths, entry: catalog.Entry, artist: 
 
 
 def keep(paths: Paths, src: Path, artist: str, title: str, source: str) -> Path:
-    """Move a rejected download to inbox/review/<date>/ (KEEP_DAYS, the review page). A file identical to one
-    kept for the song is deleted instead (the returned path is gone)."""
+    """Move a rejected download to inbox/review/<date>/. One identical to a kept one is deleted instead (the
+    returned path is gone)."""
     size = src.stat().st_size
     for other in _kept(paths, artist, title):
         if other.stat().st_size == size and filecmp.cmp(other, src, shallow=False):
@@ -322,49 +299,43 @@ def keep(paths: Paths, src: Path, artist: str, title: str, source: str) -> Path:
 
 
 def _facts(src: Path, dur: float) -> dict[str, int]:
-    """A download's length and size for its event, read before it is dropped (event() finds it gone)."""
+    """Read before the file is dropped: event() would find it gone."""
     return {"seconds": round(dur), "bytes": src.stat().st_size}
 
 
 def drop(src: Path) -> Path:
-    """Delete a rejected download that is no near miss."""
     src.unlink(missing_ok=True)
     return src
 
 
 def _kept(paths: Paths, artist: str, title: str) -> Iterator[Path]:
-    """The song's downloads in inbox/review/, named as keep() names them."""
     return paths.inbox("review").glob(f"*/{glob.escape(f'{rules.file_part(artist)} - {rules.file_part(title)} [')}*")
 
 
 def in_review(paths: Paths, artist: str, title: str) -> bool:
-    """A kept download of this song waits on the review page."""
     return any(_kept(paths, artist, title))
 
 
 def rejected_before(con: sqlite3.Connection, key: str, fakes: bool = False) -> list[tuple[str | None, int, int]]:
-    """(name, seconds, peer bytes) of downloads rejected (or kept to confirm) for the song in the last
-    KEEP_DAYS: they would fail again (after that a changed rule gets its chance). Plus bad Soulseek files of
-    any song, told by name and exact size (peer bytes; 0 for the others, told by name and length): damaged
-    FLACs, and with `fakes` (the FLAC upgrade) fake FLACs, for good."""
+    """(name, seconds, peer bytes) of downloads rejected for the song within KEEP_DAYS (later a changed rule gets
+    its chance), plus damaged Soulseek files of any song, with `fakes` also fake FLACs (for good)."""
     since = db.now(-datetime.timedelta(days=KEEP_DAYS))
     which = "action IN ('wrong-song', 'mismatch', 'confirm')"
     sql = f"SELECT file_name, seconds FROM events WHERE song = ? AND ts >= ? AND {which}"
     out = [(n.strip(), s or 0, 0) for n, s in con.execute(sql, (norm_key(key), since)) if n]
-    # damaged: for KEEP_DAYS, for good once it came damaged twice (once may be the transfer's fault)
+    # damaged once may be the transfer's fault: twice is for good
     bad = "SELECT file_name, peer_bytes FROM events WHERE action = 'damaged' AND peer_bytes > 0 AND file_name > '' "
     bad += "GROUP BY file_name, peer_bytes HAVING count(*) >= 2 OR max(ts) >= ?"
     rows = con.execute(bad, (since,)).fetchall()
     found: list[tuple[str | None, int, int]] = [*out, *((n.strip(), 0, b) for n, b in rows)]
-    if fakes:  # a fake FLAC by its exact size alone (None: any name): the same file is shared under other names
+    if fakes:  # a fake is shared under other names: the exact size alone tells it (name None)
         sql = "SELECT DISTINCT peer_bytes FROM events WHERE fake = 1 AND peer_bytes > 0 AND ts >= ?"
         found += [(None, 0, b) for (b,) in con.execute(sql, (FAKE_RULE,))]
     return found
 
 
 def was_rejected(before: list[tuple[str | None, int, int]], name: str, seconds: float, size: int = 0) -> bool:
-    """A search result rejected before: same name and size (a bad file; a fake FLAC by its size alone), else
-    same name and, where both are known, length within 2 s."""
+    """Same name and size (bytes 0: same name and, where both are known, length within 2 s)."""
     name = name.strip()
 
     def alike(s: int) -> bool:
@@ -382,13 +353,13 @@ def is_blocked(con: sqlite3.Connection, key: str, names: list[str]) -> bool:
 
 
 def artist_dir(paths: Paths, cat: catalog.Catalog, artist: str) -> Path:
-    """The artist's existing folder (any spelling; the fuller one), else a new one (an artist called Unreleased:
-    "Unreleased (artist)", that name is the unreleased songs' folder)."""
+    """The artist's existing folder in any spelling, else a new one. "Unreleased" is taken by the unreleased
+    songs."""
     keys = [k for k in (artist_key(artist), artist_key(first_artist(artist))) if k]
     for k in keys:
         if folders := cat.folders.get(k):
             return paths.tracks / max(folders, key=lambda f: folders[f])
-    for d in paths.tracks.iterdir():  # a folder without audio (only artist.jpg left); never the unreleased one
+    for d in paths.tracks.iterdir():  # a folder without audio (only artist.jpg)
         if d.is_dir() and artist_key(d.name) in keys and d.name != catalog.UNRELEASED:
             return d
     name = rules.file_part(artist)
@@ -426,22 +397,13 @@ def file_into(
     replace: bool = False,
     fake_source: str = "",
 ) -> tuple[str, Path | None]:
-    """Put a download into the library: (action, library path). Actions: 'new', 'upgrade' (replaced a lossy
-    or fake copy), 'duplicate' (discarded: the library has it), and with strict 'mismatch' (another version's
-    length), 'wrong-song' (tags and names are not the song) or 'confirm' (kept for review).
-    strict (search results): identify, with file_name and folders, must find the song. An exact match is
-    filed; a probable one filed for review (one by the core title as exact, rules.CORE_TITLE), or with
-    probable=False (upgrades, SoundCloud uploader names) kept for review. A reject far off the length or
-    hopeless (rules.hopeless) is deleted. `heard` (identity.check): the release's audio makes a probable or
-    rejected match exact, other audio keeps even an exact one for review. `confirm`: a genuine lossless
-    match is kept for review whatever the names (a SoundCloud song's FLAC: an uploader's names), a lossy or
-    fake one deleted. `same_audio` (identity.same_master) with `replaces` (that library file): the same audio
-    in another codec, so the names only tell exact (filed) from probable (filed for review); it takes over
-    that file. `sure`: same audio from the song's own page, filed as exact whatever the names. `trusted`: the
-    artist's own file from the song's page: names reject it only when they name neither the artist nor the
-    title (named), a doubt waits in Review even lossy, and a reject is kept. `replace` (an upload by hand): takes over the song's copy whatever the ranks. `url`: the page
-    it came from; `fake_source`: what a fake FLAC was made from. Not strict, `file_name` and `heard` say what
-    the file is and what its audio says, for Review (with match 'probable')."""
+    """Put a download into the library: (action, library path). Actions: 'new', 'upgrade', 'duplicate', and with
+    `strict` (search results, checked by identify) 'mismatch', 'wrong-song' or 'confirm' (kept for review).
+    `heard`: the release's audio confirms a doubtful match, other audio holds back even an exact one.
+    `probable`: file probable matches. `confirm`: keep a genuine lossless match for review whatever the names.
+    `same_audio` with `replaces`: the same audio as that library file, takes its place. `sure`: that audio from the
+    song's own page. `trusted`: the artist's own file from the song's page. `replace`: an upload by hand, takes
+    over whatever the ranks. `url`: its page. `fake_source`: what a fake FLAC was made from."""
     ext = src.suffix.lower().lstrip(".")
     dur, _ = audio.probe(src)
     key = norm_key(want.key)
@@ -456,19 +418,19 @@ def file_into(
         tol = 3 if source == "soulseek" else 6  # videos have intros
         given = (tag_artists, tag_title, file_name, folders)
         match, why = identify(want.artist, want.title, *given, dur, length, tol, want.aliases)
-        if match == "probable" and probable and rules.CORE_TITLE in why:  # reviews confirmed these (rules)
+        if match == "probable" and probable and rules.CORE_TITLE in why:
             match = "exact"
         credited = [want.artist, *want.artists, *want.aliases]
-        if match == "exact" and tagging.conflict(tag_title, want.title, credited):  # named the song, tagged as another
+        if match == "exact" and tagging.conflict(tag_title, want.title, credited):
             match, why = "probable", f"the file's tags name another song: '{tag_title}'"
         if match == "probable" and heard.verdict == "same":
-            match = "exact"  # the audio confirms it
-        if match is None and heard.verdict == "same" and rules.OTHER_VERSION not in why:  # reviews took all 14
-            # the release's audio under other names, not under a remix's: its 30 s can be in the remix too
+            match = "exact"
+        if match is None and heard.verdict == "same" and rules.OTHER_VERSION not in why:
+            # the release's audio is enough (reviews took all 14), not for a remix: its 30 s can be in the remix too
             match, why = "exact", f"the {heard.detail}, other names: {why}"
         if trusted and match is None and named(want, [*tag_artists, tag_title, file_name, *folders]):
             match, why = "probable", f"the artist's own file, other names: {why}"
-        if same_audio:  # other names make it probable, not another song
+        if same_audio:
             info["audio"] = same_audio
             if match != "exact" and sure:
                 match, why = "exact", f"the same audio as your copy, from the song's own page; {why or 'other names'}"
@@ -481,10 +443,10 @@ def file_into(
             ok, why = False, "this download was marked wrong in review"
         if ok and heard.verdict == "other":
             ok, why = False, f"{why}, but the {heard.detail}"
-        near = not (dur and length) or 2 / 3 <= dur / length <= 1.5  # else another song: nothing to review
+        near = not (dur and length) or 2 / 3 <= dur / length <= 1.5  # else another song, nothing to review
         if not ok:
             names = [tag_title, file_name, *folders]
-            unlike = heard.verdict == "other" or rules.UNLIKE_COPY in heard.detail  # (acquire._unlike_copy)
+            unlike = heard.verdict == "other" or rules.UNLIKE_COPY in heard.detail  # acquire._unlike_copy
             hopeless = rules.hopeless(why, unlike, want.title, [want.artist, *want.artists], names)
             version = rules.OTHER_VERSION in why and options.get(con, options.Review).versions == "reject"
             lost = (why.startswith("artist ") or not near or hopeless or version) and not trusted
@@ -500,13 +462,13 @@ def file_into(
         info["reason"] = why
         if confirm:
             if (ext not in audio.LOSSLESS or fake) and not trusted:
-                event(con, paths, "duplicate", src, **info)  # remembered: rejected_before
+                event(con, paths, "duplicate", src, **info)  # rejected_before remembers it
                 src.unlink(missing_ok=True)
                 return "duplicate", None  # no better than the copy the song has
             kept = keep(paths, src, want.artist, want.title, source)
             event(con, paths, "confirm", kept, matched=match, **info)
             return "confirm", None
-    else:  # filed as it is: what the file is and what its audio says, for Review (upload.import_files)
+    else:  # for Review
         info.update(found=file_name, audio=heard.detail)
     if match:
         info["matched"] = match
@@ -516,7 +478,7 @@ def file_into(
         cat = catalog.Catalog.from_db(con)
         given = [e for e in cat.entries if e.path == replaces]
         same = given or cat.song(want.artist, want.title, length, want.artists, song_link(con, key))
-        other = False  # (a link may name another version's file: a search's download of another length keeps off it)
+        other = False  # a link may name another version's file: a download of another length keeps off it
         if same and length and not (given or replace or match == "review"):
             same = [e for e in same if same_length(e.duration, dur)] or same[:1]
             other = not same_length(same[0].duration, dur)
@@ -526,7 +488,7 @@ def file_into(
                 src.unlink(missing_ok=True)
                 event(con, paths, "duplicate", paths.tracks / best.path, **info)
                 return "duplicate", paths.tracks / best.path
-            # it takes over the existing name; the losers are retired
+            # takes over the existing name, the losers are retired
             losers = list(same) if replace else [e for e in same if not e.genuine]
             best_path = paths.tracks / best.path
             dest = best_path.with_suffix("." + ext)
@@ -535,11 +497,11 @@ def file_into(
             why = "replaced by genuine lossless" if genuine and not replace else "replaced by hand"
             out = None
             for e in losers:
-                if paths.tracks / e.path == dest and dest.exists():  # (gone by hand: nothing to retire)
+                if paths.tracks / e.path == dest and dest.exists():  # gone by hand: nothing to retire
                     out = retire(con, paths, e, why)
             try:
                 _place(src, dest)
-            except OSError:  # (a full disk) the song keeps the copy it had
+            except OSError:  # e.g. a full disk: the song keeps the copy it had
                 if out:
                     place_back(con, paths, out, dest)
                 raise
@@ -560,8 +522,7 @@ def file_into(
 
 
 def named(want: Want, texts: list[str]) -> bool:
-    """Whether a file's names mention the song at all: its artist, or half the words of its core title (a typo
-    or a remixer's name in front still names it)."""
+    """A file's names mention the song: its artist, or half the words of its core title."""
     seen = " ".join(rules.words(t) for t in texts if t)
     if any(f" {w} " in seen for w in rules.artist_words(want.artist, want.aliases)):
         return True
@@ -570,7 +531,7 @@ def named(want: Want, texts: list[str]) -> bool:
 
 
 def purge(paths: Paths, days: int = KEEP_DAYS) -> list[str]:
-    """Delete the days of inbox/replaced/ and inbox/review/ older than `days`."""
+    """Delete the old days of inbox/replaced/ and inbox/review/."""
     cutoff = datetime.date.today() - datetime.timedelta(days=days)
     gone = []
     for base in (paths.inbox("replaced"), paths.inbox("review")):

@@ -7,7 +7,6 @@
     <p class="lead">{{ counts.playlists|num }} playlist{{ 's' if counts.playlists != 1 }} · {{ counts.songs|num }} song{{ 's' if counts.songs != 1 }}</p></div>
   <div class="actions"><button type="button" data-dialog="new-playlist">{{ icon('add', 16) }} New playlist</button><a class="button" href="/sync" title="Sync playlists from Spotify, SoundCloud, YouTube or Deezer">{{ icon('sync', 16) }} Sync</a></div>
 </div>
-{# a playlist of your own (web/songmenu): its page next, where the ⋯ beside any song adds it #}
 <dialog id="new-playlist" class="modal box" data-light aria-labelledby="new-playlist-title">
   <h2 id="new-playlist-title">New playlist</h2>
   <span class="segmented new-kind" role="radiogroup" aria-label="Kind"><label><input type="radio" name="kind" value="" checked> Empty</label><label><input type="radio" name="kind" value="combined"> Combined</label></span>
@@ -16,11 +15,10 @@
     <input type="text" name="name" maxlength="80" required aria-label="Name" placeholder="Name" class="wide-input" autocomplete="off" autofocus>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary">Create</button></div>
   </form>
-  {# several playlists as one (web/combined), loaded when it is chosen #}
+  {# loaded when chosen #}
   <div data-new="combined" hidden hx-get="/playlists/combine" hx-trigger="combine once"><p class="muted small">Loading your playlists…</p></div>
 </dialog>
 <script>
-  // New playlist: an empty one or a combined one, the name typed goes along
   (() => {
     const dialog = document.getElementById("new-playlist");
     dialog.addEventListener("change", (e) => {
@@ -34,11 +32,10 @@
     });
   })();
 </script>
-{# a tab a page part of its own (_library_<tab>.html): Liked and Recently played come in beside them #}
 <nav class="tabs library-tabs" aria-label="Library">
   {% for key, label in tabs.items() %}<a href="/library{{ '?tab=' ~ key if not loop.first }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </nav>
-{# (a phone with large text scrolls the tabs: the chosen one in view) #}
+{# a phone with large text scrolls the tabs #}
 <script>{
   const tabs = document.querySelector(".library-tabs"), chosen = tabs.querySelector("[aria-current]");
   if (chosen) tabs.scrollLeft += Math.max(0, chosen.getBoundingClientRect().right - tabs.getBoundingClientRect().right);

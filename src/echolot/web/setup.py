@@ -1,5 +1,4 @@
-"""The setup guide: what a new install needs, each step checked as it is now, with what to do where it does not work.
-An admin of a new install lands here, until they finish it (meta setup). It stays reachable from Server settings."""
+"""The setup guide for a new install."""
 
 import os
 import re
@@ -19,17 +18,16 @@ from echolot.web import accounts, admin, folder
 from echolot.web.common import DB, back, page
 
 router = APIRouter(include_in_schema=False)
-DONE = "setup"  # meta: 'done' once finished, and for every install from before the guide (db.MIGRATIONS)
-ZONES = Path("/usr/share/zoneinfo/zone.tab")  # the country of each time zone
+DONE = "setup"  # meta: 'done' once finished (and for installs older than the guide, db.MIGRATIONS)
+ZONES = Path("/usr/share/zoneinfo/zone.tab")  # country per time zone
 
 
 def open_for(con: sqlite3.Connection, user: auth.User | None) -> bool:
-    """Whether this user has the guide still ahead."""
     return bool(user and user.admin and db.get_meta(con, DONE) != "done")
 
 
 def country(request: Request) -> str:
-    """The country a new install most likely stands in: its time zone's, else the browser's language's; '' unknown."""
+    """By time zone, else the browser's language; '' unknown."""
     zone = os.environ.get("TZ", "")
     try:
         for line in ZONES.read_text().splitlines() if "/" in zone else ():
@@ -42,7 +40,7 @@ def country(request: Request) -> str:
 
 
 def begin(request: Request, con: sqlite3.Connection) -> None:
-    """At an admin's login while no country is set: the likely one, so nobody starts in a wrong catalogue."""
+    """So nobody starts in a wrong catalogue."""
     if options.raw(con, options.Spotify.SECTION) is None and (likely := country(request)):
         with con:
             options.update(con, options.Spotify, market=likely)
@@ -64,7 +62,7 @@ def _soulseek(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
         state = (client or soulseek.Daemon(opts.url, timeout=5)).status()
     except soulseek.DaemonError as e:
         return {"ok": False, "problem": str(e)}
-    idle = bool(opts.user) and (state.get("state") or "None") == "None"  # (it logs in with the first search)
+    idle = bool(opts.user) and (state.get("state") or "None") == "None"  # it logs in with the first search
     return {"ok": bool(state.get("ready")) or idle, "user": opts.user}
 
 

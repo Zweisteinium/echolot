@@ -1,5 +1,4 @@
-"""Discogs page (only while on): releases of the user's library songs Discogs lacks (jobs/discogs), and per
-release what to enter in Discogs' form. Check (admins) looks at a list's releases."""
+"""Releases Discogs lacks and what to enter in its form."""
 
 import json
 import re
@@ -43,12 +42,11 @@ def _on(con: sqlite3.Connection) -> bool:
 
 
 def _rows(con: sqlite3.Connection, uid: int | None) -> tuple[dict[str, job.Album], dict[str, sqlite3.Row]]:
-    """The releases of the user's library songs (shared: cache) and what the checks found for them."""
     return cache.get(con, job.albums, None, uid), {r["album"]: r for r in con.execute("SELECT * FROM discogs")}
 
 
 def to_add(con: sqlite3.Connection, uid: int | None) -> int | None:
-    """The page's default row count (the sidebar's, so from the albums' keys alone); None while Discogs is off."""
+    """The page's default row count. None while Discogs is off."""
     if not _on(con):
         return None
     keys = cache.get(con, job.album_keys, uid)
@@ -104,7 +102,7 @@ def discogs_page(
 def discogs_check(
     request: Request, con: DB, list_key: Annotated[str, Form(alias="list")], again: Annotated[bool, Form()] = False
 ) -> RedirectResponse:
-    """Admins only: it asks Discogs and Beatport for each release."""
+    """Admins only: it asks Discogs and Beatport per release."""
     where = f"/discogs?list={urllib.parse.quote(list_key)}"
     if not _on(con):
         return back("/discogs", error="Discogs is off.")
@@ -134,8 +132,8 @@ def _length(seconds: int) -> str:
 
 
 def styles(*genres: str) -> list[str]:
-    """At most two Discogs styles among the genres. A bracket is dropped ("Trance (Main Floor)"); a bucket of
-    several (Beatport's "Hard Dance / Hardcore") is too vague."""
+    """At most two. A bracket is dropped ("Trance (Main Floor)"), a combined one ("Hard Dance / Hardcore") is too
+    vague."""
     out: list[str] = []
     for genre in genres:
         parts = [p.strip() for p in re.sub(r"\s*\(.*\)$", "", genre or "").split(" / ")]
@@ -146,8 +144,7 @@ def styles(*genres: str) -> list[str]:
 
 
 def suggestion(a: job.Album, row: Any) -> dict[str, Any]:
-    """What to enter in Discogs' form, in its order, only what is sure: from the Beatport release, else from
-    Spotify and the library."""
+    """The form's fields in its order, only what is sure."""
     store = _store(row) or {}
     artists = store.get("artists") or a.artists[:1]
     name = store.get("name") or a.title

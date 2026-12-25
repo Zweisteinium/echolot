@@ -1,5 +1,4 @@
-{# part-to-whole ring (charts.donut) with a figure in the middle; pointing at a slice (or its legend row, data-q)
-   shows that one's figure instead (overview.html) #}
+{# pointing at a slice or legend row (data-q) shows its figure #}
 {% macro donut_chart(d, figure, caption) -%}
 <div class="donut-wrap" style="--size: {{ d.size }}px">
   <svg class="donut" viewBox="0 0 {{ d.size }} {{ d.size }}" role="img" aria-label="{{ figure }} {{ caption }}">
@@ -16,8 +15,7 @@
 {%- endmacro %}
 
 
-{# a graph over time (charts.growth). Labels, the end point and the pointer are HTML on top, so they keep
-   their shape; data-start/stop: the stretch shown, for drag-to-zoom #}
+{# labels and pointer are HTML on top to keep their shape; data-start/stop for drag-to-zoom #}
 {% macro growth_chart(g, name, caption) -%}
 <figure class="growth" data-growth data-points="{{ g.points }}" data-start="{{ g.start }}" data-stop="{{ g.stop }}">
   <div class="plot">
@@ -46,7 +44,6 @@
 {%- endmacro %}
 
 
-{# stacked shares over time (charts.stacked), the best tier at the bottom #}
 {% macro stack_chart(g, name, caption) -%}
 <figure class="growth stacked" data-growth data-stack data-points="{{ g.points }}" data-start="{{ g.start }}" data-stop="{{ g.stop }}">
   <div class="plot">

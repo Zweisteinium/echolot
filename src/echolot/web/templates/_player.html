@@ -1,11 +1,8 @@
-{# the player (static/player.js): the line at the window's bottom, and the stage it opens, where the visualizer
-   draws what plays (static/visualizer.js, with feel.js and figures.js beside it). One set of marks (data-player: an
-   action, data-show: a value) for both -#}
+{# player.js, and the stage's visualizer.js, feel.js, figures.js. data-player: an action, data-show: a value -#}
 {% from "_icons.html" import icon -%}
 {% macro toggle(size) -%}
 <button type="button" class="player-toggle" data-player="toggle" aria-label="Play" title="Play or pause (Space)" aria-keyshortcuts="Space"><span class="when-paused">{{ icon('play', size) }}</span><span class="when-playing">{{ icon('pause', size) }}</span></button>
 {%- endmacro %}
-{# the keys of the line and the stage: shuffle and repeat (small), previous, play and next #}
 {% macro keys(small, size) -%}
 <button type="button" class="icon-button" data-player="shuffle" aria-pressed="false" aria-label="Shuffle" title="Shuffle">{{ icon('shuffle', small) }}</button>
 <button type="button" class="icon-button" data-player="prev" aria-label="Previous song" title="Previous song (Shift+←)" aria-keyshortcuts="Shift+ArrowLeft">{{ icon('previous', size) }}</button>
@@ -13,23 +10,21 @@
 <button type="button" class="icon-button" data-player="next" aria-label="Next song" title="Next song (Shift+→)" aria-keyshortcuts="Shift+ArrowRight">{{ icon('next', size) }}</button>
 <button type="button" class="icon-button" data-player="repeat" aria-pressed="false" aria-label="Repeat" title="Repeat"><span class="when-all">{{ icon('repeat', small) }}</span><span class="when-one">{{ icon('repeat-one', small) }}</span></button>
 {%- endmacro %}
-{# where a song from elsewhere plays from (Search: a preview, or SoundCloud's player, which its terms ask to name and link) #}
+{# SoundCloud's terms ask to name and link its player #}
 {% macro source() -%}
 <a class="song-source" data-show="source" target="_blank" rel="noopener" hidden>{% for s in ('deezer', 'apple', 'soundcloud') %}<span class="src-{{ s }}">{{ icon(s, 13) }}</span>{% endfor %}<span data-show="source-name"></span></a>
 {%- endmacro %}
 {% macro seek(wave=false) -%}
 <span class="num muted small" data-show="time">0:00</span>{% if wave %}<span class="seek-track"><span class="seek-wave" aria-hidden="true"><canvas></canvas><canvas class="seek-played"></canvas></span>{% endif %}<input type="range" class="seek-range" min="0" max="1000" value="0" step="1" aria-label="Position in the song" aria-keyshortcuts="ArrowLeft ArrowRight" data-player="seek">{% if wave %}</span>{% endif %}<span class="num muted small" data-show="length">0:00</span>
 {%- endmacro %}
-{# a choice of a few drawn as one segmented control (style.css .segmented) #}
+{# style.css .segmented #}
 {% macro choices(name, options) -%}
 <div class="segmented small-seg">{% for value, label in options %}<label><input type="radio" name="{{ name }}" value="{{ value }}">{{ label }}</label>{% endfor %}</div>
 {%- endmacro %}
-{# a stage panel's row: its name, then its control #}
 {% macro switch(name, label, hint) -%}
 <label class="stage-row" title="{{ hint }}"><span>{{ label }}</span><span class="switch"><input type="checkbox" name="{{ name }}" role="switch"><span class="switch-track"></span></span></label>
 {%- endmacro %}
-{# the song's heart (web/listening): the user's in Navidrome, given or taken back here. A library song's only. Drawn
-   as a soft line, filled once given #}
+{# the heart in Navidrome, library songs only #}
 {% macro heart_mark(size, filled) -%}
 <svg class="icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19.9C8 17.2 3.9 13.6 3.9 9.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 8.1 2c0 4.4-4.1 8-8.1 10.7z" fill="{{ 'currentColor' if filled else 'none' }}" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
 {%- endmacro %}
@@ -39,11 +34,10 @@
 {% macro volume() -%}
 <span class="playbar-volume"><button type="button" class="icon-button" data-player="mute" aria-label="Mute" title="Mute (M)" aria-keyshortcuts="M"><span class="when-loud">{{ icon('volume', 18) }}</span><span class="when-muted">{{ icon('volume-off', 18) }}</span></button><input type="range" class="seek-range" min="0" max="100" value="100" aria-label="Volume" title="Volume (Shift+↑ ↓)" aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown" data-player="volume"></span>
 {%- endmacro %}
-{# the line's Visualizer key: opens the stage. Beside the names, beside play on a phone #}
 {% macro visual_key(narrow) -%}
 <button type="button" class="icon-button {{ 'playbar-visual-narrow' if narrow else 'playbar-visual' }}" data-player="stage" aria-label="Visualizer" title="Open the visualizer (V)">{{ icon('visualizer', 20) }}</button>
 {%- endmacro %}
-{# what streams now (the file's quality, or the smaller copy's), and the choice of it per device (player.js rate) #}
+{# per device (player.js rate) #}
 {% set rates = [('auto', 'Automatic', 'The original at home, High elsewhere'), ('original', 'Original', 'The files as they are'), ('high', 'High', 'Opus 160 kbps'), ('saver', 'Data saver', 'Opus 96 kbps')] %}
 <div class="playbar" id="playbar" role="region" aria-label="Player" data-home="{{ 1 if at_home(request) else 0 }}" data-user="{{ user.id }}">
   <span class="playbar-done" aria-hidden="true"><span data-show="done"></span></span>
@@ -67,7 +61,7 @@
     <button type="button" class="icon-button" data-player="close" aria-label="Close the player" title="Close the player">{{ icon('close', 16) }}</button>
   </div>
 </div>
-{# the queue beside the page (player.js upNext, which draws the stage's too): open from page to page until closed #}
+{# stays open from page to page #}
 <aside class="queue-side" id="queue-side" aria-label="Queue">
   <div class="stage-panel-head"><h2>Queue</h2><span class="muted small num" data-show="queue-count"></span><button type="button" class="icon-button" data-player="up-next" aria-label="Close the queue" title="Close (Q)">{{ icon('close', 18) }}</button></div>
   <div class="stage-queue-body" data-show="queue-list"></div>
@@ -76,8 +70,7 @@
 <div class="pop-menu quality-menu" id="quality-menu" popover role="menu" aria-label="Streaming quality">
   {% for value, label, hint in rates %}<button type="button" role="menuitemradio" aria-checked="false" data-player="rate" data-rate="{{ value }}" popovertarget="quality-menu" popovertargetaction="hide">{{ icon('check', 18) }}<span><b>{{ label }}</b><span>{{ hint }}</span></span></button>{% endfor %}
 </div>
-{# the equalizer (static/eq.js): one form, in this menu or in the stage's panel, whichever opened last. The ten sliders
-   stand on the curve they draw #}
+{# one form, in this menu or the stage's panel, whichever opened last #}
 <div class="pop-menu eq-menu" id="eq-menu" popover aria-label="Equalizer">
   <form class="eq" id="eq" aria-label="Equalizer" autocomplete="off">
     <div class="eq-head"><h3>Equalizer</h3><label class="switch" title="Turn the equalizer on or off"><input type="checkbox" name="on" role="switch" aria-label="Equalizer"><span class="switch-track"></span></label></div>
@@ -111,7 +104,7 @@
         <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
       </div>
     </div>
-    {# the panels, one at a time (player.js): the visualization, the equalizer, the player's settings and the queue #}
+    {# one panel at a time #}
     <form class="stage-panel stage-visual" id="stage-visual" data-show="visual" aria-label="Visualization" hidden>
       <div class="stage-panel-head"><h3>Visualization</h3></div>
       <fieldset class="stage-themes"><legend class="sr-only">Theme</legend>
@@ -149,7 +142,6 @@
       {{ switch('announce', 'Show new songs', 'While the controls are hidden, a new song shows its title for a few seconds') }}
       {{ switch('details', 'Genre and tempo', 'The line under the artist: genre, tempo and key') }}
       {{ switch('even', 'Even volume', 'Loud songs play as loud as the others') }}
-      {# Streaming quality, per device (player.js rate): the files, or smaller copies for a slow line #}
       <label class="stage-row"><span>Streaming</span><select name="quality">
         <option value="auto">Automatic</option><option value="original">Original</option><option value="high">High · Opus 160 kbps</option><option value="saver">Data saver · Opus 96 kbps</option>
       </select></label>
@@ -160,7 +152,6 @@
       <div class="stage-panel-head"><h3>Queue</h3><span class="muted small num" data-show="queue-count"></span></div>
       <div class="stage-queue-body" data-show="queue-list"></div>
     </section>
-    {# the song's lyrics (player.js lyrics), over the picture and under the panels #}
     <section class="stage-lyrics" data-show="lyrics" aria-label="Lyrics" hidden><div class="stage-lyrics-body"></div></section>
     <div class="stage-foot">
       <div class="stage-now">
@@ -175,7 +166,7 @@
   </div>
 </dialog>
 
-{# the keys, opened by ? or from the user's menu (player.js, quick.js, review.html) #}
+{# opened by ? or from the user's menu #}
 {% macro shortcuts(title, rows) -%}
 <h3>{{ title }}</h3>
 <dl>{% for keys, does in rows %}<div><dt>{% for key in keys.split() %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
@@ -189,8 +180,7 @@
   </div>
 </dialog>
 
-{# a song's menu (static/songmenu.js, web/songmenu): one for the page, opened by the ⋯ beside a song (data-song-menu)
-   and filled for it. Its parts: the song's, Add to playlist, and Go to artist for a song of several artists #}
+{# one per page, opened by any [data-song-menu] #}
 <div class="pop-menu song-menu" id="song-menu" popover role="menu" aria-label="Song">
   <div class="song-menu-part" data-part="song" role="group">
     <button type="button" role="menuitem" data-act="next">{{ icon('play-next', 18) }}<span>Play next</span></button>

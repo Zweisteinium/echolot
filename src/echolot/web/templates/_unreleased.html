@@ -1,5 +1,4 @@
-{# the dialog for unreleased songs (web/unreleased.py), in the upload dialog (_upload_dialog.html: its script
-   uploads each file to data-post and checks it; rows: _unreleased_row.html); done: _upload.html #}
+{# sits in _upload_dialog.html, whose script uploads each file to data-post #}
 <div class="upload" data-batch="{{ batch }}" data-post="/unreleased/upload/{{ batch }}/file">
   <h2>Upload unreleased songs</h2>
   <p class="muted small">Music that exists nowhere else, like a friend's own songs or edits deleted everywhere. Each file is first checked against releases and your library, and its row shows what it may be. The rest is kept exactly as uploaded, in <code>Unreleased/</code>. Echolot never searches, upgrades, retags or covers it. It goes into a playlist of your own.</p>

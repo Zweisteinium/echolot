@@ -1,10 +1,5 @@
-"""What the analysis container heard in the library's files, and what Echolot makes of it.
-
-The store is sense.db beside the database: one row per file with the models' vectors, the tempo voices and the
-curves the player draws from. It can be made again from the audio, so it stays out of the database and its
-backups. judge() turns it into each song's genre and tempo (song_genres): in the mode `standard` the model's own
-top style, in `full` Echolot's pipeline (library/genres) with the model file genres.npz beside the database, your
-own word (genre_labels) and the catalogues' (genre_refs)."""
+"""What the analysis container heard in the library's files (sense.db), and judge(), which turns it into genre and
+tempo (song_genres). sense.db can be made again from the audio, so it stays out of the database and its backups."""
 
 import contextlib
 import json
@@ -43,10 +38,10 @@ CREATE TABLE IF NOT EXISTS heard (
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
-PARTS = ("maest", "tempo", "deeptemp", "deepsquare", "key", "key_strength")  # an answer without them leaves them
+PARTS = ("maest", "tempo", "deeptemp", "deepsquare", "key", "key_strength")  # kept when an answer lacks them
 MOODS = {"voice": "voice", "danceable": "dance", "aggressive": "aggressive", "happy": "happy", "party": "party"}
 MOODS |= {"relaxed": "relaxed", "sad": "sad"}
-SAME = 2.0  # s: a file this close in length is the same audio (a retag, or a better file of the recording)
+SAME = 2.0  # s: a file this close in length is the same audio
 BPM_TAGS = {"vorbis": ("bpm", "tbpm"), "id3": ("TBPM",), "mp4": ("tmpo",)}
 SHOP_TAGS = {"vorbis": ("encoder", "comment", "encoded_by", "encodedby"), "id3": ("TENC", "TSSE", "COMM")}
 SHOP_TAGS |= {"mp4": ("\xa9too", "\xa9cmt")}
@@ -62,7 +57,6 @@ def connect(data_dir: Path) -> sqlite3.Connection:
 
 
 def model(data_dir: Path) -> genres.Model | None:
-    """The pipeline's model beside the database (read again when the file changes), or None."""
     path = data_dir / MODEL
     if not path.is_file():
         return None
@@ -70,16 +64,16 @@ def model(data_dir: Path) -> genres.Model | None:
     if path not in _models or _models[path][0] != changed:
         try:
             _models[path] = (changed, genres.Model.load(path))
-        except Exception as e:  # (a file cut short, another format, a missing part)
+        except Exception as e:  # cut short, another format, a missing part
             raise ValueError(f"The model file {MODEL} can't be read: {e}") from e
     return _models[path][1]
 
 
-RULES = 2  # raise it when the deciding code (here, genres.py, tempo.py) answers differently: all is judged again
+RULES = 2  # raise when the deciding code answers differently, all is judged again
 
 
 def signature(opts: options.Genres, mdl: genres.Model | None) -> str:
-    """What judges a song now: a song judged by something else is judged again."""
+    """A song judged by another signature is judged again."""
     version = mdl.version if mdl and opts.mode == "full" else ""
     return f"{opts.mode}:{version}:{'bpm' if opts.bpm else ''}:{RULES}"
 
@@ -97,12 +91,11 @@ def set_labels(side: sqlite3.Connection, names: list[str]) -> None:
 def _tagged(snap: dict[str, Any], names: tuple[str, ...]) -> list[str]:
     if snap.get("kind") != "id3":
         return [v for name in names for v in originals.values(snap, name)]
-    frames = originals.frames(snap).items()  # (a comment's key carries its language: COMM::eng)
+    frames = originals.frames(snap).items()  # a comment's key carries its language: COMM::eng
     return [str(x) for key, frame in frames if key.partition(":")[0] in names for x in getattr(frame, "text", [])]
 
 
 def tag_tempo(snap: dict[str, Any] | None) -> tuple[float | None, bool]:
-    """A file's own BPM tag, as it came, and whether a store's name is on the file (Beatport's tags count more)."""
     kind = (snap or {}).get("kind", "")
     if not snap or kind not in BPM_TAGS:
         return None, False
@@ -114,19 +107,15 @@ def tag_tempo(snap: dict[str, Any] | None) -> tuple[float | None, bool]:
 
 @dataclass(frozen=True)
 class Waiting:
-    """A file to ask the container about, and what for."""
-
     path: str
     maest: bool
     tempo: bool
     length: float | None = field(default=None, compare=False)  # the file's, in the library
-    fresh: bool = field(default=True, compare=False)  # nothing kept of it, or another audio is at its place now
+    fresh: bool = field(default=True, compare=False)  # nothing kept, or another audio now
 
 
 def store(side: sqlite3.Connection, w: Waiting, answer: dict[str, Any], tag: tuple[float | None, bool]) -> None:
-    """A file's answer from the container. When only more was asked of a file heard before (MAEST, the tempo), what
-    was stored of the rest stays. What was asked and can't be had (MAEST of a song under 30 s) is stored as empty,
-    so it is not asked again."""
+    """What can't be had (MAEST of a song under 30 s) is stored as empty, so it is not asked again."""
     old = None if w.fresh else side.execute("SELECT feel, tempo FROM heard WHERE path = ?", (w.path,)).fetchone()
     said, was = answer.get("tempo"), json.loads(old["tempo"]) if old and old["tempo"] else {}
     voices = {} if w.tempo else None
@@ -168,25 +157,22 @@ FAILED = (
 
 
 def fail(side: sqlite3.Connection, rel: str, error: str, asked: float | None = None) -> None:
-    """A file the container can't analyse: noted, and not asked again until another audio is at its place, or an
-    admin has them tried again (retry)."""
+    """Not asked again until the audio changes or retry()."""
     with side:
         side.execute(FAILED, (rel, container.VERSION, error[:300], asked, db.now()))
 
 
 def retry(side: sqlite3.Connection) -> int:
-    """Forget the failures, so the next run asks about these files again. How many."""
     with side:
         kept = side.execute("UPDATE heard SET error = NULL WHERE error IS NOT NULL AND effnet IS NOT NULL").rowcount
         return kept + side.execute("DELETE FROM heard WHERE error IS NOT NULL").rowcount
 
 
 def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
-    """Files that left the library: a better file of the same recording under the same name (an upgrade to
-    FLAC) takes over what was heard, without the beat grid (another encoding starts a moment earlier or later).
-    The rest is forgotten. How many were taken over."""
+    """An upgrade under the same name keeps what was heard, but not the beat grid (another encoding shifts it).
+    Forgets other gone files. Returns how many were taken over."""
     files = {r["path"]: r["duration"] for r in con.execute("SELECT path, duration FROM files")}
-    if not files:  # (a library not scanned yet forgets nothing)
+    if not files:  # an unscanned library forgets nothing
         return 0
     gone = [r for r in side.execute("SELECT path, duration, feel FROM heard") if r["path"] not in files]
     have = {r[0] for r in side.execute("SELECT path FROM heard")}
@@ -197,7 +183,7 @@ def carry(con: sqlite3.Connection, side: sqlite3.Connection) -> int:
             stem = r["path"].rpartition(".")[0]
             new = by_stem.get(stem)
             if new and r["duration"] and files[new] and abs(files[new] - r["duration"]) <= SAME:
-                del by_stem[stem]  # (one file takes over from one)
+                del by_stem[stem]
                 feel = json.loads(r["feel"]) if r["feel"] else None
                 kept = json.dumps({k: v for k, v in feel.items() if k != "grid"}) if feel else None
                 sql = "UPDATE heard SET path = ?, feel = ?, asked = ? WHERE path = ?"
@@ -215,11 +201,12 @@ def waiting(
     limit: int = 0,
     paths: Collection[str] | None = None,
 ) -> list[Waiting]:
-    """The library's files (or those of `paths`) the container is yet to hear, or to hear more of (MAEST for the
-    full mode, the tempo), the newest files first. A file whose length changed is another audio: heard again from
-    the start."""
+    """Files the container has not heard, or not all of, newest first. A changed length is another audio."""
     stored = "SELECT path, coalesce(asked, duration) AS length, maest IS NOT NULL AS maest, tempo IS NOT NULL AS tempo, error FROM heard"
-    files, args = "SELECT path, duration FROM files WHERE path NOT LIKE '../%'", list(paths or ())  # (Echolot's own)
+    files, args = (
+        "SELECT path, duration FROM files WHERE path NOT LIKE '../%'",
+        list(paths or ()),
+    )  # Echolot's own files
     if paths is not None:
         among = f"path IN ({', '.join('?' * len(args))})"
         stored, files = f"{stored} WHERE {among}", f"{files} AND {among}"
@@ -229,7 +216,7 @@ def waiting(
         h = heard.get(f["path"])
         other = h is not None and f["duration"] and h["length"] and abs(f["duration"] - h["length"]) > SAME
         if h is None or other:
-            out.append(Waiting(f["path"], want_maest, opts.bpm, f["duration"] or None))  # (0: unknown)
+            out.append(Waiting(f["path"], want_maest, opts.bpm, f["duration"] or None))  # 0: unknown
         elif not h["error"] and ((want_maest and not h["maest"]) or (opts.bpm and not h["tempo"])):
             more = (want_maest and not h["maest"], opts.bpm and not h["tempo"])
             out.append(Waiting(f["path"], *more, f["duration"] or None, fresh=False))
@@ -239,8 +226,7 @@ def waiting(
 
 
 def counts(con: sqlite3.Connection, side: sqlite3.Connection) -> dict[str, int]:
-    """For the settings: the library's own files, those heard, those that can't be, and the songs judged."""
-    files = {r[0] for r in con.execute("SELECT path FROM files WHERE path NOT LIKE '../%'")}  # (as waiting)
+    files = {r[0] for r in con.execute("SELECT path FROM files WHERE path NOT LIKE '../%'")}
     rows = side.execute("SELECT path, error IS NOT NULL FROM heard").fetchall()
     heard, failed = (sum(1 for p, bad in rows if p in files and bad == which) for which in (0, 1))
     judged = con.execute("SELECT count(*) FROM song_genres").fetchone()[0]
@@ -274,7 +260,6 @@ def _voices(row: sqlite3.Row, title: str, ref: dict[str, Any]) -> tempo.Voices |
 
 
 def _label(raw: str | None) -> tuple[genres.Label | None, float | None]:
-    """Your word on a song as stored: its genres, and its tempo."""
     if not raw:
         return None, None
     d = json.loads(raw)
@@ -285,8 +270,6 @@ def _label(raw: str | None) -> tuple[genres.Label | None, float | None]:
 
 
 def _bands(mdl: genres.Model | None, label: genres.Label | None, genre: str | None) -> list[tuple[float, float]]:
-    """The tempo bands a song is judged by: those of the first genre you gave it that has any, else the decided
-    genre's."""
     if not mdl:
         return []
     mine = [*label.yes, *label.ok] if label else []
@@ -305,7 +288,7 @@ SONGS = (
 )
 
 
-# your word on an artist's songs counts for the artist rule whether or not the song has a file now
+# your word counts for the artist rule whether or not the song has a file now
 LABELLED = (
     "SELECT s.key, s.artist, s.title, s.released, l.label, NULL AS discogs, NULL AS spotify "
     "FROM genre_labels l JOIN songs s ON s.key = l.key"
@@ -334,8 +317,7 @@ def judge(
     mdl: genres.Model | None,
     keys: Iterable[str] | None = None,
 ) -> int:
-    """Judge the songs whose file was heard: `keys`, else every one not judged by what the settings ask now.
-    How many songs' genre or tempo changed."""
+    """Judges `keys`, else every song with an outdated signature. Returns how many changed."""
     sign, only = signature(opts, mdl), set(keys) if keys is not None else None
     rows = con.execute(SONGS).fetchall()
     todo = [r for r in rows if (r["key"] in only if only is not None else r["model"] != sign)]
@@ -347,12 +329,12 @@ def judge(
     for r in todo:
         h = side.execute("SELECT * FROM heard WHERE path = ?", (r["file"],)).fetchone()
         heard = _heard(h) if h is not None else None
-        if heard is None or (opts.mode == "standard" and not names):  # (judged once there is something to go by)
+        if heard is None or (opts.mode == "standard" and not names):  # judged once there is something to go by
             if r["model"] is not None:
                 with con:
                     con.execute("DELETE FROM song_genres WHERE key = ?", (r["key"],))
             continue
-        if full and h["maest"] is None and not h["error"]:  # (the job asks for MAEST: judged when it is there)
+        if full and h["maest"] is None and not h["error"]:  # the job asks for MAEST first
             continue
         said = genres.Decision(None, "-")
         if full:
@@ -397,9 +379,8 @@ def _text(value: Any) -> str | None:
 
 
 def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int]:
-    """Take over what was made elsewhere, from the files of `folder` that are there: the pipeline's model
-    (genres.npz), your own word on songs (labels.json), the catalogues' (refs.json) and what was heard already
-    (sense.db: only files not heard here yet). How many of each."""
+    """Imports what was made elsewhere from `folder` (genres.npz, labels.json, refs.json, sense.db), only files not
+    heard here yet. Returns counts."""
     done, stamp = {"model": 0, "labels": 0, "refs": 0, "heard": 0}, db.now()
     if (folder / MODEL).is_file():
         shutil.copyfile(folder / MODEL, data_dir / f"{MODEL}.new")
@@ -437,9 +418,7 @@ def take(con: sqlite3.Connection, data_dir: Path, folder: Path) -> dict[str, int
 
 
 def feel(con: sqlite3.Connection, data_dir: Path, key: str) -> dict[str, Any] | None:
-    """What the player's visualizer reads of a song (static/feel.js), or None while its file is not heard:
-    genre, styles and their families, tempo and a beat grid where one is known, key, moods as song means and by
-    the second, and where the song changes."""
+    """What the player's visualizer reads (static/feel.js), None while the file is not heard."""
     if not (data_dir / FILE).is_file():
         return None
     judged = "SELECT s.file, g.genre, g.bpm, g.bpm_sure FROM songs s LEFT JOIN song_genres g ON g.key = s.key WHERE s.key = ?"

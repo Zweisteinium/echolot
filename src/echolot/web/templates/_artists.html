@@ -1,5 +1,3 @@
-{# the artists the user follows as cards, then those they follow on Spotify, each offered until they decide
-   (web/artists.cards); a choice answers with all of it again, and so does following one from the field #}
 {% from "_icons.html" import icon %}
 {% if oob %}<span class="count" id="artist-count" hx-swap-oob="true">{{ cards|length|num }}</span>{% endif %}
 <div id="artist-cards" class="artist-cards" hx-get="/artists/cards" hx-trigger="artists-changed from:body" hx-swap="outerHTML">

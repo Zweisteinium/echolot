@@ -1,4 +1,4 @@
-{# a user on the Users page: a change in the row saves at once, the row comes back (users.py; saved: say so) #}
+{# saves on change, the row comes back #}
 {% set u = p.u %}
 {% set rid = 'user-' ~ u.id %}
 {% set can_role = user.navidrome_admin and not u.navidrome_admin and not u.disabled %}
@@ -15,7 +15,7 @@
   </td>
   <td class="nowrap">
     {% if can_role %}
-    {# (a form of its own: the radios of each row are a group of their own) #}
+    {# its own form, so each row's radios are one group #}
     <form class="segmented small-seg" role="radiogroup" aria-label="{{ u.name }}'s role">
       <label><input type="radio" id="{{ rid }}-member" name="admin" value="0"{% if not u.admin %} checked{% endif %}>Member</label>
       <label><input type="radio" id="{{ rid }}-admin" name="admin" value="1"{% if u.admin %} checked{% endif %}>Admin</label>

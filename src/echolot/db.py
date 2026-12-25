@@ -1,4 +1,4 @@
-"""SQLite database: the schema (its version: PRAGMA user_version) and the migration steps (13 onwards)."""
+"""SQLite database: the schema (version in PRAGMA user_version) and the migration steps from 13 on."""
 
 import contextlib
 import logging
@@ -689,7 +689,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
-# version -> statements from the version before; each step is one transaction with its user_version
+# One step per version, each a transaction together with its user_version.
 MIGRATIONS = {
     13: [
         "ALTER TABLE songs ADD COLUMN close_match INTEGER NOT NULL DEFAULT 0",
@@ -702,7 +702,7 @@ MIGRATIONS = {
         "ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT 'local'",
         "ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 1",
     ],
-    18: [  # Navidrome accounts only: local ones go, with sessions and tokens
+    18: [
         "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE source = 'local')",
         "DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE source = 'local')",
         "DELETE FROM users WHERE source = 'local'",
@@ -716,7 +716,7 @@ MIGRATIONS = {
         "ALTER TABLE users DROP COLUMN source",
         "ALTER TABLE review_decisions ADD COLUMN user_id INTEGER",
     ],
-    19: [  # lists per user; existing ones are nobody's until sources.adopt
+    19: [  # existing lists are nobody's until sources.adopt
         "ALTER TABLE users ADD COLUMN soundcloud_user TEXT NOT NULL DEFAULT ''",
         "CREATE TABLE sources_19 (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), key TEXT NOT NULL, "
         "service TEXT NOT NULL, likes INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL, title TEXT, "
@@ -727,7 +727,7 @@ MIGRATIONS = {
         "DROP TABLE sources",
         "ALTER TABLE sources_19 RENAME TO sources",
     ],
-    20: [  # admin overrides; per-user song history (so far all the oldest owner's)
+    20: [
         "ALTER TABLE review_decisions ADD COLUMN overridden TEXT",
         "INSERT OR IGNORE INTO snapshots (ts, metric, key, value) SELECT ts, 'user_' || metric, "
         "(SELECT min(user_id) FROM sources) || ':' || key, value FROM snapshots WHERE metric IN "
@@ -737,7 +737,7 @@ MIGRATIONS = {
         "('songs_wanted', 'songs_in_library', 'songs_missing') AND (SELECT min(user_id) FROM sources) IS NOT NULL "
         "GROUP BY ts, metric",
     ],
-    21: [  # availability tracker
+    21: [
         "CREATE TABLE availability (song_key TEXT PRIMARY KEY, state TEXT NOT NULL, since TEXT NOT NULL, "
         "checked TEXT NOT NULL, detail TEXT)",
         "CREATE TABLE changes (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, song_key TEXT NOT NULL DEFAULT '', "
@@ -745,7 +745,7 @@ MIGRATIONS = {
         "CREATE INDEX changes_ts ON changes(ts)",
         "CREATE INDEX changes_song ON changes(song_key)",
     ],
-    22: [  # Spotify release facts; a state seen at the first check has no date
+    22: [
         "ALTER TABLE songs ADD COLUMN released TEXT",
         "ALTER TABLE songs ADD COLUMN track INTEGER",
         "ALTER TABLE songs ADD COLUMN tracks INTEGER",
@@ -753,28 +753,28 @@ MIGRATIONS = {
         "UPDATE availability SET since = '' WHERE NOT EXISTS (SELECT 1 FROM changes c "
         "WHERE c.song_key = availability.song_key AND c.change = availability.state)",
     ],
-    23: ["ALTER TABLE lists ADD COLUMN creator TEXT"],  # who made a list, for its playlist's comment
-    24: [  # songs of a file
+    23: ["ALTER TABLE lists ADD COLUMN creator TEXT"],
+    24: [
         "CREATE INDEX IF NOT EXISTS songs_file ON songs(file)",
         "CREATE INDEX IF NOT EXISTS songs_stem ON songs(stem)",
     ],
-    25: [  # snapshot times to UTC (converted with the server's time zone)
+    25: [
         "UPDATE snapshots SET ts = strftime('%Y-%m-%dT%H:%M:%SZ', ts, 'utc') "
         "WHERE ts NOT LIKE '%Z' AND strftime('%Y-%m-%dT%H:%M:%SZ', ts, 'utc') IS NOT NULL"
     ],
-    26: [  # upload split from review: who had review keeps it
+    26: [
         "UPDATE users SET permissions = CASE WHEN ',' || permissions || ',' LIKE '%,run,%' "
         "THEN 'review,run,upload' ELSE 'review,upload' END WHERE ',' || permissions || ',' LIKE '%,review,%'"
     ],
-    27: ["ALTER TABLE songs ADD COLUMN artist_alias TEXT"],  # Spotify's English name of a non-Latin artist
-    28: [  # Discover songs and likes (web/subsonic)
+    27: ["ALTER TABLE songs ADD COLUMN artist_alias TEXT"],
+    28: [
         "CREATE TABLE IF NOT EXISTS discover_songs (id TEXT PRIMARY KEY, data TEXT NOT NULL, seen TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS discover_likes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE "
         "CASCADE, song_id TEXT NOT NULL REFERENCES discover_songs(id) ON DELETE CASCADE, liked TEXT NOT NULL, "
         "PRIMARY KEY (user_id, song_id))",
     ],
     29: ["ALTER TABLE availability ADD COLUMN searched TEXT"],
-    30: [  # recorder apps (library/recording)
+    30: [
         "CREATE TABLE IF NOT EXISTS recorders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) "
         "ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, app TEXT NOT NULL DEFAULT '', "
         "created TEXT NOT NULL, last_seen TEXT, state TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', "
@@ -792,7 +792,7 @@ MIGRATIONS = {
         "finished TEXT)",
         "CREATE INDEX IF NOT EXISTS recording_items_session ON recording_items(recording_id, state)",
     ],
-    31: [  # spotify_best (library/recording), from earlier results
+    31: [
         "ALTER TABLE recording_items ADD COLUMN uri TEXT",
         "CREATE TABLE IF NOT EXISTS spotify_best (song_key TEXT PRIMARY KEY, uri TEXT NOT NULL, reason TEXT NOT NULL, "
         "detail TEXT NOT NULL DEFAULT '', since TEXT NOT NULL)",
@@ -802,37 +802,37 @@ MIGRATIONS = {
         "coalesce(i.detail, ''), coalesce(i.finished, '') FROM recording_items i "
         "LEFT JOIN availability a ON a.song_key = i.song_key WHERE i.result IN ('lossy_only', 'not_better') ORDER BY i.id",
     ],
-    32: [  # Soulseek peer, its path and the bytes that arrived
+    32: [
         "ALTER TABLE events ADD COLUMN peer TEXT",
         "ALTER TABLE events ADD COLUMN peer_path TEXT",
         "ALTER TABLE events ADD COLUMN arrived INTEGER",
     ],
-    33: [  # lossy_checks
+    33: [
         "ALTER TABLE lossy_sourced ADD COLUMN master INTEGER NOT NULL DEFAULT 0",
         "CREATE TABLE IF NOT EXISTS lossy_checks (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, "
         "md5 TEXT NOT NULL, spectrum TEXT, lossprint TEXT, verdict TEXT NOT NULL, checked TEXT NOT NULL)",
     ],
-    34: [  # Bandcamp offers of SoundCloud songs (jobs/bandcamp)
+    34: [
         "CREATE TABLE IF NOT EXISTS bandcamp (song_key TEXT PRIMARY KEY, url TEXT NOT NULL, artist TEXT NOT NULL "
         "DEFAULT '', title TEXT NOT NULL DEFAULT '', seconds REAL NOT NULL DEFAULT 0, price REAL, currency TEXT NOT "
         "NULL DEFAULT '', free INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL)"
     ],
-    35: [  # fake mark of retired FLACs, from the lossy checks
+    35: [  # fake mark of retired FLACs
         "UPDATE events SET fake = 1 WHERE action = 'retired' AND fake IS NULL AND ext = 'flac' AND EXISTS (SELECT 1 "
         "FROM lossy_checks c WHERE c.verdict = 'lossy' AND c.size = events.bytes AND instr(events.reason, "
         "'(was ' || c.path || ')') > 0)"
     ],
-    36: [  # availability.plays; recordings of relinked songs judged by the wrong names are retried
+    36: [
         "ALTER TABLE availability ADD COLUMN plays TEXT",
         "UPDATE recording_items SET finished = NULL WHERE result = 'wrong_song' AND uri IS NOT NULL "
         "AND uri != 'spotify:track:' || substr(song_key, 9)",
     ],
-    37: [  # the likes lists' hearts in Navidrome (library/stars)
+    37: [
         "CREATE TABLE IF NOT EXISTS stars (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
         "list_key TEXT NOT NULL, song_key TEXT NOT NULL, file TEXT NOT NULL, ours INTEGER NOT NULL, "
         "PRIMARY KEY (user_id, list_key, song_key))"
     ],
-    38: [  # list_songs.added from first_seen and Wished likes; likes and Spotify lists re-read for their times
+    38: [
         "ALTER TABLE list_songs ADD COLUMN added TEXT",
         "UPDATE list_songs SET added = (SELECT h.first_seen || 'T00:00:00Z' FROM list_history h WHERE h.list_key = "
         "list_songs.list_key AND h.song_key = list_songs.song_key) WHERE list_key NOT LIKE 'spotify:likes:%' "
@@ -842,52 +842,46 @@ MIGRATIONS = {
         "substr(l.song_id, 4) = list_songs.song_key), added) WHERE list_key LIKE 'discover:wished:%'",
         "UPDATE lists SET snapshot = NULL WHERE service = 'spotify'",
     ],
-    39: [  # jobs/discogs
+    39: [
         "CREATE TABLE IF NOT EXISTS discogs (album TEXT PRIMARY KEY, artist TEXT NOT NULL, title TEXT NOT NULL, "
         "state TEXT NOT NULL, found TEXT, store TEXT, genre TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL)"
     ],
-    40: [  # drop snapshots rebuilt from events: only counted ones stay
+    40: [  # only counted drop snapshots stay
         "DELETE FROM snapshots WHERE ts < (SELECT value FROM meta WHERE key = 'history_rebuilt')",
         "DELETE FROM meta WHERE key = 'history_rebuilt'",
     ],
-    41: [  # files.pages: source tags' track pages, kept until the file changes
-        "ALTER TABLE files ADD COLUMN pages TEXT"
-    ],
-    42: [  # free downloads outside Bandcamp (services/free_links)
+    41: ["ALTER TABLE files ADD COLUMN pages TEXT"],
+    42: [
         "CREATE TABLE IF NOT EXISTS free_links (song_key TEXT PRIMARY KEY, url TEXT NOT NULL, site TEXT NOT NULL "
         "DEFAULT '', label TEXT NOT NULL DEFAULT '', fetch INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL "
         "DEFAULT '', checked TEXT NOT NULL)"
     ],
-    43: [  # files.tier (catalog.TIERS), filled by the next match_songs
-        "ALTER TABLE files ADD COLUMN tier TEXT"
-    ],
-    44: [  # origins of hand uploads (library/origin), from now on
+    43: ["ALTER TABLE files ADD COLUMN tier TEXT"],
+    44: [
         "CREATE TABLE IF NOT EXISTS origins (song_key TEXT PRIMARY KEY, file TEXT NOT NULL, kind TEXT NOT NULL, "
         "site TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', since TEXT NOT NULL)"
     ],
-    45: [  # lookups of a file's or a song's events scanned the table (tags normalize: one per file)
+    45: [
         "CREATE INDEX IF NOT EXISTS events_path ON events(path)",
         "CREATE INDEX IF NOT EXISTS events_song ON events(song)",
     ],
-    46: [  # a song played as another one lately, offered for recording again (library/recording.offer_again)
-        "ALTER TABLE recording_items ADD COLUMN offered_again INTEGER NOT NULL DEFAULT 0"
-    ],
-    47: [  # songs' own releases (library/covers.own_release), from the next cover of each
+    46: ["ALTER TABLE recording_items ADD COLUMN offered_again INTEGER NOT NULL DEFAULT 0"],
+    47: [  # songs' own releases
         "CREATE TABLE IF NOT EXISTS song_releases (song_key TEXT PRIMARY KEY, album_id TEXT NOT NULL, album TEXT "
         "NOT NULL, released TEXT, track INTEGER, tracks INTEGER, disc INTEGER, image TEXT NOT NULL, how TEXT NOT "
         "NULL, checked TEXT NOT NULL)"
     ],
-    48: [  # the library files' lyrics (library/lyrics)
+    48: [
         "CREATE TABLE IF NOT EXISTS lyrics (path TEXT PRIMARY KEY, song_key TEXT NOT NULL, state TEXT NOT NULL, "
         "source TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, mtime INTEGER NOT NULL, checked TEXT NOT NULL)"
     ],
-    49: ["ALTER TABLE song_releases ADD COLUMN listed TEXT"],  # what the list's release is (covers as listed)
-    50: ["CREATE INDEX IF NOT EXISTS songs_isrc ON songs(upper(replace(isrc, '-', '')))"],  # link_isrc
-    51: [  # songs from elsewhere on Spotify, for recording
+    49: ["ALTER TABLE song_releases ADD COLUMN listed TEXT"],
+    50: ["CREATE INDEX IF NOT EXISTS songs_isrc ON songs(upper(replace(isrc, '-', '')))"],
+    51: [
         "CREATE TABLE IF NOT EXISTS spotify_links (song_key TEXT PRIMARY KEY, track_id TEXT, plays TEXT, "
         "how TEXT NOT NULL, found TEXT NOT NULL, checked TEXT)"
     ],
-    52: [  # which songs a list takes (library/takes); SoundCloud likes' long ones in the library stay
+    52: [
         "CREATE TABLE IF NOT EXISTS song_uploads (song_key TEXT PRIMARY KEY, kind TEXT, video_title TEXT)",
         "CREATE TABLE IF NOT EXISTS list_held (list_key TEXT NOT NULL REFERENCES lists(key) ON DELETE CASCADE, "
         "position INTEGER NOT NULL, song_key TEXT NOT NULL REFERENCES songs(key), added TEXT, why TEXT NOT NULL, "
@@ -900,7 +894,7 @@ MIGRATIONS = {
         "'keep', datetime('now', 'localtime') FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
         "WHERE ls.list_key LIKE 'soundcloud:%/likes' AND s.file IS NOT NULL AND s.length > 720",
     ],
-    53: [  # a list as a zip to download (library/exports)
+    53: [
         "CREATE TABLE IF NOT EXISTS exports (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE "
         "CASCADE, list_key TEXT NOT NULL, title TEXT NOT NULL, preset TEXT NOT NULL, split INTEGER NOT NULL DEFAULT "
         "0, state TEXT NOT NULL, created TEXT NOT NULL, started TEXT, finished TEXT, expires TEXT, songs INTEGER NOT "
@@ -908,7 +902,7 @@ MIGRATIONS = {
         "DEFAULT 0, message TEXT NOT NULL DEFAULT '', link_hash TEXT, link_until TEXT, plan TEXT)",
         "CREATE INDEX IF NOT EXISTS exports_link ON exports(link_hash)",
     ],
-    54: [  # each file's own tags (library/originals); a library from before keeps its tags as they are (File tags)
+    54: [
         "CREATE TABLE IF NOT EXISTS tag_originals (path TEXT PRIMARY KEY, taken TEXT NOT NULL, duration REAL, tags "
         "BLOB NOT NULL, release TEXT NOT NULL DEFAULT '', album TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL "
         "DEFAULT '', facts INTEGER)",
@@ -918,8 +912,7 @@ MIGRATIONS = {
         "strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')) ON CONFLICT (section) DO UPDATE SET "
         "value = json_set(value, '$.tags', 'keep')",
     ],
-    55: [  # songs an ISRC linked to a file of another length (another edit, or a compilation's other track that
-        # Spotify gave its ISRC) are missing again: searched for themselves (recordings.link_isrc checks it now)
+    55: [  # an ISRC linked another edit or track: those are searched again
         "UPDATE songs SET link = NULL, file = NULL WHERE NOT close_match AND json_array_length(link) = 3 AND EXISTS "
         "(SELECT 1 FROM events e WHERE e.song = songs.key AND e.action = 'linked' AND e.reason LIKE '%(ISRC %' "
         "AND json_extract(songs.link, '$[2]') = e.seconds AND e.id = (SELECT max(x.id) FROM events x WHERE "
@@ -927,33 +920,30 @@ MIGRATIONS = {
         "AND songs.length > 0 AND f.duration > 0 AND abs(songs.length - f.duration) > max(10.0, 0.04 * "
         "max(songs.length, f.duration)))"
     ],
-    56: ["ALTER TABLE recordings ADD COLUMN everyone INTEGER NOT NULL DEFAULT 0"],  # an admin records everyone's lists
-    57: [  # where a short link Echolot can't follow leads, pasted on the Buy page (services/short_links)
-        "CREATE TABLE IF NOT EXISTS short_links (url TEXT PRIMARY KEY, target TEXT NOT NULL, added TEXT NOT NULL)"
-    ],
-    58: [  # a free download that was a zip is tried again: its song comes out of it now (services/free_links.unpack)
+    56: ["ALTER TABLE recordings ADD COLUMN everyone INTEGER NOT NULL DEFAULT 0"],
+    57: ["CREATE TABLE IF NOT EXISTS short_links (url TEXT PRIMARY KEY, target TEXT NOT NULL, added TEXT NOT NULL)"],
+    58: [  # zipped free downloads are unpacked now
         "UPDATE free_links SET result = 'download failed' WHERE result = 'bad file: codec ''none'' in a .zip file'"
     ],
-    59: [  # Apple Music's previews where Deezer has none (identity.apple); ISRCs asked as written (with dashes, in
-        # lower case) are asked again in the standard form (identity.standard)
+    59: [  # Apple previews, ISRCs asked again in standard form
         "CREATE TABLE IF NOT EXISTS apple_refs (isrc TEXT PRIMARY KEY, url TEXT, preview TEXT, duration INTEGER, "
         "fingerprint BLOB, checked INTEGER NOT NULL)",
         "DELETE FROM refs WHERE isrc != upper(replace(isrc, '-', ''))",
     ],
-    60: [  # followed artists: their releases on Deezer, and the artists a user follows on Spotify (library/artists)
+    60: [
         "CREATE TABLE IF NOT EXISTS artist_releases (artist TEXT NOT NULL, release TEXT NOT NULL, title TEXT NOT NULL, "
         "kind TEXT NOT NULL, released TEXT, songs TEXT NOT NULL, PRIMARY KEY (artist, release))",
         "CREATE TABLE IF NOT EXISTS artist_suggestions (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE "
         "CASCADE, spotify_id TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, deezer_id TEXT, choice TEXT, "
         "seen TEXT NOT NULL, PRIMARY KEY (user_id, spotify_id))",
     ],
-    61: [  # followed artists: their songs on others' releases and their SoundCloud uploads (library/artists)
+    61: [
         "CREATE TABLE IF NOT EXISTS artist_songs (artist TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, "
         "theirs INTEGER NOT NULL, song TEXT, PRIMARY KEY (artist, source, id))",
         "CREATE TABLE IF NOT EXISTS artist_settings (artist TEXT PRIMARY KEY, name TEXT, soundcloud INTEGER NOT NULL "
         "DEFAULT 0, sc_id TEXT, sc_page TEXT, sc_name TEXT, sc_how TEXT, sc_uploads INTEGER, sc_read TEXT)",
     ],
-    62: [  # followed artists: their artist on Spotify vouches for Deezer's releases (Deezer files namesakes as one)
+    62: [  # their artist on Spotify (Deezer files namesakes as one)
         "ALTER TABLE artist_releases ADD COLUMN upc TEXT",
         *(f"ALTER TABLE artist_settings ADD COLUMN {c} TEXT" for c in ("sp_id", "sp_name", "sp_how", "sp_releases")),
         "ALTER TABLE artist_settings ADD COLUMN sp_count INTEGER",
@@ -963,13 +953,13 @@ MIGRATIONS = {
         "UPDATE artist_settings SET (sp_id, sp_name, sp_how) = (SELECT spotify_id, name, 'follow' FROM "
         "artist_suggestions WHERE deezer_id = artist AND choice = 'follow' ORDER BY seen DESC LIMIT 1) WHERE EXISTS "
         "(SELECT 1 FROM artist_suggestions WHERE deezer_id = artist AND choice = 'follow')",
-        "DELETE FROM artist_suggestions WHERE choice IS NULL",  # (matched to Deezer by name: by releases at the next read)
+        "DELETE FROM artist_suggestions WHERE choice IS NULL",  # matched to Deezer by name: redone from releases at the next read
     ],
-    63: ["ALTER TABLE artist_settings ADD COLUMN sp_picture TEXT"],  # a followed artist's picture is Spotify's
-    64: [  # MusicBrainz checks a followed artist's artist on Spotify (artists.musicbrainz)
+    63: ["ALTER TABLE artist_settings ADD COLUMN sp_picture TEXT"],  # a followed artist's picture from Spotify
+    64: [  # MusicBrainz checks the artist on Spotify
         *(f"ALTER TABLE artist_settings ADD COLUMN {c} TEXT" for c in ("mb_id", "mb_how", "mb_spotify", "mb_read"))
     ],
-    65: [  # genres and tempo from the audio (library/sense): what was judged, your own word, the catalogues' word
+    65: [
         "CREATE TABLE IF NOT EXISTS song_genres (key TEXT PRIMARY KEY, genre TEXT, second TEXT, via TEXT NOT NULL "
         "DEFAULT '', unclear REAL, bpm REAL, bpm_sure INTEGER NOT NULL DEFAULT 0, detail TEXT, model TEXT NOT NULL "
         "DEFAULT '', decided TEXT NOT NULL) WITHOUT ROWID",
@@ -978,7 +968,7 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS genre_refs (key TEXT PRIMARY KEY, discogs TEXT, spotify TEXT, tempo TEXT, "
         "at TEXT NOT NULL) WITHOUT ROWID",
     ],
-    66: [  # the worker in its own process (jobs/bus.py)
+    66: [
         "CREATE TABLE IF NOT EXISTS worker_requests (id INTEGER PRIMARY KEY, action TEXT NOT NULL, job TEXT NOT NULL, "
         "user_id INTEGER, at REAL NOT NULL)",
         "CREATE TABLE IF NOT EXISTS worker_runs (job TEXT PRIMARY KEY, running INTEGER NOT NULL, state TEXT NOT NULL) "
@@ -986,7 +976,7 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS worker_log (job TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, "
         "line TEXT NOT NULL, PRIMARY KEY (job, seq)) WITHOUT ROWID",
     ],
-    67: [  # figures kept ready (library/facts.py: its triggers come with check); snapshots without a second key
+    67: [  # figures kept ready (library/facts, its triggers come with check)
         "CREATE TABLE IF NOT EXISTS song_facts (key TEXT PRIMARY KEY, wanted INTEGER NOT NULL, file TEXT, tier TEXT, "
         "fake INTEGER NOT NULL, close INTEGER NOT NULL, best INTEGER NOT NULL, wiped INTEGER NOT NULL, recording TEXT "
         "NOT NULL) WITHOUT ROWID",
@@ -1000,28 +990,28 @@ MIGRATIONS = {
         "ALTER TABLE snapshots_new RENAME TO snapshots",
         "CREATE INDEX snapshots_metric ON snapshots(metric, ts)",
     ],
-    68: [  # your music folder beside Echolot's (library/existing.py)
+    68: [
         "CREATE TABLE IF NOT EXISTS existing (path TEXT PRIMARY KEY, artists TEXT NOT NULL, title TEXT NOT NULL, "
         "isrc TEXT NOT NULL DEFAULT '') WITHOUT ROWID"
     ],
-    69: [  # a Hypeddit gate that gave no file is tried again: a Spotify step with a Skip link is skipped now
+    69: [  # Hypeddit gates tried again
         "UPDATE free_links SET result = '' WHERE site = 'Hypeddit' AND result = 'no file'"
     ],
-    70: [  # an artist's picture: the platform a user chose
+    70: [  # chosen artist picture platform
         "CREATE TABLE IF NOT EXISTS artist_pictures (artist TEXT PRIMARY KEY, source TEXT NOT NULL, picture TEXT NOT "
         "NULL, full TEXT NOT NULL, chosen TEXT NOT NULL)"
     ],
-    71: [  # a heart the user took back in the player stays off (library/stars); the playlists in the order played
+    71: [  # removed hearts stay off, playlists in order played
         "ALTER TABLE stars ADD COLUMN taken_back INTEGER NOT NULL DEFAULT 0",
         "CREATE TABLE IF NOT EXISTS list_plays (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
         "list_key TEXT NOT NULL, played TEXT NOT NULL, PRIMARY KEY (user_id, list_key)) WITHOUT ROWID",
     ],
-    72: [  # the artist on Deezer of a name nobody follows, for their picture (library/named)
+    72: [  # Deezer artist of a name nobody follows
         "CREATE TABLE IF NOT EXISTS named_artists (key TEXT PRIMARY KEY, deezer_id TEXT, picture TEXT, checked TEXT "
         "NOT NULL) WITHOUT ROWID"
     ],
-    73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],  # the list's release's cover (library/covers)
-    74: [  # combined playlists (library/combined)
+    73: ["ALTER TABLE song_releases ADD COLUMN listed_image TEXT"],
+    74: [
         "CREATE TABLE IF NOT EXISTS combined (key TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON "
         "DELETE CASCADE, title TEXT NOT NULL, arrange TEXT NOT NULL DEFAULT 'oldest', copied TEXT, playlist INTEGER "
         "NOT NULL DEFAULT 1, added TEXT NOT NULL)",
@@ -1034,29 +1024,28 @@ MIGRATIONS = {
         "CASCADE) WITHOUT ROWID",
         "CREATE INDEX IF NOT EXISTS combined_songs_song ON combined_songs(song_key)",
     ],
-    75: [  # Echolot · Wished is no playlist any more: a download is no like. The hearts given before stay
+    75: [  # Wished is no playlist any more
         "ALTER TABLE discover_likes ADD COLUMN hearted INTEGER NOT NULL DEFAULT 0",
         "UPDATE discover_likes SET hearted = 2",
         "UPDATE sources SET playlist = 0 WHERE service = 'discover'",
         "UPDATE lists SET title = 'Downloads', playlist = 0 WHERE service = 'discover'",
     ],
-    76: [  # your music folder: albums, and which song each file is (library/existing)
+    76: [  # your music folder: albums, which song each file is
         *(f"ALTER TABLE existing ADD COLUMN {c} TEXT" for c in ("album", "album_artist", "released")),
         *(f"ALTER TABLE existing ADD COLUMN {c} INTEGER" for c in ("track", "disc")),
         "ALTER TABLE existing ADD COLUMN added TEXT NOT NULL DEFAULT ''",
         *(f"ALTER TABLE existing ADD COLUMN {c} TEXT" for c in ("song", "near", "picked")),
     ],
-    77: [  # how loud the files are, jobs that keep failing, and the setup guide, for new installs only (web/setup)
+    77: [
         "CREATE TABLE IF NOT EXISTS loudness (path TEXT PRIMARY KEY, duration REAL NOT NULL, kbps INTEGER NOT NULL, "
         "lufs REAL NOT NULL) WITHOUT ROWID",
         "ALTER TABLE jobs ADD COLUMN fails INTEGER NOT NULL DEFAULT 0",
         "INSERT OR IGNORE INTO meta (key, value) SELECT 'setup', 'done' WHERE EXISTS (SELECT 1 FROM users)",
-        # Germany was the country unless one was set. It stays for those who have run so
+        # Germany was the default country and stays for who ran with it
         "INSERT INTO settings (section, value, updated) SELECT 'spotify', '{\"market\": \"DE\"}', datetime('now') WHERE "
         "EXISTS (SELECT 1 FROM users) ON CONFLICT (section) DO UPDATE SET value = json_insert(value, '$.market', 'DE')",
     ],
-    78: [  # the snapshots once instead of twice (their index held every column), a column no version uses, a job that
-        # is part of Covers now, and Lyrics as a setting (it was a job to switch off on the schedule)
+    78: [  # smaller snapshots, Covers and Lyrics job changes
         "CREATE TABLE snapshots_new (ts TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', "
         "value REAL NOT NULL, PRIMARY KEY (metric, ts, key)) WITHOUT ROWID",
         "INSERT INTO snapshots_new (metric, ts, key, value) SELECT metric, ts, key, value FROM snapshots ORDER BY 1, 2, 3",
@@ -1070,8 +1059,7 @@ MIGRATIONS = {
         "WHERE section = 'schedule' AND json_type(value, '$.lyrics') = 'null' ON CONFLICT (section) DO UPDATE SET "
         "value = json_set(value, '$.lyrics', json('false'))",
     ],
-    79: [  # whom Spotify credits on a followed artist's songs instead of them: those not theirs are looked up again, and
-        # who is on their own releases. And each user's light or dark pages and accent colour
+    79: [  # guest credits are looked up again, look per user
         "ALTER TABLE artist_isrcs ADD COLUMN credits TEXT",
         "DELETE FROM artist_isrcs WHERE NOT theirs",
         "UPDATE artist_settings SET sp_read = NULL",
@@ -1084,9 +1072,7 @@ MIGRATIONS = {
 
 
 def play_url(songs: str = "s") -> str:
-    """SQL: the link that plays a song (table alias `songs`): its url, else the track Spotify relinked it to
-    (availability replaced). Its own link misplays: Spotify's desktop app counts only playable tracks, so a
-    greyed-out one before it starts the next song."""
+    """SQL: a song's play link, the relinked url first (Spotify desktop skips greyed-out tracks)."""
     return (
         f"coalesce({songs}.url, (SELECT 'https://open.spotify.com/track/' || substr(detail, 9) FROM availability "
         f"WHERE song_key = {songs}.key AND state = 'replaced' AND detail LIKE 'spotify:%'))"
@@ -1095,15 +1081,15 @@ def play_url(songs: str = "s") -> str:
 
 PRAGMAS = (
     "PRAGMA foreign_keys = ON",
-    "PRAGMA synchronous = NORMAL",  # in WAL mode: a commit waits for no fsync; a power cut may lose the last ones only
+    "PRAGMA synchronous = NORMAL",  # in WAL mode: no fsync per commit, a power cut may lose the last ones
     "PRAGMA cache_size = -32768",  # KiB
-    "PRAGMA mmap_size = 268435456",  # reads from the pages the OS caches, shared by every connection
-    "PRAGMA temp_store = MEMORY",  # the temporary tables of a query (an IN list of a user's songs)
+    "PRAGMA mmap_size = 268435456",
+    "PRAGMA temp_store = MEMORY",
 )
 
 
 def connect(path: Path) -> sqlite3.Connection:
-    # one connection per request or job; FastAPI may open and use it on different threads
+    # FastAPI may open and use a connection on different threads
     con = sqlite3.connect(path, timeout=30, check_same_thread=False)
     con.row_factory = sqlite3.Row
     for pragma in PRAGMAS:
@@ -1115,10 +1101,10 @@ _MIGRATING = locks.Lock("migrate")
 
 
 def init(path: Path) -> None:
-    """Create the database, or bring it to this schema (from version 12 on)."""
+    """Create the database or migrate it (from version 12 on)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _MIGRATING, contextlib.closing(connect(path)) as con:  # (the web server and the worker start together)
-        con.execute("PRAGMA journal_mode = WAL")  # readers don't wait for the jobs' writes
+    with _MIGRATING, contextlib.closing(connect(path)) as con:  # web server and worker start together
+        con.execute("PRAGMA journal_mode = WAL")
         version = con.execute("PRAGMA user_version").fetchone()[0]
         if version == 0 and not con.execute("SELECT 1 FROM sqlite_master").fetchone():
             con.executescript(f"BEGIN; {SCHEMA}; PRAGMA user_version = {VERSION}; COMMIT;")
@@ -1131,21 +1117,19 @@ def init(path: Path) -> None:
             con.executescript(f"BEGIN; {'; '.join(MIGRATIONS[step])}; PRAGMA user_version = {step}; COMMIT;")
 
 
-BACKUPS = 10  # the newest schema backups kept (backup); older ones of that name go
-_BACKUP = re.compile(r"echolot-\d{8}-\d{6}-v\d+\.db")  # backup's names (deploy.sh writes the same); others stay
+BACKUPS = 10  # newest schema backups kept, per name
+_BACKUP = re.compile(r"echolot-\d{8}-\d{6}-v\d+\.db")  # backup's names, deploy.sh writes the same
 
 
 def backup(con: sqlite3.Connection, path: Path, version: int) -> Path | None:
-    """A copy of the database before its schema changes, in backups/ beside it (as deploy.sh makes one, so
-    an update by `docker compose pull` gets one too); none if one of this version is less than an hour old.
-    The newest BACKUPS of these are kept."""
+    """Copies the database into backups/ before a schema change, unless one of this version is under an hour old."""
     folder = path.parent / "backups"
     folder.mkdir(exist_ok=True)
     recent = [p for p in folder.glob(f"echolot-*-v{version}.db") if time.time() - p.stat().st_mtime < 3600]
     if recent:
         return None
     dest = folder / f"echolot-{time.strftime('%Y%m%d-%H%M%S')}-v{version}.db"
-    partial = dest.with_name(dest.name + ".partial")  # (a failed copy, a full disk, never passes as recent)
+    partial = dest.with_name(dest.name + ".partial")  # so a failed copy never passes as recent
     try:
         con.execute("VACUUM INTO ?", (str(partial),))
     except BaseException:
@@ -1158,17 +1142,15 @@ def backup(con: sqlite3.Connection, path: Path, version: int) -> Path | None:
     return dest
 
 
-DAILY = 7  # the newest daily copies kept (daily_backup)
-_DAILY = re.compile(r"daily-\d{8}\.db")  # their names. Not echolot-…: deploy.sh and backup count those by theirs
+DAILY = 7
+_DAILY = re.compile(r"daily-\d{8}\.db")  # not echolot-…: deploy.sh and backup count those
 _DAILY_PART = re.compile(r"daily-\d{8}\.db\.partial")
-DAILY_RETRY = 3600  # s before a copy that failed is tried again
-DAILY_ERROR = "daily_backup_error"  # meta: "<unix time> <why>" of the last try, none after a copy
+DAILY_RETRY = 3600  # seconds
+DAILY_ERROR = "daily_backup_error"  # "<unix time> <why>" of the last failed try
 
 
 def daily_backup(con: sqlite3.Connection, path: Path) -> str:
-    """The day's copy of the database, in backups/ beside those from before a schema change (backup), which it leaves
-    alone: checked before it counts, the newest DAILY kept. What it did, for the upkeep's line ('' for nothing).
-    It never raises: a copy that failed is noted (last_backup) and tried again after DAILY_RETRY."""
+    """The day's checked copy of the database, described for the upkeep line ('' for nothing). Never raises."""
     try:
         folder = path.parent / "backups"
         dest = folder / f"daily-{time.strftime('%Y%m%d')}.db"
@@ -1191,11 +1173,11 @@ def daily_backup(con: sqlite3.Connection, path: Path) -> str:
 
 
 def _copy_daily(con: sqlite3.Connection, path: Path, dest: Path) -> str:
-    """Copies the database to `dest`: '' once it is there and sound, else why not."""
+    """Copies to `dest`: '' once it is there and sound, else why not."""
     partial = dest.with_name(dest.name + ".partial")
     try:
         dest.parent.mkdir(exist_ok=True)
-        for left in dest.parent.iterdir():  # (of a copy cut off by a restart)
+        for left in dest.parent.iterdir():  # cut off by a restart
             if _DAILY_PART.fullmatch(left.name):
                 left.unlink()
         wal = path.with_name(path.name + "-wal")
@@ -1216,7 +1198,6 @@ def _copy_daily(con: sqlite3.Connection, path: Path, dest: Path) -> str:
 
 
 def _sound(copy: Path, version: int) -> bool:
-    """Whether a copy opens, has the schema `version` and passes SQLite's integrity check."""
     try:
         with contextlib.closing(sqlite3.connect(f"{copy.absolute().as_uri()}?mode=ro&immutable=1", uri=True)) as con:
             same = con.execute("PRAGMA user_version").fetchone()[0] == version
@@ -1226,21 +1207,19 @@ def _sound(copy: Path, version: int) -> bool:
 
 
 def _dailies(folder: Path) -> list[Path]:
-    """The daily copies, oldest first."""
     return sorted(p for p in folder.iterdir() if _DAILY.fullmatch(p.name)) if folder.is_dir() else []
 
 
 def last_backup(con: sqlite3.Connection, path: Path) -> dict[str, Any]:
-    """The daily copies for the settings page: their folder, when the newest was made (unix time, None without one)
-    and why the last try failed ('' if it did not)."""
+    """Folder, unix time of the newest daily copy (None without one) and last error, for the settings page."""
     folder, made = path.parent / "backups", None
-    with contextlib.suppress(OSError):  # (a folder that cannot be read must not take the page down)
+    with contextlib.suppress(OSError):  # an unreadable folder must not take the page down
         made = int(copies[-1].stat().st_mtime) if (copies := _dailies(folder)) else None
     return {"folder": folder, "made": made, "error": get_meta(con, DAILY_ERROR).partition(" ")[2]}
 
 
 def now(shift: timedelta = timedelta()) -> str:
-    """The local time as the tables hold it (2026-12-23T21:05:00), or the one `shift` from now."""
+    """Local time as the tables hold it, optionally shifted."""
     return (datetime.now() + shift).isoformat(timespec="seconds")
 
 

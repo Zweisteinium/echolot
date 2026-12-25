@@ -4,21 +4,19 @@
 {% block title %}{{ lst.title }} · Echolot{% endblock %}
 {% block content %}
 {% set missing = tiers[-1][2] %}
-{% set local = lst.service == 'local' %}{# a playlist of the user's own (library/unreleased): any song, unreleased ones too, managed by its owner (mine) #}
+{% set local = lst.service == 'local' %}
 {% set owner = local and mine %}
 {% set unreleased_only = local and songs and songs|map(attribute='service')|reject('equalto', 'local')|list|length == 0 %}
 {% set upload = user.can('upload') and (mine or not local) %}
-{% set chooses = not local and not joined %}{# its own songs come in or stay out here (library/takes), not a combined playlist's #}
+{% set chooses = not local and not joined %}{# not a combined playlist's #}
 {% set held_any = chooses and (held_groups or left_total or checking) %}
 {% set platform = lst.service in ('spotify', 'soundcloud', 'youtube', 'deezer') and lst.url %}
 {{ sprite(['play', 'pause', 'more', 'songs', 'block']) }}
 <script>
-  // a cover that does not load (gone at its site, a file without one): the icon under it shows
+  // the icon under it shows
   document.addEventListener("error", (e) => { if (e.target.matches?.(".lp-cover img, .row-cover img")) e.target.remove(); }, true);
 </script>
 <a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
-{# the head as a music app has it: the cover, the kind and how fresh it is, the name, the facts and the quality,
-   Play, Shuffle, Download and the More menu with everything that curates it #}
 <header class="lp-hero">
   <div class="lp-hero-in">
     <div class="lp-cover{{ ' mosaic' if cover.mosaic|length > 1 }}{{ ' round' if lst.service == 'artist' }}" aria-hidden="true">{{ icon(kind[1], 56) }}
@@ -28,7 +26,7 @@
       <p class="lp-kind"><span>{{ icon(kind[1], 15) }}{{ kind[0] }}{% if lst.creator and lst.service != 'artist' %} by {{ lst.creator }}{% endif %}</span>
         {%- if synced %}<span class="lp-sync{{ ' ' ~ synced.tone if synced.tone }}">{% if synced.tone == 'now' %}{{ echo() }}{% else %}{{ icon('info' if synced.tone == 'warn' else synced.icon or 'clock', 14) }}{% endif %}{{ synced.text }}</span>{% endif %}</p>
       <h1>{{ lst.title|breakable }}</h1>
-      {# the facts, each whole with the dot after it, so a line breaks only after a dot #}
+      {# each fact keeps its dot, so lines break only after one #}
       {% set facts = [total|num ~ ' song' ~ ('s' if total != 1 else '')] %}
       {% if seconds %}{% set _ = facts.append(seconds|playtime) %}{% endif %}
       {% if unreleased_only %}{% set _ = facts.append('kept as uploaded') %}
@@ -131,9 +129,7 @@
   </form>
 </dialog>
 <script>
-  // the list page of an Unreleased list: dialogs in the middle of the screen (closed by Cancel, Esc or a click
-  // beside them), a song's edit dialog (loaded into #song-body), remove (take out, or delete a song on no other
-  // list), and the order by dragging a row's handle (or its arrow keys), saved at once
+  // Unreleased lists: centred dialogs, song edit, remove, and reordering by drag or arrow keys, saved at once
   (() => {
     const csrf = () => JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || "";
     const open = (id) => document.getElementById(id).showModal();
@@ -164,11 +160,10 @@
     document.body.addEventListener("htmx:afterSwap", (e) => {
       if (e.detail.target.id === "song-body") document.getElementById("song-dialog").showModal();
     });
-    // the order: drag a handle (mouse, pen, touch), or Arrow up/down on it; saved when let go
     const body = document.getElementById("list-rows");
-    if (!body) return;  // (no songs yet)
+    if (!body) return;  // no songs yet
     const rows = () => [...body.querySelectorAll("tr[data-song]")];
-    const number = (tr) => tr.querySelector("td.num .row-play > span:first-child") || tr.querySelector("td.num");  // (its play button stays)
+    const number = (tr) => tr.querySelector("td.num .row-play > span:first-child") || tr.querySelector("td.num");  // its play button stays
     const renumber = () => rows().forEach((tr, n) => { number(tr).textContent = n + 1; });
     const save = async () => {
       const form = new FormData();
@@ -244,10 +239,7 @@
   {% include "_held.html" %}
 </dialog>
 <script>
-  // a list's held songs, in their dialog (opened from More, the facts line, or an address ending in #held): play
-  // one (its library copy, a Deezer song's preview, else its video or upload in a player under it; where nothing
-  // plays, a word on why and where to hear it; one at a time, a second click or
-  // closing the dialog stops it), find the library song one is
+  // held songs' dialog (also opened by #held): one plays at a time, stopped by a second click or closing
   (() => {
     const audio = new Audio();
     let current = null;
@@ -329,11 +321,10 @@
   </form>
 </dialog>
 <script>
-  // the download dialog: the quality of the chosen format (the others off, so the form sends one), closed when
-  // the zip is asked for; a link's Copy button
+  // the other formats' selects are off, so the form sends one quality
   (() => {
     const dialog = document.getElementById("export-dialog"), format = document.getElementById("export-format");
-    format.addEventListener("change", () => {  // (on the select itself: before the form's change asks for the estimate)
+    format.addEventListener("change", () => {  // on the select: before the form's change asks for the estimate
       for (const box of dialog.querySelectorAll(".export-quality")) {
         const on = box.dataset.format === format.value;
         box.hidden = !on;
@@ -343,7 +334,7 @@
     document.addEventListener("click", async (e) => {
       if (e.target.closest("[data-export-open]")) {
         dialog.showModal();
-        return htmx.trigger("#export-estimate", "open");  // (counted when it opens: the list may have grown)
+        return htmx.trigger("#export-estimate", "open");  // counted when opened: the list may have grown
       }
       const copy = e.target.closest("[data-copy]");
       if (copy) {
@@ -362,7 +353,6 @@
   })();
 </script>
 <script>
-  // a double click on a row plays it, as its number does
   (() => {
     document.getElementById("list-rows")?.addEventListener("dblclick", (e) => {
       const play = !e.target.closest("a, button, input, label, form") && e.target.closest("tr")?.querySelector(".row-play");

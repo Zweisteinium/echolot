@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Setup · Echolot{% endblock %}
-{# a step: its number or a check, its name, what it is now. state: ok, bad, or '' for one that is free to choose #}
+{# state: ok, bad, or '' for free to choose #}
 {% macro step(id, n, title, state='', live=false) -%}
 <li class="card setup-step{{ ' ' ~ state if state }}" id="setup-{{ id }}"{% if live %} hx-get="/setup" hx-trigger="every 5s" hx-select="#setup-{{ id }}" hx-swap="outerHTML"{% endif %}>
   <span class="setup-mark" aria-hidden="true">{% if state == 'ok' %}{{ icon('check', 18) }}{% elif state == 'bad' %}!{% else %}{{ n }}{% endif %}</span>

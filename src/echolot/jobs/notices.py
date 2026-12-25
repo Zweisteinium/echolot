@@ -1,6 +1,6 @@
-"""What needs the admin while nobody looks (Server settings, Notifications): a job that keeps failing, a login that
-ran out, a Soulseek client out of reach, a full disk. The worker looks every few minutes (check). Each trouble is told
-once (services/notify), and again only if it comes back after it was over."""
+"""What needs the admin while nobody looks: failing jobs, expired logins, Soulseek unreachable, full disk. Each is
+told
+once, and again only after it was over."""
 
 import contextlib
 import json
@@ -20,13 +20,13 @@ log = logging.getLogger(__name__)
 KNOWN = "notices"  # meta: trouble -> [since (Unix time), told]
 EVERY = 300  # s between looks
 FAILS = 3  # runs in a row
-LOW, FINE = 20 * 2**30, 25 * 2**30  # free bytes: too few, and enough again
-LASTS = 3600  # s a login or the Soulseek client is in trouble before it counts: a short outage is none
-_logins: dict[str, tuple[float, dict[str, str]]] = {}  # database -> when the services were asked, what they said
+LOW, FINE = 20 * 2**30, 25 * 2**30  # free bytes: too few, enough again
+LASTS = 3600  # s a login or client trouble must last to count
+_logins: dict[str, tuple[float, dict[str, str]]] = {}  # database -> (when asked, answers)
 
 
 def check(con: sqlite3.Connection, vault: Vault, library: Path | None, now: float | None = None) -> list[str]:
-    """Look, and tell what is new; the messages sent."""
+    """Returns the messages sent."""
     opts, now = options.get(con, options.Notify), time.time() if now is None else now
     if opts.kind == "off" or not (address := vault.get(con, notify.ADDRESS)):
         return []
@@ -39,7 +39,7 @@ def check(con: sqlite3.Connection, vault: Vault, library: Path | None, now: floa
             continue
         try:
             notify.send(opts.kind, address, token, found[key])
-        except notify.NotifyError as e:  # (tried again at the next look)
+        except notify.NotifyError as e:  # tried again at the next look
             log.warning("notification not sent: %s", e)
             break
         state[key] = [since, True]
@@ -66,7 +66,7 @@ def _space(library: Path | None, low: bool) -> dict[str, str]:
 
 
 def _services(con: sqlite3.Connection, vault: Vault, now: float) -> dict[str, str]:
-    """The Soulseek client and each user's logins, asked at most twice within LASTS."""
+    """Asked at most twice within LASTS."""
     path = con.execute("PRAGMA database_list").fetchone()["file"]
     asked, found = _logins.get(path, (0.0, {}))
     if now - asked < LASTS / 2:
@@ -93,7 +93,7 @@ def _services(con: sqlite3.Connection, vault: Vault, now: float) -> dict[str, st
 def _spotify(con: sqlite3.Connection, vault: Vault, uid: int) -> None:
     creds = spotify.Credentials.load(con, vault, uid)
     if creds.connected and spotify.resting_until(con) <= time.time():
-        with contextlib.suppress(spotify.SpotifyResting):  # (Spotify asked to wait: the login is fine)
+        with contextlib.suppress(spotify.SpotifyResting):  # rate limited: the login is fine
             spotify.Spotify(con, vault, uid).me()
 
 

@@ -1,7 +1,5 @@
 {% from "_icons.html" import icon, play_marks %}{% from "_macros.html" import quality %}
-{# the search field's list (base.html, static/quick.js; web/discover.quick): the library's artists, songs and
-   playlists the words name, each an option of the list, then Search with them. An artist nobody follows opens
-   their page by name (web/artists.named) #}
+{# static/quick.js, web/discover.quick #}
 {% if q|length >= 2 %}
 {% set count = (found.artists or [])|length + (found.songs or [])|length + (found.albums or [])|length + (found.playlists or [])|length %}
 {% if count %}

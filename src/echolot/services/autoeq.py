@@ -1,5 +1,4 @@
-"""AutoEq (github.com/jaakkopasanen/AutoEq, MIT): corrections for thousands of measured headphones, for the player's
-equalizer (static/eq.js). Its list is read once a week, a headphone's filters when someone picks it."""
+"""AutoEq (github.com/jaakkopasanen/AutoEq, MIT): headphone corrections for the player's equalizer."""
 
 import http.client
 import re
@@ -17,7 +16,7 @@ UA = {"User-Agent": f"Echolot/{__version__} (self-hosted music library)"}
 TIMEOUT = 15
 MOST_BYTES = 4_000_000
 FRESH = 7 * 86400  # s the list stays as read
-AGAIN = 300  # s until a failed reading of it is tried again, while an older one still serves
+AGAIN = 300  # s until a failed read is retried while an older one serves
 KINDS = {"PK": "peaking", "LSC": "lowshelf", "HSC": "highshelf"}
 _LINE = re.compile(r"^- \[(?P<name>.+)\]\(\./(?P<path>.+?)\)(?: by .*)?$", re.M)
 _FILTER = re.compile(
@@ -25,7 +24,7 @@ _FILTER = re.compile(
 )
 _lock = threading.Lock()
 _list: dict[str, tuple[str, str, list[str]]] = {}  # path -> (name, its letters and digits, its words)
-_due = 0.0  # when the list is read again (time.monotonic)
+_due = 0.0  # time.monotonic of the next read
 
 
 class AutoEqError(RuntimeError):
@@ -69,8 +68,7 @@ def _headphones() -> dict[str, tuple[str, str, list[str]]]:
 
 
 def search(query: str, most: int = 8) -> list[dict[str, str]]:
-    """The headphones whose name has every word of the query, first where each begins a word there, then the shorter
-    names ("HD 600" is a Sennheiser HD 600 before a Denon AH-D600)."""
+    """Headphones whose name has every query word, word starts and shorter names first."""
     words = _words(query)
     if not words:
         return []
@@ -81,7 +79,7 @@ def search(query: str, most: int = 8) -> list[dict[str, str]]:
 
 
 def filters(path: str) -> list[list[str | float]] | None:
-    """A headphone's filters as [type, Hz, dB, Q]. None for one that is not in the list, so no other address is asked."""
+    """[type, Hz, dB, Q] per filter. None for a path not in the list, so no other address is asked."""
     if path not in _headphones():
         return None
     text = _get(urllib.parse.quote(f"{path}/{path.rsplit('/', 1)[-1]} ParametricEQ.txt"))

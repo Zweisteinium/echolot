@@ -1,5 +1,4 @@
-{# Search and the Artists page: an artist, with Follow and which of their songs come in (_macros.sync_form: the answer
-   is this card again); its icons come from the results' sprite #}
+{# icons come from the results' sprite #}
 {% from "_icons.html" import icon %}{% from "_macros.html" import card_steps, sync_form %}
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] %}

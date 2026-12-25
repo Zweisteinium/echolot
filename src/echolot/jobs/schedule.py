@@ -1,19 +1,8 @@
-"""When the jobs run: per job minutes between starts, fixed local times ("20:30", "sat,sun 15:00") or off,
-stored as the settings section 'schedule'. A job starts in one of three ways:
-- on its schedule: what asks a service for news, or searches again at a good hour (JobInfo.default);
-- after the job that has work for it (started_by): no schedule, as it has nothing to do before;
-- from Library upkeep while something waits for it (`waits`): what a file gets as it arrives, for the files that
-  missed it (worker.WAITING).
-The rest is started by hand. A reader whose service nobody follows does not start (idle).
-
-A job is due when its interval has passed since its last start, or a fixed time has passed since it; a
-fixed-time run that could not start within LATE (Soulseek busy, Echolot down) is dropped. A job never runs twice
-at once: one due while it runs starts when it ends. Resources and priorities: worker.py.
-
-How often: at least FLOOR minutes apart, and a third of the job's last run (least). The settings warn (advice)
-when runs would come back to back, so often that a service may throttle or block this server (PACE), or so seldom
-that songs wait long.
-"""
+"""When jobs run: every N minutes, at fixed times or off (settings section 'schedule'), after the job that feeds
+them
+(started_by), or from Library upkeep while something waits (`waits`). A fixed-time run that can't start within
+LATE
+is dropped. A job never runs twice at once. Resources and priorities: worker.py."""
 
 import itertools
 import math
@@ -28,23 +17,23 @@ from echolot.settings.sources import ConfigError
 SECTION = "schedule"  # settings section: {job: minutes | ["HH:MM", ...] | null}
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 LATE = timedelta(hours=6)
-FLOOR = 1  # minutes: the least between two runs of any job
+FLOOR = 1  # minutes between two runs, at least
 
-Rule = int | list[str] | None  # minutes, ["20:30", "sat,sun 15:00"], or off
+Rule = int | list[str] | None
 
 
 @dataclass(frozen=True)
 class JobInfo:
     name: str
     label: str
-    resource: str  # jobs sharing one run one at a time (web: the home IP)
+    resource: str
     default: Rule
-    help: str  # one line, under its name
-    details: str  # how it works, behind the info button
-    priority: int = 0  # a lower one gives way to a higher one of its resource (worker.py)
-    started_by: str = ""  # the job that starts it (no schedule of its own)
-    waits: int | None = None  # upkeep starts it while something waits: minutes from its last start at least
-    beside: bool = False  # starts beside a lower one; makes it give way only from Run.claim on
+    help: str
+    details: str
+    priority: int = 0  # a lower one gives way to a higher one
+    started_by: str = ""  # the job that starts it (no schedule)
+    waits: int | None = None  # upkeep starts it while something waits, at most every this many minutes
+    beside: bool = False  # starts beside a lower one, which gives way only from Run.claim on
 
 
 UPKEEPS = "Library upkeep, while files wait"
@@ -162,7 +151,7 @@ JOBS = [
             "only when their most played songs there share songs with yours. Without that proof none is shown. "
             "Each artist is asked again after 30 days. Opening an artist's page looks them up at once.",
             started_by=UPKEEPS, waits=60),
-    # not on the Jobs page, so never scheduled (rules)
+    # not on the Jobs page, so never scheduled
     JobInfo("bandcamp", "Bandcamp offers", "web", None,
             "Finds Bandcamp offers of your lossy SoundCloud songs.",
             "Reads the Bandcamp page a SoundCloud song links to. Its price goes to the Buy page, a free FLAC is "
@@ -171,7 +160,6 @@ JOBS = [
             "Gets the Hypeddit free downloads of your lossy SoundCloud songs.",
             "Downloads each file directly, without clicking through its page, one every 2 s, and files it like any "
             "download. Downloads that ask for an email use the address in Settings.", started_by="the Buy page"),
-    # not on the Jobs page either
     JobInfo("discogs", "Discogs check", "web", None,
             "Finds the releases of a playlist that Discogs lacks.",
             "Looks up each release on Discogs, about one a second, and on Beatport for what to submit. Nothing is "
@@ -187,8 +175,8 @@ BY_NAME = {j.name: j for j in JOBS}
 
 @dataclass(frozen=True)
 class Pace:
-    """What a job risks when its runs come less than `fast` minutes apart, and what waits when they come more
-    than `slow` minutes apart ({gap}: that time). 0: nothing worth a word."""
+    """What a job risks running more often than `fast` or less often than `slow` minutes ({gap}). 0: nothing to
+    say."""
 
     fast: int = 0
     risk: str = ""
@@ -196,12 +184,9 @@ class Pace:
     late: str = ""
 
 
-# the risks as the services state them (2026-12): SoundCloud's public API allows 500 likes requests a day (the web
-# API Echolot reads publishes no limits); YouTube about 1,000 page requests an hour without a login (yt-dlp's
-# wiki), then blocks the IP for hours or longer; the Soulseek server bans for 30 minutes for repeated searches;
-# Spotify publishes no limits, counts each item of a request against its quota and has locked apps out for up to
-# two days. Spotify lists, Deezer (50 requests in 5 s) and the jobs whose songs wait their turn (sweep, upgrade) ask
-# too little to risk anything
+# Limits as the services state them (2026-12): SoundCloud 500 likes requests a day, YouTube about 1,000 page
+# requests an hour without login then an IP block, Soulseek a 30 min ban for repeated searches. Spotify publishes
+# none, counts each item against quota and has locked apps out for two days.
 LIKES = (
     "This asks for your SoundCloud likes over 500 times a day. SoundCloud's public API allows 500, the web API "
     "Echolot reads publishes no limit."
@@ -228,7 +213,7 @@ PACE = {
     "availability": Pace(360, QUOTA, 10080, "Songs that stopped playing show up to {gap} late."),
     "existing": Pace(slow=1440, late="New files in your music folder wait up to {gap} to be found."),
 }
-STEPS = {  # each job's short name inside its task ('': its task's only one)
+STEPS = {  # '' for a task's only job
     "sync": "Spotify",
     "search_new": "Soulseek search",
     "soundcloud": "SoundCloud",
@@ -255,8 +240,8 @@ STEPS = {  # each job's short name inside its task ('': its task's only one)
 
 @dataclass(frozen=True)
 class Task:
-    """A card of the jobs page: its jobs (steps), buttons (label, jobs started, hover text) and `about`, its
-    info card. `group`: getting music (first, the sidebar's next job), or a GROUPS heading."""
+    """A card of the jobs page: its steps, buttons (label, jobs, hover) and `about`. `group`: getting music or a
+    GROUPS heading."""
 
     name: str
     label: str
@@ -268,7 +253,6 @@ class Task:
     confirm: dict[str, str] = field(default_factory=dict)  # button label -> question first
 
 
-# the jobs page's headings after the tasks that get music: (label, lead)
 UPKEEP = "These keep Echolot in step with your music folder and the services. Nothing to do unless one fails."
 GROUPS = {"upkeep": ("Upkeep", UPKEEP)}
 TASKS = [
@@ -276,7 +260,7 @@ TASKS = [
         "new",
         "New songs",
         "Checks your playlists and gets their new songs.",
-        ("sync", "soundcloud", "youtube", "deezer", "artists", "search_new"),  # tile order
+        ("sync", "soundcloud", "youtube", "deezer", "artists", "search_new"),
         (("Check now", ("sync", "youtube", "soundcloud", "deezer", "artists"), "Check all your playlists now"),),
         about="Spotify and SoundCloud are asked every few minutes, Deezer and YouTube less often, the artists you follow every few hours. A song the library has is linked. Others come from Soulseek as FLAC where possible, else from YouTube or SoundCloud. Doubtful downloads wait in Review.",
     ),
@@ -344,14 +328,14 @@ TASKS = [
     ),
 ]
 TASK_OF = {job: t for t in TASKS for job in t.jobs}
-SCHEDULED = [j.name for j in JOBS if j.default is not None]  # the jobs with a schedule to set
-RETIRED = {"covers_release"}  # jobs of older versions: their schedule in an echolot.yml is passed over
+SCHEDULED = [j.name for j in JOBS if j.default is not None]
+RETIRED = {"covers_release"}  # older versions' jobs, ignored in echolot.yml
 
 TIME = re.compile(r"(?:([a-z,\s]+?)\s+)?(\d{1,2}):(\d\d)")
 
 
 def parse_time(entry: str) -> tuple[set[int] | None, int, int]:
-    """'sat,sun 15:00' -> ({5, 6}, 15, 0); ConfigError if invalid."""
+    """'sat,sun 15:00' -> ({5, 6}, 15, 0), ConfigError if invalid."""
     m = TIME.fullmatch(entry.strip().lower())
     if not m or int(m.group(2)) > 23 or int(m.group(3)) > 59:
         raise ConfigError(f"'{entry}' is not a time like 20:30 or sat,sun 15:00.")
@@ -371,8 +355,7 @@ def normalise(entry: str) -> str:
 
 
 def gaps(rule: Rule) -> tuple[int, int] | None:
-    """The shortest and the longest time between two runs of a rule, in minutes (fixed times: over a week);
-    None when off."""
+    """(shortest, longest) minutes between runs, None when off."""
     if rule is None:
         return None
     if isinstance(rule, int):
@@ -386,27 +369,23 @@ def gaps(rule: Rule) -> tuple[int, int] | None:
 
 
 def took(con: sqlite3.Connection) -> dict[str, float]:
-    """How long each job's last run took that went well, in minutes."""
     rows = con.execute("SELECT name, started, finished FROM jobs WHERE ok = 1 AND started AND finished")
     spans = {n: datetime.fromisoformat(b) - datetime.fromisoformat(a) for n, a, b in rows}
     return {n: span.total_seconds() / 60 for n, span in spans.items()}
 
 
 def least(last: float | None) -> int:
-    """The fewest minutes between two runs of a job whose last run took `last` minutes: a third of it (the next
-    run then is due when this one is a third done, and starts as it ends), at least FLOOR."""
+    """A third of the last run (so the next is due then and starts as it ends), at least FLOOR."""
     return max(FLOOR, math.ceil((last or 0) / 3))
 
 
 def minutes(m: float) -> str:
-    """'45 min', '2.5 h', '3 d'."""
     if m < 60:
         return f"{max(round(m), 1)} min"
     return f"{m / 60:.1f}".removesuffix(".0") + " h" if m < 1440 else f"{m / 1440:.1f}".removesuffix(".0") + " d"
 
 
 def check(rule: Rule, last: float | None) -> None:
-    """ConfigError when the runs of `rule` come less than least() apart."""
     span, floor = gaps(rule), least(last)
     if span and span[0] < floor:
         why = f"Its last run took {minutes(last)}, so runs" if last and floor > FLOOR else "Runs"
@@ -414,7 +393,6 @@ def check(rule: Rule, last: float | None) -> None:
 
 
 def changed(job: JobInfo, rule: Rule, last: float | None) -> None:
-    """check() for a rule being saved: ConfigError naming the job."""
     try:
         check(rule, last)
     except ConfigError as err:
@@ -422,8 +400,7 @@ def changed(job: JobInfo, rule: Rule, last: float | None) -> None:
 
 
 def advice(job: JobInfo, rule: Rule, last: float | None) -> str:
-    """A word on how often a job runs, or '': back to back (its last run took longer than the time between
-    two), so often that a service may throttle or block (PACE), or so seldom that songs wait long."""
+    """A warning on the schedule, or '': back to back, so often the service may throttle, or so seldom songs wait."""
     span, pace = gaps(rule), PACE.get(job.name, Pace())
     if span is None:
         return ""
@@ -437,7 +414,7 @@ def advice(job: JobInfo, rule: Rule, last: float | None) -> str:
 
 
 def parse_when(text: str) -> Rule:
-    """Settings form value: '30' (minutes), '20:00; sat,sun 15:00' (times) or 'off' / '' / '0'."""
+    """'30' (minutes), '20:00; sat,sun 15:00' or 'off' / '' / '0'."""
     text = text.strip().lower()
     if text in ("", "off", "0"):
         return None
@@ -449,19 +426,17 @@ def parse_when(text: str) -> Rule:
 
 
 def describe(rule: Rule) -> str:
-    """'every 30 min', '20:00; sat,sun 15:00' or 'off'."""
     return "off" if rule is None else f"every {minutes(rule)}" if isinstance(rule, int) else "; ".join(rule)
 
 
 def when_text(rule: Rule) -> str:
-    """The form value for a rule."""
     if rule is None:
         return "off"
     return str(rule) if isinstance(rule, int) else "; ".join(rule)
 
 
 def _rule(value: object, job: JobInfo) -> Rule:
-    """A stored rule, with the defaults for anything invalid."""
+    """A stored rule, the default for anything invalid."""
     if value is False or value == 0 or value is None:
         return None
     if isinstance(value, int | float) and not isinstance(value, bool):
@@ -476,7 +451,6 @@ def _rule(value: object, job: JobInfo) -> Rule:
 
 
 def rules(con: sqlite3.Connection) -> dict[str, Rule]:
-    """The rule per job (the default where none is stored); None for a job without a schedule."""
     stored = options.raw(con, SECTION)
     stored = stored if isinstance(stored, dict) else {}
     out = {j.name: _rule(stored[j.name], j) if j.name in stored else j.default for j in JOBS}
@@ -487,23 +461,20 @@ READERS = {"sync": "spotify", "soundcloud": "soundcloud", "youtube": "youtube", 
 
 
 def idle(con: sqlite3.Connection) -> set[str]:
-    """The scheduled jobs with nothing to do: a service whose lists nobody follows (and none is left to drop), and
-    Your music folder without one. By hand they run all the same."""
+    """Scheduled jobs with nothing to do (nobody follows the service, no music folder). By hand they run anyway."""
     services = {r[0] for r in con.execute("SELECT service FROM sources WHERE enabled UNION SELECT service FROM lists")}
     none = {job for job, service in READERS.items() if service not in services}
     if "soundcloud" in none and con.execute("SELECT 1 FROM artist_settings WHERE soundcloud LIMIT 1").fetchone():
-        none.discard("soundcloud")  # (followed artists' uploads: jobs/soundcloud.ARTIST_UPLOADS)
+        none.discard("soundcloud")  # followed artists' uploads (jobs/soundcloud)
     return none if options.get(con, options.Existing).folder else none | {"existing"}
 
 
 def scheduled(values: dict[str, Rule]) -> dict[str, Rule]:
-    """The rules of the jobs with a schedule: what the settings and echolot.yml show."""
     return {name: values[name] for name in SCHEDULED if name in values}
 
 
 def parse_rules(data: object) -> dict[str, Rule]:
-    """Rules in the file format (echolot.yml: minutes, {at: [...]} or off), strictly checked; a job without a
-    schedule is passed over (older versions wrote them)."""
+    """echolot.yml form, strictly checked. Jobs without a schedule are skipped (older versions wrote them)."""
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -527,7 +498,6 @@ def parse_rules(data: object) -> dict[str, Rule]:
 
 
 def file_form(values: dict[str, Rule]) -> dict[str, object]:
-    """Rules as echolot.yml writes them: minutes, {at: [...]} or off."""
     return {
         name: {"at": rule} if isinstance(rule, list) else ("off" if rule is None else rule)
         for name, rule in values.items()
@@ -535,8 +505,7 @@ def file_form(values: dict[str, Rule]) -> dict[str, object]:
 
 
 def store(con: sqlite3.Connection, values: dict[str, Rule]) -> None:
-    """Check and store rules (jobs not in `values` keep theirs); a changed one comes no closer than least() to
-    its last run. No commit."""
+    """Check and store rules (others kept), pushing a changed one at least least() past its last run. No commit."""
     now, last = rules(con), took(con)
     for j in JOBS:
         v = values.get(j.name)
@@ -550,7 +519,6 @@ def store(con: sqlite3.Connection, values: dict[str, Rule]) -> None:
 
 
 def last_point(times: list[str], now: datetime) -> datetime | None:
-    """The most recent scheduled moment at or before now."""
     parsed = [parse_time(t) for t in times]
     for back in range(8):
         day = (now - timedelta(days=back)).replace(second=0, microsecond=0)
@@ -562,7 +530,6 @@ def last_point(times: list[str], now: datetime) -> datetime | None:
 
 
 def next_time(times: list[str], after: datetime) -> datetime | None:
-    """The first scheduled moment after `after`."""
     parsed = [parse_time(t) for t in times]
     for ahead in range(8):
         day = (after + timedelta(days=ahead)).replace(second=0, microsecond=0)
@@ -577,14 +544,13 @@ def due(rule: Rule, last: datetime | None, now: datetime) -> bool:
     if rule is None:
         return False
     if isinstance(rule, int):
-        return last is None or now < last or now - last >= timedelta(minutes=rule)  # (<: the clock went back)
+        return last is None or now < last or now - last >= timedelta(minutes=rule)  # now < last: the clock went back
     point = last_point(rule, now)
     return point is not None and (last is None or last < point) and now - point <= LATE
 
 
 def next_run(rule: Rule, last: datetime | None, now: datetime) -> datetime | None:
-    """When the job runs next: a moment at or before now while it is due but has not started (it waits for its
-    resource, web/jobs shows by what)."""
+    """A time at or before now while due but not started (web/jobs shows what it waits for)."""
     if rule is None:
         return None
     if isinstance(rule, int):

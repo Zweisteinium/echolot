@@ -1,28 +1,18 @@
-// The song's feel, for the visualizer (static/visualizer.js): what kind of music it is and how it feels right
-// now, so that the picture fits it.
-//
-// - Where an audio model has heard the song (web/player.py: the feel file), its values lead: the moods second by
-//   second, the families of styles, the tempo and the beats, the places where the song changes.
-// - Without them the feel is worked out from the sound as it plays: simpler, a few seconds late, and without a
-//   look ahead.
-// Either way the same things come out of it (`now`): the moods (traits), the piece in the middle that fits (look),
-// the beat's clock, whether a drop is building (tension), has just come (drop) or the song has gone quiet (hush),
-// the colours (palette: the picture's own colours, nudged by the mood, or the mood's) and what the title asks
-// for (eggs).
+// The song's feel, for the visualizer.
+// Where an audio model has heard the song (the feel file), its moods, styles, tempo, beats and parts lead. Without them
+// they are worked out from the sound as it plays: simpler, a few seconds late, and without a look ahead.
 
 const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"];
-const DANCED = ["walk", "ymca", "rick", "gallop", "macarena", "lean", "point", "windmill"];  // (title words that are danced)
-// the player's clock runs ahead of what the ears get, some 55 ms in Chrome, elsewhere by another time: heard from the
-// songs whose beats are known (keep), and kept from song to song
+const DANCED = ["walk", "ymca", "rick", "gallop", "macarena", "lean", "point", "windmill"];
+// the player's clock runs ahead of what the ears get (some 55 ms in Chrome): measured from songs with known beats, and
+// kept from song to song
 let clockAhead = 0.055;
-const LATE = 0.035;  // (the beat's clock runs this much behind the sound, seconds: what draws by it knows (now.beat.late))
-// a song with a dance of its own whose tempo moves, so that the analysis gives it no beats: its recording (known by its
-// length) as [beat from the first downbeat, second], steady in between. The Macarena (Bayside Boys Mix) has two joints
-// and a held breath before the last verse
+const LATE = 0.035;  // (seconds the beat's clock runs behind the sound)
+// a song whose own dance has a moving tempo, so the analysis finds no beats: its recording (known by length) as [beat
+// from the first downbeat, second]
 const SCORES = { macarena: { length: 223.8, beats: [[0, 2.25], [194, 115.07], [196, 116.19], [276, 162.68], [280, 165.755], [380, 223.91]] } };
 const KINDS = ["hard", "rave", "psy", "techno", "dance", "disco", "hiphop", "rock", "metal", "bass", "calm", "chip"];
-// a hue (OKLCH, degrees) for what a song can be: red for aggressive, gold for happy, pink for a happy party,
-// teal for relaxed, indigo for sad, and one per family
+// a hue (OKLCH degrees) per mood and family of styles
 const MOOD_HUES = { aggressive: 22, happy: 72, glad: 342, relaxed: 190, sad: 262 };
 const KIND_HUES = { hard: 16, rave: 292, psy: 135, techno: 236, dance: 322, disco: 48, hiphop: 62, rock: 42, metal: 12, bass: 205, calm: 200, chip: 150 };
 const NAMED = [  // a colour in the title is the song's colour
@@ -30,7 +20,7 @@ const NAMED = [  // a colour in the title is the song's colour
   [/\b(gold|golden|sun|sonne|sunshine|sol)\b/, 82], [/\b(purple|violet|lila|lavender)\b/, 304], [/\b(pink|rosa|rose)\b/, 350], [/\b(orange|amber)\b/, 58],
   [/\b(turquoise|teal|t(ü|ue)rkis|cyan|aqua)\b/, 195],
 ];
-const WORDS = {  // what a title can ask for
+const WORDS = {
   rain: /\b(rain|rains|raining|rainy|regen|lluvia|pluie)\b/, snow: /\b(snow\w*|schnee\w*|winter|christmas|xmas|weihnacht\w*|frozen|frost)\b/,
   embers: /\b(fire|feuer|burn\w*|flame\w*|flamme\w*|inferno|lava|hell|h(ö|oe)lle)\b/, stars: /\b(stars?|sterne?|space|galaxy|cosmic|kosmos|universe|moon|mond|orbit|astronaut|rocket|interstellar|starman)\b/,
   storm: /\b(\w*storm|sturm|hurricane|tornado|typhoon|cyclone)\b/, whale: /\b(ocean|sea|meer|deep|water|wasser|waves?|wellen?|whale|underwater|atlantis|submarine)\b/,
@@ -44,8 +34,8 @@ const WORDS = {  // what a title can ask for
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau));
-const wrap = (x) => x - Math.round(x);  // (into -0.5 … 0.5)
-const turn = (a, b) => ((b - a + 540) % 360) - 180;  // the short way from hue a to hue b
+const wrap = (x) => x - Math.round(x);
+const turn = (a, b) => ((b - a + 540) % 360) - 180;
 
 // colours: OKLCH (even steps for the eye) to and from the screen's
 const lit = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055), unlit = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
@@ -54,7 +44,7 @@ const linear = (L, C, h) => {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 };
-const shown = (L, C, h) => linear(L, C, h).every((v) => v > -0.002 && v < 1.002);  // (whether the screen can show it)
+const shown = (L, C, h) => linear(L, C, h).every((v) => v > -0.002 && v < 1.002);
 export function colour(L, C, h) {  // (as much of the chroma as the screen can show)
   for (let c = C; ; c *= 0.92) if (c < 0.004 || shown(L, c, h)) return linear(L, c, h).map((v) => lit(clamp(v)));
 }
@@ -67,13 +57,11 @@ const polar = (A, B) => [Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI +
 function lch(r, g, b) { const [L, A, B] = lab(r, g, b); return [L, ...polar(A, B)]; }
 const sun = (h) => Math.max(0, 1 - Math.abs(turn(h, 100)) / 45);  // how yellow a hue is
 const VIVID = { calm: 0.85, intense: 1.12 };  // how colourful a style is (else as the song)
-// a picture's own colours: its pixels (in OKLab, the middle counting a little more) gathered into up to eight
-// colours, each with its share of the picture, how light and colourful it is overall, and the tints of its dark and
-// its light parts
-const SIDE = 48;  // (the picture's side, in pixels, its colours are gathered from: player.js makes them so small)
+// a picture's own colours: its pixels (OKLab, the middle weighted a little) gathered into up to eight, each with its
+// share
+const SIDE = 48;
 const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 400 }) : setTimeout(fn, 0));
-// work done a step at a time in the frames' spare time (`steps` yields between them), some 5 ms at most at once: run
-// once a song, the code is still slow (some 13 ms for the colours in one go)
+// work done in steps in the frames' spare time: some 13 ms for the colours in one go is too long
 const slowly = (steps, done) => {
   const go = (deadline) => {
     const until = performance.now() + 5;
@@ -83,7 +71,7 @@ const slowly = (steps, done) => {
   };
   idle(go);
 };
-const pixels = (image) => {  // (on the main thread: where player.js could not make them)
+const pixels = (image) => {
   const box = document.createElement("canvas");
   box.width = box.height = SIDE;
   const g = box.getContext("2d", { willReadFrequently: true });
@@ -91,7 +79,7 @@ const pixels = (image) => {  // (on the main thread: where player.js could not m
   g.drawImage(image, 0, 0, SIDE, SIDE);
   return g.getImageData(0, 0, SIDE, SIDE).data;
 };
-function* colours(px) {  // (px: SIDE x SIDE of them, RGBA)
+function* colours(px) {  // (SIDE x SIDE pixels, RGBA)
   const side = SIDE, n = side * side, mid = (side - 1) / 2, at = new Float32Array(3 * n), weight = new Float32Array(n), dark = [0, 0, 0], light = [0, 0, 0];
   let total = 0, lightness = 0, chroma = 0;
   for (let i = 0; i < n; i++) {
@@ -102,7 +90,7 @@ function* colours(px) {  // (px: SIDE x SIDE of them, RGBA)
     dark[0] += d; dark[1] += d * A; dark[2] += d * B; light[0] += l; light[1] += l * A; light[2] += l * B;
     if (i % 576 === 575) yield;
   }
-  // k-means: the first centre the mean, each next the pixel farthest from all before it (a small vivid patch gets one)
+  // k-means, seeded with the farthest pixels so that a small vivid patch gets a centre
   const K = 8, gap = (i, c) => 0.6 * (at[3 * i] - c[0]) ** 2 + (at[3 * i + 1] - c[1]) ** 2 + (at[3 * i + 2] - c[2]) ** 2, nearest = new Float32Array(n).fill(9);
   const centres = [[lightness / total, 0, 0]];
   for (let i = 0; i < n; i++) { centres[0][1] += (weight[i] * at[3 * i + 1]) / total; centres[0][2] += (weight[i] * at[3 * i + 2]) / total; }
@@ -148,9 +136,8 @@ const BASSY = /\b(trap|phonk|drill|dubstep|drum n bass|jungle|breakbeat|breaks|h
 const HYPNOTIC = /\b(deep house|tech house|minimal|techno|dub techno|electro|idm|synthwave|electronica)\b/i;
 const HARD = /\b(hard techno|hardstyle|hardcore|gabber|frenchcore|tekk|tekno|schranz|industrial|hardtekk|rawstyle)\b/i;
 const ROCK = /\b(rock|metal|punk|grunge)\b/i;
-// what suits a song with these moods (0-1) of these families and this genre: a score per piece in the middle, and
-// for lasers. Over a library of 13,000 songs each piece takes a kind of music: dancers house, disco, hip-hop and
-// rock, the orbit trance, the speaker bass music, the bloom sung pop and soul, the deep the calm, the gyro techno
+// which piece in the middle, and whether lasers, suit these moods (0-1), families and genre. Tuned over a library of
+// 13,000 songs
 export function fits(m, k, genre = "") {
   const of = (name) => k[name] || 0;
   const sung = SUNG.test(genre) && !/\b(electro|synth|dance|k-pop)\b/i.test(genre) ? 1 : 0, bassy = BASSY.test(genre) ? 1 : 0;
@@ -171,7 +158,7 @@ export function fits(m, k, genre = "") {
     speaker: Math.max(of("bass"), 0.9 * bassy) * (0.55 + 0.45 * m.party) * (1 - 0.3 * m.happy),
     gyro: 0.3 + 0.32 * of("techno") * (1 - 0.5 * hard) + 0.25 * hypnotic * (1 - m.relaxed * (1 - m.party)),
     cubes: of("chip") >= 0.5 ? 0.95 : 0,
-    // (lasers belong to a party of club music, never to a relaxed song: and they come only where it is loud, see step)
+    // (lasers only for loud club music, never for a relaxed song)
     lasers: Math.max(of("rave") * m.party * (0.6 + 0.4 * m.happy), of("bass") * m.party * 0.8, of("techno") * m.party * 0.6) * (1 - 0.8 * m.relaxed),
   };
 }
@@ -192,7 +179,7 @@ const tempered = (out, lively) => {
   for (const k in a.temper) out[k] = a.temper[k] + (b.temper[k] - a.temper[k]) * f;
   return out;
 };
-const best = (scores, held, lean = {}) => {  // (the piece that is there stays unless another fits clearly better)
+const best = (scores, held, lean = {}) => {
   let top = held || "gyro";
   const score = (name) => scores[name] + (lean[name] || 0);
   for (const name of CENTRES) if (score(name) > score(top) + (held ? 0.08 : 0)) top = name;
@@ -226,41 +213,37 @@ const manner = (k, genre, eggs) => {
 };
 
 export function create(heard, style) {
-  const own = (name, fallback) => {  // the theme's accent, where a song gives no colour
+  const own = (name, fallback) => {
     const m = /^#([0-9a-f]{6})$/i.exec(style.getPropertyValue(name).trim());
     return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255) : fallback;
   };
   const BLUE = lch(...own("--accent", [0.42, 0.66, 0.95]))[2], TEAL = lch(...own("--accent-2", [0.25, 0.76, 0.79]))[2];
   const traits = { energy: 0.5, hard: 0, trip: 0 };
   for (const m of MOODS) traits[m] = 0.3;
-  const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, placed: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false, late: LATE };  // (lock: how sure the beat is, placed: and which one of the bar it is, 0-1)
+  const beat = { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, placed: 0, phase: 0, count: 0, inBar: 0, pos: 0, hit: false, barHit: false, known: false, fixed: false, late: LATE };  // (lock: how sure the beat is. placed: how sure which one of the bar it is, 0-1)
   const now = {
     traits, beat, look: "gyro", lasers: 0, style: "house", pair: false, hush: 0, tension: 0, drop: 0, dropped: false, fresh: false, saved: false, accent: 0,
     weather: "", eggs: {}, seed: 1, kinds: {}, genre: "", part: 0, fireworks: false, intensity: 0.4, lively: 0.5, song: null, info: null, curves: null,
     temper: { speed: 1, swing: 1, lag: 1, hits: 1, glow: 1, detail: 1 },
-    // (c: a third colour, the picture's where it has one. shares: how much of the picture each of a, b and c is.
-    // mixed: how far the colours go by those shares, 1 for a picture's, or from a to b as the sound goes, 0)
+    // (c: a third colour. shares: how much of the picture a, b and c are. mixed: 1 to colour by those shares, 0 from a
+    // to b with the sound)
     palette: { a: colour(0.74, 0.14, BLUE), b: colour(0.8, 0.12, TEAL), c: colour(0.8, 0.12, TEAL), hot: [0.85, 0.95, 1], lead: colour(0.85, 0.15, TEAL - 50), warm: colour(0.78, 0.15, 60), below: [0.01, 0.017, 0.034], above: [0.016, 0.034, 0.068], shares: [0.5, 0.5, 0], mixed: 0 },
   };
-  // what the listener chose on the stage (player.js): a style ("": the song's own) and where the colours come from
-  // (cover: the song's picture, nudged by the mood, mood: the mood alone, own: their own colours, one or more as a
-  // gradient)
+  // the listener's choice: a style ("": the song's own) and the colour source (cover, mood, own)
   const wish = { style: "", colour: "cover", own: [] };
   let score = null, asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
   let lead = 0, calmest = 0, loudest = 1, along = 0;  // (the song's quiet and loud energy, and where its own colours' gradient is)
   const loudness = { low: 0.3, high: 0.6 };
   let astray = 0, slip = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, decided = 0;
-  const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};  // (glided: each colour on its way, in OKLCH)
-  const aimed = {}, its = {};  // (the traits before smoothing, and the song's own temper)
+  const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};
+  const aimed = {}, its = {};
   // what a build and a drop are heard by (step): the bass and the floor (the bass in the song's full parts), how long
   // the floor or the kick has been gone and the bass's lowest since, and the signs of a build (the highs rising, all
   // of it louder, a roll of hats or kicks)
   const FRESH = { bass: 0, floor: 0, gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, kicks: 0, rise: 0, risen: 0, loud: 0, frames: 0, second: 0, seconds: 0 };
   const watch = { ...FRESH, sums: new Float32Array(3), means: new Float32Array(15) };  // (means: of the signs, a second each, the newest first)
-  // a ring's highlight (now.accent: how clear, on the frame it falls, else 0): a peak of the lows' rise (a kick) or of
-  // the whole spectrum's (a strum, a snare) that stands out from its last 1.5 s as far as its strongest peaks of the
-  // last seconds do, and is not small against those of the last half minute. Where the beat's clock is sure, only on
-  // its beats. Never closer than half a beat (one and a half from FAST beats a minute, as the pings went before)
+  // a ring's highlight (now.accent): a peak of the lows' or the whole spectrum's rise that stands out against the last
+  // seconds. Only on the beats where the clock is sure, never closer than half a beat (one and a half above FAST bpm)
   const RISES = [{ floor: 0.25, near: 0.6, weight: 1 }, { floor: 0.06, near: 0.9, weight: 0.6 }].map((r) => ({ ...r, was: 0, before: 0, level: 0, top: 0, far: 0 })), FAST = 160;
   let accented = -9;
   const reset = () => {
@@ -274,7 +257,7 @@ export function create(heard, style) {
     for (const r of RISES) Object.assign(r, { was: 0, before: 0, level: 0, top: 0, far: 0 });
     accented = -9;
   };
-  const seeked = () => {  // another place in the song: what was building there is gone, and its drop may come again
+  const seeked = () => {
     accented = -9;
     build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
     Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
@@ -283,27 +266,26 @@ export function create(heard, style) {
   };
   const lean = () => STYLES[wish.style] || {};
   const strong = () => clamp((now.intensity - 0.45) * 3.5) * clamp((now.lively - 0.35) * 4);  // (where lasers may shine)
-  const replan = () => {  // each part's piece, for the song and the style chosen
+  const replan = () => {
     if (!saved) return;
     looks = plan(saved, lean()).looks;
     if (asked) looks = looks.map((l) => ({ ...l, look: asked }));
   };
-  const paired = () => !!(now.eggs.gallop || now.eggs.macarena);  // (a dance of its own is danced by two)
+  const paired = () => !!(now.eggs.gallop || now.eggs.macarena);
   // a dance counted by hand, if this is its recording (told by the length; the ear need not find its beat then)
   const counted = (length) => {
     score = Object.entries(SCORES).find(([name, x]) => now.eggs[name] && Math.abs(length - x.length) < 1.5)?.[1].beats || null;
     now.scored = !!score;
     if (score) Object.assign(beat, { fixed: true, lock: 1, placed: 1, bar: 4, bpm: beat.bpm || 60 / piece(0)[2] });
   };
-  // the saved values of the song, once they have come
   const take = (feel) => {
     saved = feel && feel.moods && feel.curves ? feel : null;
     now.saved = !!saved;
     curves = null; parts = []; looks = []; score = null; now.scored = false; zero = NaN;
-    now.info = saved; now.curves = null;  // (for a theme that shows the song: static/themes.js)
+    now.info = saved; now.curves = null;
     now.kinds = saved ? saved.kinds || {} : {};
     now.genre = saved ? saved.genre || "" : "";
-    if (!saved) return void (feel && song && counted(song.length));  // (nothing saved of it)
+    if (!saved) return void (feel && song && counted(song.length));
     parts = saved.parts || [];
     ({ curves, looks } = plan(saved, lean()));
     now.curves = curves;
@@ -327,8 +309,7 @@ export function create(heard, style) {
     return (curve[a] + (curve[b] - curve[a]) * (i - a)) / 255;
   };
 
-  const lag = () => clockAhead + slip + LATE;  // (from a beat's second in the file to its place on the clock)
-  // the piece of the score that plays at this time (its first beat, that one's second, a beat's length)
+  const lag = () => clockAhead + slip + LATE;  // the piece of the score at this time: [first beat, its second, a beat's length]
   const piece = (t) => {
     let i = 0;
     while (i + 2 < score.length && score[i + 1][1] <= t) i += 1;
@@ -339,7 +320,7 @@ export function create(heard, style) {
     const from = lag(), [n, at, period] = piece(t - from);
     Object.assign(beat, { period, anchor: at - n * period + from, down: at - n * period + from });
   };
-  // how many bars a time is after the song's first downbeat (that one stays where it was when the bar's length or place shifts a little)
+  // bars after the first downbeat (which stays put when a bar shifts a little)
   let zero = NaN;
   now.barOf = (t) => {
     if (score) { const [n, at, period] = piece(t - lag()); return (n + (t - lag() - at) / period) / 4; }
@@ -348,10 +329,9 @@ export function create(heard, style) {
     if (!(zero < 0.95 * span && zero > -0.2 * span)) zero = down - span * Math.floor(down / span + 0.05);
     return (t - zero) / span;
   };
-  // the beat's clock. A song's saved beats are its own, and the ear (static/ear.js) only says how far the player's clock
-  // runs ahead of them (`clockAhead`), and how far a drummer strays from their even beat (`slip`). Where the ear is sure
-  // for eight bars that they are elsewhere, they are another file's: it takes over. Without saved ones the clock is the
-  // ear's, and `lock` and `placed` say how sure it is of it
+  // the beat's clock. Saved beats are the song's own, the ear only says how far the player's clock runs ahead of them
+  // (clockAhead) and how far a drummer strays (slip). If the ear is sure for eight bars that they are elsewhere, they
+  // belong to another file and it takes over. Without saved beats the clock is the ear's
   const stored = () => {
     if (score) return read(was);
     Object.assign(beat, { anchor: saved.beat + lag(), down: saved.down != null ? saved.down + lag() : null });
@@ -391,21 +371,19 @@ export function create(heard, style) {
     beat.inBar = ofBar(beat.count - first());
     beat.barHit = beat.hit && beat.inBar === 0;
   };
-  const trusted = () => beat.placed > 0.7;  // (whether the bar's first beat is known)
+  const trusted = () => beat.placed > 0.7;
   const first = () => (beat.down != null ? Math.round((beat.down - beat.anchor) / beat.period) : 0);
   const ofBar = (count) => ((count % beat.bar) + beat.bar) % beat.bar;
 
-  // the picture's own colours as light on the dark (OKLCH aims): the colour that leads it (by its share, a vivid one
-  // counting more and a dark one less, a small one more than its size), a second and a third (other hues where it has
-  // them, else its white and grey as silver, else a near shade), each with its share. They are as light or dark and as
-  // muted or vivid as in the picture, its light parts tint the white, its dark parts the water. A picture without
-  // colour gives its tint, restrained. The mood only picks between colours that count alike, and nudges them
+  // the picture's colours as light on the dark: a leading, a second and a third, each with its share, as light and
+  // vivid as in the picture. Its light parts tint the white, its dark parts the water. The mood only picks between
+  // colours that count alike, and nudges them
   const painted = (wanted, mood, style, pale) => {
     const t = traits, near = (h) => Math.max(0, ...wanted.map((x) => Math.min(x.w, 1) * Math.max(0, 1 - Math.abs(turn(x.h, h)) / 70)));
     const tint = [cover.light, cover.dark].find((x) => x && x.C > 0.008) || { C: 0.008, h: BLUE };
     const coloured = cover.found.filter((c) => c.C >= 0.04 && c.L > 0.12).map((c) => ({ ...c, score: Math.sqrt(c.w) * clamp(c.C / 0.09, 0.45, 2.2) * clamp((c.L - 0.05) / 0.25, 0.3, 1) * (1 + 0.3 * near(c.h)) }));
     coloured.sort((x, y) => y.score - x.score);
-    // (its white and grey: silver lines. Its black counts half, as the dark between them)
+    // (white and grey become silver, black counts half)
     const greys = cover.found.filter((c) => c.C < 0.04), lights = greys.filter((c) => c.L > 0.45), grey = greys.reduce((sum, c) => sum + c.w * (c.L > 0.45 ? 1 : 0.5), 0);
     const whites = lights.reduce((sum, c) => sum + c.w, 0), white = whites ? lights.reduce((sum, c) => sum + c.w * c.L, 0) / whites : 0.8;
     const silver = grey > 0 && { L: white, C: Math.min(tint.C, 0.03), h: tint.h, score: 0.45 * Math.sqrt(grey) };
@@ -423,9 +401,8 @@ export function create(heard, style) {
     }
     const sum = a.score + b.score + (c ? c.score : 0), wb = Math.max(b.score / sum, 0.18), wc = c ? Math.max(c.score / sum, 0.08) : 0;
     const lift = 0.02 * t.happy - 0.03 * t.sad + 0.1 * cover.L, more = pale * (1 + 0.08 * t.aggressive - 0.06 * t.relaxed - 0.06 * t.sad);
-    // (lighter, to shine on the dark, and a little purer, as the lines are dimmed: a dark colour keeps its depth, a
-    // vivid one goes as near as the screen still shows it all, else where it is most vivid. A yellow is never dark,
-    // and leans to gold: dimmed, a greenish one turns olive)
+    // lighter and a little purer, as the lines are dimmed. A yellow is never dark and leans to gold: dimmed, a greenish
+    // one turns olive
     const room = (L, h) => { let lo = 0, hi = 0.4; for (let i = 0; i < 7; i++) { const mid = (lo + hi) / 2; if (shown(L, mid, h)) lo = mid; else hi = mid; } return lo; };
     const light = (x) => {
       const h = x.h - 12 * sun(x.h) * clamp(x.C / 0.08), floor = 0.6 + 0.22 * sun(h), C = Math.min(Math.max(1.2 * x.C, 0.012) * (1 + 0.6 * clamp((0.45 - x.L) / 0.3)) * more, 0.23);
@@ -433,7 +410,7 @@ export function create(heard, style) {
       let L = -1, most = 0;
       for (let y = floor; y <= 0.93; y += 0.02) if (shown(y, C, h) && (L < 0 || Math.abs(y - up) < Math.abs(L - up))) L = y;
       if (L < 0) for (let y = floor; y <= 0.93; y += 0.02) { const r = room(y, h); if (r > most) { most = r; L = y; } }
-      const edge = 0.96 * room(L, h);  // (a style's colourfulness on what the screen shows, a little inside its edge)
+      const edge = 0.96 * room(L, h);
       return [L, Math.min(Math.min(C, edge) * style, edge), h];
     };
     const quiet = clamp(cover.vivid / 0.1, 0.2, 1), third = c ? light(c) : light(b), coloured3 = c && c !== silver;
@@ -466,18 +443,18 @@ export function create(heard, style) {
     if (named != null && wish.colour === "cover") { b = Math.abs(turn(named, a)) >= 45 ? a : named + 55; a = named; }
     if (now.eggs.rainbow && wish.colour === "cover") { a += age * 14; b += age * 14; }
     const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1, vivid = (VIVID[wish.style] || 1) * pale;
-    const rate = age < 1.5 ? 0.05 : 2.5;  // (a new song has its colours at once, then they glide)
+    const rate = age < 1.5 ? 0.05 : 2.5;
     let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * vivid;
     let lb = 0.8 + 0.06 * dark, cb = (0.13 - 0.04 * t.sad - 0.08 * dark) * vivid;  // (a hard song: its colour against steel)
     const own = wish.colour === "own" ? wish.own : [];
-    if (own.length) {  // their own colours: as they are, but light enough to shine on the dark. Three or more go round slowly
+    if (own.length) {  // their own colours, light enough to shine on the dark
       const n = own.length, stop = (x) => { const i = Math.floor(x), f = x - i, p = own[((i % n) + n) % n], q = own[(((i + 1) % n) + n) % n]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + turn(p[2], q[2]) * f]; };
       along += dt * (1 / 40 + 0.05 * now.drop);
       const first = n > 2 ? stop(along * n) : own[0], second = n > 2 ? stop(along * n + 1) : n > 1 ? own[1] : [own[0][0] + 0.06, own[0][1] * 0.8, own[0][2] + 35];
       [la, ca, a] = [clamp(first[0], 0.62, 0.9), Math.min(first[1], 0.3), first[2]];
       [lb, cb, b] = [clamp(second[0], 0.62, 0.92), Math.min(second[1], 0.3), second[2]];
     }
-    // (yellow is a colour only where it is light, and a mud where it is dark: lighter there, the dark around it more of an amber)
+    // (dark yellow is a mud: lighter there, the dark around it more amber)
     const aim = pictured ? painted(wanted, mood, VIVID[wish.style] || 1, pale) : {
       a: [la + 0.12 * sun(a), ca, a], b: [lb + 0.08 * sun(b), cb, b], hot: [0.95, 0.045 * pale, b],
       lead: [0.85, 0.16 * pale, b + clamp(0.8 * turn(a, b), -60, 60)],  // (the melody: one step on from the first colour past the second)
@@ -505,7 +482,7 @@ export function create(heard, style) {
     const sure = beat.lock > 0.5;
     let clear = 0;
     RISES.forEach((r, k) => {
-      const x = (k ? heard.burst : heard.punch) || 0, peak = r.was > r.before && r.was >= x ? r.was : 0;  // (the frame before was the top)
+      const x = (k ? heard.burst : heard.punch) || 0, peak = r.was > r.before && r.was >= x ? r.was : 0;
       r.before = r.was; r.was = x;
       if (peak > r.floor) {
         const most = Math.max(r.top, (sure ? r.near : Math.max(r.near, 0.8)) * r.far);
@@ -537,9 +514,9 @@ export function create(heard, style) {
     live.sparks += (rate(heard.sparked) - live.sparks) * pace;
     tick(t, dt, playing);
     now.accent = accent(t, dt, playing);
-    // the floor: the bass in the song's full parts (it rises with them at once and sinks over some three minutes, over
-    // ten while it is gone). It is gone where the bass is some 16 dB under it (back within 10 dB), or where the kick is
-    // gone: a build grows there, and the drop is where it comes back
+    // the floor: the bass of the song's full parts (rises at once, sinks over some three minutes, ten while it is
+    // gone). Gone where the bass is 16 dB under it (back within 10 dB) or the kick stops. A build grows there, and the
+    // drop is where it returns
     const w = watch, had = live.kicks > 0.7 || beat.known;
     kickless = had && playing && heard.loud > 0.12 ? (sinceKick > Math.max(2.2, 4.5 * beat.period) ? kickless + dt : 0) : 0;
     w.bass = follow(w.bass, heard.sub, dt, 0.4);
@@ -555,10 +532,9 @@ export function create(heard, style) {
     w.low = w.gone > 0 ? Math.min(w.low, w.bass) : 1;
     const bars = (n) => n * beat.bar * beat.period;
     w.up = w.gone > 0 && w.bass > w.low + 0.3 ? w.up + dt : 0;
-    const landed = w.up > bars(1);  // (some of the bass back for a bar, 15 dB or more: a quieter part of its own, no build)
-    // the signs of a build, each for four seconds on end: the highs rising (a riser, a filter opening), all of it
-    // growing louder, hats rolling faster. And kicks rolling faster than the beat. (Not a sound growing brighter: it
-    // does so as the bass leaves)
+    const landed = w.up > bars(1);  // (some of the bass back for a bar, 15 dB or more: a quieter part, no build)
+    // signs of a build, each lasting four seconds: highs rising, all of it louder, hats or kicks rolling faster. Not a
+    // brighter sound: it brightens as the bass leaves
     let highs = 0;
     for (let c = Math.round(0.75 * heard.raw.length); c < heard.raw.length; c++) highs += heard.raw[c] / (0.25 * heard.raw.length);
     const signs = [highs, heard.loud, rate(heard.sparked)], SCALES = [0.02, 0.02, 1], K = signs.length;
@@ -574,8 +550,7 @@ export function create(heard, style) {
     if (w.seconds >= 5) for (let k = 0; k < K; k++) rise = Math.max(rise, clamp(steps(k) / SCALES[k]));
     w.rise = w.gone > 0 ? rise : 0;
     w.risen = Math.max(w.rise, w.risen * Math.exp(-dt / 4));
-    // how much the bass came back against its lowest since the floor went, or how much louder it all got against the
-    // last seconds: a drop is one only when it is heard (the bass some 10 to 28 dB up, or all of it 3 to 11 dB)
+    // a drop must be heard: the bass some 10 to 28 dB up, or all of it 3 to 11 dB
     live.settled = steady ? live.settled + dt : 0;
     const back = Math.max((heard.sub - Math.min(w.under, live.sub) - 0.2) / 0.35, (heard.loud - live.before - 0.08) / 0.24);
     const louder = live.settled > 0.5 ? clamp(back) : 0;  // (not as a song starts, nor right after a seek)
@@ -592,10 +567,9 @@ export function create(heard, style) {
       while (i + 1 < parts.length && parts[i + 1][0] <= t) i += 1;
       now.part = i;
       if (looks[i] && age > 0) { now.look = looks[i].look; now.lasers = follow(now.lasers, clamp((looks[i].lasers - 0.45) * 4) * strong(), dt, 1.5); }
-      // (where the floor is gone, the next part may bring the drop. A part that begins two bars or more after the
-      // floor went is the build: it grows over its last eight bars. Elsewhere the signs of one alone let it grow over
-      // the last four bars before a part. It holds till the floor comes back. The parts' energies say little of a
-      // drop, and a drop comes only where a part begins)
+      // (where the floor is gone the next part may bring the drop. A part beginning two bars or more after it went is
+      // the build and grows over its last eight bars, else only the signs of a build count. The parts' energies say
+      // little of a drop, and a drop comes only where a part begins)
       if (i + 1 < parts.length && w.gone > 0 && !landed) {
         const start = parts[i][0], next = parts[i + 1][0], from = Math.max(start, next - bars(8));
         if (start > t - w.gone + bars(2)) ahead = t >= from ? 0.4 + 0.6 * clamp((t - from) / (next - from)) : 0;
@@ -606,13 +580,12 @@ export function create(heard, style) {
       near = Math.abs(t - parts[i][0]) < 1.25 || (i + 1 < parts.length && parts[i + 1][0] - t < 1.25);
       quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
     } else {
-      // by ear: a steady beat and how full and loud the sound is stand in for the model's moods
+      // by ear: a steady beat and a full, loud sound stand in for the model's moods
       const bpm = beat.bpm || 0, lock = beat.lock, full = heard.full, k = now.kinds;
       aimed.relaxed = clamp(1.3 - 0.5 * live.kicks - 1.2 * Math.max(full - 0.2, 0) - Math.max(live.loud - 0.6, 0));
       aimed.party = clamp(0.6 * lock + 0.25 * live.kicks) * clamp(1.3 * live.loud);
       aimed.dance = clamp(0.7 * lock + 0.15 * live.kicks);
-      // (a steady beat's tempo says what kind of night it is: slow and nodding, a dance floor, a rave, or hard and fast)
-      // (but a tempo alone is no rave: only a loud, full sound with a steady kick makes one)
+      // (tempo alone is no rave: it takes a loud, full sound with a steady kick)
       const sure = clamp((lock - 0.3) / 0.3), band = (lo, hi) => clamp((bpm - lo) / 6) * clamp((hi - bpm) / 6) * sure;
       const club = clamp((live.loud - 0.35) * 4) * clamp((full - 0.3) * 4) * clamp(live.kicks - 0.8);
       k.hard = clamp((bpm - 148) / 6) * sure * clamp((full - 0.45) * 4) * club;
@@ -639,13 +612,9 @@ export function create(heard, style) {
     traits.hard = (now.kinds.hard || 0) * (0.45 + 0.55 * traits.aggressive);
     traits.trip = now.kinds.psy || 0;
 
-    // a quiet stretch, a drop building, the drop. While the floor is gone the build grows with the signs of one,
-    // while the kick is gone too, and in a sudden quiet after two bars (the pause before the drop). Without them it
-    // fades slowly, never under what the time without the floor gives (a third at most). The drop: the floor back
-    // with a kick (within some 10 dB of the song's full bass) and heard, after two bars without it (or less right
-    // after a seek into such a stretch), where a part begins (and on a saved bar's first beat). By ear, after four
-    // bars without it, at once after a build, else only when the bass is still there a beat later: a single boom in
-    // a breakdown sounds like a drop at first. Not where some of the bass has been back for a while
+    // a quiet stretch, a build, the drop. The build grows with its signs, else fades slowly. A drop needs the floor
+    // back with a kick and heard, after two bars without it, at a part's start. By ear it takes four bars, or the bass
+    // still there a beat later: a single boom in a breakdown sounds like a drop at first
     const pause = w.gone > bars(2) && heard.loud < w.loud - 0.12, grow = 0.12 * w.rise + (pause ? 0.5 : 0) + (kickless > 0 ? 0.05 + 0.03 * live.sparks : 0);
     w.loud = follow(w.loud, heard.loud, dt, 3);
     build = w.gone > 0 && !landed ? clamp(build + dt * (grow - 0.03 * (1 - w.risen)), Math.min(0.005 * w.gone, 0.3), 1) : follow(build, 0, dt, landed ? 1.5 : 0.6);
@@ -666,14 +635,13 @@ export function create(heard, style) {
     now.drop *= Math.exp(-dt / 2.2);
     now.tension = follow(now.tension, Math.max(ahead, build), dt, 0.35);
     now.hush = follow(now.hush, Math.max(quiet, kickless > 0 ? 1 : 0, playing ? 0 : 0.7) * (1 - now.tension * 0.5), dt, 1.2);
-    // how strong this moment is within the song (0-1): its energy between the song's quiet and loud, and how loud it
-    // sounds against the last half minute. It leaps with a drop and sinks with a hush
+    // how strong this moment is within the song (0-1), against the last half minute
     const drift = 1 - Math.exp(-dt / 30), loud = heard.loud;
     loudness.low = loud < loudness.low ? follow(loudness.low, loud, dt, 2) : loudness.low + (loud - loudness.low) * drift;
     loudness.high = loud > loudness.high ? follow(loudness.high, loud, dt, 0.5) : loudness.high + (loud - loudness.high) * drift;
     const sounds = clamp((loud - loudness.low) / Math.max(loudness.high - loudness.low, 0.12));
     const strength = saved ? 0.6 * clamp((at(curves.energy, t) - calmest) / Math.max(loudest - calmest, 0.08)) + 0.4 * sounds : 0.7 * sounds + 0.3 * clamp(live.kicks / 2);
-    const intensity = clamp(Math.max(strength, now.drop) * (1 - 0.6 * now.hush) + 0.25 * now.tension), slow = Math.sqrt(now.temper.lag);  // (a calm style follows it more slowly)
+    const intensity = clamp(Math.max(strength, now.drop) * (1 - 0.6 * now.hush) + 0.25 * now.tension), slow = Math.sqrt(now.temper.lag);
     now.intensity = follow(now.intensity, playing ? intensity : 0.2, dt, (intensity > now.intensity ? 0.3 : 1.4) * slow);
     // how lively the picture is and its temper: the song's own (a party, a dance, its anger, against its calm), or the style's
     const m = traits, own = clamp(0.15 + 0.5 * m.party * m.dance + 0.25 * m.aggressive + 0.25 * m.energy - 0.35 * m.relaxed * (1 - m.party) - 0.2 * m.sad);
@@ -688,7 +656,7 @@ export function create(heard, style) {
     if (song && info && song.key === info.key && song.v === info.v) return;
     song = info;
     heard.ear?.reset();
-    now.song = info;  // (which song: a theme starts over with each)
+    now.song = info;
     reset();
     take(null);
     cover = { found: [], vivid: 0 };
@@ -704,13 +672,13 @@ export function create(heard, style) {
     named = null;
     for (const [word, h] of NAMED) if (named == null && word.test(title)) named = h;
     now.seed = hash(info.key || title);
-    asked = eggs.cubes ? "cubes" : DANCED.some((name) => eggs[name]) ? "dancers" : "";  // (a title that asks for a piece gets it)
+    asked = eggs.cubes ? "cubes" : DANCED.some((name) => eggs[name]) ? "dancers" : "";
     now.look = asked || "gyro";
     now.style = manner({}, "", eggs);
     now.pair = paired();
     Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
-    // the picture's pixels, made small by player.js off the main thread (a big cover drawn whole on a canvas took
-    // some 25 ms of a frame), else here. A preview's picture from elsewhere gives them where its site allows
+    // the picture's pixels, made small off the main thread by player.js (drawing a big cover whole took some 25 ms of a
+    // frame)
     const gather = (px) => slowly(colours(px), (found) => { if (song === info) cover = found || { found: [], vivid: 0 }; });
     Promise.resolve(info.pixels).then((px) => {
       if (px?.length === 4 * SIDE * SIDE) return gather(px);

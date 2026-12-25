@@ -1,5 +1,4 @@
-{# the edit dialog of an unreleased song (web/unreleased.py edit_form), in the list page's #song-dialog: its names,
-   album, year, genre, note and cover (written into the file), its lists; its file's facts and tags to look at #}
+{# in the list page's #song-dialog #}
 {% from "_icons.html" import icon %}
 {% set e, s, info = d.edit, d.song, d.info %}
 <form class="song-edit" method="post" action="/unreleased/{{ key }}/song/edit" enctype="multipart/form-data">

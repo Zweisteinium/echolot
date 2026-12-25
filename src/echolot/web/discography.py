@@ -1,7 +1,4 @@
-"""An artist's discography (library/discography) on their page: every release as a cover, the newest first, by group,
-and a release's own page with its songs. The songs in the library play, the others say where they are: missing,
-searched now, held back or not taken, with the choice to take them. An artist nobody follows: the releases Deezer
-lists, a release's songs asked when it is opened. Deezer is only the catalogue behind it."""
+"""An artist's releases on their page and a release's own page. Deezer is only the catalogue behind it."""
 
 import sqlite3
 from typing import Annotated, Any
@@ -22,9 +19,9 @@ from echolot.web.pictures import of_song
 router = APIRouter(include_in_schema=False)
 GROUPS = {"albums": "Albums", "singles": "Singles and EPs", "appears": "Appears on"}
 KINDS = {"album": "Album", "ep": "EP", "single": "Single", "compile": "Compilation"}
-UPLOADS = "soundcloud"  # the release id of a followed artist's songs only on SoundCloud
-UPLOADS_SHOWN = 6  # of them on the artist's page
-TILE, LARGE = 300, 500  # px: a release's cover as a tile, on its own page
+UPLOADS = "soundcloud"  # release id of the SoundCloud-only songs
+UPLOADS_SHOWN = 6
+TILE, LARGE = 300, 500  # px
 DOUBT = "Spotify could not confirm that this song is theirs."
 
 
@@ -41,14 +38,12 @@ def _followed(con: sqlite3.Connection, aid: str) -> bool:
 
 
 def _read(con: sqlite3.Connection, aid: str) -> dict[str, Any]:
-    """discography.followed; nothing of an artist nobody follows (any more)."""
+    """Nothing of an artist nobody follows."""
     return cache.get(con, discography.followed, aid) if _followed(con, aid) else {"releases": [], "uploads": []}
 
 
 def of_artist(con: sqlite3.Connection, uid: int | None, aid: str, name: str, albums: list[dict]) -> dict[str, Any]:
-    """The releases as tiles by group: of a followed artist as the job read them, with how many of each one's songs
-    are in the library; else as Deezer lists them (`albums`: deezer.albums, for the covers too), with the library
-    songs whose album is named as the release."""
+    """Release tiles by group, a followed artist's with how many songs the library has."""
     listed = {a["id"]: a for a in albums}
     found = _read(con, aid)
     releases, exact = found["releases"], bool(found["releases"])
@@ -70,15 +65,13 @@ def of_artist(con: sqlite3.Connection, uid: int | None, aid: str, name: str, alb
 
 
 def library(con: sqlite3.Connection, uid: int | None, aid: str, name: str) -> list[dict[str, Any]]:
-    """The (user's) library songs credited to an artist's name (stats.artist_songs), unless the name is known to be
-    another artist's: one followed, or proven by the songs (library/named)."""
+    """Library songs credited to the name, unless that name is known to be another artist's."""
     key = rules.artist_key(name)
     known = cache.get(con, stats.artist_ids).get(key) or named_artists.faces(con).get(key, {}).get("id")
     return stats.artist_songs(con, uid, name) if known in (None, aid) else []
 
 
 def context(request: Request, con: sqlite3.Connection, aid: str, name: str, albums: list[dict]) -> dict[str, Any]:
-    """What _discography.html shows of an artist (of_artist), with the rows of their newest uploads."""
     uid = stats.scope(request.state.user)
     out = of_artist(con, uid, aid, name, albums)
     uploads = out["uploads"]
@@ -88,13 +81,11 @@ def context(request: Request, con: sqlite3.Connection, aid: str, name: str, albu
 
 
 def may_choose(request: Request, con: sqlite3.Connection, aid: str) -> bool:
-    """Whether the user chooses for a followed artist's list: one who follows them, or an admin."""
     return stats.get_list(con, artists.key_of(aid), stats.reach(request.state.user)) is not None
 
 
 @router.get("/artists/{aid}/discography", response_class=HTMLResponse)
 def shown(request: Request, con: DB, aid: str) -> HTMLResponse:
-    """The releases again, after a change of which songs come in, or for the page of an artist by name."""
     if not aid.isdigit():
         raise HTTPException(404, "No such artist.")
     try:
@@ -105,18 +96,16 @@ def shown(request: Request, con: DB, aid: str) -> HTMLResponse:
 
 
 def artist(con: sqlite3.Connection, aid: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """kept.artist, or the page saying that there is none."""
     if not aid.isdigit():
         raise HTTPException(404, "No such artist.")
     try:
         return kept.artist(con, aid)
-    except deezer.NoData as e:  # (Deezer down: web.deezer_away says so)
+    except deezer.NoData as e:  # Deezer down: web.deezer_away says so
         raise HTTPException(404, "Deezer has no such artist.") from e
 
 
 def _release(con: sqlite3.Connection, aid: str, rid: str) -> dict[str, Any] | None:
-    """A release with its songs (discography.followed), or the uploads as one; one of an artist nobody follows (or
-    not read yet) from Deezer. None: no such release of theirs."""
+    """A release with its songs, from Deezer for one not read. None: no such release of theirs."""
     found = _read(con, aid)
     if rid == UPLOADS:
         about = {"id": UPLOADS, "title": "Only on SoundCloud", "kind": "upload", "released": None, "by": ""}
@@ -127,7 +116,7 @@ def _release(con: sqlite3.Connection, aid: str, rid: str) -> dict[str, Any] | No
         return None
     _, albums = artist(con, aid)
     listed = next((a for a in albums if a["id"] == rid), None)
-    if listed is None:  # (Deezer lists an artist's latest: an older one, or one Search found)
+    if listed is None:  # Deezer lists only the latest releases
         listed = kept.get("album facts", rid, lambda: _facts(rid))
         if listed is None or listed["artist_id"] != aid:
             return None
@@ -146,7 +135,7 @@ def _facts(rid: str) -> dict[str, Any] | None:
 
 
 def queue(con: sqlite3.Connection, uid: int | None, key: str) -> tuple[str, list[dict[str, Any]]]:
-    """A stats.RELEASE key's title and its songs that are in the library, in its order."""
+    """A stats.RELEASE key's title and library songs."""
     aid, _, rid = key.removeprefix(stats.RELEASE).partition(":")
     if not aid.isdigit() or (release := _release(con, aid, rid)) is None:
         return "", []
@@ -154,8 +143,7 @@ def queue(con: sqlite3.Connection, uid: int | None, key: str) -> tuple[str, list
 
 
 def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The songs as _release_rows.html shows them: `own`, the library's song that plays (with its quality), else
-    where the song is (`state`: tone, text, hint) and what plays instead of it (`play`: discover.play)."""
+    """`own`: the library's song, else where it is (`state`) and what plays instead (`play`)."""
     uid = stats.scope(request.state.user)
     files = {s["file"]: s for s in stats.library_files(con, uid, [s["file"] for s in songs if s["file"]])}
     missing = [s["at"] for s in songs if s["place"] == discography.IN and s["file"] not in files]
@@ -174,8 +162,7 @@ def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[
 
 
 def _held(place: str | None, may: bool) -> dict[str, str] | None:
-    """Why a song of a followed artist is not on their list, as its badge (may: the user chooses for the list); None:
-    nobody follows them."""
+    """Why a followed artist's song is not on their list (may: the user chooses), None if nobody follows."""
     states = {
         "doubt": ("warn", "Waits for you" if may else "Not confirmed", DOUBT),
         "wait": ("", "Being checked", "Echolot asks Spotify whether this song is theirs."),
@@ -189,7 +176,6 @@ def _held(place: str | None, may: bool) -> dict[str, str] | None:
 
 
 def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, release: dict[str, Any]) -> dict[str, Any]:
-    """What a release's page and its rows show."""
     rows, may = _rows(request, con, aid, release["songs"]), may_choose(request, con, aid)
     follows = any(r["place"] for r in rows)
     if not follows:
@@ -203,7 +189,7 @@ def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, releas
 
 
 def _offer(request: Request, con: sqlite3.Connection, release: dict[str, Any], rows: list[dict[str, Any]]) -> None:
-    """The songs of an artist nobody follows that the library lacks, each to download as Search's results are."""
+    """The lacking songs of an artist nobody follows, each to download."""
     states, now = discover._states(request, con), db.now()
     for r in (r for r in rows if r["own"] is None):
         hit = Hit("deezer", 0, r["artist"], r["title"], r["length"] or 0, release["title"])
@@ -216,7 +202,6 @@ def _offer(request: Request, con: sqlite3.Connection, release: dict[str, Any], r
 
 
 def get_all(request: Request, con: sqlite3.Connection, release: dict[str, Any], rows: list[dict[str, Any]]) -> int:
-    """Download each song of a release offered in its rows (_offer) that is not on its way yet; how many."""
     new, user = [r["offer"]["id"] for r in rows if r["offer"] and r["offer"]["phase"] == "new"], request.state.user
     for sid in new:
         if (song := wishes.song(con, sid)) is not None:
@@ -228,7 +213,6 @@ def get_all(request: Request, con: sqlite3.Connection, release: dict[str, Any], 
 
 @router.post("/artists/{aid}/releases/{rid}/get", response_model=None)
 def get_release(request: Request, con: DB, aid: str, rid: str) -> Response:
-    """Download every song of a release (of an artist nobody follows) that the library lacks."""
     if not aid.isdigit() or (release := _release(con, aid, rid)) is None:
         raise HTTPException(404, "No such release of theirs.")
     get_all(request, con, release, _shown(request, con, aid, rid, release)["rows"])
@@ -237,7 +221,6 @@ def get_release(request: Request, con: DB, aid: str, rid: str) -> Response:
 
 @router.get("/artists/{aid}/releases/{rid}", response_class=HTMLResponse)
 def release_page(request: Request, con: DB, aid: str, rid: str) -> HTMLResponse:
-    """A release: its cover, its songs, Play for those in the library."""
     if not aid.isdigit() or (release := _release(con, aid, rid)) is None:
         raise HTTPException(404, "No such release of theirs.")
     about, albums = artist(con, aid)
@@ -253,7 +236,7 @@ def release_page(request: Request, con: DB, aid: str, rid: str) -> HTMLResponse:
 def choose(
     request: Request, con: DB, aid: str, rid: str, choice: Annotated[str, Form()], songs: held.Songs
 ) -> Response:
-    """Take songs of a release their list left out, or leave them out (as held.choose does on the list's page)."""
+    """As held.choose on the list's page."""
     key = artists.key_of(aid)
     held._list(request, con, key)
     if choice not in held.CHOICES or (release := _release(con, aid, rid)) is None:
@@ -261,7 +244,7 @@ def choose(
     takes.choose(con, key, held._of_list(con, key, songs), held.CHOICES[choice], request.state.user.id)
     taken, kept_out = takes.apply(con, key)
     held._after(request, con, key, taken, kept_out)
-    cache.clear()  # (the answer shows it)
+    cache.clear()
     if not request.headers.get("hx-request"):
         return back(f"/artists/{aid}/releases/{quote(rid)}", ok="Saved.")
     release = _release(con, aid, rid) or release

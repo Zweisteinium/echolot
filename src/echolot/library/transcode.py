@@ -1,10 +1,6 @@
-"""Songs made smaller for a slow line (Streaming quality, web/player.py): Opus at 160 or 96 kbps, made by
-Echolot's ffmpeg into a cache in the data folder. An entry's name comes from its file, the file's version (size
-and change time) and the bitrate, so a file once changed never plays an old copy. Each copy is made once, at most
-PARALLEL at a time. While ffmpeg makes it, it streams as Ogg (grow), which browsers play as it grows. The whole
-copy is WebM with its index in front: a jump in it is one request, where an Ogg file takes some five one after
-another (measured on a 1 Mbit/s line: 2 s against 5 s). A copy nobody waits for any more is dropped. The cache
-keeps the copies played last, at most CACHE_BYTES."""
+"""Opus copies for a slow line, cached in the data folder. While ffmpeg makes one it streams as Ogg, which plays
+as it grows. The whole copy is WebM with its index in front, so a jump is one request (an Ogg takes about five:
+2 s against 5 s on 1 Mbit/s)."""
 
 import asyncio
 import contextlib
@@ -24,23 +20,23 @@ from typing import BinaryIO
 
 log = logging.getLogger(__name__)
 
-RATES = {"160": 160, "96": 96}  # the player's q -> kbps (High, Data saver)
+RATES = {"160": 160, "96": 96}  # the player's q -> kbps
 LOSSY = {".mp3", ".m4a", ".opus", ".ogg"}
-NEAR = 1.1  # a lossy file up to this much above the bitrate plays as it is: lossy to lossy would save next to nothing
-PARALLEL = 3  # ffmpeg runs at a time (a song takes some 2 s of one core)
+NEAR = 1.1  # a lossy file up to this much above the bitrate plays as it is
+PARALLEL = 3  # ffmpeg runs at a time, some 2 s of one core per song
 CACHE_BYTES = 5 * 1024**3  # some 950 songs at 160 kbps
-TRIM = 0.9  # a full cache is trimmed to this share of it, so it is not trimmed after every song
-GRACE_S = 3.0  # a copy nobody has waited for this long is dropped (a browser may ask again in between)
-FAILED_S = 3600.0  # a file ffmpeg failed on plays as it is for this long
+TRIM = 0.9  # a full cache is trimmed to this share, not after every song
+GRACE_S = 3.0  # a copy nobody waited for this long is dropped (a browser may ask again)
+FAILED_S = 3600.0  # a file ffmpeg failed on plays as it is this long
 RUN_S = 900.0  # ffmpeg's longest run (a 2 h set takes some 65 s)
-WAIT_S = 120.0  # how long a request waits for a copy to be whole
+WAIT_S = 120.0  # how long a request waits for a whole copy
 CHUNK = 64 * 1024
 FOLDER = "transcodes"
 
 
 @dataclass(eq=False)
 class Job:
-    """A copy ffmpeg makes: `part` (Ogg) while it writes, then `final` (WebM), the same sound."""
+    """`part` (Ogg) while ffmpeg writes, then `final` (WebM)."""
 
     source: Path
     final: Path
@@ -48,9 +44,9 @@ class Job:
     finished: threading.Event = field(default_factory=threading.Event)
     failed: bool = False
     dropped: bool = False
-    wanted: int = 0  # the requests waiting for it or reading it now
+    wanted: int = 0  # requests waiting or reading now
     proc: subprocess.Popen | None = None
-    part: Path = field(init=False)  # (its own: a dropped job's ffmpeg may still be stopping beside the next one)
+    part: Path = field(init=False)  # unique: a dropped job's ffmpeg may still be stopping
 
     def __post_init__(self) -> None:
         self.part = self.final.with_name(f"{self.final.stem}.{secrets.token_hex(4)}.ogg.part")
@@ -75,8 +71,6 @@ def available() -> bool:
 
 
 def target(path: Path, q: str, kbps: int | None) -> int | None:
-    """The bitrate the file streams at for the player's `q`, None for the file itself: Original, a lossy file at or
-    near the bitrate already, and without ffmpeg."""
     rate = RATES.get(q)
     if rate is None or not available():
         return None
@@ -86,15 +80,13 @@ def target(path: Path, q: str, kbps: int | None) -> int | None:
 
 
 def entry(folder: Path, path: Path, kbps: int) -> Path:
-    """The copy's place: named by the file, its version and the bitrate."""
     st = path.stat()
     digest = hashlib.sha256(f"{path}\0{st.st_size}\0{st.st_mtime_ns}".encode()).hexdigest()[:32]
     return folder / FOLDER / f"{digest}-{kbps}.webm"
 
 
 def offer(folder: Path, path: Path, kbps: int) -> Path | Job | None:
-    """The file's copy at `kbps`: its whole file, else the job that makes it (started here if none runs), None
-    where ffmpeg failed on the file lately (it plays as it is)."""
+    """The finished copy, else the job making it (started if none), None if ffmpeg failed lately."""
     final = entry(folder, path, kbps)
     with _lock:
         job = _jobs.get(final)
@@ -108,13 +100,12 @@ def offer(folder: Path, path: Path, kbps: int) -> Path | Job | None:
         final.parent.mkdir(parents=True, exist_ok=True)
         _first_look(final.parent)
         job = _jobs[final] = Job(path, final, kbps)
-        job.part.touch()  # (a reader opens it at once: ffmpeg writes into this same file)
+        job.part.touch()  # readers open it at once, ffmpeg writes into this file
     threading.Thread(target=_make, args=(job,), name="transcode", daemon=True).start()
     return job
 
 
 def _used(final: Path) -> None:
-    """Marks a copy as played now: the last played stay (its access time, so its change time and ETag stay)."""
     with contextlib.suppress(OSError):
         os.utime(final, (time.time(), final.stat().st_mtime))
 
@@ -137,13 +128,13 @@ def _make(job: Job) -> None:
             except OSError as e:
                 said = str(e)
     remuxed = _remux(job.part, job.final) if ok and not job.dropped else None
-    with _lock:  # (only the job's own files: a dropped job's final name may be a newer job's copy by now)
+    with _lock:  # only its own files: `final` may be a newer job's
         ok = remuxed is not None and not job.dropped
         if ok:
             remuxed.replace(job.final)
         elif remuxed is not None:
             remuxed.unlink(missing_ok=True)
-        job.part.unlink(missing_ok=True)  # (a reader has it open: it reads on)
+        job.part.unlink(missing_ok=True)  # a reader reads on
         if not ok and not job.dropped:
             _failed[job.final] = time.monotonic()
             log.warning("streaming copy of %s failed: %s", job.source.name, said[-300:] or "no output")
@@ -156,13 +147,11 @@ def _make(job: Job) -> None:
 
 
 def remux_command(ogg: Path, out: Path) -> list[str]:
-    """ffmpeg's arguments that put the Ogg copy's sound as it is into WebM, its index (cues) in front."""
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(ogg), "-map", "0:a:0", "-c", "copy"]
     return [*cmd, "-cues_to_front", "1", "-f", "webm", str(out)]
 
 
 def _remux(ogg: Path, final: Path) -> Path | None:
-    """The Ogg copy as WebM with its index in front (some 0.1 s): its own part beside `final`, None if it failed."""
     part = final.with_name(f"{final.stem}.{secrets.token_hex(4)}.webm.part")
     try:
         done = subprocess.run(remux_command(ogg, part), capture_output=True, timeout=120)
@@ -179,7 +168,6 @@ def _remux(ogg: Path, final: Path) -> Path | None:
 
 @contextlib.contextmanager
 def waiting(job: Job) -> Iterator[Job]:
-    """A request that waits for the copy or reads it: the job runs on while one does."""
     with _lock:
         job.wanted += 1
     try:
@@ -199,7 +187,6 @@ def _release(job: Job) -> None:
 
 
 def _drop_unwanted(job: Job) -> None:
-    """A copy nobody waits for: ffmpeg stops, its part goes (_make)."""
     with _lock:
         if job.wanted or job.finished.is_set():
             return
@@ -212,7 +199,7 @@ def _drop_unwanted(job: Job) -> None:
 
 
 def opened(job: Job) -> BinaryIO | None:
-    """The copy as ffmpeg writes it, to read while it grows: None once it is whole."""
+    """None once the copy is whole."""
     try:
         return job.part.open("rb")
     except FileNotFoundError:
@@ -220,11 +207,10 @@ def opened(job: Job) -> BinaryIO | None:
 
 
 async def grow(job: Job, f: BinaryIO) -> AsyncIterator[bytes]:
-    """The copy (opened) from its first byte, as ffmpeg writes it, to its end. A copy that failed breaks off: the
-    browser sees an error, not a short song."""
+    """A failed copy raises, so the browser sees an error, not a short song."""
     with waiting(job), f:
         while True:
-            whole = job.finished.is_set()  # (asked before the read: what was written by then is read)
+            whole = job.finished.is_set()  # asked before the read
             if data := f.read(CHUNK):
                 yield data
             elif job.failed or job.dropped:
@@ -236,12 +222,12 @@ async def grow(job: Job, f: BinaryIO) -> AsyncIterator[bytes]:
 
 
 def _first_look(cache: Path) -> None:
-    """Once per cache folder: its size, and the parts a stopped server left."""
+    """Once per folder: its size, removing parts a stopped server left."""
     if cache in _totals:
         return
     total = 0
     for e in os.scandir(cache):
-        if e.name.endswith(".part"):  # (before the first job of this server)
+        if e.name.endswith(".part"):
             os.unlink(e.path)
         elif e.name.endswith(".webm"):
             total += e.stat().st_size
@@ -249,7 +235,7 @@ def _first_look(cache: Path) -> None:
 
 
 def _grew(cache: Path, size: int) -> None:
-    """A copy more (under the lock): past CACHE_BYTES the copies played longest ago go."""
+    """Under the lock. Past CACHE_BYTES the longest unplayed copies go."""
     _totals[cache] = _totals.get(cache, 0) + size
     if _totals[cache] <= CACHE_BYTES:
         return

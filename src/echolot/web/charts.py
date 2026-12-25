@@ -1,4 +1,4 @@
-"""The Quality page's charts as server-rendered SVG: the quality rings and the graphs over time."""
+"""The Quality page's charts as server-rendered SVG."""
 
 import itertools
 import json
@@ -13,7 +13,7 @@ class Slice:
     key: str
     label: str
     count: int
-    share: float  # of the total, 0..1
+    share: float  # 0..1 of the total
     dash: str  # stroke-dasharray on a circle with pathLength 100
     offset: float  # stroke-dashoffset
 
@@ -28,13 +28,12 @@ class Donut:
 
 
 def donut(counts: list[tuple[str, str, int]], size: int = 184, width: int = 26) -> Donut:
-    """Part-to-whole ring of (key, label, count), clockwise from 12 o'clock. 2px gaps between slices come off
-    the ring first, so lengths stay proportional; a slice under 2.5px is drawn 2.5px (the others shrink),
-    so a tiny share stays visible and a larger count never draws shorter."""
+    """Ring of (key, label, count) from 12 o'clock. The 2px gaps come off the ring first, so lengths stay
+    proportional. A slice under 2.5px is drawn 2.5px, so it stays visible."""
     radius = (size - width) / 2
     total = sum(n for _, _, n in counts)
     circumference = 2 * math.pi * radius
-    gap, least = 200 / circumference, 250 / circumference  # in units of pathLength 100
+    gap, least = 200 / circumference, 250 / circumference  # in pathLength units
     shown = [(k, label, n) for k, label, n in counts if n]
     room = 100 - gap * len(shown) if len(shown) > 1 else 100
     lengths = [room * n / total for _, _, n in shown]
@@ -50,14 +49,14 @@ def donut(counts: list[tuple[str, str, int]], size: int = 184, width: int = 26) 
     return Donut(size, radius, width, total, slices)
 
 
-W, H = 1000, 300  # a graph's viewBox; it stretches to its frame (labels are HTML)
-GAP = timedelta(hours=36)  # longer without a snapshot (Echolot off): the line breaks
-MOST = 240  # points drawn at most: the last of each slot
+W, H = 1000, 300  # viewBox, stretched to the frame (labels are HTML)
+GAP = timedelta(hours=36)  # a longer gap without snapshots breaks the line
+MOST = 240  # points drawn at most
 
 
 @dataclass
 class Tick:
-    pos: float  # percent: from the top (values), from the left (dates)
+    pos: float  # percent from the top or left
     label: str
 
 
@@ -65,32 +64,32 @@ class Tick:
 class Graph:
     values: list[Tick]
     dates: list[Tick]
-    start: str  # first and last point (UTC): the stretch shown, for zooming
+    start: str  # first and last point (UTC), for zooming
     stop: str
-    end: tuple[float, float]  # the last point, percent from the left and the top
+    end: tuple[float, float]  # percent from left and top
     points: str  # JSON [[left %, top %, when, value, ...], ...] for the pointer
-    now: str  # the last value, formatted
-    since: str  # the first point's date
-    total: str  # the signed change since the first point
-    week: str  # ... in the last 7 days ("" when less is shown)
+    now: str
+    since: str
+    total: str  # signed change since the first point
+    week: str  # ... in the last 7 days, "" when less is shown
 
 
 @dataclass
 class Growth(Graph):
     line: str  # SVG path in the W x H box
-    area: str  # under each stretch of the line, not under a gap
-    gaps: str  # dotted lines across the gaps
-    also: str = ""  # a second metric's line (growth's `also`)
-    also_area: str = ""  # under it
-    also_end: tuple[float, float] | None = None  # its last point (% of the box)
+    area: str  # none under a gap
+    gaps: str  # dotted lines across gaps
+    also: str = ""  # a second metric's line
+    also_area: str = ""
+    also_end: tuple[float, float] | None = None  # percent of the box
 
 
 @dataclass
 class Band:
     key: str
     label: str
-    area: str  # SVG path between the tiers below and its own top
-    edge: str  # its top as a line
+    area: str  # SVG path down to the tier below
+    edge: str
 
 
 @dataclass
@@ -99,8 +98,7 @@ class Stack(Graph):
 
 
 def _nice(top: float) -> tuple[float, float]:
-    """(axis maximum, step): the lowest maximum of 3 to 5 steps of 1, 2, 2.5 or 5 x 10^n reaching `top`
-    (more steps on a tie)."""
+    """(axis maximum, step): the lowest maximum of 3 to 5 steps of 1, 2, 2.5 or 5 x 10^n reaching `top`."""
     best = None
     for n in (5, 4, 3):
         raw = max(top, 3) / n  # whole steps for counts
@@ -112,8 +110,8 @@ def _nice(top: float) -> tuple[float, float]:
 
 
 def _span(low: float, high: float) -> tuple[float, float, float]:
-    """(axis minimum, maximum, step) for values from `low` to `high`: from 0 while low is within the spread
-    of 0; else cut to round steps just beyond both, so a change of a few songs shows in a large library."""
+    """(min, max, step): from 0 while low is within the spread of 0, else cut close to the values so a small change
+    shows."""
     if low <= high - low:
         top, step = _nice(high * 1.08)
         return 0, top, step
@@ -132,8 +130,6 @@ def _signed(change: float, value: Callable[[float], str]) -> str:
 
 
 class _Time:
-    """The time axis of points (UTC ts, oldest first): the MOST kept, their x, the runs without a gap, ticks."""
-
     def __init__(self, stamps: list[str]) -> None:
         self.stamps = stamps
         self.when = [datetime.fromisoformat(ts).astimezone() for ts in stamps]  # local time
@@ -163,7 +159,7 @@ class _Time:
         return [Tick(25 * k, f"{d:%H:%M}" if hours else f"{d.day} {d:%b}") for k, d in enumerate(ticks)]
 
     def week_ago(self) -> int | None:
-        """The last kept point at least 7 days before the last one; None when less is shown."""
+        """None when less than 7 days are shown."""
         return next((i for i in reversed(self.keep) if self.when[i] <= self.when[-1] - timedelta(days=7)), None)
 
     def frame(self, **kw) -> dict:
@@ -183,11 +179,8 @@ def growth(
     also: list[tuple[str, float]] | None = None,
     also_value: Callable[[float], str] = str,
 ) -> Growth | None:
-    """A metric over time ((UTC ts, value), oldest first) as a line over an area (axis: _span). `value`
-    formats a value, `axis` an axis label. Leading zeros are dropped (taken before the library was first
-    read). `also`: a second metric drawn as a line over its own area on the same axis, at each point its last
-    value by then (`also_value` formats it, after the value in the pointer's data, then its height). None for
-    fewer than two points."""
+    """A (UTC ts, value) series, oldest first, as line and area. Leading zeros are dropped (taken before the first
+    library read). `also`: a second metric on the same axis. None under two points."""
     while len(points) > 1 and points[0][1] == 0 and points[1][1] != 0:
         points = points[1:]
     if len(points) < 2:
@@ -259,9 +252,8 @@ def _points(change: float) -> str:
 
 
 def stacked(points: list[tuple[str, dict[str, float]]], tiers: list[tuple[str, str]]) -> Stack | None:
-    """Shares over time ((UTC ts, {tier: count}), oldest first) as stacked bands, the first tier at the bottom
-    and in the headline. The axis starts at a round share below the first tier's lowest, so the thin bands
-    on top stay readable. None for fewer than two points."""
+    """(UTC ts, {tier: count}) as stacked shares, first tier at the bottom. The axis starts below its lowest share,
+    so thin bands on top stay readable. None under two points."""
     points = [(ts, n) for ts, n in points if sum(n.values())]
     if len(points) < 2:
         return None

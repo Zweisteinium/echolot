@@ -1,13 +1,6 @@
-"""What the File tags setting (options.Files.tags) takes from a file beside Echolot's own fields (tagging.write),
-only in files whose own tags are saved (library/originals), so that it can all come back:
-  - keep: nothing.
-  - clean (what players show): links to other sites (a value that is a link alone; the song's own pages stay), a
-    rip site's stamp (a value that fails a typed field, "PMEDIA" as the language, wherever else it is too), DJ tools' ratings ("04 Energy")
-    and remixer credits the song doesn't name ("Peak"), and the album facts (ALBUM, the compilation flag) unless
-    they are the album's (originals.agrees). Credits, genre, label, DJ data and ReplayGain stay.
-  - reset (to release info): all but Echolot's own fields, the cover, the lyrics, DJ data (DJ), ReplayGain (GAIN,
-    the album's when its facts are the album's) and the comment.
-In both a comment that is only a link or a stamp goes, and an empty one gets the song's page (players link it)."""
+"""What the File tags setting takes from a file's tags, only where the originals are saved (library/originals).
+clean takes link-only values, rip sites' stamps, DJ ratings, foreign remixer credits and unproven album facts.
+reset takes all but Echolot's own fields, DJ data, ReplayGain and the comment."""
 
 import re
 from collections.abc import Callable
@@ -20,25 +13,25 @@ if TYPE_CHECKING:
     from echolot.library.tagging import Tags
 
 MODES = ("keep", "clean", "reset")
-OURS = {  # Echolot's fields (tagging.write, the covers and lyrics jobs): never taken or put back
+OURS = {  # Echolot's fields: never taken or put back
     *("artist", "artists", "albumartist", "title", "album", "source", "download"),
     *("isrc", "date", "releasedate", "tracknumber", "tracktotal", "discnumber", "picture", "lyrics"),
 }
-TECH = {"encoder", "encodersettings", "itunsmpb", "gapless", "length", "stik"}  # how the file was made: stay
+TECH = {"encoder", "encodersettings", "itunsmpb", "gapless", "length", "stik"}  # how the file was made: stays
 DJ_NAMES = {"bpm", "key", "initialkey", "energy", "energylevel", "beats", "timesignature"}
 DJ_WORDS = ("serato", "traktor", "rekordbox", "virtualdj", "vdj", "mixedinkey", "cuepoint", "cue_point", "beatgrid")
-DJ_WORDS += ("algorithm",)  # (a DJ tool's analysis: bpmalgorithm, beatsalgorithm)
+DJ_WORDS += ("algorithm",)  # DJ analysis: bpmalgorithm, beatsalgorithm
 GAIN = {"replaygain", "replaygain_track_gain", "replaygain_track_peak", "r128_track_gain", "itunnorm"}
 GAIN |= {"replaygain_reference_loudness"}
 ALBUM_GAIN = {"replaygain_album_gain", "replaygain_album_peak", "r128_album_gain"}
-ALBUM = {  # facts of the release the file came from: players group albums by some (Navidrome: the album id)
+ALBUM = {  # facts of the source release, players group albums by some (Navidrome: the album id)
     *("musicbrainz_albumid", "musicbrainz_releasegroupid", "musicbrainz_albumartistid", "musicbrainz_releasetrackid"),
     *("musicbrainz_albumstatus", "musicbrainz_albumtype", "musicbrainz_albumcomment", "releasetype"),
     *("releasestatus", "releasecountry", "albumversion", "barcode", "upc", "catalognumber", "asin", "media"),
     *("mediatype", "discsubtitle", "totaltracks", "totaldiscs", "disctotal", "script", "compilation"),
 }
-COMMENT = {"comment", "description"}  # (Navidrome reads both as the comment)
-CREDITS = {"remixer", "mixartist"}  # (Navidrome's remixer)
+COMMENT = {"comment", "description"}  # Navidrome reads both as the comment
+CREDITS = {"remixer", "mixartist"}  # Navidrome's remixer
 ID3_NAMES = {
     **{"TPE1": "artist", "TPE2": "albumartist", "TIT2": "title", "TALB": "album", "TRCK": "tracknumber"},
     **{"TPOS": "discnumber", "TSRC": "isrc", "TDRC": "date", "TDRL": "releasedate", "WOAS": "source"},
@@ -59,7 +52,7 @@ MP4_NAMES = {
     **{"cpil": "compilation", "tmpo": "bpm", "pgap": "gapless", "rtng": "rating", "purl": "url"},
 }
 _TXXX = {"musicbrainz_albumreleasecountry": "releasecountry", "album artist": "albumartist", "itunpgap": "gapless"}
-# fields whose values have a form: a value failing it is a rip site's stamp when another field has it too
+# fields with a fixed form: a value failing it is a rip site's stamp when other fields have it too
 TYPED = {
     "language": re.compile(r"[a-z]{2,3}(?:[-_][a-z]{2,4})?", re.I),
     "compilation": re.compile(r"[01]|true|false|yes|no", re.I),
@@ -69,21 +62,20 @@ TYPED = {
 }
 TYPED["musicbrainz_albumstatus"] = TYPED["releasestatus"]
 _TLD = r"com|net|org|ru|info|biz|io|co|cc|xyz|club|top|pro|online|site|su|ws|pl|ua|fm|tv|uk|de|nl|fr|eu|cz|ro"
-# what makes a word a link: "https://...", "www.site", "site.com", "t.me/..."
+# what makes a word a link
 LINK_WORD = re.compile(rf"https?://|\bwww\.|[a-z0-9]{{2}}\.(?:{_TLD})\b(?!\.\w)|\bt\.me/", re.I)
-FILLER = {  # the words around a rip site's link ("Downloaded from www.site.com")
+FILLER = {  # words around a rip site's link ("Downloaded from www.site.com")
     *("downloaded", "download", "from", "free", "visit", "at", "via", "by", "more", "music", "get", "on", "for"),
     *("ripped", "uploaded", "only", "follow", "us", "subscribe", "join", "telegram", "channel", "the", "best", "new"),
     *("and", "our", "site", "website", "mp3", "flac", "in", "high", "quality", "hq", "to", "go", "check", "out"),
     *("converted", "purchased", "ripped", "shared"),
 }
 _RATED = "energy|happiness|popularity|danceability|valence|acousticness|instrumentalness|liveness|speechiness|mood"
-RATING = re.compile(rf"\d{{1,2}}\s*(?:{_RATED})|(?:{_RATED})\s*\d{{1,2}}", re.I)  # a DJ tool's: "04 Energy"
+RATING = re.compile(rf"\d{{1,2}}\s*(?:{_RATED})|(?:{_RATED})\s*\d{{1,2}}", re.I)
 _NAMES = re.compile(r"\s*[,;/&]\s*|\s+(?:x|feat\.?|ft\.?|vs\.?)\s+", re.I)
 
 
 def name(kind: str, key: str) -> str:
-    """A field's name across formats (Vorbis comment names: TPE4 and ----:com.apple.iTunes:REMIXER are remixer)."""
     if kind == "vorbis":
         return {"metadata_block_picture": "picture", "unsyncedlyrics": "lyrics"}.get(key.lower(), key.lower())
     if kind == "mp4":
@@ -118,18 +110,18 @@ def is_dj(n: str) -> bool:
 
 
 def ours(n: str) -> bool:
-    """Never taken, nor put back: Echolot's fields and how the file was made."""
+    """Never taken or put back."""
     return n in OURS or n in TECH
 
 
-# ---------------------------------------------------------------- the tags' fields, per format
+# ---------------------------------------------------------------- fields per format
 
 
 @dataclass
 class Field:
     key: str  # as the format has it (an ID3 HashKey)
-    name: str  # name()
-    texts: list[str] | None  # its values as text; None: not text (DJ tools' data, a rating)
+    name: str
+    texts: list[str] | None  # None: not text (DJ data, a rating)
 
 
 def fields(t: Any, kind: str) -> list[Field]:
@@ -154,7 +146,7 @@ def _texts(v: Any, kind: str) -> list[str] | None:
 
 
 def _keep(t: Any, kind: str, f: Field, keep: list[bool]) -> None:
-    """Keep the values of field `f` that `keep` marks (in order); none: the field goes."""
+    """Keeps the values `keep` marks, none: the field goes."""
     if not any(keep):
         del t[f.key]
     elif kind in ("vorbis", "mp4"):
@@ -168,7 +160,6 @@ def _keep(t: Any, kind: str, f: Field, keep: list[bool]) -> None:
 
 
 def state(t: Any, kind: str) -> list[tuple[str, str]]:
-    """The tags' fields and values, to tell whether writing changed any (an ID3 text's encoding aside)."""
     out = []
     for key in t.keys():  # noqa: SIM118 (Vorbis comments iterate as pairs)
         v = t[key] if kind != "vorbis" else t.get(key)
@@ -178,7 +169,6 @@ def state(t: Any, kind: str) -> list[tuple[str, str]]:
 
 
 def comment(t: Any, kind: str, text: str) -> None:
-    """The comment, as players read it."""
     if kind == "id3":
         from mutagen.id3 import COMM
 
@@ -196,8 +186,6 @@ def comment(t: Any, kind: str, text: str) -> None:
 
 
 def clean(t: Any, kind: str, tags: "Tags") -> set[str]:
-    """Take from the tags `t` (in memory) what tags.mode takes (module doc), fill an empty comment with the song's
-    page: what was taken, by reason (links, stamp, ratings, credits, album, release info; comment: filled)."""
     if tags.mode not in ("clean", "reset"):
         return set()
     found = [f for f in fields(t, kind) if not ours(f.name)]
@@ -243,7 +231,7 @@ def _value(f: Field, v: str, stamps: set[str], own: set[str], known: str) -> str
         return "stamp"
     if is_dj(f.name) or f.name in GAIN:
         return ""
-    if s not in own and _only_links(s):  # ("Q-dance Music B.V. / Q-dance.com" stays)
+    if s not in own and _only_links(s):  # "Q-dance Music B.V. / Q-dance.com" stays
         return "links"
     if f.name in COMMENT:
         return ""
@@ -255,8 +243,8 @@ def _value(f: Field, v: str, stamps: set[str], own: set[str], known: str) -> str
 
 
 def _stamps(found: list[Field]) -> set[str]:
-    """Rip sites' stamps: values failing a typed field (TYPED) that two other fields have too ("PMEDIA" as the
-    language, label and copyright; not "English" as the language), case aside, and fields named so."""
+    """Values failing a TYPED field that two other fields have too ("PMEDIA" as language, label and copyright),
+    or a field is named so."""
     typed = [(f.name, v.strip()) for f in found if f.name in TYPED for v in f.texts or []]
     bad = {v.casefold() for n, v in typed if len(v) >= 3 and not TYPED[n].fullmatch(v)}
     seen: dict[str, set[str]] = {}
@@ -268,8 +256,8 @@ def _stamps(found: list[Field]) -> set[str]:
 
 
 def _only_links(s: str) -> bool:
-    """A value that is links and the words around one ("Downloaded from https://site.ru", "www.t.me/pmedia")."""
-    if len(s) > 500:  # (a text: a description, an app's data)
+    """Links and the words around them ("Downloaded from https://site.ru")."""
+    if len(s) > 500:  # longer is a description or app data
         return False
     words = s.split()
     rest = [w for w in words if not LINK_WORD.search(w)]
@@ -277,7 +265,7 @@ def _only_links(s: str) -> bool:
 
 
 def named(value: str, known: str) -> bool:
-    """A credit the song has in its title or artists (`known`: rules.words of them), or each of its names."""
+    """`known`: rules.words of the song's title and artists."""
     parts = [p for p in _NAMES.split(value) if p.strip()]
     return bool(parts) and (rules.words(value) in known or all(rules.words(p) in known for p in parts))
 
@@ -286,8 +274,7 @@ def named(value: str, known: str) -> bool:
 
 
 def unfill(t: Any, kind: str, pages: list[str], had: Callable[[str], list[str]]) -> None:
-    """The comment Echolot filled with the song's page goes (putting back brings the original's), unless the
-    original had it (`had(key)`: the original's values of a field)."""
+    """Removes the comment Echolot filled, unless the original had it (`had(key)`: the original's values)."""
     own = {p.strip() for p in pages}
     for f in fields(t, kind):
         if f.name == "comment" and f.texts and all(v.strip() in own for v in f.texts) and f.texts != had(f.key):

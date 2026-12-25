@@ -1,10 +1,7 @@
-// The equalizer (static/player.js, templates/_player.html #eq). Ten bands an octave apart, and a headphone's measured
-// correction from AutoEq beside them (services/autoeq.py), kept apart so that a preset changes only the bands.
-//
-// - What a handle says is what is heard: neighbouring filters add up, so solve() finds the gains whose sum goes
-//   through all ten handles.
-// - What is raised most is as loud as before and all else quieter (drop), so a boost does not distort.
-// - The choice is kept per device, as the speakers are.
+// The equalizer: ten bands an octave apart, plus a headphone correction from AutoEq kept apart so that a preset changes
+// only the bands.
+// Neighbouring filters add up, so solve() finds gains whose sum passes through all ten handles. What is raised most
+// keeps its loudness and all else is quieter, so a boost does not distort.
 export const STATE = "echolot:eq", OWN = "echolot:eq:own";
 export const BANDS = Array.from({ length: 10 }, (_, i) => 31.25 * 2 ** i), MOST = 12;
 const Q = Math.SQRT2, HARDEST = 30, PHONES = 10, GLIDE = 0.03;  // (Q: a band an octave wide. HARDEST: what one filter does at most, dB. GLIDE: seconds)
@@ -30,7 +27,6 @@ export const state = () => {
   return { on: !!s.on, bands, phones: Array.isArray(s.phones?.filters) ? s.phones : null };
 };
 
-// what a filter does to a frequency, in dB: the browser's own formulas (Web Audio, BiquadFilterNode)
 export const gainAt = ({ type, f, g, q }, at, rate) => {
   const A = 10 ** (g / 40), w = (2 * Math.PI * f) / rate, cos = Math.cos(w), sin = Math.sin(w);
   let b, a;
@@ -38,7 +34,7 @@ export const gainAt = ({ type, f, g, q }, at, rate) => {
     const x = sin / (2 * q);
     b = [1 + x * A, -2 * cos, 1 - x * A];
     a = [1 + x / A, -2 * cos, 1 - x / A];
-  } else {  // (a shelf: its slope is always 1, whatever its q)
+  } else {  // (a shelf's slope is always 1, whatever its q)
     const x = 2 * Math.sqrt(A) * (sin / Math.SQRT2), up = A + 1, down = type === "lowshelf" ? A - 1 : 1 - A;
     b = [A * (up - down * cos + x), 2 * A * (down - up * cos), A * (up - down * cos - x)];
     a = [up + down * cos + x, -2 * (down + up * cos), up + down * cos - x];
@@ -49,7 +45,7 @@ export const gainAt = ({ type, f, g, q }, at, rate) => {
 export const curve = (filters, at, rate) => filters.reduce((sum, filter) => (filter.g ? sum + gainAt(filter, at, rate) : sum), 0);
 const peaks = (gains) => gains.map((g, i) => ({ type: "peaking", f: BANDS[i], g, q: Q }));
 
-const solved = (rows, right) => {  // a small system of equations, by elimination
+const solved = (rows, right) => {
   const m = rows.map((row, i) => [...row, right[i]]), n = m.length;
   for (let c = 0; c < n; c++) {
     let top = c;
@@ -76,16 +72,16 @@ export const solve = (wanted, rate) => {
   return gains;
 };
 
-const STEPS = 160, LOW = 31.25 / Math.SQRT2, WIDE = 10;  // (the picture: ten octaves, each band in its column's middle)
+const STEPS = 160, LOW = 31.25 / Math.SQRT2, WIDE = 10;
 const places = Array.from({ length: STEPS + 1 }, (_, i) => LOW * 2 ** ((WIDE * i) / STEPS)).map((f) => Math.min(f, 21500));
-export const worked = ({ on, bands, phones }, rate = 48000) => {  // the filters for a choice, and how much quieter all plays
+export const worked = ({ on, bands, phones }, rate = 48000) => {  // the filters for a choice, and how much quieter everything plays
   const own = peaks(solve(bands, rate)), theirs = (phones?.filters || []).slice(0, PHONES).map(([type, f, g, q]) => ({ type, f, g, q }));
   const lines = { own: places.map((at) => curve(own, at, rate)), theirs: places.map((at) => curve(theirs, at, rate)) };
   const drop = Math.max(0, ...lines.own.map((g, i) => g + lines.theirs[i]));
   return on ? { own, theirs, lines, drop } : { own: peaks(bands.map(() => 0)), theirs: [], lines, drop: 0 };
 };
 
-// into the sound's way between two nodes, silent about it: every filter starts flat and glides from there
+// every filter starts flat and glides from there, so inserting them is silent
 export const attach = (ctx, from, to) => {
   const pre = ctx.createGain(), nodes = Array.from({ length: BANDS.length + PHONES }, (_, i) => {
     const node = ctx.createBiquadFilter();
@@ -113,7 +109,6 @@ export const attach = (ctx, from, to) => {
   };
 };
 
-// the form: `told` after each choice. away: why it is not heard right now, if so
 const signed = (g) => (g ? `${g > 0 ? "+" : "−"}${Math.abs(g)}` : "0");
 export const mount = (form, told, away = () => "") => {
   const at = (name) => form.querySelector(`[data-eq="${name}"]`), field = form.elements, sliders = [...form.querySelectorAll('input[name="band"]')];

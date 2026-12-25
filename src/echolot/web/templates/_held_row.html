@@ -1,5 +1,4 @@
-{# a held song (_held.html): play it (the library copy, else its video, its upload or its preview), keep or leave it out, or link it
-   to the library song it may be -#}
+{# plays the library copy, else its video, upload or preview -#}
 {% from "_icons.html" import icon -%}
 {% set yt = r.service == 'youtube' -%}
 {% set vid = r.key.partition(':')[2] -%}

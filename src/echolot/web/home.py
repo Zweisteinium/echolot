@@ -1,6 +1,4 @@
-"""Home and Library: the pages you land on and browse your music with. Home: your playlists, what you played and
-what came in lately, new releases of your artists and what waits for you. Library: every playlist you follow, every
-song you have, the songs you liked and played (web/listening)."""
+"""The Home and Library pages."""
 
 from datetime import date, timedelta
 from itertools import islice, takewhile
@@ -17,22 +15,22 @@ from echolot.web.common import DB, ROWS, page
 from echolot.web.pictures import of_album, of_song
 
 router = APIRouter(include_in_schema=False)
-PLAYLISTS = 8  # Home's playlists
-SHELF = 12  # songs on a shelf of Home's
-# the Library's tabs (?tab=), the first the default
+PLAYLISTS = 8
+SHELF = 12  # songs on a Home shelf
+# ?tab=, the first the default
 TABS = {"playlists": "Playlists", "albums": "Albums", "songs": "Songs", **listening.TABS}
-COVERS = 60  # and its albums, at first and per scroll
+COVERS = 60  # albums at first and per scroll
 From = Annotated[int, Query(alias="from", ge=0)]
 
 
 def _playlists(request: Request, con: Connection) -> list[dict[str, Any]]:
-    """The (user's) playlists, the latest played from first (stats.recent_first)."""
+    """Latest played from first."""
     played = stats.played_lists(con, request.state.user.id)
     return stats.recent_first(cache.get(con, stats.library_lists, stats.scope(request.state.user)), played)
 
 
 def _day(released: str) -> str:
-    """A release's day: "18 Dec"."""
+    """A release's day, as 18 Dec."""
     d = date.fromisoformat(released)
     return f"{d.day} {d:%b}"
 
@@ -42,7 +40,9 @@ def home(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     playlists = _playlists(request, con)
     songs = cache.get(con, stats.library_songs, uid)
-    fresh = (s for s in songs if s["added"] or not s["key"].startswith(stats.FILE))  # (a music folder just set: none)
+    fresh = (
+        s for s in songs if s["added"] or not s["key"].startswith(stats.FILE)
+    )  # none where a music folder was just set
     added = list(islice(fresh, SHELF))
     played = listening.rows(request, con, "played", wait=listening.GLANCE) or []
     week = db.now(-timedelta(days=7))
@@ -69,7 +69,7 @@ def home(request: Request, con: DB) -> HTMLResponse:
 def _albums(
     request: Request, con: Connection, uid: int | None, sort: str, q: str, show: str, start: int
 ) -> HTMLResponse:
-    """The Library's albums, ?show=all with the singles; the next COVERS as the page scrolls."""
+    """?show=all: with singles."""
     sort, show = sort if sort in stats.ALBUM_SORTS else "newest", "all" if show == "all" else ""
     found = stats.albums_find(con, uid, sort, q, singles=show == "all")
     tiles = [a | {"cover": of_album(a, "tile")} for a in found[start : start + COVERS]]
@@ -88,9 +88,7 @@ def _albums(
 def library(
     request: Request, con: DB, tab: str = "", sort: str = "", q: str = "", show: str = "", start: From = 0
 ) -> HTMLResponse:
-    """The Library: its playlists, or its songs (?sort=, ?q= words of artist, title or album) with their first ROWS
-    rows, or those you liked or played (as Navidrome has them: away while it does not answer); ?from=: the next
-    ROWS rows (htmx, as the page scrolls), the rows alone for the filter's htmx request."""
+    """?from=: the next rows as the page scrolls. Liked and played come from Navidrome."""
     uid = stats.scope(request.state.user)
     tab = tab if tab in TABS else next(iter(TABS))
     if tab == "albums":

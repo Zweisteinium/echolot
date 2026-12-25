@@ -1,11 +1,8 @@
-"""Soulseek through slskd's HTTP API (v0, slskd 0.26), with the calls of soulseek.Daemon: the songs job uses
-either backend. slskd takes an API key or its web login.
-
-Echolot does here what Sockseek does for its daemon: the search text (no feat. credits; the desperate search
-retries with the title alone, then the artist alone), soulseek.SEARCH's filters and ranking, Soulseek's search
-limit, giving up stalled downloads (maxStaleTime), and failed peers: ranked last after one failure, left out
-after two (Sockseek's fails-to-downrank 1, fails-to-ignore 2).
-"""
+"""Soulseek through slskd's HTTP API (v0, 0.26), same calls as soulseek.Daemon. Echolot does here what Sockseek
+does
+itself: search text, filters and ranking, search limit, stalled downloads, and peers ranked last after one
+failure
+and left out after two."""
 
 import contextlib
 import http.client
@@ -26,29 +23,27 @@ from echolot.library import audio, rules
 from echolot.services.soulseek import Candidate, DaemonError, Lost, Transfer, peer, record
 
 OTHER_USER = "slskd saved it as another user: run slskd as Echolot's user (user: PUID:PGID in its compose file)"
-SECRET = "slskd.secret"  # the vault's name of slskd's password (with a user) or API key (without)
-MOVE_WAIT = 60  # s a reported download may take to appear in its folder
-SEARCH_LIMIT = (34, 220)  # Soulseek allows about 34 searches per 220 s: kept by every client of this process
-# searchTimeout: ms after the last response a search ends (slskd's API notes say seconds, but it reaches
-# Soulseek.NET as is); slskd's default
+SECRET = "slskd.secret"  # vault: the password (with a user) or API key (without)
+MOVE_WAIT = 60  # s a reported download may take to appear
+SEARCH_LIMIT = (34, 220)  # (searches, s) Soulseek allows, shared by this process
+# searchTimeout is ms after the last response (the API notes say seconds, it reaches Soulseek.NET as is)
 SEARCH_IDLE_MS = 15_000
-FAST = 1_000_000  # bytes/s from which a peer counts as fast (the ranking: fast before slow)
-BUSY_TRIES = 10  # slskd answers 429 while it handles another search or enqueue: tried again this often
+FAST = 1_000_000  # bytes/s from which a peer ranks as fast
+BUSY_TRIES = 10  # slskd answers 429 while busy with another search or enqueue
 _searches: deque[float] = deque()
 _searches_lock = threading.Lock()
-_post_lock = threading.Lock()  # one search or enqueue at a time (slskd: "Only one concurrent operation")
+_post_lock = threading.Lock()  # slskd allows one at a time
 _FT = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring|with)\.?\s[^\)\]]*[\)\]]|\s+(?:feat|ft|featuring)\.?\s.*$", re.I)
 
 
 def search_text(*parts: str) -> str:
-    """Soulseek's search words: without feat. credits and the punctuation peers' indexes ignore (a leading
-    '-' would exclude a word)."""
+    """Without feat. credits and punctuation peers ignore (a leading '-' would exclude a word)."""
     words = " ".join(_FT.sub("", p or "") for p in parts)
     return " ".join(re.sub(r"[^\w']+", " ", words).split())
 
 
 def _throttle(stop: threading.Event | None = None) -> None:
-    """Wait for a free search slot (SEARCH_LIMIT), shared by all threads of this process."""
+    """Shared by all threads of this process."""
     most, window = SEARCH_LIMIT
     while True:
         with _searches_lock:
@@ -67,14 +62,13 @@ def _throttle(stop: threading.Event | None = None) -> None:
 
 class Slskd:
     def __init__(self, url: str, downloads: Path, user: str = "", secret: str = "", timeout: float = 30) -> None:
-        """downloads: slskd's downloads folder, as Echolot sees it. user and secret: slskd's web login, or no
-        user and the secret an API key."""
+        """downloads: slskd's folder as Echolot sees it. No user: secret is an API key."""
         self.url, self.downloads, self.timeout = url.rstrip("/"), downloads, timeout
         self.user, self.secret = user, secret
         self._token = ""
-        self._jobs: dict[str, dict[str, Any]] = {}  # search id -> its query, settings and the searches made
-        self._done_at: dict[str, float] = {}  # download job -> when slskd first reported it done
-        self._moved: dict[str, tuple[int, float]] = {}  # download job -> (bytes, when they last changed)
+        self._jobs: dict[str, dict[str, Any]] = {}  # search id -> query, settings, searches made
+        self._done_at: dict[str, float] = {}  # download job -> when first reported done
+        self._moved: dict[str, tuple[int, float]] = {}  # download job -> (bytes, when last changed)
 
     # ------------------------------------------------------------ HTTP
 
@@ -88,7 +82,7 @@ class Slskd:
                 self._token = json.loads(r.read()).get("token") or ""
         except urllib.error.HTTPError as e:
             raise DaemonError(f"slskd refused the login of {self.user!r} (HTTP {e.code})") from e
-        except ValueError as e:  # (a web page: another service at this address)
+        except ValueError as e:  # a web page: another service at this address
             raise DaemonError(f"No slskd answers at {self.url}. Check its address.") from e
         except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
@@ -108,17 +102,17 @@ class Slskd:
                 raw = r.read()
             return json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
-            if e.code == 401 and self.user and again:  # the session ran out: log in again
+            if e.code == 401 and self.user and again:  # the session ran out
                 self._token = ""
                 return self._call(method, path, body, again=False)
-            if e.code == 429 and busy < BUSY_TRIES:  # slskd takes one search or enqueue at a time
+            if e.code == 429 and busy < BUSY_TRIES:
                 time.sleep(0.5 * (busy + 1))
                 return self._call(method, path, body, again, busy + 1)
             if e.code == 404:
                 raise Lost(f"{method} {path}: not found") from e
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"slskd {method} {path}: HTTP {e.code} {detail}") from e
-        except ValueError as e:  # (a web page: another service at this address)
+        except ValueError as e:  # a web page: another service at this address
             raise DaemonError(f"No slskd answers at {self.url}. Check its address.") from e
         except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"slskd at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
@@ -126,7 +120,6 @@ class Slskd:
     # ------------------------------------------------------------ the calls of soulseek.Daemon
 
     def status(self) -> dict[str, Any]:
-        """{ready, state, user, version}; ready: logged in to Soulseek."""
         app = self._call("GET", "/application") or {}
         server = app.get("server") or {}
         state = str(server.get("state") or "")
@@ -140,7 +133,7 @@ class Slskd:
         }
 
     def search(self, artist: str, title: str, length: int, settings: dict) -> str:
-        """Start a search for the song; its id (the first search's; a desperate one may follow, see wait)."""
+        """Returns the first search's id, a desperate one may follow (see wait)."""
         job = str(uuid.uuid4())
         self._jobs[job] = {
             "artist": artist,
@@ -156,7 +149,7 @@ class Slskd:
         return job
 
     def _next(self, job: str, stop: threading.Event | None = None) -> bool:
-        """Start the job's next pending search; False if there is none."""
+        """False if none pending."""
         j = self._jobs[job]
         if not j["pending"]:
             return False
@@ -178,8 +171,7 @@ class Slskd:
         return True
 
     def wait(self, job_id: str, stop: threading.Event, deadline: float, every: float = 1.0) -> dict:
-        """Wait until the job's searches have ended; a desperate search follows one that found nothing that
-        fits."""
+        """A desperate search follows one where nothing fit."""
         from echolot.services.soulseek import Cancelled
 
         j = self._jobs.get(job_id)
@@ -200,8 +192,7 @@ class Slskd:
                 stop.wait(every)
 
     def results(self, job_id: str) -> list[Candidate]:
-        """Found files that pass SEARCH's necessary conditions, best first (_rank); peers that failed twice are
-        left out."""
+        """Files passing SEARCH's necessary conditions, best first, without twice-failed peers."""
         j = self._jobs.get(job_id)
         if j is None:
             raise Lost(f"search {job_id}: unknown")
@@ -225,7 +216,7 @@ class Slskd:
         return [c for _, c in ranked]
 
     def download(self, search_job: str, c: Candidate, parent_dir: str, settings: dict) -> str:
-        """Start downloading one found file into parent_dir (relative to slskd's downloads folder); the job id."""
+        """parent_dir is relative to slskd's downloads folder."""
         sid = next(iter(self._jobs.get(search_job, {}).get("searches") or []), None)
         body = {
             "username": c.user,
@@ -245,7 +236,7 @@ class Slskd:
         return job
 
     def _find(self, job: dict) -> dict | None:
-        """The job's transfer record (by user, file and batch)."""
+        """by user, file and batch"""
         try:
             listing = self._call("GET", f"/transfers/downloads/{urllib.parse.quote(job['user'], safe='')}") or {}
         except Lost:
@@ -261,12 +252,12 @@ class Slskd:
         t = self._find(job)
         state = str((t or {}).get("state") or "")
         done, total = int((t or {}).get("bytesTransferred") or 0), int((t or {}).get("size") or 0)
-        if "Completed" not in state:  # (t None: not listed yet, a moment after the enqueue)
+        if "Completed" not in state:  # t None: not listed yet just after the enqueue
             seen, since = self._moved.get(job_id, (done, time.monotonic()))
             if done != seen:
                 self._moved[job_id] = (done, time.monotonic())
             elif job.get("stale") and time.monotonic() - since > job["stale"] / 1000:
-                self.cancel(job_id)  # queued at the peer, or the peer does not answer: as Sockseek, the next file
+                self.cancel(job_id)  # queued or unresponsive peer: the next file, as Sockseek does
                 self._moved.pop(job_id, None)
                 record(job["user"], False)
                 return Transfer("failed", None, done, total, f"no progress for {job['stale'] // 1000} s")
@@ -278,14 +269,14 @@ class Slskd:
                 (p for p in folder.glob("*") if p.is_file() and p.suffix.lower().lstrip(".") in audio.AUDIO),
                 key=lambda p: p.stat().st_mtime,
             )
-            if files and not os.access(folder, os.W_OK):  # slskd runs as another user: the file can't move
+            if files and not os.access(folder, os.W_OK):  # slskd runs as another user
                 self._forget(job, t)
                 return Transfer("failed", None, done, total, f"{OTHER_USER} (owner uid {folder.stat().st_uid})")
             if files:
                 self._forget(job, t)
                 record(job["user"], True)
                 return Transfer("done", str(files[-1]), done, total, "")
-            # slskd reports success, then moves the file from its incomplete folder: wait for it a while
+            # slskd reports success before moving the file out of its incomplete folder
             first = self._done_at.setdefault(job_id, time.monotonic())
             if time.monotonic() - first < MOVE_WAIT:
                 return Transfer("running", None, done, total, "")
@@ -298,7 +289,6 @@ class Slskd:
         return Transfer("failed", None, done, total, str(reason))
 
     def _forget(self, job: dict, t: dict) -> None:
-        """Take the finished transfer off slskd's list (its file stays)."""
         user = urllib.parse.quote(job["user"], safe="")
         with contextlib.suppress(DaemonError):
             self._call("DELETE", f"/transfers/downloads/{user}/{t['id']}?remove=true")
@@ -313,8 +303,7 @@ class Slskd:
             self._forget(job, t)
 
     def rescan_shares(self) -> bool:
-        """Rescan slskd's shares (it scans only at its start); False while a scan runs. A pending scan
-        (scanPending) is what this starts: no reason to wait."""
+        """slskd scans only at start. False while a scan runs, a pending one is what this starts."""
         state = (self._call("GET", "/application") or {}).get("shares") or {}
         if state.get("scanning"):
             return False
@@ -324,22 +313,20 @@ class Slskd:
     def cancel_search(self, job_id: str) -> None:
         for sid in (self._jobs.get(job_id) or {}).get("searches") or []:
             with contextlib.suppress(DaemonError):
-                self._call("PUT", f"/searches/{sid}")  # stop it; its responses stay
+                self._call("PUT", f"/searches/{sid}")  # stops it, responses stay
 
     def close(self, job_id: str) -> None:
-        """Delete the job's searches from slskd (they are kept for days otherwise)."""
+        """slskd keeps searches for days otherwise."""
         for sid in (self._jobs.pop(job_id, None) or {}).get("searches") or []:
             with contextlib.suppress(DaemonError):
                 self._call("DELETE", f"/searches/{sid}")
 
 
 def connect(con: Any, vault: Any, opts: Any, timeout: float = 30) -> Slskd:
-    """The slskd of the settings (options.Soulseek) and its secret from the vault."""
     return Slskd(opts.slskd_url, Path(opts.slskd_downloads), opts.slskd_user, vault.get(con, SECRET) or "", timeout)
 
 
 def _values(v: Any) -> list[str]:
-    """A list setting of soulseek.SEARCH."""
     return [str(x) for x in v or []]
 
 
@@ -362,9 +349,7 @@ def _candidate(resp: dict, f: dict) -> Candidate:
 
 
 def _rank(c: Candidate, job: dict, want: dict) -> tuple:
-    """Sort key: a peer whose download failed last; more of the preferred conditions met (format, bitrate, sample
-    rate, the title in the file name, the artist in the path), then a free slot, a fast peer, a short queue, a
-    higher bitrate."""
+    """Failed peers last, then more preferred conditions, free slot, fast, short queue, higher bitrate."""
     formats = [f.lower() for f in _values(want.get("formats"))]
     met = [
         not formats or c.ext in formats,

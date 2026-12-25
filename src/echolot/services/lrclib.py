@@ -1,6 +1,4 @@
-"""LRCLIB (lrclib.net): a free lyrics database, synced (LRC) and plain, kept by its users. No account; asked
-as Echolot. Several entries may share a song, each with its own length: `get` answers the one of that length
-(within 2 s), `search` all of a title. Entries are anyone's: library/lyrics checks each before it is used."""
+"""LRCLIB, a free lyrics database. Anyone can add entries, so library/lyrics checks each."""
 
 import contextlib
 import http.client
@@ -16,15 +14,15 @@ from echolot import __version__, locks
 
 API = "https://lrclib.net/api"
 UA = {"User-Agent": f"Echolot/{__version__} (self-hosted music library)"}
-TIMEOUT = 20  # s: an entry LRCLIB has not cached yet may be looked up elsewhere first
-SPACING = 1.0  # s at least between two requests (LRCLIB is run by volunteers)
+TIMEOUT = 20  # s: an entry not cached there may be looked up elsewhere first
+SPACING = 1.0  # s between requests (run by volunteers)
 _PACE = locks.Pace("lrclib")
 _local = threading.local()  # .timeout: this thread's, while quick()
 
 
 @contextlib.contextmanager
 def quick(timeout: float) -> Iterator[None]:
-    """Questions from this thread wait at most `timeout` s each (a file just filed: lyrics.arrived)."""
+    """Shorter timeout for this thread (a file just filed)."""
     _local.timeout = timeout
     try:
         yield
@@ -33,7 +31,7 @@ def quick(timeout: float) -> Iterator[None]:
 
 
 class LrclibError(RuntimeError):
-    """LRCLIB not reachable or failing (not: no entry)."""
+    """Unreachable or failing, not: no entry."""
 
 
 def _get(path: str, params: dict[str, Any]) -> Any:
@@ -44,31 +42,30 @@ def _get(path: str, params: dict[str, Any]) -> Any:
         with urllib.request.urlopen(request, timeout=getattr(_local, "timeout", None) or TIMEOUT) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        if e.code in (400, 404):  # none, or a question LRCLIB does not take: that song's answer, not a failure
+        if e.code in (400, 404):  # no such entry or a question it rejects: not a failure
             return None
         raise LrclibError(f"LRCLIB: HTTP {e.code}") from e
-    except (OSError, ValueError, http.client.HTTPException) as e:  # (a cut connection: IncompleteRead)
+    except (OSError, ValueError, http.client.HTTPException) as e:  # includes IncompleteRead
         raise LrclibError(f"LRCLIB not reachable: {e!r}") from e
 
 
 def get(artist: str, title: str, album: str | None, length: float) -> dict[str, Any] | None:
-    """The entry of this artist, title (and album) of this length within 2 s; None if LRCLIB has none."""
+    """Matches length within 2 s."""
     params = {"artist_name": artist, "track_name": title, "album_name": album, "duration": round(length)}
     return _entry(_get("get", params))
 
 
 def search(artist: str, title: str) -> list[dict[str, Any]]:
-    """The entries of a title by an artist (any length, any album), as LRCLIB ranks them."""
+    """Any length or album, best first."""
     found = _get("search", {"artist_name": artist, "track_name": title})
     return [entry for e in found if (entry := _entry(e))] if isinstance(found, list) else []
 
 
-TEXTS = ("trackName", "artistName", "albumName", "plainLyrics", "syncedLyrics")  # each a string or null
+TEXTS = ("trackName", "artistName", "albumName", "plainLyrics", "syncedLyrics")
 
 
 def _entry(found: Any) -> dict[str, Any] | None:
-    """An entry as LRCLIB's API describes it (an id, a length in seconds, its names and lyrics as text), else
-    None: an answer of another shape is none."""
+    """None for an answer of another shape."""
     if not isinstance(found, dict) or not found.get("id"):
         return None
     length = found.get("duration")

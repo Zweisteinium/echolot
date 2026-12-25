@@ -1,5 +1,5 @@
-"""The Artist pictures job: the artists of the library nobody follows, identified on Deezer (library/named) before
-anyone opens their page, a few a run, those with the most songs first."""
+"""The Artist pictures job: identify unfollowed library artists on Deezer ahead of their page view, most songs
+first."""
 
 import contextlib
 import time
@@ -12,8 +12,8 @@ from echolot.services import deezer
 if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
-PER_RUN = 10  # artists a run asks about: each a search and a request per namesake (5 more where that leaves it open)
-BREATH = 1.0  # s between two artists, beside Deezer's own pace (deezer.GAP)
+PER_RUN = 10  # each a search and a request per namesake
+BREATH = 1.0  # s between artists, on top of deezer.GAP
 
 
 def run(run: "Run") -> str:

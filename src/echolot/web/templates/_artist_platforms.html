@@ -1,5 +1,4 @@
-{# the artist on each platform (web/artists.platforms): releases or uploads, followers, a link; the picture chosen
-   of them as it is there now, else Spotify's, in place of Deezer's (which may be a namesake's) #}
+{# the chosen or Spotify's picture replaces Deezer's, which may be a namesake's #}
 {% from "_icons.html" import icon %}
 {% if photo %}{% with picture=photo, may=may_picture, oob=true %}{% include "_artist_photo.html" %}{% endwith %}{% endif %}
 <div class="platforms">

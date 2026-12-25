@@ -1,6 +1,5 @@
-"""The library's songs as albums (the Library's Albums, an album's page): the songs whose files name the same album
-of the same artist, and which release on Deezer an album is, so the songs it lacks can be downloaded. Never a guess:
-a release counts as the album only when it has at least half of the album's songs (whole)."""
+"""The library's songs as albums, and which release on Deezer an album is. A release counts only when it has at
+least half of the album's songs: never a guess."""
 
 import hashlib
 import posixpath
@@ -13,19 +12,17 @@ from typing import Any
 from echolot.library import catalog, discography, rules
 from echolot.services import deezer
 
-FROM, TWO = 5, 2  # an album has so many songs, and so many of them are here; else a single, or a song of an album
-MANY = 4  # or so many are here, whatever it has
+FROM, TWO = 5, 2  # an album has so many songs and so many of them here, else it is a single or a lone song
+MANY = 4  # or so many here, whatever it has
 VARIOUS = "Various artists"
 PREFIX = "deezer:"  # song_releases.album_id of a release on Deezer
 _DISC = re.compile(r"(?:cd|dis[ck])[ _.-]*\d{1,2}\b.*", re.I)  # a folder that is one disc of its album
-TRIED = 4  # releases a search found whose songs are looked at
+TRIED = 4  # releases of a search whose songs are fetched
 
 
 def grouped(songs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The albums of library songs (stats.library_songs), the newest here first: id, title, artist, songs (in their
-    order), have, total (songs it has, as far as known), released, added, image, whole (nothing missing), album (not
-    a single, FROM and TWO). First by the release's id or the files' folder, whose most named artist is the
-    album's, then those of one title and artist as one."""
+    """The albums of library songs (stats.library_songs), newest first. Grouped by release id or folder first,
+    then equal title and artist are merged."""
     first: dict[tuple[str, ...], list[Mapping[str, Any]]] = defaultdict(list)
     for s in songs:
         if title := rules.words(s["album"] or "").strip():
@@ -45,7 +42,6 @@ def grouped(songs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _folder(file: str) -> str:
-    """The folder of an album's files, that of all its discs."""
     folder = posixpath.dirname(file)
     return posixpath.dirname(folder) if _DISC.fullmatch(posixpath.basename(folder)) else folder
 
@@ -59,7 +55,7 @@ def _first(s: Mapping[str, Any]) -> str:
 
 
 def _named(songs: list[Mapping[str, Any]]) -> str:
-    """Whose album it is: as its files say, else the artist most of its songs are by; VARIOUS without one."""
+    """The artist the files name, else the one of most of the songs, else VARIOUS."""
     said = Counter(s["album_artist"] for s in songs if s["album_artist"])
     if said:
         name = said.most_common(1)[0][0]
@@ -87,9 +83,8 @@ def _album(key: tuple[str, ...], artist: str, songs: list[Mapping[str, Any]]) ->
 
 
 def whole(con: sqlite3.Connection, album: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The release on Deezer that is this album: its facts (deezer.album) and its songs with their files
-    (discography.matched, else the album's own song of that name and length). None: none that surely is.
-    DeezerError when Deezer does not answer."""
+    """The Deezer release that surely is this album, with its songs matched to files. None without one.
+    Raises DeezerError."""
     known = [s["album_id"].removeprefix(PREFIX) for s in album["songs"] if (s["album_id"] or "").startswith(PREFIX)]
     found = [rid for rid, _ in Counter(known).most_common(1)] or _search(album)
     best: dict[str, Any] | None = None
@@ -106,11 +101,10 @@ def whole(con: sqlite3.Connection, album: Mapping[str, Any]) -> dict[str, Any] |
 
 
 def _search(album: Mapping[str, Any]) -> list[str]:
-    """The releases on Deezer named as the album and by its artist: those of its very name first, then other editions
-    ("The Stranger", "The Stranger (Legacy Edition)"), each with those of its length first."""
+    """Candidate releases, those of the very name before other editions, then by closeness in length."""
     by, name = "" if album["various"] else album["artist"], rules.words(album["title"])
     found: dict[str, tuple] = {}
-    # (its exact search misses many a release the plain one finds, 2026-12)
+    # Deezer's exact search misses many a release the plain one finds
     for query in (f"{by} {album['title']}".strip(), f'artist:"{by}" album:"{_EDITION.sub("", album["title"])}"'):
         for a in deezer.search_albums(query):
             other = rules.words(a["title"])
@@ -137,7 +131,6 @@ def _by(name: str, artist: str) -> bool:
 
 
 def _placed(songs: list[dict[str, Any]], mine: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The release's songs, those matched to no file with the album's own song of the same title and length."""
     left = {s["file"]: s for s in mine}
     for s in songs:
         left.pop(s["file"], None)

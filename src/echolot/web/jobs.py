@@ -1,4 +1,4 @@
-"""Jobs: the page (polled by htmx), the sidebar's jobs line, start/stop/pause, JSON."""
+"""The jobs page, the sidebar's jobs line, start/stop/pause and JSON."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -46,7 +46,6 @@ def status(request: Request, con: sqlite3.Connection) -> dict:
 
 
 def _songs(con: sqlite3.Connection, run) -> list[dict]:
-    """The songs a Soulseek run works on now: name and stage."""
     fetching = dict(run.fetching)  # a copy: the run's threads change it
     if not fetching:
         return []
@@ -59,13 +58,12 @@ def _songs(con: sqlite3.Connection, run) -> list[dict]:
 
 
 def _tasks(rows: list[dict], finished: dict) -> list[dict]:
-    """Per task: its steps (job rows), running steps, latest run, next start and the log to show (of the
-    running step, else of the last one)."""
+    """Per task: steps, running ones, latest run, next start and log."""
     by_job = {r["job"].name: r for r in rows}
     out = []
     for t in schedule.TASKS:
         if t.name == "existing" and by_job["existing"]["idle"]:
-            continue  # (no folder set: nothing to show)
+            continue  # no folder set
         steps = [by_job[j] for j in t.jobs]
         running = [s for s in steps if s["run"]]
         done = [s for s in steps if s["last"] and s["last"]["started"]]
@@ -88,7 +86,7 @@ def _tasks(rows: list[dict], finished: dict) -> list[dict]:
 
 
 class Newest:
-    """A run's log, newest first, read when a page shows it (the sidebar never does)."""
+    """A run's log, newest first, read only when shown."""
 
     def __init__(self, run: Any) -> None:
         self.run = run
@@ -108,7 +106,6 @@ def answer(request: Request, con: sqlite3.Connection, ok: str) -> Response:
 
 @router.get("/jobs", response_class=HTMLResponse, include_in_schema=False)
 def jobs_page(request: Request, con: DB) -> HTMLResponse:
-    """The page; htmx polls get only the card."""
     if request.headers.get("hx-request"):
         return page(request, "_jobs.html", **status(request, con))
     return page(request, "jobs.html", nav="jobs", **status(request, con))
@@ -116,13 +113,11 @@ def jobs_page(request: Request, con: DB) -> HTMLResponse:
 
 @router.get("/jobs/now", response_class=HTMLResponse, include_in_schema=False)
 def jobs_now(request: Request, con: DB) -> HTMLResponse:
-    """The sidebar's jobs line."""
     return page(request, "_jobs_now.html", **status(request, con))
 
 
 @router.get("/api/jobs", tags=["jobs"])
 def api_jobs(request: Request, con: DB) -> dict:
-    """Every job: its schedule, last run, whether it runs now (with progress) and when it runs next."""
     s = status(request, con)
     jobs = []
     for r in s["jobs"]:
@@ -137,7 +132,7 @@ def api_jobs(request: Request, con: DB) -> dict:
 
 @router.post("/jobs/{name}/run", tags=["jobs"])
 def run_job(request: Request, con: DB, name: str) -> Response:
-    """Start a job now (also while jobs are paused)."""
+    """Also while paused."""
     if not request.app.state.worker.trigger(name):
         raise HTTPException(404, "No such job.")
     return answer(request, con, f"{schedule.BY_NAME[name].label} starts in a moment.")
@@ -145,7 +140,7 @@ def run_job(request: Request, con: DB, name: str) -> Response:
 
 @router.post("/jobs/start", include_in_schema=False)
 def start_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Response:
-    """A task's button: start its jobs (comma-separated) once their resources are free."""
+    """Comma-separated, each once its resources are free."""
     jobs = [n for n in names.split(",") if n in schedule.TASK_OF]
     if not jobs or not all(request.app.state.worker.trigger(n) for n in jobs):
         raise HTTPException(404, "No such job.")
@@ -160,7 +155,7 @@ OWN = {  # the Run permission's buttons -> (job, only the user's songs)
 
 @router.post("/jobs/mine", include_in_schema=False)
 def own_jobs(request: Request, con: DB, what: Annotated[str, Form()]) -> Response:
-    """Check the lists now, or search the user's missing songs now (ignoring their wait)."""
+    """Check the lists, or search the user's missing songs now."""
     if what not in OWN:
         raise HTTPException(404, "No such run.")
     uid = request.state.user.id
@@ -172,7 +167,7 @@ def own_jobs(request: Request, con: DB, what: Annotated[str, Form()]) -> Respons
 
 @router.post("/jobs/stop", include_in_schema=False)
 def stop_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Response:
-    """A task's Stop: running jobs end after their songs in progress."""
+    """Running jobs end after the songs in progress."""
     stopped = [n for n in names.split(",") if request.app.state.worker.cancel(n)]
     if not stopped:
         raise HTTPException(404, "This job isn't running.")
@@ -181,7 +176,6 @@ def stop_jobs(request: Request, con: DB, names: Annotated[str, Form()]) -> Respo
 
 @router.post("/jobs/{name}/cancel", tags=["jobs"])
 def cancel_job(request: Request, con: DB, name: str) -> Response:
-    """Stop a running job (songs in progress end as they are)."""
     if not request.app.state.worker.cancel(name):
         raise HTTPException(404, "This job isn't running.")
     return answer(request, con, "Stopping.")
@@ -189,7 +183,7 @@ def cancel_job(request: Request, con: DB, name: str) -> Response:
 
 @router.post("/jobs/pause", tags=["jobs"])
 def pause_jobs(request: Request, con: DB, paused: Annotated[bool, Form()] = False) -> Response:
-    """Pause (no job starts by itself, those running give way) or resume."""
+    """Paused: nothing starts by itself, running jobs give way."""
     with con:
         options.update(con, options.Jobs, paused=paused)
     return answer(request, con, "Jobs paused." if paused else "Jobs resumed.")

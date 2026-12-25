@@ -4,4 +4,4 @@ import os
 from importlib.metadata import version
 
 __version__ = version("echolot")
-COMMIT = os.environ.get("ECHOLOT_COMMIT", "")[:7]  # the commit an image was built from (Dockerfile), '' elsewhere
+COMMIT = os.environ.get("ECHOLOT_COMMIT", "")[:7]  # the image's commit (Dockerfile)

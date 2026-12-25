@@ -14,7 +14,7 @@ def run(run: "Run") -> str:
         todo, done = run.todo(loudness.waiting(con), lambda r: r["path"]), 0
         for row in run.each(todo, lambda r: r["path"]):
             path = run.paths.tracks / row["path"]
-            if path.is_file():  # (one gone meanwhile: the next upkeep forgets it)
+            if path.is_file():  # gone meanwhile: the next upkeep forgets it
                 lufs = loudness.measure(path)
                 with con:
                     loudness.store(con, row, lufs)

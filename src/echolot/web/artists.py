@@ -1,10 +1,6 @@
-"""Artists page and an artist's page (library/artists). The Artists page: the artists the user follows, those
-they follow on Spotify offered one by one, and the artists a name or a link finds; its view In your library: every
-artist of the user's songs, the most songs first (stats.library_artists). An artist's page: who they are
-(followed or not, by their id on Deezer or by their name alone), their songs in the library, their discography
-(web/discography), the playlists that have them, and who they are on Deezer, Spotify, SoundCloud and Apple Music. Which
-of their songs come in (artists.TAKES) and whether those only on SoundCloud count is shared by everyone who follows
-them; a follower (or an admin) changes it there, the first also on the artist's card."""
+"""The Artists page (followed artists, Spotify follows offered, search, In your library) and an artist's page.
+
+A followed artist's settings (artists.TAKES, SoundCloud uploads) are shared by everyone who follows them."""
 
 import json
 import logging
@@ -45,9 +41,7 @@ FAILED = (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.Catalo
 def artists_page(
     request: Request, con: DB, q: str = "", view: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
 ) -> HTMLResponse:
-    """The artists the user follows, those they follow on Spotify, and those the field finds (without script).
-    ?view=library: the artists of their songs, their first ROWS (?q= narrows them by name, ?from= the next
-    rows, the rows alone for the field's htmx request)."""
+    """?view=library: the artists of the user's songs (?q= narrows by name, ?from= the next rows)."""
     if view != "library":
         return page(request, "artists.html", nav="artists", view="", **_cards(request, con), **_found(request, con, q))
     user = request.state.user
@@ -63,19 +57,16 @@ def artists_page(
 
 @router.get("/artists/find", response_class=HTMLResponse)
 def find(request: Request, con: DB, q: str = "") -> HTMLResponse:
-    """The artists a name finds or a link points to, not followed yet (the Artists page's field)."""
     return page(request, "_artists_found.html", **_found(request, con, q))
 
 
 @router.get("/artists/cards", response_class=HTMLResponse)
 def cards(request: Request, con: DB) -> HTMLResponse:
-    """The followed artists and the offers again, after one was followed from the field."""
     return page(request, "_artists.html", oob=True, **_cards(request, con))
 
 
 def _cards(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
-    """The artists the user follows as cards, those they follow on Spotify offered one by one (offered), how many
-    of those Echolot can't find (unmatched) or the user turned down, and whether Spotify needs a new login."""
+    """`offered`: Spotify follows to decide on; `unmatched`: those Echolot can't find."""
     uid, state = request.state.user.id, _state(request, con)
     followed = [s for s in sources.user_lists(con, uid) if s.service == artists.SERVICE]
     shown = [sources_page._card(sources_page._db_card(con, s.key, s.service, s.url), state) for s in followed]
@@ -87,15 +78,13 @@ def _cards(request: Request, con: sqlite3.Connection) -> dict[str, Any]:
 
 
 def _offer(row: sqlite3.Row) -> dict[str, Any]:
-    """An artist the user follows on Spotify as a card: Follow, or No thanks (offer: their Spotify id)."""
+    """offer: their Spotify id"""
     aid = row["deezer_id"]
     card = {"key": artists.key_of(aid), "service": artists.SERVICE, "url": deezer.artist_url(aid), "owner": ""}
     return card | {"name": row["name"], "image": row["picture"], "songs": None, "offer": row["spotify_id"]}
 
 
 def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
-    """The artists a name finds (as Search does) or an artist link points to, as Search's cards: those the user
-    follows not again (found_all: how many there were), or found_error."""
     q, uid = q.strip(), request.state.user.id
     if len(q) < discover.MIN_LENGTH:
         return {"q": q, "found": None}
@@ -118,7 +107,7 @@ def _found(request: Request, con: sqlite3.Connection, q: str) -> dict[str, Any]:
 def offer(
     request: Request, con: DB, choice: Annotated[str, Form()], spotify_id: Annotated[str, Form()] = ""
 ) -> Response:
-    """An artist the user follows on Spotify: not wanted here (skip), or every one turned down offered again."""
+    """skip: not wanted. Without it, every turned-down one is offered again."""
     uid = request.state.user.id
     with con:
         if choice == "skip" and spotify_id:
@@ -136,9 +125,8 @@ def offer(
 def named(
     request: Request, con: DB, name: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
 ) -> HTMLResponse | RedirectResponse:
-    """An artist by their name, as a song credits them (format.credit): the page of the artist Echolot knows by that
-    name, else their page without the releases until their songs prove who they are on Deezer (named_follow). ?from=
-    the next rows of their songs, for either page."""
+    """An artist as a song credits them: their own page where known, else by name until their songs prove who they
+    are on Deezer. ?from= the next rows."""
     name, key = " ".join(name.split()), rules.artist_key(name)
     if not key:
         raise HTTPException(404, "No such artist.")
@@ -149,7 +137,7 @@ def named(
         return RedirectResponse(f"/artists/{aid}", status_code=303)
     songs = stats.artist_songs(con, stats.scope(request.state.user), name)
     spelled = (n for s in songs for n in credit_names(s["artist"], s["artists"]) if rules.artist_key(n) == key)
-    name = next(spelled, name)  # (as their songs spell it)
+    name = next(spelled, name)  # as their songs spell it
     out = {"aid": None, "picture": named_artists.faces(con).get(key, {}).get("picture"), "fallback": None}
     out |= {"may_picture": False, "followers": 0, "mine": False, "may": False, "disco": None}
     crumb = came_from(request, "/artists?view=library")
@@ -157,7 +145,6 @@ def named(
 
 
 def _rows(name: str, songs: list[dict[str, Any]], start: int, most: int) -> dict[str, Any]:
-    """Rows of an artist's songs (_library_rows.html) and where the next come from."""
     stop = start + most
     rows = [s | {"cover": of_song(s, "row")} for s in songs[start:stop]]
     more = {"more": stop if stop < len(songs) else None, "rows_url": "/artists/named?" + urlencode({"name": name})}
@@ -167,7 +154,7 @@ def _rows(name: str, songs: list[dict[str, Any]], start: int, most: int) -> dict
 def _theirs(
     request: Request, con: sqlite3.Connection, name: str, songs: list[dict[str, Any]], own: str = ""
 ) -> dict[str, Any]:
-    """An artist's songs in the (user's) library and the playlists that have them, but their list (`own`)."""
+    """The artist's library songs, and the playlists with them but their own list (`own`)."""
     uid = stats.scope(request.state.user)
     playlists = stats.artist_lists(con, uid, [s["file"] for s in songs]) if songs else []
     playlists = [p for p in playlists if p["key"] != own]
@@ -176,10 +163,8 @@ def _theirs(
 
 @router.get("/artists/named/follow", response_class=HTMLResponse)
 def named_follow(request: Request, con: DB, name: str = "") -> HTMLResponse:
-    """The artists of that name on Deezer, as Search finds them, to follow (the page's answer is the followed
-    artist's page): the one their songs prove (library/named, asked now unless known; their picture goes to the page
-    too), else those of that name, the best known first and the others folded beside a far better known one
-    (_far_ahead), none, or why Deezer did not answer."""
+    """The artists of that name on Deezer to follow: the one the library songs prove, else all of them, the lesser
+    known folded beside a far better known one."""
     error, proven = "", None
     try:
         found = artists.namesakes(name, discover.find_artists(con, request.state.user.id, name))
@@ -198,15 +183,13 @@ def named_follow(request: Request, con: DB, name: str = "") -> HTMLResponse:
 
 
 def _far_ahead(found: list[dict[str, Any]]) -> bool:
-    """Whether the first of the artists of a name is so much better known than the next that it is most likely the
-    one meant (18,423 fans and 8)."""
+    """Most likely the one meant (18,423 fans and 8)."""
     first, second = ([a["fans"] or 0 for a in found] + [0, 0])[:2]
     return first >= 100 and first >= 20 * second
 
 
 def _proven(con: sqlite3.Connection, name: str, found: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The artist on Deezer their library songs prove (library/named.look_up): as found lately (named.fresh), else
-    asked now. None: no proof."""
+    """The Deezer artist the library songs prove, None without proof."""
     if known := named_artists.fresh(con, rules.artist_key(name)):
         return {"id": known["deezer_id"], "picture": known["picture"]} if known["deezer_id"] else None
     songs = stats.by_artist(con, None, name)
@@ -217,11 +200,9 @@ def _proven(con: sqlite3.Connection, name: str, found: list[dict[str, Any]]) -> 
 
 @router.get("/artists/{aid}", response_class=HTMLResponse)
 def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
-    """An artist by their id on Deezer: Follow and which songs come in, their songs in the library, their releases.
-    The other platforms come when asked for (platforms)."""
     about, albums = discography.artist(con, aid)
     deezers, name, uid = about["picture"], about["name"], stats.scope(request.state.user)
-    about = about | {"picture": artists.pictures(con, [aid]).get(aid) or deezers}  # (the chosen, else Spotify's)
+    about = about | {"picture": artists.pictures(con, [aid]).get(aid) or deezers}  # the chosen picture, else Spotify's
     crumb = came_from(request, "/artists")
     out = {"aid": aid, "about": about, "picture": about["picture"], "crumb": crumb, "nav": crumb.nav}
     out |= {"fallback": deezers, "may_picture": _may_picture(request, con, aid)}
@@ -232,8 +213,7 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
 
 
 def _followed(request: Request, con: sqlite3.Connection, aid: str, about: dict[str, Any]) -> dict[str, Any]:
-    """The card to follow them with, and if anyone follows them: the list, its rule and settings, where its songs
-    come from, how many follow them, whether the user may change it."""
+    """The card to follow them with, and their list's settings if anyone follows them."""
     key, user = artists.key_of(aid), request.state.user
     card = {"key": key, "service": artists.SERVICE, "url": deezer.artist_url(aid), "name": about["name"]}
     card = sources_page._card(card | {"image": about["picture"], "owner": "", "songs": None}, _state(request, con))
@@ -253,7 +233,7 @@ def _state(request: Request, con: sqlite3.Connection) -> dict[str, dict[str, Any
 
 
 def _kinds(kinds: list[str]) -> list[str]:
-    """Counts of releases by kind as words ("3 albums", "1 EP"), albums first."""
+    """ "3 albums", "1 EP", albums first."""
     out = []
     for kind, (one, more) in KIND_NAMES.items():
         if n := kinds.count(kind):
@@ -263,8 +243,7 @@ def _kinds(kinds: list[str]) -> list[str]:
 
 @router.get("/artists/{aid}/platforms", response_class=HTMLResponse)
 def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
-    """The artist on Spotify (the app's access), on SoundCloud (a login's) and on Apple Music: followers, releases
-    or uploads; a followed artist's songs only on SoundCloud, counted whether or not they count."""
+    """The artist on Spotify, SoundCloud and Apple Music."""
     if not aid.isdigit():
         raise HTTPException(404, "No such artist.")
     about, albums = kept.artist(con, aid)
@@ -290,8 +269,7 @@ def platforms(request: Request, con: DB, aid: str) -> HTMLResponse:
 
 
 def _photo(con: sqlite3.Connection, aid: str, found: dict[str, Any]) -> str | None:
-    """The picture the page's head shows once the platforms answered: the chosen platform's as it is there now
-    (a new one follows), else Spotify's; None: as it was."""
+    """The head's picture after the platforms answered (chosen, else Spotify's). None: keep it."""
     sp, sc = found.get("spotify") or {}, found["soundcloud"]
     if (big := sp.get("largest")) and big.get("url"):
         artists.seen_picture(con, aid, "spotify", big["url"], big["url"])
@@ -303,26 +281,25 @@ def _photo(con: sqlite3.Connection, aid: str, found: dict[str, Any]) -> str | No
 
 
 PLATFORMS = {"spotify": "Spotify", "deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
-SHOWN = 600  # px: an artist's picture as the pages show it (twice its largest place, the artist page's 7.5rem)
-LARGEST = 3000  # px: the largest asked of a platform that makes any size (it sends its original if smaller)
+SHOWN = 600  # px: twice an artist picture's largest place (7.5rem)
+LARGEST = 3000  # px: asked of a host that makes any size, which sends its original if smaller
 
 
 def _may_picture(request: Request, con: sqlite3.Connection, aid: str) -> bool:
-    """Whether the user may choose an artist's picture (shown to all): an admin, or one who follows them."""
+    """The picture is shown to all: only an admin or a follower chooses it."""
     user = request.state.user
     follows = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (artists.key_of(aid), user.id))
     return user.admin or follows.fetchone() is not None
 
 
 def _soundcloud_sized(avatar: str) -> tuple[str, str]:
-    """A SoundCloud avatar as shown (500 px) and its original."""
+    """(500 px, original)"""
     return re.sub(r"-\w+\.(jpg|png)$", r"-t500x500.\1", avatar), re.sub(r"-\w+\.(jpg|png)$", r"-original.\1", avatar)
 
 
 def _pictures(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, dict[str, Any] | None]:
-    """Each platform's picture of the artist ({picture, full, size, cover}; None: none there), the artist found as
-    the platforms panel finds them (by their releases, not by name only). cover: the platform shows one of their
-    release covers for want of a photo (Deezer's is then the same picture, Apple keeps photos apart)."""
+    """Per platform {picture, full, size, cover} or None. cover: a release cover stands in for a photo (Deezer's is
+    then the same, Apple keeps photos apart)."""
     about, albums = kept.artist(con, aid)
     followed = con.execute("SELECT 1 FROM sources WHERE key = ?", (artists.key_of(aid),)).fetchone() is not None
 
@@ -368,7 +345,6 @@ def _pictures(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, 
 
 @router.get("/artists/{aid}/pictures", response_class=HTMLResponse)
 def pictures(request: Request, con: DB, aid: str) -> HTMLResponse:
-    """The artist's picture on each platform, to choose the one shown (the picture dialog)."""
     if not aid.isdigit():
         raise HTTPException(404, "No such artist.")
     return page(request, "_artist_pictures.html", **_picture_choice(request, con, aid))
@@ -383,7 +359,7 @@ def _picture_choice(request: Request, con: sqlite3.Connection, aid: str) -> dict
 
 @router.post("/artists/{aid}/picture", response_class=HTMLResponse)
 def choose_picture(request: Request, con: DB, aid: str, source: Annotated[str, Form()]) -> HTMLResponse:
-    """Shows one platform's picture of the artist everywhere, or Spotify's, else Deezer's again (automatic)."""
+    """No platform: automatic again (Spotify's, else Deezer's)."""
     if not aid.isdigit() or (source not in PLATFORMS and source != "automatic"):
         raise HTTPException(404, "No such picture.")
     if not _may_picture(request, con, aid):
@@ -401,9 +377,8 @@ def choose_picture(request: Request, con: DB, aid: str, source: Annotated[str, F
 def _spotify(
     request: Request, con: sqlite3.Connection, aid: str, name: str, albums: list[dict[str, Any]]
 ) -> dict[str, Any] | None:
-    """The artist on Spotify: the one their releases are checked against (artist_settings), else the one a user
-    follows there, else the one of their name sharing the most releases with Deezer's `albums` (artists.best;
-    None: none). checks: theirs is checked against it. SpotifyError if Spotify does not answer."""
+    """The artist their releases are checked against, else the one followed there, else the namesake sharing most
+    releases with Deezer's `albums`. checks: theirs is checked. Raises SpotifyError."""
     sp = spotify.Spotify(con, request.app.state.vault)
     known = artists.settings(con, aid)["sp_id"]
     offered = con.execute("SELECT spotify_id FROM artist_suggestions WHERE deezer_id = ? LIMIT 1", (aid,)).fetchone()
@@ -427,15 +402,13 @@ def _spotify(
 
 
 def _releases(con: sqlite3.Connection, aid: str, albums: list[dict[str, Any]], followed: bool) -> list[dict[str, Any]]:
-    """Their releases to find them elsewhere by: those on Spotify of a followed artist checked there, else Deezer's
-    newest (`albums`)."""
+    """Releases to find them elsewhere by."""
     cfg = artists.settings(con, aid) if followed else {"sp_releases": None}
     return json.loads(cfg["sp_releases"]) if cfg["sp_releases"] else albums
 
 
 def _apple(name: str, country: str, mine: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The artist on Apple Music: of those of their name, the one sharing the most of `mine` (their releases:
-    _releases); with their releases by kind and how many of others credit them. None: none of theirs."""
+    """The namesake on Apple Music sharing the most releases with `mine`, None if none does."""
     candidates = catalogs.apple_namesakes(name, country)[: artists.NAMESAKES]
     listed = [catalogs.apple_releases(c["id"], country)[1] for c in candidates]
     found = artists.best(candidates, [artists.shared(mine, r) for r in listed])
@@ -447,18 +420,14 @@ def _apple(name: str, country: str, mine: list[dict[str, Any]]) -> dict[str, Any
 
 
 def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, followed: bool) -> dict[str, Any]:
-    """The artist's SoundCloud profile: theirs as found (artists_job.find_profile) or pasted, with followers, uploads
-    and, for a followed artist whose songs were read, the songs only there (artists.only_uploads). state: found, none
-    (no profile of theirs), login (no SoundCloud login), failed."""
+    """state: found, none (no profile), login (no SoundCloud login), failed."""
     token = sc_api.any_token(con, request.app.state.vault)
     if not token:
         return {"state": "login"}
     known = artists.settings(con, aid)["sc_id"] if followed else None
     mine = artists.titles(con, aid) if followed else []
 
-    def fetch() -> dict[
-        str, Any
-    ]:  # (just followed, their songs are not read yet: what Deezer's page shows tells it too)
+    def fetch() -> dict[str, Any]:  # just followed: songs not read yet
         titles = mine or [x["title"] for x in deezer.top(aid) + kept.artist(con, aid)[1]]
         if known:
             profile = sc_api.user(token, known)
@@ -479,7 +448,7 @@ def _soundcloud(request: Request, con: sqlite3.Connection, aid: str, name: str, 
     if out["state"] == "none":
         return out
     rule = takes.rule_of(con, artists.key_of(aid)).takes
-    only = artists.counts(con, aid, rule, name, out["songs"])["only_sc"] if mine else None  # (what they would add)
+    only = artists.counts(con, aid, rule, name, out["songs"])["only_sc"] if mine else None  # what they would add
     return out | {"only": only}
 
 
@@ -495,12 +464,8 @@ def settings(
     via: Annotated[str, Form()] = "",
     at: Annotated[str, Form()] = "",
 ) -> Response:
-    """A followed artist's settings, for everyone who follows them: takes (which of their songs come in: `takes`, one
-    of artists.TAKES; nothing is deleted, the others are held), soundcloud (their songs only on SoundCloud count), profile (their SoundCloud profile: a link, or
-    none to look again), spotify (their artist on Spotify, whose releases vouch for Deezer's: a link, via
-    musicbrainz when it is the one MusicBrainz links, or none to look again); and the user's own: playlist (off:
-    no Navidrome playlist of them any more, which following no longer makes). at: card (Artists), artist (Search),
-    else the artist page."""
+    """Settings shared by all followers: takes (artists.TAKES, nothing is deleted), soundcloud, profile and spotify
+    (a link, or none to look again). playlist is the user's own. at: card, artist (Search), else the artist page."""
     key, user = artists.key_of(aid), request.state.user
     mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
     anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()
@@ -511,7 +476,7 @@ def settings(
         takes.set_rule(con, key, which, None)
         taken, kept_out = takes.apply(con, key)
         held._after(request, con, key, taken, kept_out)
-        cache.clear()  # (the answer counts them)
+        cache.clear()  # the answer counts them
     elif change == "playlist" and mine and not on:
         sources.set_playlist(con, user.id, key, False)
         sources.sync_table(con)
@@ -527,7 +492,7 @@ def settings(
     elif change == "spotify":
         error = _spotify_artist(request, con, aid, link.strip(), "musicbrainz" if via == "musicbrainz" else "link")
         if not error:
-            taken, kept_out = takes.apply(con, key)  # (all wait for the check, which the job does now)
+            taken, kept_out = takes.apply(con, key)  # all wait for the check, which the job does now
             held._after(request, con, key, taken, kept_out)
             worker.trigger("artists")
     else:
@@ -537,8 +502,7 @@ def settings(
 
 
 def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> str:
-    """Their SoundCloud profile from a link (its uploads count from now on), or none: looked for again. An error
-    message, or ''."""
+    """An error message, or ''. No link: looked for again."""
     profile = None
     if link:
         if not (token := sc_api.any_token(con, request.app.state.vault)):
@@ -547,7 +511,7 @@ def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> 
             profile = sc_api.profile(token, link)
         except sc_api.SoundCloudError as e:
             return str(e)
-    found = {"sc_id": None, "sc_how": None, "sc_page": None, "sc_name": None}  # (none: looked for again)
+    found = {"sc_id": None, "sc_how": None, "sc_page": None, "sc_name": None}
     if profile:
         found = {"sc_id": profile["id"], "sc_how": "link", "sc_page": profile["page"], "sc_name": profile["name"]}
         found["soundcloud"] = 1
@@ -558,8 +522,7 @@ def _profile(request: Request, con: sqlite3.Connection, aid: str, link: str) -> 
 
 
 def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: str, how: str = "link") -> str:
-    """Their artist on Spotify from a link (their releases are checked against it from now on; `how`: pasted,
-    link, or offered by MusicBrainz, musicbrainz), or none: looked for again. An error message, or ''."""
+    """how: pasted, link or musicbrainz. No link: looked for again. An error message, or ''."""
     found: dict[str, Any] = dict.fromkeys(artists.SPOTIFY)
     if link:
         if not (m := discover.SPOTIFY_ARTIST.search(link)):
@@ -576,8 +539,7 @@ def _spotify_artist(request: Request, con: sqlite3.Connection, aid: str, link: s
 
 
 def _answer(request: Request, con: sqlite3.Connection, aid: str, at: str, error: str, part: str) -> Response:
-    """After a change: the artist's card again (at card or artist), the `part` of the page it was made in (which asks
-    for the discography again after a change of the songs), or without script the page."""
+    """The card again (at card or artist), the page's `part`, or without script the page."""
     if not request.headers.get("hx-request"):
         return back(f"/artists/{aid}", **({"error": error} if error else {"ok": "Saved."}))
     key = artists.key_of(aid)

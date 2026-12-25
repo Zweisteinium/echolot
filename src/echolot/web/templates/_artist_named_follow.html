@@ -1,6 +1,4 @@
-{# Follow on an artist's page by name (web/artists.named_follow): the artist of that name on Deezer, with which of
-   their songs come in, or each of those Echolot can't tell apart, with their facts and page (beside a far better known
-   one the others are folded: web/artists._far_ahead). Once followed, their own page opens (at=page). The picture and the releases of the one their songs prove go to their places (oob) #}
+{# once followed their own page opens (at=page); the proven one's picture and releases go oob #}
 {% from "_macros.html" import sync_form %}
 {% if not error %}{% with may=false, oob=true %}{% include "_artist_photo.html" %}{% endwith %}{% endif %}
 {% if proven %}<div id="discography" hx-swap-oob="true" hx-get="/artists/{{ proven }}/discography" hx-trigger="load" hx-swap="outerHTML"><p class="muted" aria-busy="true">Loading their releases…</p></div>{% endif %}

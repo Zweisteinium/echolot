@@ -1,5 +1,4 @@
-{# a list: cover, name, whose and how long, then Sync; a synced one shows its share in the library and the
-   playlist switch. fresh: the answer to a click (_macros.sync_form) #}
+{# fresh: the answer to a click (_macros.sync_form) #}
 {% from "_macros.html" import card_steps, sync_form %}
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] if c.service == 'artist' else '' %}

@@ -1,4 +1,4 @@
-"""The deployment, from ECHOLOT_* environment variables; everything else is configured in the web interface."""
+"""The deployment, from ECHOLOT_* environment variables."""
 
 import os
 from dataclasses import dataclass
@@ -7,15 +7,15 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
-    data_dir: Path  # database, secret key file, private working files
-    library_dir: Path | None  # <music>/tracks; <music>/inbox and <music>/playlists beside it
+    data_dir: Path
+    library_dir: Path | None
     host: str
     port: int
-    daemon_dir: Path | None = None  # the Sockseek daemon's login file (daemon.conf) goes here
-    worker: bool = True  # ECHOLOT_WORKER=off: the web server starts no worker (a development copy)
+    daemon_dir: Path | None = None
+    worker: bool = True  # ECHOLOT_WORKER=off for a development copy
 
     def __post_init__(self) -> None:
-        # inbox/ and playlists/ are taken from beside tracks/: another name would split pages and jobs
+        # inbox/ and playlists/ sit beside tracks/
         if self.library_dir is not None and self.library_dir.name != "tracks":
             raise ValueError(f"ECHOLOT_LIBRARY_DIR must be <music>/tracks, not {self.library_dir}")
 
@@ -24,7 +24,7 @@ class Settings:
         return self.data_dir / "echolot.db"
 
     def env(self) -> dict[str, str]:
-        """These settings as the ECHOLOT_* variables from_env reads (for the worker's process)."""
+        """The ECHOLOT_* variables that from_env reads, for the worker's process."""
         env = {"ECHOLOT_DATA_DIR": str(self.data_dir), "ECHOLOT_HOST": self.host, "ECHOLOT_PORT": str(self.port)}
         env["ECHOLOT_WORKER"] = "on" if self.worker else "off"
         if self.library_dir is not None:

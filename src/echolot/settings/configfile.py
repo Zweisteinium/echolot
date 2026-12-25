@@ -1,10 +1,6 @@
-"""echolot.yml: the whole configuration as one YAML file (backups, moving, bulk edits): each user's lists (by
-user name), the schedule and the settings sections; no secrets, no users (they come from Navidrome).
-
-An import is checked completely, then applied in one transaction. What it leaves out stays: a missing schedule
-job or settings field keeps its value; a user under `sources` gets exactly the lists given, others keep theirs.
-Format 1 (one set of lists, from before users had lists) gives its lists to the oldest admin.
-"""
+"""echolot.yml: lists per user, schedule and settings, no secrets or users. An import is fully checked, then
+applied
+in one transaction, and what it leaves out stays. Format 1 (no users) goes to the oldest admin."""
 
 import difflib
 import sqlite3
@@ -20,7 +16,7 @@ from echolot.settings.sources import ConfigError
 
 FORMAT = 2
 TOP_LEVEL = {"version", "sources", "schedule", "settings"}
-# sections that are part of `sources` in the file (the likes user, removed playlists)
+# sections that are part of `sources` in the file
 IN_SOURCES = {options.SourceOptions.SECTION}
 
 
@@ -29,7 +25,7 @@ def _names(con: sqlite3.Connection) -> dict[int, str]:
 
 
 def export_data(con: sqlite3.Connection) -> dict[str, Any]:
-    names = _names(con)  # (lists nobody owns yet are adopted at the start: none to export)
+    names = _names(con)  # ownerless lists are adopted at start
     lists = {names[uid]: sources.as_config(con, uid) for uid in sources.owners(con) if uid in names}
     return {
         "version": FORMAT,
@@ -54,16 +50,16 @@ def export_text(con: sqlite3.Connection) -> str:
 
 @dataclass
 class Parsed:
-    lists: dict[int | None, dict[str, Any]] | None = None  # user id -> sources.yml structure; None: keep all
+    lists: dict[int | None, dict[str, Any]] | None = None  # user id -> sources.yml structure, None keeps all
     rules: dict[str, schedule.Rule] = field(default_factory=dict)
     sections: list[options.Section] = field(default_factory=list)
 
 
 def parse(con: sqlite3.Connection, text: str, navidrome: bool = True) -> Parsed:
-    """Check an echolot.yml completely; ConfigError describes the first problem found."""
+    """ConfigError for the first problem."""
     try:
         data = yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError) as err:  # (ValueError: a date like 2026-13-01)
+    except (yaml.YAMLError, ValueError) as err:  # ValueError: a date like 2026-13-01
         raise ConfigError(f"Not valid YAML: {err}") from err
     if not isinstance(data, dict):
         raise ConfigError("An echolot.yml is a mapping (version, sources, schedule, settings).")
@@ -92,13 +88,12 @@ def parse(con: sqlite3.Connection, text: str, navidrome: bool = True) -> Parsed:
         except options.OptionsError as err:
             raise ConfigError(str(err)) from err
         if model is options.Navidrome and not navidrome and parsed.sections[-1].model_dump() != current:
-            # logins send every password to that address: only a Navidrome admin moves it
+            # logins send passwords to that address: only a Navidrome admin moves it
             raise ConfigError("settings.navidrome: only a Navidrome admin can change Navidrome's address or account.")
     return parsed
 
 
 def _lists(con: sqlite3.Connection, given: Any, version: int) -> dict[int | None, dict[str, Any]]:
-    """The users' lists of a file: format 1 has one set (the oldest admin's), format 2 one per user name."""
     if version == 1:
         sql = "SELECT id FROM users WHERE (admin OR navidrome_admin) AND NOT disabled ORDER BY id LIMIT 1"
         owner = con.execute(sql).fetchone()
@@ -120,10 +115,10 @@ def _lists(con: sqlite3.Connection, given: Any, version: int) -> dict[int | None
 
 
 def preview(con: sqlite3.Connection, text: str, navidrome: bool = True) -> str:
-    """What an import would change, as a unified diff of the exported configuration ('' = nothing)."""
+    """Unified diff of what an import would change, '' for none."""
     parsed = parse(con, text, navidrome)
     before = dump(export_data(con))
-    with con:  # applied and rolled back, so the result is exactly what an import would store
+    with con:  # applied and rolled back: exactly what an import would store
         con.execute("SAVEPOINT preview")
         try:
             _apply(con, parsed)
@@ -146,7 +141,6 @@ def _apply(con: sqlite3.Connection, parsed: Parsed) -> None:
 
 
 def apply(con: sqlite3.Connection, text: str, navidrome: bool = True) -> None:
-    """Import an echolot.yml (checked first, then all of it in one transaction)."""
     parsed = parse(con, text, navidrome)
     with con:
         _apply(con, parsed)

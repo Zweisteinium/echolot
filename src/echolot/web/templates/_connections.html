@@ -1,5 +1,3 @@
-{# the sidebar's services: an icon each with a dot for its state, the details on hover or tap; a problem links to
-   where it is fixed. The free disk space beside them. In a whole page (base.html) the last line, renewed at once #}
 {% from "_icons.html" import icon %}
 {% set sp, sc, sl = s.spotify, s.soundcloud, s.soulseek %}
 {% set to = '/settings#soulseek-client' if user.admin else '' %}
@@ -15,10 +13,10 @@
   {% if sc.connected %}{{ service('soundcloud', 'ok', 'SoundCloud: connected as ' ~ sc.name) }}
   {% elif sc.error %}{{ service('soundcloud', 'bad', 'SoundCloud login ' ~ ('expired' if sc.expired else 'invalid') ~ '. Connect it again.', '/sync#soundcloud-account') }}
   {% else %}{{ service('soundcloud', 'warn', 'SoundCloud not connected', '/sync#soundcloud-account') }}{% endif %}
-  {% set yt = s.youtube or {} %}{# only once connected: an account few use #}
+  {% set yt = s.youtube or {} %}
   {% if yt.connected %}{{ service('youtube', 'ok', 'YouTube Music: connected as ' ~ yt.name) }}
   {% elif yt.error %}{{ service('youtube', 'bad', 'YouTube Music: ' ~ yt.error, '/sync#youtube-account') }}{% endif %}
-  {% set who = sl.user if user.admin and sl.user else '' %}{# the server's Soulseek account: named to admins only #}
+  {% set who = sl.user if user.admin and sl.user else '' %}{# named to admins only #}
   {% if sl.ready %}{{ service('soulseek', 'ok', 'Soulseek: logged in' ~ (' as ' ~ who if who else '')) }}
   {% elif not sl.reachable %}{{ service('soulseek', 'bad', 'Soulseek not reachable: ' ~ sl.error, to) }}
   {% elif sl.user and 'Disconnected' in (sl.state or '') %}{{ service('soulseek', 'bad', 'Soulseek dropped the login. Searches wait until it is back.', to) }}

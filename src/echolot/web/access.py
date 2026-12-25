@@ -1,13 +1,7 @@
-"""Login (session cookie or API token), CSRF and per-route rights.
+"""Login (session cookie or API token), CSRF and per-route rights. Navidrome checks the password: Echolot keeps none.
 
-Navidrome checks the password; Echolot keeps none. Public: PUBLIC, /static, /rest (Subsonic, checked by
-web/subsonic), /api/recorder except its export (device tokens, web/recorders), /share (a download's link,
-web/exports) and /metrics if allowed.
-A session's unsafe requests need its CSRF token (form field csrf_token or header X-CSRF-Token).
-
-Rights (allowed): admins everything; others the routes in USER (pages scoped to their own songs) and in
-PERMITTED with that permission. A route listed nowhere is admin-only, so a new page starts closed.
-"""
+Rights (allowed): admins everything, others the routes in USER (scoped to their own songs) and in PERMITTED with that
+permission. A route listed nowhere is admin-only, so a new page starts closed."""
 
 import contextlib
 import hmac
@@ -41,7 +35,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/albums/{key}"),
     ("GET", "/albums/{key}/songs"),
     ("POST", "/albums/{key}/get"),
-    ("GET", "/folder"),  # (your music folder is everyone's: web/folder)
+    ("GET", "/folder"),  # your music folder is everyone's
     ("GET", "/quality"),
     ("GET", "/lyrics"),
     ("GET", "/library/graphs"),
@@ -76,9 +70,9 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("GET", "/artists/find"),
     ("GET", "/artists/cards"),
     ("POST", "/artists/offer"),
-    ("GET", "/artists/named"),  # (where a song's artists lead: the user's songs of them, and Follow)
+    ("GET", "/artists/named"),
     ("GET", "/artists/named/follow"),
-    ("GET", "/artists/{aid}"),  # (an artist's page; their settings: their followers, an admin: web/artists)
+    ("GET", "/artists/{aid}"),
     ("GET", "/artists/{aid}/platforms"),
     ("GET", "/artists/{aid}/discography"),
     ("GET", "/artists/{aid}/releases/{rid}"),
@@ -101,27 +95,27 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/discover/{sid}/get"),
     ("POST", "/discover/{sid}/forget"),
     ("GET", "/lists/{key:path}"),
-    ("POST", "/held/choose"),  # (a list's songs: its followers choose, an admin for any list: web/held)
+    ("POST", "/held/choose"),
     ("POST", "/held/same"),
     ("POST", "/held/rule"),
     ("GET", "/held/match"),
     ("GET", "/held/play"),
-    ("GET", "/player/like"),  # (their hearts and plays in Navidrome, as them: web/listening)
+    ("GET", "/player/like"),
     ("POST", "/player/like"),
     ("POST", "/player/played"),
-    ("GET", "/player/queue"),  # (the player: the songs of their own lists: web/player)
+    ("GET", "/player/queue"),
     ("GET", "/player/audio"),
-    ("GET", "/player/warm"),  # (the next song's smaller copy, made ahead)
+    ("GET", "/player/warm"),
     ("GET", "/player/cover"),
     ("GET", "/player/feel"),
     ("GET", "/player/wave"),
     ("GET", "/player/lyrics"),
     ("GET", "/player/headphones"),
     ("GET", "/player/headphones/filters"),
-    ("GET", "/songs/menu"),  # (a song's menu, the user's own playlists: web/songmenu, web/unreleased)
+    ("GET", "/songs/menu"),
     ("POST", "/playlists/new"),
     ("POST", "/playlists/add"),
-    ("GET", "/playlists/combine"),  # (their combined playlists, of playlists they sync: web/combined)
+    ("GET", "/playlists/combine"),
     ("POST", "/playlists/combine"),
     ("POST", "/playlists/combined/{key}/playlist"),
     ("POST", "/playlists/combined/{key}/delete"),
@@ -131,7 +125,7 @@ USER: set[tuple[str, str]] = {  # (method, route path) any logged-in user may us
     ("POST", "/unreleased/{key}/song"),
     ("POST", "/unreleased/{key}/order"),
     ("POST", "/unreleased/{key}/playlist"),
-    ("GET", "/exports/estimate"),  # (a user's own downloads of their lists, an admin's of any: web/exports)
+    ("GET", "/exports/estimate"),
     ("POST", "/exports"),
     ("GET", "/exports/panel"),
     ("GET", "/exports/{export_id}/download"),
@@ -155,12 +149,12 @@ PERMITTED: dict[tuple[str, str], str] = {  # (method, route path) -> permission 
     ("POST", "/review/{event_id}/revert"): "review",
     ("GET", "/folder/match"): "review",
     ("POST", "/folder/pick"): "review",
-    ("POST", "/buy/link"): "upload",  # where a short link leads, for a song of the user's (web/pages)
+    ("POST", "/buy/link"): "upload",  # where a short link leads
     ("GET", "/missing/upload"): "upload",
     ("POST", "/missing/upload/{batch}/file"): "upload",
     ("POST", "/missing/upload/{batch}/import"): "upload",
     ("POST", "/missing/upload/{batch}/cancel"): "upload",
-    ("GET", "/unreleased/upload"): "upload",  # unreleased songs (web/unreleased)
+    ("GET", "/unreleased/upload"): "upload",  # unreleased songs
     ("POST", "/unreleased/upload/{batch}/file"): "upload",
     ("POST", "/unreleased/upload/{batch}/{n}/check"): "upload",
     ("POST", "/unreleased/upload/{batch}/import"): "upload",
@@ -204,8 +198,7 @@ def _identify(request: Request) -> tuple[auth.User | None, str, str, bool]:
         return None, "", "", public
 
 
-# every answer: no type sniffing, in no other site's frame (the player frames Echolot's own pages), no address to
-# other sites
+# every answer: no type sniffing, not framed by another site, no referrer to other sites
 SECURE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
@@ -221,8 +214,8 @@ async def secure_headers(request: Request, call_next: Callable[[Request], Awaita
 
 
 def _out_of_frame(request: Request, response: Response) -> Response:
-    """A framed page (the player's page frame, static/player.js) sent on to another site, as a login at Spotify
-    is: that site refuses a frame, so the whole window goes there (the answer's cookies kept)."""
+    """A framed page (the player's) sent on to another site, as a login at Spotify is: that site refuses a frame, so
+    the whole window goes there."""
     where = response.headers.get("location", "")
     there = urllib.parse.urlsplit(where).netloc
     framed = request.headers.get("sec-fetch-dest") == "iframe" and 300 <= response.status_code < 400
@@ -244,7 +237,7 @@ async def authenticate(request: Request, call_next: Callable[[Request], Awaitabl
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse("/login?" + urllib.parse.urlencode({"next": target}), status_code=303)
-        out = "You are logged out. Reload the page and log in again."  # (a page's own request shows it)
+        out = "You are logged out. Reload the page and log in again."  # a page's own request shows it
         api = "Log in first, or send Authorization: Bearer <API token>."
         return JSONResponse(
             {"detail": out if request.headers.get("hx-request") else api},
@@ -255,7 +248,6 @@ async def authenticate(request: Request, call_next: Callable[[Request], Awaitabl
 
 
 async def csrf_protect(request: Request) -> None:
-    """Changing requests of a browser session must carry the session's CSRF token."""
     if request.method not in UNSAFE or getattr(request.state, "via", "") != "session":
         return
     token = request.headers.get("x-csrf-token")
@@ -268,10 +260,10 @@ async def csrf_protect(request: Request) -> None:
 
 
 async def allowed(request: Request) -> None:
-    """403 unless the user may use this route (see the module docstring)."""
+    """403 unless the user may use this route."""
     user: auth.User | None = getattr(request.state, "user", None)
     if user is None or user.admin or getattr(request.state, "public", False):
-        return  # no user: authenticate only lets public paths through
+        return  # authenticate lets only public paths through without a user
     route = request.scope.get("route")
     method = "GET" if request.method == "HEAD" else request.method
     key = (method, getattr(route, "path", request.url.path))
@@ -301,8 +293,8 @@ def login_page(request: Request, con: DB, next: str = "/") -> Response:
 
 def _login_page(request: Request, con: sqlite3.Connection, status_code: int, **extra: object) -> Response:
     ready = bool(navidrome.address(con))
-    notice = "" if ready else NO_NAVIDROME  # (a state, shown on the card; what a login said is a toast)
-    first = ready and not con.execute("SELECT 1 FROM users").fetchone()  # nobody logged in yet: a new install
+    notice = "" if ready else NO_NAVIDROME  # a state, shown on the card
+    first = ready and not con.execute("SELECT 1 FROM users").fetchone()  # a new install
     return page(request, "login.html", status_code, ready=ready, first=first, notice=notice, **extra)
 
 
@@ -341,10 +333,10 @@ def login(
     if user.admin and (adopted := sources.adopt(con)):
         log.info("adopted at %s's login: %s", user.name, adopted)
     if user.admin and navidrome_admin and not request.app.state.vault.get(con, navidrome.SERVICE_PASSWORD):
-        request.app.state.service_offers[user.id] = (account, password)  # in memory until answered (admin.py)
+        request.app.state.service_offers[user.id] = (account, password)  # in memory until answered
     throttle.passed(client, name)
     target = safe_next(next)
-    if setup.open_for(con, user):  # (a new install)
+    if setup.open_for(con, user):  # a new install
         setup.begin(request, con)
         target = "/setup" if target == "/" else target
     response = RedirectResponse(target, status_code=303)

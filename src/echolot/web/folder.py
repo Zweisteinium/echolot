@@ -1,6 +1,4 @@
-"""Your music folder (library/existing) as Echolot sees it: which files are songs of the playlists, which may be one
-(the user says), and what only you have. Whoever may review decides, for everyone: the folder is everyone's.
-A folder with music that Echolot found by itself is offered to admins, one click sets it (offer, use)."""
+"""Your music folder (library/existing). Whoever may review decides, for everyone."""
 
 import json
 import sqlite3
@@ -17,12 +15,11 @@ from echolot.web.common import DB, ROWS, back, page, safe_next
 
 router = APIRouter(include_in_schema=False)
 SHOWN = {"unsure": "Unsure", "found": "On playlists", "only": "Only here"}  # the page's tabs (?show=)
-SKIPPED = "existing_skipped"  # meta: 1 once an admin skipped the offer
+SKIPPED = "existing_skipped"  # meta: 1 once the offer was skipped
 From = Annotated[int, Query(alias="from", ge=0)]
 
 
 def _files(con: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Every file with the song it is or may be, its tab and the words the filter looks at."""
     sql = (
         "SELECT e.path, e.artists, e.title, e.album, e.song, e.near, f.duration, f.quality, f.kbps, s.artist AS "
         "song_artist, s.title AS song_title, s.length AS song_length, s.file AS plays FROM existing e JOIN files f "
@@ -41,7 +38,7 @@ def _files(con: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def offer(request: Request, con: sqlite3.Connection) -> dict[str, Any] | None:
-    """The folder with music an admin can set with one click ({folder, files}): none once one is set or skipped."""
+    """The folder with music an admin can set with one click."""
     if not request.state.user.admin or db.get_meta(con, SKIPPED) or options.get(con, options.Existing).folder:
         return None
     found = json.loads(db.get_meta(con, existing.OFFER) or "[]")
@@ -49,7 +46,6 @@ def offer(request: Request, con: sqlite3.Connection) -> dict[str, Any] | None:
 
 
 def unsure(request: Request, con: sqlite3.Connection) -> int:
-    """How many files wait for the user's word (0 for one who may not give it)."""
     return cache.get(con, existing.counts)["unsure"] if request.state.user.can("review") else 0
 
 
@@ -66,7 +62,6 @@ def _shown(request: Request, con: sqlite3.Connection, show: str, q: str, start: 
 
 @router.get("/folder", response_class=HTMLResponse)
 def folder(request: Request, con: DB, show: str = "", q: str = "", start: From = 0) -> HTMLResponse:
-    """The files by tab, ?q= of those with these words; ?from=: the next rows (htmx, as the page scrolls)."""
     shown = _shown(request, con, show, q, start)
     if start:
         return page(request, "_folder_rows.html", **shown)
@@ -78,7 +73,6 @@ def folder(request: Request, con: DB, show: str = "", q: str = "", start: From =
 
 @router.get("/folder/match", response_class=HTMLResponse)
 def match(request: Request, con: DB, path: str, q: str = "") -> HTMLResponse:
-    """Songs of the playlists a file may be, by the words typed."""
     found = stats.find(con, q, None if request.state.user.admin else request.state.user.id, 6) if q.strip() else []
     return page(request, "_folder_match.html", path=path, found=found, q=q)
 
@@ -92,12 +86,12 @@ def pick(
     show: Annotated[str, Form()] = "",
     q: Annotated[str, Form()] = "",
 ) -> Response:
-    """The file is that song, or none of the playlists' songs ('')."""
+    """'': none of the playlists' songs"""
     if not request.state.user.can("review"):
         raise HTTPException(403, "Ask an admin for the right to review.")
     if not existing.pick(con, path, song):
         raise HTTPException(404, "That file or song is gone. Reload the page.")
-    request.app.state.worker.trigger("library")  # (the playlists that play it, its heart)
+    request.app.state.worker.trigger("library")
     cache.clear()
     if not request.headers.get("hx-request"):
         return back("/folder", ok="Saved.")
@@ -112,7 +106,6 @@ def use(
     answer: Annotated[str, Form()],
     next: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
-    """An admin's answer to the offer: the folder set, its music played from there, or the offer gone for good."""
     if not request.state.user.admin:
         raise HTTPException(403, "Only an admin sets the music folder.")
     if answer != "yes":

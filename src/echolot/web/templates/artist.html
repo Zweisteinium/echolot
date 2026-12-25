@@ -2,9 +2,7 @@
 {% from "_icons.html" import icon, sprite %}
 {% from "_macros.html" import STEPS, sync_form, takes_steps %}
 {% from "_music.html" import list_cover, list_play %}
-{# an artist (web/artists): followed, or not yet, by their id on Deezer (aid), or by their name alone until their songs
-   prove who they are there. Their head, their songs in the library, every release, the playlists that have them, and
-   folded: the other platforms. What is set once is in the Settings dialog #}
+{# by Deezer id (aid), or by name alone until their songs prove who they are #}
 {% set on = followers > 0 and c.mode != 'off' %}
 {% block title %}{{ name }} · Echolot{% endblock %}
 {% block content %}
@@ -83,7 +81,7 @@
   <h2 id="picture-title">Picture</h2><div class="picture-grid skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(4) %}<div class="picture-pick"><span class="picture-frame line"></span><span class="line short"></span></div>{% endfor %}</div>
 </div></dialog>{% endif %}
 <script>
-  // the discography: a chip, or a group's Show all, shows that group whole (kept in the address, so Back returns to it)
+  // a chip or "Show all" shows one group whole, kept in the address for Back
   (() => {
     const show = (which, keep) => {
       const box = document.getElementById("discography");

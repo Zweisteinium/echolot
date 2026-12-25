@@ -1,8 +1,6 @@
-// The script of every page (base.html), before the player's: toasts, dialogs, menus, hints, the review player and
-// what else a page's markup asks for by a data- attribute.
-// a cover from elsewhere that does not load (its site down, or blocked by the browser): SoundCloud's once more in
-// its small size, then the icon under it shows (style.css .discover-cover). Each failed address is kept: a morph
-// swap that brings the picture back gets the small one, or no picture, at once
+// The script of every page, before the player's.
+// A cover from elsewhere that does not load: SoundCloud's once more in its small size, else the icon under it shows.
+// Failed addresses are kept, so a morph swap that brings the picture back does not retry
 const coverTried = new Map();
 document.addEventListener("error", (e) => {
   const img = e.target;
@@ -16,8 +14,7 @@ document.addEventListener("error", (e) => {
   const next = coverTried.get(src);
   if (next) img.src = next; else img.remove();
 }, true);
-// toasts (_toasts.html): each slides in, and out after TOAST_MS (an error stays longer); pointing at it or
-// focusing it holds it, × closes it. The address loses ?ok= and ?error=, so a reload does not show it again
+// toasts (_toasts.html). The address loses ?ok= and ?error=, so a reload does not show it again
 const TOAST_MS = { ok: 5000, error: 9000 };
 const TOAST_ICON = { ok: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   error: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" };
@@ -53,7 +50,7 @@ const showToast = (el) => {
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("in")));
   run();
 };
-window.toast = (message, kind = "ok") => {  // (the same message again replaces the one shown)
+window.toast = (message, kind = "ok") => {
   for (const old of document.querySelectorAll(".toast")) if (old.querySelector(".toast-text")?.textContent === message) old.remove();
   const el = document.createElement("div");
   el.className = `toast ${kind === "error" ? "error" : "ok"}`;
@@ -65,32 +62,31 @@ window.toast = (message, kind = "ok") => {  // (the same message again replaces 
 document.querySelectorAll("[data-toast]").forEach(showToast);
 {
   const url = new URL(location.href);
-  if (["ok", "error", "url"].some((k) => url.searchParams.has(k))) {  // (a message once, the typed link in its field)
+  if (["ok", "error", "url"].some((k) => url.searchParams.has(k))) {
     for (const k of ["ok", "error", "url"]) url.searchParams.delete(k);
     history.replaceState(history.state, "", url);
   }
 }
-// a back link (data-back) to the page this one was opened from goes back in the history: that page comes back
-// as it was left, scrolled and filtered
+// data-back: going back in history keeps that page's scroll and filters
 document.addEventListener("click", (e) => {
   const link = e.target.closest("a[data-back]");
   if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (window.top === window && window.EcholotPlayer?.state().song) return;  // (this window holds the song: the link opens in the frame)
+  if (window.top === window && window.EcholotPlayer?.state().song) return;
   if (document.referrer === link.href && history.length > 1) { e.preventDefault(); history.back(); }
 });
-// a choice just made (data-fresh: Synced) shows its other side (Stop syncing) only once the pointer left it
+// data-fresh: the other side (Stop syncing) shows only once the pointer has left it
 document.addEventListener("mouseout", (e) => {
   const fresh = e.target.closest?.("[data-fresh]");
   if (fresh && !fresh.contains(e.relatedTarget)) fresh.removeAttribute("data-fresh");
 });
-// a failed htmx request no dialog of its own handles (the upload dialog, the graphs do): say why
+// a failed htmx request that no dialog handles: say why
 document.addEventListener("htmx:responseError", (e) => {
   if (e.detail.elt.closest("#upload, [data-graphs]") || e.detail.target?.closest?.("[data-graphs]")) return;
   let why = `That did not work (${e.detail.xhr.status}).`;
   try { const detail = JSON.parse(e.detail.xhr.responseText).detail; if (typeof detail === "string") why = detail; } catch {}
   toast(why, "error");
 });
-// info buttons (data-info="id") toggle a text; open ones stay open across morph swaps (the jobs poll)
+// open info texts stay open across morph swaps (the jobs poll)
 const openInfo = new Set();
 const showInfo = (id, open) => {
   const text = document.getElementById(id);
@@ -106,8 +102,7 @@ document.addEventListener("click", (ev) => {
   showInfo(b.dataset.info, open);
 });
 document.addEventListener("htmx:load", () => openInfo.forEach((id) => showInfo(id, true)));
-// hints (.tip with a title): a tap, a click or Enter shows the text in a bubble under it (touch screens and
-// keyboards have no hover); a tap elsewhere, Escape or scrolling closes it
+// hints (.tip) as a bubble, for touch screens and keyboards that have no hover
 let bubble = null;
 const hideTip = () => { bubble?.owner.removeAttribute("aria-describedby"); bubble?.remove(); bubble = null; };
 const showTip = (el) => {
@@ -135,7 +130,7 @@ document.addEventListener("keydown", (ev) => {
   else if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.(".tip:not(a)")) { ev.preventDefault(); showTip(ev.target); }
 });
 addEventListener("scroll", hideTip, { passive: true });
-// a value offered beside a field (data-fill: the field's id, data-value): a click puts it in, as if typed
+// data-fill: a suggested value put into a field
 document.addEventListener("click", (e) => {
   const offer = e.target.closest("[data-fill]"), field = offer && document.getElementById(offer.dataset.fill);
   if (!field) return;
@@ -143,8 +138,7 @@ document.addEventListener("click", (e) => {
   field.dispatchEvent(new Event("input", { bubbles: true }));
   field.focus();
 });
-// saved secrets (_macros.html secret): Change swaps the dots for an empty field, Keep saved or Escape swaps
-// back (the field then sends nothing: the saved one stays); the eye shows what was typed
+// saved secrets (_macros.html secret): while unchanged the field sends nothing
 const secret = (box, changing) => {
   const input = box.querySelector("input"), eye = box.querySelector("[data-secret-eye]");
   box.toggleAttribute("data-changing", changing);
@@ -167,7 +161,7 @@ document.addEventListener("keydown", (e) => {
   const box = e.target.closest?.("[data-secret][data-changing]");
   if (e.key === "Escape" && box) { e.preventDefault(); secret(box, false); }
 });
-// the sidebar: folded to a rail by its button (remembered); on phones More opens it as a sheet
+// the sidebar: a rail when folded, a sheet on phones
 const railState = () => {
   const button = document.querySelector("[data-rail]"), folded = document.documentElement.classList.contains("rail");
   button?.setAttribute("aria-expanded", String(!folded));
@@ -175,7 +169,7 @@ const railState = () => {
   button?.setAttribute("title", folded ? "Unfold the menu" : "Fold the menu");
 };
 railState();
-const sheet = (open) => {  // focus goes into the sheet, and back to More when it closes
+const sheet = (open) => {
   const more = document.querySelector("[data-sheet]");
   document.documentElement.classList.toggle("nav-open", open);
   more?.setAttribute("aria-expanded", String(open));
@@ -191,14 +185,13 @@ document.addEventListener("click", (e) => {
   const more = e.target.closest("[data-sheet]");
   if (more || e.target.closest("[data-sheet-close]")) sheet(!!more && !document.documentElement.classList.contains("nav-open"));
 });
-// menus under their button (popovers like Add music): placed when they open, below the button or above it
-// near the window's bottom, its right edges level; scrolling closes them
+// menus placed under their button, or above it near the window's bottom
 document.addEventListener("beforetoggle", (e) => {
   const menu = e.target;
   if (!menu.classList?.contains("pop-menu") || e.newState !== "open") return;
   const button = [...document.querySelectorAll(`[popovertarget="${menu.id}"]`)].find((b) => !menu.contains(b));
   if (!button) return;
-  const r = button.getBoundingClientRect(), narrow = innerWidth < 600;  // phones: the window's width
+  const r = button.getBoundingClientRect(), narrow = innerWidth < 600;
   const right = narrow ? 8 : Math.max(8, innerWidth - r.right);
   menu.style.right = `${right}px`;
   menu.style.left = narrow ? "8px" : "auto";
@@ -212,9 +205,7 @@ addEventListener("scroll", () => document.querySelectorAll(".pop-menu:popover-op
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.documentElement.classList.contains("nav-open")) sheet(false);
 });
-// short texts break where a sentence ends (or at a ·), not before a last word or two: each sentence becomes a
-// unit that wraps within only when it is longer than the line (style.css .s). Again after every swap: a morph
-// puts the plain text back
+// short texts break at sentence ends (style.css .s). Again after every swap: a morph restores the plain text
 const SENTENCES = ".hint, .lead, p.muted, div.muted, p.small, dd, dt, .sub, .how-body, .job-about > p";
 const BREAK = /(?<=[.!?…][”"’)]?)\s+(?=[A-Z0-9“"‘(À-Ž])|(?<=\s·)\s+/;
 function sentences() {
@@ -226,7 +217,7 @@ function sentences() {
         const pieces = node.textContent.split(BREAK);
         pieces.forEach((text, i) => { if (i) parts.push([]); if (text) parts.at(-1).push(document.createTextNode(text)); });
       } else if (node.nodeType === Node.ELEMENT_NODE && getComputedStyle(node).display.startsWith("inline")) parts.at(-1).push(node);
-      else if (node.nodeType === Node.ELEMENT_NODE) { parts.length = 0; break; }  // a block inside: left alone
+      else if (node.nodeType === Node.ELEMENT_NODE) { parts.length = 0; break; }
     }
     const units = parts.filter((nodes) => nodes.some((n) => n.textContent.trim() || n.nodeType === Node.ELEMENT_NODE));
     if (units.length < 2) continue;
@@ -244,9 +235,7 @@ document.addEventListener("DOMContentLoaded", () => {
   Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) =>
     !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
 });
-// a running job's swell (_jobs.html .job-swell): a low wave along its band, and a swell rolling through it
-// like a sonar sweep, from the logo, whose rings light up as it leaves. Stopping: slower and lower. Each frame
-// comes from one clock, so the jobs poll's morph never restarts it; reduced motion draws one still frame
+// a running job's swell. Each frame comes from one clock, so the jobs poll's morph never restarts it
 {
   const SWELL = 2.1, still = matchMedia("(prefers-reduced-motion: reduce)");
   const rgb = (v) => { const n = (v.match(/[\d.]+/g) || []).map(Number).slice(0, 3); return v.startsWith("color(") ? n.map((x) => x * 255) : n; };
@@ -265,7 +254,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.save();  // the light passing with the swell
+    ctx.save();
     ctx.translate(at, mid);
     ctx.scale((1.7 * reach) / mid, 1);
     const light = ctx.createRadialGradient(0, 0, 0, 0, 0, mid), f = Math.min(1, Math.max(0, at / w));
@@ -274,7 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.fillStyle = light;
     ctx.fillRect(-mid, -mid, 2 * mid, 2 * mid);
     ctx.restore();
-    const line = ctx.createLinearGradient(0, 0, w, 0);  // the wave, brighter in the swell
+    const line = ctx.createLinearGradient(0, 0, w, 0);
     for (let x = 0; x < w + 4; x += 4) line.addColorStop(Math.min(x, w) / w, tone(Math.min(x, w) / w, 0.3 + 0.7 * swell(Math.min(x, w))));
     ctx.strokeStyle = line;
     ctx.lineWidth = 1.6;
@@ -282,7 +271,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.beginPath();
     for (let x = 0; x <= w + 1.5; x += 1.5) ctx.lineTo(Math.min(x, w), mid - amp * (0.14 + 0.86 * swell(Math.min(x, w))) * Math.sin(2 * Math.PI * (Math.min(x, w) / wave - 1.4 * s)));
     ctx.stroke();
-    const end = Math.min(60, 0.14 * w), fade = ctx.createLinearGradient(0, 0, w, 0);  // both ends fade out
+    const end = Math.min(60, 0.14 * w), fade = ctx.createLinearGradient(0, 0, w, 0);
     fade.addColorStop(0, "rgba(0, 0, 0, 0)");
     fade.addColorStop(12 / w, "#000");
     fade.addColorStop(1 - end / w, "#000");
@@ -291,7 +280,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, w, h);
     ctx.globalCompositeOperation = "source-over";
-    // the rings light up outwards just before the swell enters the band
+    // (the rings light up just before the swell enters the band)
     const leaves = (SWELL * Math.acos(1 - 2 * Math.max(0, (0.25 * w - 1.6 * reach) / (1.5 * w)))) / Math.PI - 0.3;
     box.querySelectorAll(".echo circle").forEach((ring, i) => {
       let d = p * SWELL - leaves - 0.09 * (i - 1);
@@ -310,8 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("DOMContentLoaded", start);
   document.addEventListener("htmx:afterSwap", start);
 }
-// the song panel: a song's details land in the dialog and open it, at the part asked for (data-at: the row's
-// mark or search line); × or a click beside it closes it. Offered again in it: the page's marks of it go
+// the song panel
 document.addEventListener("htmx:afterSwap", (e) => {
   if (e.detail.target.id !== "song-panel-body") return;
   const dialog = document.getElementById("song-panel");
@@ -321,8 +309,8 @@ document.addEventListener("htmx:afterSwap", (e) => {
   const done = e.detail.requestConfig?.elt?.dataset?.unmark;
   if (done) document.querySelectorAll(`[data-mark="${CSS.escape(done)}"]`).forEach((m) => m.remove());
 });
-// dialogs: [data-close] closes its dialog; a click beside one with data-light closes it too (pressed and let
-// go outside its box: its padding is the dialog too, and a drag out of a field closes nothing)
+// click beside a data-light dialog closes it: pressed and released outside its box, as its padding is the dialog too
+// and a drag out of a field must not close it
 let pressedBeside = null;
 const beside = (e) => {
   const d = e.target;
@@ -346,10 +334,8 @@ document.addEventListener("click", (e) => {
   const d = beside(e);
   if (d && d === pressedBeside) d.close();
 });
-// confirmations in Echolot's dialog, never the browser's: a form with data-confirm (the question; more in
-// data-confirm-text, the button's words in data-confirm-go, else the form's button's) asks before it is sent;
-// an htmx request with hx-confirm too (anything after its first "?" is the text). A danger button asks with
-// a danger button, and Cancel has the focus
+// confirmations in Echolot's own dialog, never the browser's (data-confirm, hx-confirm: text after the first "?" is the
+// detail). A danger action focuses Cancel
 (() => {
   const dialog = document.getElementById("confirm");
   if (!dialog) return;
@@ -377,7 +363,7 @@ document.addEventListener("click", (e) => {
     const form = e.target;
     if (!form.dataset.confirm || form.dataset.asked) return;
     e.preventDefault();
-    e.stopPropagation();  // (htmx sends nothing either)
+    e.stopPropagation();
     const by = e.submitter;
     ask(form.dataset.confirm, form, by, () => {
       form.dataset.asked = "1";
@@ -392,8 +378,7 @@ document.addEventListener("click", (e) => {
     ask(e.detail.question, el, button, () => e.detail.issueRequest(true));
   });
 })();
-// copy buttons (data-copy="#id"): the clipboard API needs https; on plain http select and copy. A button
-// with an icon (.icon-copy) shows a tick, one with words says it
+// copy buttons: the clipboard API needs https, so plain http selects and copies
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-copy]");
   if (!b) return;
@@ -417,8 +402,7 @@ document.addEventListener("click", async (ev) => {
   b.textContent = done ? "Copied" : "Select and copy";
   setTimeout(() => (b.textContent = "Copy"), 2000);
 });
-// links with data-app="spotify:track:…" try the desktop app; if no app takes the focus within 2 s the web
-// link opens. Phones and middle or modifier clicks keep the plain link.
+// data-app links try the desktop app, and open the web link if nothing takes the focus within 2 s
 document.addEventListener("click", (ev) => {
   const a = ev.target.closest("a[data-app]");
   if (!a || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
@@ -428,7 +412,7 @@ document.addEventListener("click", (ev) => {
   const away = () => (left = true);
   window.addEventListener("blur", away, { once: true });
   document.addEventListener("visibilitychange", away, { once: true });
-  if (navigator.userAgent.includes("Firefox")) {  // it shows an error page for a scheme without an app
+  if (navigator.userAgent.includes("Firefox")) {  // (Safari, for one, shows an error page for a scheme without an app)
     const frame = Object.assign(document.createElement("iframe"), { hidden: true, src: a.dataset.app });
     document.body.append(frame);
     setTimeout(() => frame.remove(), 5000);
@@ -446,7 +430,7 @@ document.addEventListener("click", (ev) => {
 });
 // Review: one player per page; rows are found by their event id, so it survives htmx card swaps
 const player = new Audio();
-let playing = null;  // the event id of the download in the player
+let playing = null;
 const rowOf = (id) => document.querySelector(`.download[data-event="${id}"]`);
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const paint = () => {
@@ -478,7 +462,7 @@ if (volume) {
   const mute = document.querySelector("[data-mute]");
   const show = () => {
     volume.value = Math.round(player.volume * 100);
-    volume.style.setProperty("--v", `${volume.value}%`);  // (the track's fill)
+    volume.style.setProperty("--v", `${volume.value}%`);
     volume.nextElementSibling.textContent = player.muted ? "muted" : `${volume.value} %`;
     mute.firstElementChild.hidden = player.muted;
     mute.lastElementChild.hidden = !player.muted;
@@ -525,12 +509,12 @@ for (const d of document.querySelectorAll("details[data-remember]")) {
   const key = "echolot:" + d.dataset.remember;
   try { const was = localStorage.getItem(key); if (was) d.open = was === "open"; } catch (e) {}
   d.addEventListener("toggle", () => {
-    if (d.hasAttribute("data-filtered")) return;  // opened by a filter, not by the user
+    if (d.hasAttribute("data-filtered")) return;
     try { localStorage.setItem(key, d.open ? "open" : "closed"); } catch (e) {}
   });
 }
 
-// long tables load their next rows (.more-rows, hx-trigger="near") while the last ones are still two screens away
+// load more rows while the last ones are still two screens away
 const near = new IntersectionObserver((seen) => {
   for (const { isIntersecting, target } of seen) {
     if (!isIntersecting) continue;

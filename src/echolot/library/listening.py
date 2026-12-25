@@ -1,8 +1,5 @@
-"""Hearts and plays in Navidrome, as the user (navidrome.Listener: Echolot's trusted header). A library file's song
-there is found by its path (ids kept). The user's hearts and plays are read back and kept a while, so a page never
-waits long for Navidrome. Plays go out from a thread of their own: a play of a file Navidrome has not read yet, or
-while Navidrome is away, is tried again for a while. Echolot itself keeps only when each user last played from a
-playlist (list_plays): Navidrome does not know Echolot's playlists."""
+"""Hearts and plays in Navidrome, as the user. A file's song is found by path, answers are kept so a page never
+waits long, and plays go out from a thread of their own with retries."""
 
 import logging
 import posixpath
@@ -21,45 +18,42 @@ from echolot.services import navidrome
 
 log = logging.getLogger(__name__)
 TIMEOUT = 4  # s for one call to Navidrome
-LIKED = 10000  # hearts read at most
-PLAYED = 200  # the latest songs played read
-FRESH, STALE, AWAY = 60, 3600, 30  # s: an answer kept this long answers, one this old while it is asked again; a
-# failed ask is not repeated this soon
+LIKED = 10000
+PLAYED = 200
+FRESH, STALE, AWAY = 60, 3600, 30  # s: answers; answers while asked again; no retry after a failed ask
 UNREAD = 60  # s a file Navidrome lacked is not looked up again
-RETRY, KEEP = 300, 4500  # s: a play Navidrome could not take is tried again this often, for this long (its hourly
-# scan reads a file its watcher missed)
-QUEUED = 500  # plays waiting at most
-Heard = list[tuple[str, str, str]]  # (library file, when, Navidrome's id), the newest first
+RETRY, KEEP = 300, 4500  # s: a play is retried this often for this long (Navidrome's hourly scan reads missed files)
+QUEUED = 500
+Heard = list[tuple[str, str, str]]  # (library file, when, Navidrome's id), newest first
 Key = tuple[str, str]  # (Navidrome's address, the user)
-_ids: dict[tuple[str, str, str], tuple[str | None, float]] = {}  # (address, file, version) -> (its id, when)
-_prefix: dict[str, str] = {}  # address -> where the library folder's files are in Navidrome's library ("tracks/")
-_said: dict[str, float] = {}  # a log line -> when
+_ids: dict[tuple[str, str, str], tuple[str | None, float]] = {}  # (address, file, version) -> (id, when)
+_prefix: dict[str, str] = {}  # address -> the library folder's place in Navidrome's library
+_said: dict[str, float] = {}  # log line -> when
 
 
 class Unread(navidrome.NavidromeError):
-    """Navidrome has not read the file yet (its watcher takes seconds, its hourly scan is the fallback)."""
+    """Navidrome has not read the file yet."""
 
 
 def _note(text: str) -> None:
-    """A log line, once in 10 min (a Navidrome away fails every play)."""
+    """Once in 10 min, a Navidrome away fails every play."""
     if time.monotonic() - _said.get(text, -600) >= 600:
         _said[text] = time.monotonic()
         log.info(text)
 
 
-# ---------------------------------------------------------------- a file's song in Navidrome
+# ---------------------------------------------------------------- a file's song
 
 
 def song(me: navidrome.Listener, file: str, tracks: str) -> dict[str, Any] | None:
-    """Navidrome's song of a library file (relative to the library folder `tracks`), as the user sees it (their
-    heart: starred), None while Navidrome has not read the file. Its path in Navidrome's library starts with the
-    folder's name (Navidrome reads the folder above), or not (it reads the folder itself)."""
+    """None while Navidrome has not read the file. Its paths start with the library folder's name when it reads the
+    folder above, else not."""
     known = _prefix.get(me.url)
     for prefix in [known] if known is not None else [f"{tracks}/", ""]:
-        path = posixpath.normpath(prefix + file)  # (a file of your music folder: ../<folder>/...)
+        path = posixpath.normpath(prefix + file)
         if path.startswith("../"):
             continue
-        for s in me.songs(path=path, _start=0, _end=10):  # (path is a start: the same path, exactly)
+        for s in me.songs(path=path, _start=0, _end=10):  # `path` matches a start, so compare exactly
             if s.get("path") == path and not s.get("missing"):
                 _prefix[me.url] = prefix
                 return s
@@ -67,7 +61,7 @@ def song(me: navidrome.Listener, file: str, tracks: str) -> dict[str, Any] | Non
 
 
 def song_id(me: navidrome.Listener, file: str, version: str, tracks: str) -> str:
-    """Navidrome's id of a library file (as song), kept by the file's version (its id changes with its tags)."""
+    """Kept by the file's version: the id changes with its tags."""
     key, now = (me.url, file, version), time.monotonic()
     nid, when = _ids.get(key, (None, -UNREAD))
     if nid is None and now - when >= UNREAD:
@@ -81,20 +75,19 @@ def song_id(me: navidrome.Listener, file: str, version: str, tracks: str) -> str
     return nid
 
 
-# ---------------------------------------------------------------- the user's hearts and plays, kept
+# ---------------------------------------------------------------- hearts and plays, kept
 
 
 class Kept:
-    """Navidrome's answers per user: a FRESH one answers, a STALE one answers while a thread asks again, none waits
-    for the thread at most `wait` seconds (then None: the page goes on without). A failed ask waits AWAY. A change
-    made here while a thread asks goes into its answer too (Navidrome's may be from before it)."""
+    """Answers per user. Waits at most `wait` s for an ask, then None. A change made while a thread asks is applied
+    to its answer too, which may predate it."""
 
     def __init__(self, ask: Callable[[navidrome.Listener, str, str], Heard]) -> None:
         self.ask = ask
         self.values: dict[Key, tuple[float, Heard]] = {}
         self.failed: dict[Key, float] = {}
         self.asking: dict[Key, threading.Event] = {}
-        self.changes: dict[Key, list[Callable[[Heard], Heard]]] = {}  # made while a thread asks
+        self.changes: dict[Key, list[Callable[[Heard], Heard]]] = {}
         self.lock = threading.Lock()
 
     def get(self, me: navidrome.Listener, tracks: str, yours: str, wait: float) -> Heard | None:
@@ -134,7 +127,6 @@ class Kept:
             asked.set()
 
     def change(self, me: navidrome.Listener, change: Callable[[Heard], Heard]) -> None:
-        """Change the kept answer as Navidrome now has it (a heart given here), and the one on its way."""
         key = (me.url, me.user)
         with self.lock:
             if key in self.values:
@@ -144,7 +136,6 @@ class Kept:
                 self.changes.setdefault(key, []).append(change)
 
     def stale(self, me: navidrome.Listener) -> None:
-        """Ask again at the next look; the answer kept answers meanwhile (a play told)."""
         with self.lock:
             if (key := (me.url, me.user)) in self.values:
                 when, value = self.values[key]
@@ -172,25 +163,23 @@ def _ask_liked(me: navidrome.Listener, tracks: str, yours: str) -> Heard:
 
 
 def _ask_played(me: navidrome.Listener, tracks: str, yours: str) -> Heard:
-    """The songs by their last play, the latest first (Navidrome keeps one play date per song: the latest; songs
-    never played come after them, without one)."""
+    """Navidrome keeps only the latest play date per song, never played ones come last without one."""
     songs = me.songs(_sort="play_date", _order="DESC", _start=0, _end=PLAYED)
     return _heard(songs, "playDate", tracks, yours)
 
 
-liked = Kept(_ask_liked)  # the user's hearts, the newest first
-played = Kept(_ask_played)  # the songs the user played, the latest first
+liked = Kept(_ask_liked)
+played = Kept(_ask_played)
 
 
 def heart(con: sqlite3.Connection, uid: int, me: navidrome.Listener, file: str, version: str, tracks: str, on: bool):
-    """Give a library file the user's heart (on), or take it back. One taken back stays off: the likes lists'
-    hearts (library/stars) do not give it again for that like, one given here may go with the like."""
+    """One taken back stays off: library/stars does not give it again for that like."""
     nid = song_id(me, file, version, tracks)
     me.star(nid, on)
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     liked.change(me, lambda hearts: ([(file, stamp, nid)] if on else []) + [h for h in hearts if h[0] != file])
-    mine = "user_id = ? AND (file = ? OR song_key IN (SELECT key FROM songs WHERE file = ?))"  # (an upgraded song's
-    # heart: stars.file is its file before until the next sync)
+    mine = "user_id = ? AND (file = ? OR song_key IN (SELECT key FROM songs WHERE file = ?))"  # an upgraded song's stars.file is the old
+    # file until the next sync
     with con:
         con.execute(f"UPDATE stars SET taken_back = ? WHERE {mine}", (int(not on), uid, file, file))
 
@@ -200,7 +189,7 @@ def heart(con: sqlite3.Connection, uid: int, me: navidrome.Listener, file: str, 
 
 @dataclass
 class Play:
-    """A play to tell Navidrome: the file plays now (at None), or was played from `at` (seconds since 1970)."""
+    """at None: playing now, else played at `at` (epoch seconds)."""
 
     me: navidrome.Listener
     file: str
@@ -217,7 +206,7 @@ _sender: threading.Thread | None = None
 
 
 def tell(play: Play) -> None:
-    """Tell Navidrome of a play, soon (the sender's thread: the player never waits)."""
+    """Returns at once, the player never waits."""
     now = time.monotonic()
     with _wake:
         if len(_plays) >= QUEUED:
@@ -243,23 +232,21 @@ def _send_forever() -> None:
                 _wake.wait(None if due is None else due - time.monotonic())
         try:
             send_due()
-        except Exception:  # (the thread sends every user's plays: it must live on)
+        except Exception:  # the thread must live on
             log.exception("plays to Navidrome")
 
 
 def _unsent(e: navidrome.NavidromeError) -> bool:
-    """Whether a play surely did not reach Navidrome, so it may go again: no connection was made (refused, a name
-    not found) or a proxy said Navidrome is away (502, 503). Not after a timeout once it was sent: Navidrome may
-    have counted it, and passed it on."""
+    """Whether a play surely did not arrive: no connection, or 502/503. Not after a timeout once sent, it may have
+    counted."""
     cause = e.__cause__
     if isinstance(cause, urllib.error.HTTPError):
         return cause.code in (502, 503)
-    return isinstance(cause, urllib.error.URLError)  # (urlopen's errors before its request was sent)
+    return isinstance(cause, urllib.error.URLError)  # urlopen errors before sending
 
 
 def send_due() -> int:
-    """Tell Navidrome the plays that are due: how many it took. A play it could not take yet waits again, for
-    KEEP: one of a file it has not read, or one that never reached it (away). Playing now goes either way."""
+    """Returns how many Navidrome took."""
     now, sent = time.monotonic(), 0
     with _wake:
         due = [p for p in _plays if p.due <= now]
@@ -268,14 +255,14 @@ def send_due() -> int:
         again = False
         try:
             nid = song_id(p.me, p.file, p.version, p.tracks)
-        except navidrome.NavidromeError as e:  # (nothing sent yet)
+        except navidrome.NavidromeError as e:
             again, said = str(e) != navidrome.UNTRUSTED, str(e)
         else:
             try:
                 p.me.scrobble(nid, p.at)
             except navidrome.NavidromeError as e:
                 again, said = _unsent(e), str(e)
-            except (ValueError, OverflowError) as e:  # (a time that is no number: dropped, the others go on)
+            except (ValueError, OverflowError) as e:  # dropped, the others go on
                 said = str(e)
             else:
                 sent += 1
@@ -294,7 +281,6 @@ def send_due() -> int:
 
 
 def list_played(con: sqlite3.Connection, uid: int, key: str) -> None:
-    """The user played a song from this playlist now (Home's order)."""
     now = db.now()
     upsert = "ON CONFLICT (user_id, list_key) DO UPDATE SET played = excluded.played"
     with con:

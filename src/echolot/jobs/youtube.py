@@ -1,5 +1,6 @@
-"""The YouTube playlists job: the followed playlists and Liked Music, through YouTube Music (a private list and Liked
-Music with a follower's login) and yt-dlp, each song named as on Spotify where that has it."""
+"""The YouTube playlists job: followed playlists and Liked Music through YouTube Music and yt-dlp, songs named as
+on
+Spotify where it has them."""
 
 import hashlib
 import json
@@ -26,8 +27,7 @@ log = logging.getLogger(__name__)
 
 
 def run(run: "Run") -> str:
-    """Read the followed YouTube playlists: public ones as nobody, a private one and Liked Music with a
-    follower's login (_youtube_read). YouTube reports no changes, so every list is read (_fetch_youtube_list)."""
+    """YouTube reports no changes, so every list is read."""
     ydl = ytdlp.YtDlp(run.data / "ytdlp")
 
     def read(con: sqlite3.Connection, sp: spotify.Spotify | None, s: Source) -> bool:
@@ -39,17 +39,14 @@ def run(run: "Run") -> str:
 def _fetch_youtube_list(
     run: "Run", con: sqlite3.Connection, ydl: ytdlp.YtDlp, sp: spotify.Spotify | None, s: Source
 ) -> bool:
-    """Read one list: its videos in order through yt-dlp (also those that no longer play; a list only a login
-    reads: as YouTube Music lists them), their names through YouTube Music. True if its songs or their states
-    changed. A video that no longer plays stays in the list, its state asked until it is known unplayable. Songs
-    that leave it go once two reads agree (_gone_twice); the uploads are judged (takes.judge) before it is stored."""
+    """True if songs or states changed. Dead videos stay until known unplayable, songs leave once two reads agree."""
     data, login = _youtube_read(run, con, s)
-    order = ydl.video_ids(s.url, run.stop) if not login else None  # (yt-dlp has no login)
+    order = ydl.video_ids(s.url, run.stop) if not login else None  # yt-dlp has no login
     if order is None and not login:
         raise youtube_api.YouTubeError("yt-dlp could not list it")
     order = data["listed"] if order is None else order
     playing = {t["id"]: t for t in data["songs"]}
-    ids = list(dict.fromkeys(order + list(playing)))  # (YouTube Music's own songs, should yt-dlp miss one)
+    ids = list(dict.fromkeys(order + list(playing)))  # keeps YouTube Music's songs yt-dlp misses
     stored = {r[0] for r in last_read(con, s.key)}
     if not ids and stored:
         raise youtube_api.YouTubeError("no songs listed although it had some")
@@ -57,19 +54,19 @@ def _fetch_youtube_list(
     likes = s.name in sources.LIKES
     title, cover = (default_title(s), youtube_api.LIKES_IMAGE) if likes else (data["title"], data["image"])
     row = con.execute("SELECT snapshot, fetched FROM lists WHERE key = ?", (s.key,)).fetchone()
-    retry = set()  # songs without Spotify's names, looked up again once the lookup changed (LOOKUP)
+    retry = set()  # songs without Spotify names, looked up again when LOOKUP changes
     if db.get_meta(con, f"youtube_lookup:{s.key}") != LOOKUP:
         sql = "SELECT key FROM songs WHERE key IN (SELECT value FROM json_each(?)) AND isrc IS NULL"
         retry = {r[0] for r in con.execute(sql, (json.dumps(sorted(stored)),))}
     waiting = con.execute("SELECT 1 FROM list_held WHERE list_key = ? AND why = ?", (s.key, takes.WAIT)).fetchone()
-    if row and row["fetched"] and row["snapshot"] == snapshot and not retry and not waiting:  # the same songs
+    if row and row["fetched"] and row["snapshot"] == snapshot and not retry and not waiting:
         with con:
-            con.execute("DELETE FROM meta WHERE key = ?", (GONE + s.key,))  # (the songs a read lacked are back)
+            con.execute("DELETE FROM meta WHERE key = ?", (GONE + s.key,))  # the songs a read lacked are back
             unchanged(con, s.key, s.title or title, cover, data.get("author"))
         return False
     known = {r[0] for r in con.execute("SELECT key FROM songs WHERE service = 'youtube'")}
-    resting = False  # Spotify asked to wait: the rest keep YouTube's names, looked up at the next read
-    named = False  # a song stored with new names
+    resting = False  # Spotify asked to wait: the rest keep YouTube's names until the next read
+    named = False
     for vid, t in playing.items():
         key = f"youtube:{vid}"
         if (key not in known or key in retry) and not run.stop.is_set():
@@ -79,16 +76,16 @@ def _fetch_youtube_list(
                 log.info("spotify lookups of %s: %s", s.key, e)
                 resting, meta = True, _youtube_song(None, t)
             if key in retry and not meta.get("isrc"):
-                continue  # still not on Spotify: as it was
+                continue
             old = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
             with con:
                 if store_song(con, key, "youtube", **meta):
                     known.add(key)
                     named = True
                 if meta.get("isrc"):
-                    takes.mark(con, [("release", key)])  # (Spotify has it: a song, whatever else it is)
+                    takes.mark(con, [("release", key)])  # Spotify has it: a song
             if key in known and (meta.get("spotify") or {}).get("id"):
-                spotify_links.keep(con, key, meta["spotify"], "names")  # (refresh asks whether it plays here)
+                spotify_links.keep(con, key, meta["spotify"], "names")  # refresh checks whether it plays here
             if old is not None and old["file"]:
                 _rename_file(con, run, old, meta)
     if run.stop.is_set():
@@ -114,7 +111,7 @@ def _fetch_youtube_list(
         if vid in playing:
             states[key] = ("available", None)
         elif key in known and key not in unplayable and (found := youtube_api.state(vid)):
-            states[key] = found  # (a song never seen playing has no names: left out)
+            states[key] = found  # a never-playing song has no names
     taken = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     before = con.execute(taken, (s.key,)).fetchall()
     store(con, s, keys, title, cover, snapshot, data.get("author"))
@@ -123,15 +120,15 @@ def _fetch_youtube_list(
     return named or before != after or not (row and row["fetched"] and row["snapshot"] == snapshot)
 
 
-GONE = "youtube_gone:"  # meta GONE<list key>: the songs the list's last read lacked (a hash), until a read agrees
-DROP = "list_drop:"  # meta DROP<list key>: JSON [songs before, after, when] of the list's last big drop
-BIG_DROP = 10, 0.2  # songs and share of the list: a drop the list's card tells of
+GONE = "youtube_gone:"  # meta GONE<list key>: hash of the songs the last read lacked
+DROP = "list_drop:"  # meta DROP<list key>: JSON [before, after, when] of the last big drop
+BIG_DROP = 10, 0.2  # (songs, share of the list) for the card to tell
 
 
 def _gone_twice(con: sqlite3.Connection, key: str, gone: set[str], had: int) -> bool:
-    """Songs a list lost go once two reads in a row lack them: YouTube Music sometimes hands out part of a list
-    (300 of 413), or drops a song for an hour. The first read that lacks them is only noted. A big drop that goes
-    is kept for the list's card (a user who turned off their YouTube likes in YouTube Music)."""
+    """Drop songs only once two reads lack them: YouTube Music sometimes hands out part of a list (300 of 413) or
+    drops
+    a song for an hour. A big drop is kept for the list's card."""
     mark = hashlib.sha1(" ".join(sorted(gone)).encode()).hexdigest()[:16]
     with con:
         if gone and db.get_meta(con, GONE + key) != mark:
@@ -146,15 +143,15 @@ def _gone_twice(con: sqlite3.Connection, key: str, gone: set[str], had: int) -> 
 
 
 def _youtube_read(run: "Run", con: sqlite3.Connection, s: Source) -> tuple[dict[str, Any], bool]:
-    """A list as YouTube Music hands it out, and whether that took a login: as nobody if it can, else with the
-    login of its oldest follower who has one that reads it (Liked Music: only its user's)."""
+    """(list, whether it took a login): as nobody if possible, else the oldest follower's (Liked Music: its
+    user's)."""
     pid = youtube_api.playlist_id(s.url) or ""
     likes = s.name in sources.LIKES
     if not likes:
         try:
             return youtube_api.playlist(pid), False
         except youtube_api.YouTubeError:
-            pass  # private, or YouTube did not answer: a login may read it
+            pass  # private or no answer: a login may read it
     users = [s.user_id] if likes else sources.followers(con, s.key)
     logins = [login for uid in users if uid is not None and (login := youtube_api.login_of(con, run.vault, uid))]
     if not logins:
@@ -168,13 +165,13 @@ def _youtube_read(run: "Run", con: sqlite3.Connection, s: Source) -> tuple[dict[
     return youtube_api.playlist(pid, logins[-1]), True
 
 
-LOOKUP = "4"  # version of _on_spotify: a new one looks up again the songs it did not find
+LOOKUP = "4"  # version of _on_spotify: a new one retries the songs not found
 
 
 def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: dict[str, Any]) -> None:
-    """A YouTube song found on Spotify now: its file (its own) takes the song's new names, so the song keeps it;
-    one whose length no longer fits (a video cut from the release) by a link to it, as a Review decision makes
-    (until a better copy comes)."""
+    """A YouTube song found on Spotify: its file takes the new names, or is linked like a Review decision when the
+    length
+    no longer fits (a video cut from the release)."""
     if con.execute("SELECT 1 FROM songs WHERE file = ? AND key != ?", (old["file"], old["key"])).fetchone():
         return
     entry = catalog.entry(con, old["file"])
@@ -188,15 +185,14 @@ def _rename_file(con: sqlite3.Connection, run: "Run", old: sqlite3.Row, meta: di
         try:
             with filing.LOCK:
                 if tags := tagging.for_file(con, rel, dest, old["key"]):
-                    tagging.write(dest, tags)  # all of Spotify's names and facts
-        except Exception as e:  # (a file mutagen can't read: renamed all the same)
+                    tagging.write(dest, tags)
+        except Exception as e:  # unreadable by mutagen: renamed all the same
             log.warning("tags of %s not written: %s", dest, e)
 
 
 def _youtube_song(sp: spotify.Spotify | None, t: dict[str, Any]) -> dict[str, Any]:
-    """A YouTube song's names: YouTube Music's (without a video's decoration: plain_title; an upload's from its
-    video title: _upload_names), then Spotify's where it has the song (_on_spotify), with its ISRC, album
-    and the release's length and place on it (spotify.release_facts)."""
+    """YouTube Music's names without video decoration (uploads: _upload_names), then Spotify's with ISRC, album,
+    length."""
     if t["kind"] == "ugc":
         artists, title = _upload_names((t["artists"] or [""])[0], t["title"])
     else:
@@ -222,16 +218,16 @@ def _youtube_song(sp: spotify.Spotify | None, t: dict[str, Any]) -> dict[str, An
     album = (hit.get("album") or {}).get("name") or t["album"]
     found = {"artist": names[0], "title": hit["name"], "album": album, "length": hit["duration_ms"] / 1000}
     found |= {"artists": json.dumps(names), "isrc": (hit.get("external_ids") or {}).get("isrc")}
-    return meta | found | spotify.release_facts(hit) | {"spotify": hit}  # (the track: spotify_links)
+    return meta | found | spotify.release_facts(hit) | {"spotify": hit}  # the track: spotify_links
 
 
-PARTS = re.compile(r"\s+[-–—|]\s+(?![^\(\[]*[\)\]])")  # "Artist - Title": a dash between spaces, not in brackets
+PARTS = re.compile(r"\s+[-–—|]\s+(?![^\(\[]*[\)\]])")  # "Artist - Title": a spaced dash outside brackets
 
 
 def _upload_names(channel: str, video_title: str) -> tuple[list[str], str]:
-    """An upload's artists and title from its video title: "Artist - Title", also with names that have a
-    hyphen ("D-Block & S-Te-Fan - Supernova") and a label's "Label 003 - Artist - Title" (the last two
-    parts, unless the last is a version: "Artist - Title - Extended Mix"); else the channel's."""
+    """ "Artist - Title", also hyphenated names ("D-Block & S-Te-Fan - Supernova") and "Label 003 - Artist - Title"
+    (last
+    two parts unless the last is a version). Else the channel."""
     parts = PARTS.split(plain_title(video_title))
     if len(parts) > 2 and not VERSION.search(rules.fold(parts[-1])):
         parts = parts[-2:]
@@ -243,19 +239,17 @@ def _upload_names(channel: str, video_title: str) -> tuple[list[str], str]:
 
 
 def _on_spotify(sp: spotify.Spotify, t: dict[str, Any], artists: list[str], title: str) -> dict[str, Any] | None:
-    """Spotify's track of a YouTube song: by its artist and title, then by the words of the video (and of
-    its last two parts: a label's upload), then both without featured artists ("Channel - Artist - Title
-    (feat. X)" finds "Artist - Title"); one that is the song (_same_song) whose length fits the video's:
-    the same for the release's audio, within 5 s for an upload, an official video up to a minute longer (an
-    intro, a scene at the end) or shorter (a cut: NCS's videos are often edits of the release)."""
+    """Spotify's track: by artist and title, then video words, then without featured artists. It must match the
+    video's
+    length: 5 s for an upload, an official video up to a minute longer or shorter (NCS videos are edits)."""
     queries = [f"track:{plain_title(title)} artist:{artists[0]}", _words(t["title"])]
     if len(parts := PARTS.split(plain_title(t["title"]))) > 2:
         queries.append(_words(" ".join(parts[-2:])))
-    # without "(feat. X)": Spotify's search then finds podcasts ("Warriyo Mortals feat Laura Brehm")
+    # Spotify search finds podcasts with "(feat. X)" ("Warriyo Mortals feat Laura Brehm")
     queries += [f"{artists[0]} {rules.search_title(title)}", _words(rules.search_title(plain_title(t["title"])))]
     words = rules.title_key(" ".join([*t["artists"], t["title"]]))
     for q in dict.fromkeys(q for q in queries if q):
-        time.sleep(0.25)  # gently: a new list asks for each song
+        time.sleep(0.25)  # gently: a new list asks per song
         for hit in sp.search(q):
             longer = t["length"] - (hit.get("duration_ms") or 0) / 1000
             limit = {"atv": (-3, 3), "omv": (-60, 60)}.get(t["kind"], (-5, 5))
@@ -266,15 +260,14 @@ def _on_spotify(sp: spotify.Spotify, t: dict[str, Any], artists: list[str], titl
 
 
 def _words(text: str) -> str:
-    """A search for a video's title: its words without decoration (plain_title)."""
+    """A video title's words without decoration."""
     return " ".join(re.findall(r"[\w']+", plain_title(text)))
 
 
 def _same_song(track: dict[str, Any], artists: list[str], title: str, words: str) -> bool:
-    """A Spotify track is the YouTube song: an artist and the title in common (rules.title_key: without
-    "Original Mix", a mix-cut marker), or its first artist and its title are both in the video's words
-    (`words`, title_key'd: an upload's "Label 003 - A & B - Song (HQ)"); a version the video names (a remix,
-    an extended mix, an instrumental of the title) the track's title names too."""
+    """An artist and the title in common (rules.title_key), or first artist and title both in `words`. A version
+    the video
+    names must be in the track's title too."""
     theirs = [a.get("name") or "" for a in track["artists"]]
     name = rules.title_key(rules.release_title(track["name"]))
     if any(v not in name.split() for v in VERSION.findall(words)) or versions_in(title) - set(name.split()):

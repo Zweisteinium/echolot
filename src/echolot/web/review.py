@@ -1,8 +1,6 @@
-"""Review page: probable matches (Please confirm) and kept rejects (Worth a look); the library job applies a
-decision after an undo window (library/review). Also the Missing page's close-match actions.
+"""Review page: probable matches and kept rejects; the library job applies a decision after an undo window.
 
-The review permission covers downloads of the user's own songs; admins decide everyone's and may take back
-(override) other users' decisions within 30 days."""
+The review permission covers one's own songs; admins decide everyone's and may override for 30 days."""
 
 import functools
 import sqlite3
@@ -29,7 +27,6 @@ def music_dir(request: Request) -> Path:
 
 
 def _own(request: Request, con: sqlite3.Connection, event_id: int) -> None:
-    """403 unless an admin or the download is for one of the user's songs."""
     user = request.state.user
     if not user.admin and not review.theirs(con, user.id, event_id):
         raise HTTPException(403, "That download is for a song of another user.")
@@ -47,7 +44,7 @@ def review_page(request: Request, con: DB) -> HTMLResponse:
 
 
 def _hidden(music: Path, found: dict[str, list[review.Item]]) -> int:
-    """Files in inbox/review no longer up for review (song found since, or far off in length)."""
+    """Files no longer up for review."""
     folder = music / "inbox" / "review"
     shown = {i.file for rows in found.values() for i in rows}
     return sum(1 for f in folder.rglob("*") if f.is_file() and f not in shown) if folder.is_dir() else 0
@@ -56,8 +53,7 @@ def _hidden(music: Path, found: dict[str, list[review.Item]]) -> int:
 def _answer(
     request: Request, con: sqlite3.Connection, event_id: int, ok: str = "", error: str = "", name: str = ""
 ) -> Response:
-    """htmx: the song's card as it is now ("" when nothing is left), an error by its download (keeping the
-    typed close-match name); else a redirect."""
+    """htmx: the card as it is now ("" when nothing is left), an error by its download."""
     if not request.headers.get("hx-request"):
         return back("/review", **({"error": error} if error else {"ok": ok}))
     g = review.find_group(con, music_dir(request), event_id)
@@ -68,7 +64,6 @@ def _answer(
 
 @router.post("/review/confirm-all")
 def review_confirm_all(request: Request, con: DB) -> Response:
-    """Perfect match for every download in Please confirm that has no decision yet."""
     user = request.state.user
     n = review.confirm_all(con, music_dir(request), stats.scope(user), user.id)
     songs = f"{n} song{'s' if n != 1 else ''}"
@@ -90,7 +85,6 @@ def review_decide(request: Request, con: DB, event_id: int, decision: Field, nam
 
 @router.post("/review/{event_id}/discard-all")
 def review_discard_all(request: Request, con: DB, event_id: int) -> Response:
-    """No match for every undecided download of the song."""
     _own(request, con, event_id)
     try:
         g = review.discard_all(con, music_dir(request), event_id)
@@ -122,7 +116,7 @@ def review_audio(request: Request, con: DB, event_id: int) -> FileResponse:
 
 @router.get("/review/{event_id}/copy")
 def review_copy(request: Request, con: DB, event_id: int) -> FileResponse:
-    """The song's library copy a download would replace, to hear beside it."""
+    """To hear beside the download."""
     _own(request, con, event_id)
     item = review.find(con, music_dir(request), event_id)
     copy = review.partner(con, item.event, music_dir(request)) if item is not None and item.kind == "kept" else None
@@ -133,7 +127,7 @@ def review_copy(request: Request, con: DB, event_id: int) -> FileResponse:
 
 @router.get("/review/{event_id}/preview")
 def review_preview(request: Request, con: DB, event_id: int) -> Response:
-    """The release's 30 s preview a download was held against (review.Item.preview), to hear beside it."""
+    """To hear beside the download."""
     _own(request, con, event_id)
     item = review.find(con, music_dir(request), event_id)
     preview = item.preview if item is not None else None
@@ -143,14 +137,13 @@ def review_preview(request: Request, con: DB, event_id: int) -> Response:
         clip = None
     if not clip or not preview:
         raise HTTPException(404, "This song has no preview.")
-    kind = "audio/mp4" if preview.get("clip") else "audio/mpeg"  # (Apple's are AAC)
+    kind = "audio/mp4" if preview.get("clip") else "audio/mpeg"  # Apple's are AAC
     return Response(clip, media_type=kind, headers={"Cache-Control": "private, max-age=600"})
 
 
 @functools.lru_cache(maxsize=16)
 def _clip(isrc: str, address: str = "") -> bytes:
-    """A preview, fetched once per process: Deezer's by the ISRC (its address expires; the audio does not), or
-    Apple's at its `address`. None raises, so it is not kept: the next play asks again."""
+    """Once per process. Deezer's by ISRC as its address expires. None raises, so it is not kept."""
     if clip := (identity.clip(address) if address else identity.preview(isrc)):
         return clip
     raise LookupError(isrc)
@@ -168,8 +161,8 @@ def review_override(request: Request, con: DB, event_id: int) -> Response:
 
 @router.post("/songs/{key:path}/search")
 def close_search(request: Request, con: DB, key: str) -> Response:
-    """Search a close-matched song again for the perfect match (the close match stays)."""
-    user, missing = request.state.user, came_from(request, "/missing").href  # (Missing as it was: list, filter)
+    """The close match stays."""
+    user, missing = request.state.user, came_from(request, "/missing").href  # Missing with its filter
     if not user.admin and key not in review.songs_of(con, user.id):
         raise HTTPException(403, "That song is on another user's playlists.")
     song = con.execute("SELECT artist, title FROM songs WHERE key = ? AND close_match", (key,)).fetchone()
@@ -182,7 +175,7 @@ def close_search(request: Request, con: DB, key: str) -> Response:
 
 @router.post("/songs/{key:path}/close-remove")
 def close_remove(request: Request, con: DB, key: str) -> Response:
-    """Remove a song's close match (kept 30 days in inbox/replaced) and search the song again."""
+    """The file is kept 30 days in inbox/replaced."""
     user, missing = request.state.user, came_from(request, "/missing").href
     if not user.admin and key not in review.songs_of(con, user.id):
         raise HTTPException(403, "That song is on another user's playlists.")

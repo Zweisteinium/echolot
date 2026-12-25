@@ -1,5 +1,4 @@
-{# the Library's albums (stats.albums) as covers, without singles unless asked for (?show=all); filtered and sorted by
-   the server, the next ones as the page scrolls (_album_tiles.html) #}
+{# ?show=all adds singles #}
 {% if album_counts.all %}
 <form class="list-filter lib-filter album-filter" role="search" action="/library" hx-get="/library" hx-target="#album-tiles"
       hx-trigger="input changed delay:250ms from:#album-q, change from:input[type=radio], change from:select, submit" hx-replace-url="true" hx-sync="this:replace">

@@ -1,5 +1,3 @@
-{# the Discogs dialog: what to enter, a row per field of Discogs' form in its order (label, the values to copy, a
-   hint under them); optional fields folded away #}
 {% from "_icons.html" import sprite, use %}
 {% macro copy(id, value) -%}
 <span class="copy-value"><span id="dc-{{ id }}">{{ value }}</span><button type="button" class="icon-copy" data-copy="#dc-{{ id }}" title="Copy" aria-label="Copy {{ value }}">{{ use('copy', 15) }}{{ use('check', 15) }}</button></span>
@@ -9,7 +7,7 @@
 {%- endmacro %}
 {% macro hint(text) %}<p class="dc-hint">{{ text }}</p>{% endmacro %}
 {{ sprite(['copy', 'check']) }}
-<div class="dc" tabindex="-1" autofocus>{# (the dialog opens at its start, no control picked) #}
+<div class="dc" tabindex="-1" autofocus>{# the dialog opens at its start, no control focused #}
   <div class="dc-head">
     {% if s.cover %}<img src="{{ s.cover }}" alt="" width="88" height="88" loading="lazy" referrerpolicy="no-referrer">{% endif %}
     <div>

@@ -1,4 +1,4 @@
-{# a service's playlists (or those by link) as cards; the filter by whose lists goes into the section's head #}
+{# the owner filter goes into the section's head #}
 {% if error %}<p class="flash error">{{ error }}</p>{% endif %}
 {% if kinds|length > 1 %}
 <span class="seg kind-filter" id="kinds-{{ service }}" hx-swap-oob="true" role="radiogroup" aria-label="Show" data-filter="{{ service }}">

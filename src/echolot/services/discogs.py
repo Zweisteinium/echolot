@@ -1,6 +1,4 @@
-"""Discogs: whether it lists a release, from its database search (api.discogs.com, read only). The search needs
-a personal token (discogs.com, Settings, Developers; kept in the vault as TOKEN); Discogs allows 60 requests a
-minute with one, so requests are PAUSE apart. Nothing is ever submitted: Discogs' API cannot add releases."""
+"""Discogs release search (read only, personal token, 60 requests a minute). The API cannot add releases."""
 
 import http.client
 import json
@@ -15,27 +13,27 @@ from typing import Any
 from echolot import __version__, locks
 
 API = "https://api.discogs.com"
-TOKEN = "discogs.token"  # vault
+TOKEN = "discogs.token"
 USER_AGENT = f"Echolot/{__version__} +https://github.com/Zweisteinium/echolot"
-PAUSE = 1.1  # seconds between two requests
+PAUSE = 1.1  # s between requests
 TIMEOUT = 20
 _PACE = locks.Pace("discogs")
 
 
 class DiscogsError(RuntimeError):
-    """Discogs did not answer as expected (message for the log)."""
+    """Message for the log."""
 
 
 class Refused(DiscogsError):
-    """Discogs refused the token (HTTP 401, 403) or asked to wait longer than a minute (429)."""
+    """Token refused (401, 403) or asked to wait over a minute (429)."""
 
 
 @dataclass(frozen=True)
 class Release:
     id: int
-    artists: str  # as Discogs writes them: "Funk Tribu, ANDATA" ("Various" for a compilation)
+    artists: str  # as Discogs writes them: "Funk Tribu, ANDATA", "Various"
     title: str
-    formats: tuple[str, ...]  # ("File", "MP3", "EP")
+    formats: tuple[str, ...]
     label: str
     catno: str
     year: str
@@ -61,7 +59,7 @@ def _get(token: str, path: str, **query: Any) -> dict[str, Any]:
             if e.code in (401, 403):
                 raise Refused("Discogs refused the token") from e
             if e.code == 429 and not attempt:
-                time.sleep(60)  # (its limit counts the last minute)
+                time.sleep(60)  # its limit counts the last minute
                 continue
             if e.code == 429:
                 raise Refused("Discogs: too many requests") from e
@@ -72,12 +70,11 @@ def _get(token: str, path: str, **query: Any) -> dict[str, Any]:
 
 
 def identity(token: str) -> str:
-    """The name of the account the token belongs to (Refused for a wrong one)."""
     return str(_get(token, "/oauth/identity").get("username") or "")
 
 
 def search(token: str, artist: str, title: str) -> list[Release]:
-    """The releases Discogs finds for an artist and a title (its full-text search: names, titles, tracks)."""
+    """Full-text search over names, titles and tracks."""
     found = _get(token, "/database/search", q=f"{artist} {title}", type="release", per_page=50)
     return [r for x in found.get("results") or [] if (r := _release(x))]
 
@@ -98,7 +95,6 @@ def _release(x: dict[str, Any]) -> Release | None:
 
 
 def names(text: str) -> list[str]:
-    """The artists in Discogs' way of writing them, without its numbers for same-named ones (Odymel (2)) and
-    its marks for a name as written on the release (Odymel*)."""
+    """Artists without Discogs' same-name numbers "(2)" and as-written marks "*"."""
     parts = re.split(r",\s+|\s+(?:&|feat\.?|ft\.?|vs\.?|x)\s+", text, flags=re.I)
     return [n for p in parts if (n := re.sub(r"\s*\(\d+\)$", "", p.strip().rstrip("*")).strip())]

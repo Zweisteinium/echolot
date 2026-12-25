@@ -1,6 +1,5 @@
-"""Hearts and plays from the player (static/player.js), in Navidrome as the user (library/listening): a song's heart
-looked up, given or taken back, and a play told. The Library's Liked and Recently played and Home's shelf: the
-user's hearts and plays in Navidrome (from any app that plays from it), as the library's songs."""
+"""Hearts and plays in Navidrome, as the user (library/listening): the player's, and the Library's Liked and Recently
+played."""
 
 import logging
 import math
@@ -21,22 +20,21 @@ from echolot.web.format import source
 
 log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
-TABS = {"liked": "Liked", "played": "Recently played"}  # the Library's tabs of the user's hearts and plays
+TABS = {"liked": "Liked", "played": "Recently played"}
 WAIT = 3  # s a Library tab or its queue waits for Navidrome's first answer
-GLANCE = 1.5  # s Home waits for it
+GLANCE = 1.5  # s Home waits
 AWAY = "Navidrome does not answer. Try it again in a moment."
 UNREAD = "Navidrome has not read this song's file yet. Try it again in a minute."
-LONGEST = 86400  # s: a play began at most this long ago
+LONGEST = 86400  # s ago a play began at most
 
 
 def tab_of(key: str) -> tuple[str, str] | None:
-    """(tab, filter words) of a queue key of these tabs (library:liked[:words], library:played[:words])."""
+    """library:liked[:words] or library:played[:words]"""
     tab, _, query = key.removeprefix(stats.LIBRARY).partition(":")
     return (tab, query) if key.startswith(stats.LIBRARY) and tab in TABS else None
 
 
 def _me(request: Request, con: sqlite3.Connection) -> navidrome.Listener | None:
-    """Navidrome as the user, None without Navidrome or a library."""
     url = navidrome.address(con)
     if not url or request.app.state.settings.library_dir is None:
         return None
@@ -44,13 +42,11 @@ def _me(request: Request, con: sqlite3.Connection) -> navidrome.Listener | None:
 
 
 def _folders(request: Request, con: sqlite3.Connection) -> tuple[str, str]:
-    """The library folder's name and your music folder's (stars.file_of)."""
     return request.app.state.settings.library_dir.name, options.get(con, options.Existing).folder
 
 
 def rows(request: Request, con: sqlite3.Connection, tab: str, query: str = "", wait: float = WAIT) -> list | None:
-    """A tab's songs (TABS) as the Library's songs show them, the newest first, those whose words hold `query`;
-    None while Navidrome does not answer."""
+    """Newest first. None while Navidrome does not answer."""
     if (me := _me(request, con)) is None:
         return None
     found = (listening.liked if tab == "liked" else listening.played).get(me, *_folders(request, con), wait)
@@ -60,14 +56,13 @@ def rows(request: Request, con: sqlite3.Connection, tab: str, query: str = "", w
 
 
 def queue(request: Request, con: sqlite3.Connection, tab: str, query: str) -> list[dict[str, Any]]:
-    """A tab's songs to play (rows): 503 while Navidrome does not answer."""
     if (songs := rows(request, con, tab, query)) is None:
         raise HTTPException(503, AWAY)
     return songs
 
 
 def liked_files(request: Request, con: sqlite3.Connection) -> set[str] | None:
-    """The library files the user gave a heart, as kept: None until Navidrome has answered (asked meanwhile)."""
+    """None until Navidrome has answered (asked meanwhile)."""
     if (me := _me(request, con)) is None:
         return None
     found = listening.liked.get(me, *_folders(request, con), 0)
@@ -75,8 +70,7 @@ def liked_files(request: Request, con: sqlite3.Connection) -> set[str] | None:
 
 
 def hearts_of(request: Request, con: sqlite3.Connection, file: str) -> set[str] | None:
-    """A file's heart, asked for it alone (one song's menu while the hearts are not kept yet): {file} if it has the
-    user's, None while Navidrome does not answer at once."""
+    """{file} if hearted, for one song while hearts are not kept yet. None: no quick answer."""
     if (me := _me(request, con)) is None:
         return None
     try:
@@ -87,7 +81,6 @@ def hearts_of(request: Request, con: sqlite3.Connection, file: str) -> set[str] 
 
 
 def _song(request: Request, con: sqlite3.Connection, song: str) -> Any:
-    """The player's song (a song of the user's lists, any for an admin, or a file by its own key) with its file."""
     if (row := stats.playable(con, song, stats.reach(request.state.user))) is None:
         raise HTTPException(404, "No file of this song is in the library.")
     return row
@@ -95,7 +88,6 @@ def _song(request: Request, con: sqlite3.Connection, song: str) -> Any:
 
 @router.get("/player/like")
 def is_liked(request: Request, con: DB, song: str) -> JSONResponse:
-    """Whether the song's file has the user's heart in Navidrome: {"liked": true|false}."""
     row = _song(request, con, song)
     if (me := _me(request, con)) is None:
         raise HTTPException(503, AWAY)
@@ -111,8 +103,7 @@ def is_liked(request: Request, con: DB, song: str) -> JSONResponse:
 
 @router.post("/player/like")
 def like(request: Request, con: DB, song: Annotated[str, Form()], on: Annotated[str, Form()]) -> JSONResponse:
-    """Give the song's file the user's heart in Navidrome (on 1), or take it back (0): {"liked": true|false,
-    "still": the services that still list it as liked}. A like there is theirs to change: Echolot only reads it."""
+    """ "still": services that still list it as liked (a like there is only read)."""
     row, want = _song(request, con, song), on in ("1", "true", "on")
     if (me := _me(request, con)) is None:
         raise HTTPException(503, AWAY)
@@ -137,11 +128,10 @@ def played(
     key: Annotated[str, Form(alias="list")] = "",
     since: Annotated[float, Form()] = 0,
 ) -> Response:
-    """A library song plays now (state now, from the queue `list`), or was heard long enough to count as played
-    (done: it began `since` s ago). Navidrome hears of it as the user (library/listening): it counts the play and
-    passes it on to Last.fm or ListenBrainz. A playlist played from moves up on Home."""
+    """`now` playing, or `done`: counted as played, begun `since` s ago. Navidrome counts it and passes it on to
+    Last.fm or ListenBrainz."""
     user = request.state.user
-    con = db.connect(request.app.state.settings.db_path)  # (not the page's: a play drops no figures, web/cache)
+    con = db.connect(request.app.state.settings.db_path)  # own connection: a play drops no cached figures
     try:
         row = stats.playable(con, song, stats.reach(user))
         if row is None or state not in ("now", "done"):
@@ -149,7 +139,7 @@ def played(
         if state == "now" and key and stats.get_list(con, key, stats.reach(user)):
             listening.list_played(con, user.id, key)
         if me := _me(request, con):
-            since = min(max(since, 0), LONGEST) if math.isfinite(since) else 0  # (nan passes the form's float)
+            since = min(max(since, 0), LONGEST) if math.isfinite(since) else 0  # nan passes the form's float
             at = time.time() - since if state == "done" else None
             version, tracks = f"{row['size']}:{row['mtime']}", _folders(request, con)[0]
             listening.tell(listening.Play(me, row["file"], version, tracks, at))

@@ -1,7 +1,6 @@
-"""Bandcamp: a track's offer (price, free download) from its page, and a free track's FLAC. Only pages a song's
-SoundCloud page links to are read (robots.txt keeps bots off the search), with curl as Echolot (USER_AGENT),
-PAUSE apart: Python's own client gets a bot check. A bot check or a refusal (403, 429) is Challenged: Echolot
-stops, it does not get around one. Only https URLs on bandcamp.com and bcbits.com (its file host) are asked."""
+"""Bandcamp: a track's offer and a free FLAC, only for pages a SoundCloud page links to (robots.txt bars the
+search).
+curl, since Python's client gets a bot check. A bot check, 403 or 429 is Challenged: stop, never get around it."""
 
 import html
 import json
@@ -14,52 +13,50 @@ from pathlib import Path
 from echolot import __version__, locks
 
 USER_AGENT = f"Echolot/{__version__} (+https://github.com/Zweisteinium/echolot)"
-PAUSE = 2.0  # seconds between two requests
+PAUSE = 2.0  # s between requests
 LINK = re.compile(r"https?://[\w-]+\.bandcamp\.com/(?:track|album)/[\w-]+")
-HOSTS = re.compile(r"https://(?:[\w-]+\.)*(?:bandcamp\.com|bcbits\.com)(?:[/?]|$)")  # what is asked
+HOSTS = re.compile(r"https://(?:[\w-]+\.)*(?:bandcamp\.com|bcbits\.com)(?:[/?]|$)")
 _PACE = locks.Pace("bandcamp")
 
 
 class BandcampError(RuntimeError):
-    """A page or download that did not come (message for the log)."""
+    """Message for the log."""
 
 
 class Challenged(BandcampError):
-    """Bandcamp answered with its bot check instead of the page, or refused (HTTP 403, 429)."""
+    """Bot check or refusal (403, 429)."""
 
 
 class Gone(BandcampError):
-    """The page is not there (HTTP 404, 410): the link leads to no offer."""
+    """HTTP 404 or 410."""
 
 
 @dataclass(frozen=True)
 class Offer:
-    url: str  # the track's page
+    url: str
     artist: str
     title: str
     seconds: float
-    price: float | None  # the least it sells for (0: name your price from nothing); None: not for sale
+    price: float | None  # minimum, 0: name your price from nothing, None: not for sale
     currency: str
-    free: bool  # a free download right away (no email asked)
-    free_page: str = ""  # where the free download is
+    free: bool  # free download, no email asked
+    free_page: str = ""
 
 
 def links(*texts: str | None) -> list[str]:
-    """The Bandcamp track and album pages named in texts (a SoundCloud track's buy link, its description)."""
     found = (m.group().split("?")[0].replace("http://", "https://", 1) for t in texts if t for m in LINK.finditer(t))
     return list(dict.fromkeys(found))
 
 
 def _safe(url: str) -> str:
-    """The address, if it is one Echolot asks (https on bandcamp.com or bcbits.com)."""
+    """The address if Echolot may ask it."""
     if not isinstance(url, str) or not HOSTS.match(url):
         raise BandcampError(f"not a Bandcamp address: {str(url)[:80]}")
     return url
 
 
 def curl(url: str, timeout: int, dest: Path | None = None, max_bytes: int = 0) -> tuple[int, int, str, bytes]:
-    """curl as Echolot, https only (redirects too): (exit code, HTTP status, error text, body); OSError or
-    subprocess.TimeoutExpired when it does not run."""
+    """https only, redirects too. (exit code, HTTP status, error text, body). Raises OSError or TimeoutExpired."""
     cmd = ["curl", "-sS", "-L", "--max-redirs", "5", "--proto", "=https", "--proto-redir", "=https"]
     cmd += ["--max-time", str(timeout)]
     cmd += ["--max-filesize", str(max_bytes)] if max_bytes else []
@@ -71,8 +68,7 @@ def curl(url: str, timeout: int, dest: Path | None = None, max_bytes: int = 0) -
 
 
 def _get(url: str, dest: Path | None = None, timeout: int = 60) -> bytes:
-    """One curl request after the pause: the body, or into `dest`. Gone: 404/410; Challenged: 403/429;
-    BandcampError: any other non-2xx."""
+    """Gone: 404/410, Challenged: 403/429, BandcampError: any other non-2xx."""
     _safe(url)
     _PACE.wait(PAUSE)
     try:
@@ -96,7 +92,7 @@ def _page(url: str) -> str:
 
 
 def _data(page: str, name: str, key: str = "") -> dict:
-    """The page's JSON in its attribute data-<name> (a page can have several: the first with `key`)."""
+    """A page has several data-<name> attributes: the first with `key`."""
     for m in re.finditer(rf'data-{name}="([^"]*)"', page):
         try:
             d = json.loads(html.unescape(m.group(1)))
@@ -113,9 +109,7 @@ def _currency(page: str) -> str:
 
 
 def offer(url: str, title: str = "", seconds: float = 0) -> Offer | None:
-    """The offer of the track at `url`; an album page: of its track named `title` (or as long as `seconds`),
-    from that track's own page. None when the page has no such track; BandcampError for a page that is not
-    as expected."""
+    """For an album page, the offer of its track named `title` (or `seconds` long). None without such a track."""
     try:
         return _offer(url, title, seconds)
     except (ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
@@ -148,10 +142,9 @@ def _offer(url: str, title: str, seconds: float) -> Offer | None:
 
 
 def _track_of(tracks: list[dict], title: str, seconds: float) -> dict | None:
-    """The album track that is the song, the surest first: the one titled as the song, the one whose title
-    holds the song's ("Artist - First Light (Remix)"), the one whose title the song's holds ("First Light"
-    for "First Light [KTA022]"); each only when a single one is (and as long, ±2 s, with `seconds`), else
-    the one as long when that is a single one."""
+    """Exact title, then either title containing the other, each only if unique (±2 s with `seconds`), else the
+    single
+    track of that length."""
 
     def words(text: str) -> str:
         return re.sub(r"\W+", " ", text.lower()).strip()
@@ -170,8 +163,7 @@ def _track_of(tracks: list[dict], title: str, seconds: float) -> dict | None:
 
 
 def free_flac(o: Offer, folder: Path) -> Path:
-    """Download a free track's FLAC into `folder`; its path. The download page's links expire within
-    minutes, so a fresh one is asked for (statdownload) first."""
+    """Download a free track's FLAC. Download links expire within minutes, so a fresh one is asked for first."""
     if not o.free_page:
         raise BandcampError("not a free download")
     try:
@@ -198,7 +190,7 @@ def _free_flac(o: Offer, folder: Path) -> Path:
     except ValueError:
         answer = {}
     answer = answer if isinstance(answer, dict) else {}
-    url = answer.get("download_url") or answer.get("retry_url")  # (the page's own has expired: HTTP 403)
+    url = answer.get("download_url") or answer.get("retry_url")  # the page's own link has expired (403)
     if not url:
         raise BandcampError(f"no download link ({answer.get('errortype') or 'no answer'})")
     folder.mkdir(parents=True, exist_ok=True)

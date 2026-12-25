@@ -1,9 +1,6 @@
-"""Recorder apps (Mitschnitt, library/recording): connecting a device, the Record dialog and session panel,
-and the device API under /api/recorder (device token; /export takes the user's login instead).
+"""Recorder apps (Mitschnitt): connecting a device, the Record dialog and session panel, and the device API.
 
-A device long-polls for work, records each song it is handed and uploads it into exactly that song (the
-upload dialog's checks, filed if better), or reports why it could not (result).
-"""
+A device long-polls for songs, records each and uploads it into exactly that song."""
 
 import asyncio
 import contextlib
@@ -25,19 +22,18 @@ from echolot.web.common import DB, back, page
 
 router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/recorder", tags=["recorder"])
-REDIRECT = "mitschnitt://"  # the app's link scheme; the approval page sends the code there
-POLL_STEP = 1.0  # s between looks for work during a long poll
+REDIRECT = "mitschnitt://"  # the app's link scheme
+POLL_STEP = 1.0  # s between looks for work in a long poll
 MAX_WAIT = 30
 
 
-# ---------------------------------------------------------------- connecting a device (browser)
+# ---- connecting a device (browser)
 
 
 @router.get("/recorders/connect", response_class=HTMLResponse)
 def connect_page(
     request: Request, name: str = "", app: str = "", challenge: str = "", state: str = "", redirect: str = ""
 ) -> HTMLResponse:
-    """The approval page for a device's connection request."""
     if not redirect.startswith(REDIRECT) or not challenge:
         raise HTTPException(400, "This link does not come from Mitschnitt. Start connecting in the app.")
     ask = {"name": recording._name(name), "app": app[:80], "challenge": challenge, "state": state, "redirect": redirect}
@@ -55,7 +51,7 @@ def connect_answer(
     app: Annotated[str, Form()] = "",
     decision: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
-    """Approved: a code for the app, sent by its link and shown (in case the link does not open it)."""
+    """The code goes to the app by its link and is shown too."""
     if not redirect.startswith(REDIRECT):
         raise HTTPException(400, "This link does not come from Mitschnitt.")
     if decision != "connect":
@@ -92,12 +88,12 @@ def device_disconnect(request: Request, con: DB, recorder_id: int) -> RedirectRe
     return back("/account#recorders", ok="Device disconnected. It can no longer record for you.")
 
 
-# ---------------------------------------------------------------- recording (browser)
+# ---- recording (browser)
 
 
 @router.get("/recordings/new", response_class=HTMLResponse)
 def record_dialog(request: Request, con: DB) -> HTMLResponse:
-    """The Record dialog for one Spotify list (?list=) or all of the user's (everyone's in the Everyone view)."""
+    """?list=, else all of the user's lists (everyone's in that view)."""
     key = request.query_params.get("list") or None
     return _dialog(request, con, key, not key and request.state.user.everyone)
 
@@ -106,8 +102,7 @@ def record_dialog(request: Request, con: DB) -> HTMLResponse:
 def record_again(
     request: Request, con: DB, list_key: Annotated[str, Form(alias="list")] = "", lists: Annotated[str, Form()] = ""
 ) -> HTMLResponse:
-    """Offer the songs of the Record dialog's choice that played as another song lately for recording again
-    (Spotify's app at times plays the wrong one); the dialog anew."""
+    """Spotify's app at times plays the wrong song: offer those again."""
     _list(request, con, list_key or None)
     everyone = _everyone(request, list_key, lists)
     songs = recording.played_other(con, request.state.user.id, list_key or None, everyone)
@@ -118,17 +113,15 @@ def record_again(
 
 
 NOT_RECORDABLE = "Not one of your playlists with songs on Spotify."
-EVERYONE = "everyone"  # the Record dialog's lists=: all lists are everyone's (an admin's, in the Everyone view)
+EVERYONE = "everyone"  # the dialog's lists= value for everyone's
 
 
 def _everyone(request: Request, key: str | None, lists: str) -> bool:
-    """A choice of all lists (no list `key`) covers everyone's: what an admin's dialog said (lists=everyone)."""
     return not key and lists == EVERYONE and request.state.user.admin
 
 
 def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3.Row | None:
-    """The list of a Record dialog (None: all the user's lists); 404 if it is not one of theirs with songs
-    Spotify plays (recording.recordable)."""
+    """404 unless one of theirs with recordable songs."""
     lst = stats.get_list(con, key, stats.scope(request.state.user)) if key else None
     if key and (lst is None or not recording.recordable(con, [key])):
         raise HTTPException(404, NOT_RECORDABLE)
@@ -163,9 +156,7 @@ def record_start(
     list_key: Annotated[str, Form(alias="list")] = "",
     lists: Annotated[str, Form()] = "",
 ) -> Response:
-    """A new session, shown on the Quality page (or the list's). From the dialog (htmx) without a page load: its
-    panel takes the place of the page's, the dialog closes (recording-started), and a failure is a toast while
-    the dialog stays; the Sync page, which has no panel, goes on to the Quality page."""
+    """From the dialog (htmx) the panel is swapped in without a reload."""
     user, htmx = request.state.user, request.headers.get("HX-Request") == "true"
     where = f"/lists/{list_key}" if list_key else "/quality"
     lst = stats.get_list(con, list_key, stats.scope(user)) if list_key else None
@@ -193,18 +184,16 @@ def record_start(
 
 @router.post("/songs/{key:path}/spotify-again", response_class=HTMLResponse)
 def song_spotify_again(request: Request, con: DB, key: str) -> HTMLResponse:
-    """Offer a song Spotify had nothing better of for recording again."""
     if not request.state.user.admin and key not in review.songs_of(con, request.state.user.id):
         raise HTTPException(403, "That song is on another user's playlists.")
     recording.unblock(con, key)
-    if request.query_params.get("panel"):  # (asked in the song panel: it shows the song anew)
+    if request.query_params.get("panel"):  # asked in the song panel
         return pages.song_panel(request, con, key, "spotify")
     return HTMLResponse("")
 
 
 @router.get("/recordings/panel", response_class=HTMLResponse)
 def record_panel(request: Request, con: DB) -> HTMLResponse:
-    """The latest session's panel, for a list page (?list=) or the Quality page."""
     return _panel(request, con, request.query_params.get("list"))
 
 
@@ -221,7 +210,7 @@ def record_control(request: Request, con: DB, session_id: int, action: str) -> H
 
 
 def _panel(request: Request, con: sqlite3.Connection, list_key: str | None) -> HTMLResponse:
-    """`list_key`: a list page's; empty: any of the user's sessions."""
+    """empty list_key: any of the user's sessions"""
     s = recording.latest(con, request.state.user.id, list_key or None)
     session = recording.summary(con, s["id"]) if s else None
     device = None
@@ -235,7 +224,7 @@ def _base(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
-# ---------------------------------------------------------------- the device's API
+# ---- the device's API
 
 
 def _token(request: Request) -> str:
@@ -244,7 +233,7 @@ def _token(request: Request) -> str:
 
 
 def device_of(request: Request, con: DB) -> sqlite3.Row:
-    """The request's device (401 without a valid token; 403 when its user may no longer upload)."""
+    """401 without a valid token, 403 when its user may no longer upload."""
     row = recording.by_token(con, _token(request))
     if row is None:
         raise HTTPException(401, "Unknown or revoked token. Connect the device again.")
@@ -283,11 +272,11 @@ def api_connect(con: DB, body: Connect) -> dict[str, Any]:
 
 class Poll(BaseModel):
     state: str = "idle"
-    detail: str = ""  # while recording: "Feel It 1:12 / 3:45"
+    detail: str = ""  # "Feel It 1:12 / 3:45"
     spotify: str = ""
     app: str = ""
     item: int | None = None
-    fresh: bool = False  # first poll after a (re)start: what it was recording is released
+    fresh: bool = False  # first poll after a restart: releases what it was recording
 
 
 @api.post("/poll")
@@ -358,11 +347,8 @@ def api_file(
 def _check_and_file(
     request: Request, con: sqlite3.Connection, item: sqlite3.Row, file: UploadFile, paths: filing.Paths
 ) -> tuple[str, str, str, str]:
-    """(result, detail, tier, lossy source): rejected (not audio, or another recording than the release's or,
-    when Spotify plays another release, than the library's copy: upload.recorded_different; one of a missing
-    song kept for Review when that release has its title and length: recording.alike), not_better, or filed
-    (on a probable match, for Review, when Spotify plays another release and nothing tells)."""
-    lists = None if item["list_key"] or item["everyone"] else item["user_id"]  # (a list's: whoever follows it)
+    """(result, detail, tier, lossy source): rejected, not_better or filed."""
+    lists = None if item["list_key"] or item["everyone"] else item["user_id"]  # a list's: whoever follows it
     song = next(iter(stats.upload_songs(con, lists, item["song_key"])), None)
     if song is None:
         return "rejected", "the song is no longer in the lists you record", "", ""
@@ -373,8 +359,7 @@ def _check_and_file(
         if f.error:
             return "rejected", f"not audio: {f.error}", "", ""
         tier = f.tier
-        # a song from elsewhere: the track Spotify plays it as, found by names or ISRC (its preview, when the
-        # song has no ISRC of its own); like a relink that may be another recording, your copy counts too
+        # a song from elsewhere as the track Spotify plays: maybe another recording, so your copy counts too
         link = spotify_links.get(con, item["song_key"])
         ref = {**dict(song), "isrc": link["isrc"]} if link and not song["isrc"] else song
         fit = upload.fit(con, f, ref, paths.tracks)
@@ -385,7 +370,7 @@ def _check_and_file(
         if why:  # blocked until Try again
             detail = f"{recording.DIFFERENT}: {why}" + (f" (Spotify plays it as {plays})" if plays else "")
             recording.block(con, item["song_key"], item["uri"], "other", detail)
-            # a missing song Spotify plays as a release with its title and length: you decide (Worth a look)
+            # the release has the missing song's title and length: you decide
             alike = recording.alike(con, item["song_key"], item["uri"] or "") if upload.needs(song) else ""
             if alike and upload.keep_for_review(con, paths, f, song, alike, detail, "mitschnitt"):
                 detail += ", waits in Review"
@@ -393,8 +378,7 @@ def _check_and_file(
         copy = upload.compare(paths, f, song)
         if copy is not None and not copy.better:
             return "not_better", copy.why, tier, f.source
-        # Spotify plays another release that may be another recording (or a song from elsewhere as the track found
-        # for it), and no copy or preview tells: you do
+        # maybe another recording and no copy or preview tells: you decide
         doubt = bool(plays) and upload.needs(song) and not upload.heard_same(fit)
         unsure = recording.found(link["how"]) if link else recording.DOUBT
         lines = upload.import_files(
@@ -410,7 +394,7 @@ def _check_and_file(
         line, key = lines[0] if lines else ("not imported", None)
         if key is None:
             return "rejected", line, tier, f.source
-        # filing may still find the library's copy better (import_files' line says so)
+        # filing may still find the library's copy better
         line = f"{line} ({note})" if note else line
         line = f"{line}, waits in Review (Spotify plays it as {plays})" if doubt else line
         return ("not_better" if "has a better copy" in line else "filed"), line, tier, f.source

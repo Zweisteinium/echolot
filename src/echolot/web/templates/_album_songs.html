@@ -1,5 +1,4 @@
-{# an album's songs (web/albums): at first the library's, then the page asks for the whole release (unless nothing
-   lacks) and, while songs are on their way, again and again #}
+{# at first the library's, then it asks for the whole release, again while songs are on their way #}
 {% from "_icons.html" import icon %}
 {% set path = '/albums/' ~ album.id %}
 <div class="album-songs" id="album-songs"{% if (not asked and not album.whole) or pace %} hx-get="{{ path }}/songs" hx-trigger="{{ 'load' if not asked else 'every 3s' if pace == 'fast' else 'every 15s' }}" hx-swap="outerHTML"{% endif %}>

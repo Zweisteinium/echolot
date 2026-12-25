@@ -1,5 +1,4 @@
-"""A list as a zip to download (library/exports): the dialog on the list page with its estimate, the user's
-downloads of the list with their progress, and links that work without login for a time (/share/...)."""
+"""A list as a zip download (library/exports): the dialog, its progress, and time-limited links without login."""
 
 import sqlite3
 from pathlib import Path
@@ -15,7 +14,7 @@ from echolot.web import stats
 from echolot.web.common import DB, back, page
 
 router = APIRouter(include_in_schema=False)
-LINK_DAYS = (1, 365)  # the shortest and longest a link may work
+LINK_DAYS = (1, 365)  # range of days
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow"}
 
 
@@ -27,7 +26,7 @@ def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
 
 
 def _export(request: Request, con: sqlite3.Connection, export_id: int) -> sqlite3.Row:
-    """The user's export (an admin: anyone's)."""
+    """An admin: anyone's."""
     row = con.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
     user = request.state.user
     if row is None or (row["user_id"] != user.id and not user.admin):
@@ -36,7 +35,7 @@ def _export(request: Request, con: sqlite3.Connection, export_id: int) -> sqlite
 
 
 def _preset(name: str, quality: str) -> str:
-    """The preset of a format and quality; a quality the format lacks (the dialog's stale one): its default."""
+    """A quality the format lacks: its default."""
     fmt = exports.FORMATS.get(name)
     if fmt is None:
         raise HTTPException(400, "No such format.")
@@ -46,7 +45,7 @@ def _preset(name: str, quality: str) -> str:
 
 
 def _music(request: Request) -> Path:
-    """The music folder (the zips are in its exports folder)."""
+    """the zips are in its exports folder"""
     library = request.app.state.settings.library_dir
     if library is None:
         raise HTTPException(503, "No library is set up (ECHOLOT_LIBRARY_DIR).")
@@ -58,7 +57,6 @@ def _link(request: Request, token: str) -> str:
 
 
 def _row(request: Request, con: sqlite3.Connection, r: sqlite3.Row) -> dict[str, Any]:
-    """An export as the panel shows it."""
     out = dict(r) | {"label": exports.label(r["preset"]), "size_text": exports.gb(r["size"]) if r["size"] else ""}
     out["pct"] = round(100 * r["done"] / r["songs"]) if r["songs"] else 0
     out["link"] = ""
@@ -69,7 +67,6 @@ def _row(request: Request, con: sqlite3.Connection, r: sqlite3.Row) -> dict[str,
 
 
 def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict[str, Any]:
-    """The list page's download dialog and the user's downloads of the list."""
     rows = con.execute(
         "SELECT * FROM exports WHERE list_key = ? AND user_id = ? ORDER BY id DESC", (lst["key"], request.state.user.id)
     ).fetchall()
@@ -82,7 +79,6 @@ def _panel(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> HTMLR
 
 
 def _answer(request: Request, con: sqlite3.Connection, key: str, ok: str) -> Response:
-    """The downloads again (htmx), else the list's page."""
     lst = _list(request, con, key)
     if request.headers.get("hx-request"):
         return _panel(request, con, lst)
@@ -91,7 +87,6 @@ def _answer(request: Request, con: sqlite3.Connection, key: str, ok: str) -> Res
 
 @router.get("/exports/estimate", response_class=HTMLResponse)
 def estimate(request: Request, con: DB, key: str, format: str = "opus", quality: str = "") -> HTMLResponse:
-    """What a download of the list in that format comes to: songs, size, time."""
     lst = _list(request, con, key)
     preset = _preset(format, quality)
     entries = exports.plan(con, lst["key"], preset)
@@ -175,7 +170,6 @@ def _shared(con: sqlite3.Connection, token: str) -> sqlite3.Row:
 
 @router.get("/share/{token}", response_class=HTMLResponse)
 def shared(request: Request, con: DB, token: str) -> HTMLResponse:
-    """A download's page for anyone with its link: the list's name, what it holds, its zips."""
     row = _shared(con, token)
     facts = {"row": row, "label": exports.label(row["preset"]), "size": exports.gb(row["size"]), "token": token}
     response = page(request, "share.html", user=None, **facts)

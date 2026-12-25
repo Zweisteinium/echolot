@@ -13,25 +13,25 @@ def _table(bits: int, polynomial: int) -> list[int]:
 
 CRC8, CRC16 = _table(8, 0x07), _table(16, 0x8005)
 BLOCKS = {1: 192} | {n: 576 << (n - 2) for n in range(2, 6)} | {n: 256 << (n - 8) for n in range(8, 16)}
-RATE_BYTES = {12: 1, 13: 2, 14: 2}  # a sample rate written out after the header's other fields
+RATE_BYTES = {12: 1, 13: 2, 14: 2}  # a sample rate written after the header's other fields
 LONGEST_HEADER = 16
-SHORTEST = 9  # bytes of a frame: header, one subframe, CRC
+SHORTEST = 9  # bytes: header, one subframe, CRC
 
 
 def _last_sample(data: bytes, at: int, block: int) -> int | None:
-    """The number of samples up to the end of the frame whose header is at `at` (`block`: a fixed stream's block
-    size, whose frames are numbered); None if no header with its CRC is there."""
+    """Samples up to the end of the frame at `at`, None without a header with its CRC there. `block`: a fixed
+    stream's block size, its frames are numbered."""
     head = data[at : at + LONGEST_HEADER]
     if len(head) < LONGEST_HEADER or head[0] != 0xFF or head[1] & 0xFE != 0xF8 or head[3] & 1:
         return None
     size, rate, lead = head[2] >> 4, head[2] & 15, head[4]
-    more = next((n for n in range(8) if not lead & (0x80 >> n)), 8)  # (the number is coded as UTF-8 codes one)
+    more = next((n for n in range(8) if not lead & (0x80 >> n)), 8)  # the number is coded like UTF-8
     if more in (1, 8):
         return None
     number, i = lead & (0x7F >> more), 5
     for _ in range(more - 1):
         number, i = number << 6 | head[i] & 0x3F, i + 1
-    if size in (6, 7):  # (written out, less one)
+    if size in (6, 7):  # written out, less one
         samples, i = int.from_bytes(head[i : i + size - 5], "big") + 1, i + size - 5
     else:
         samples = BLOCKS.get(size, 0)
@@ -45,10 +45,9 @@ def _last_sample(data: bytes, at: int, block: int) -> int | None:
 
 
 def last_ends(data: bytes, total: int, block: int) -> list[int]:
-    """Where in `data`, a stream's last bytes, the frame that ends its `total` samples may end: each place its CRC
-    fits (the end itself, and one more by chance in every sixth frame or so), after any zeros there: the CRC fits
-    through them, and they may be its own. None: no such frame. Several: the stray bytes repeat it, so the first
-    counts and the end of `data` does not."""
+    """Where in `data`, a stream's last bytes, the frame ending its `total` samples may end: each place its CRC fits
+    (also by chance, in every sixth frame or so), after any zeros as the CRC fits through them. With several such
+    frames the stray bytes repeat it, so the first counts."""
     starts, at = [], -1
     while (at := data.find(b"\xff", at + 1)) >= 0:
         if _last_sample(data, at, block) == total:

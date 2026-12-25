@@ -1,6 +1,6 @@
-"""Beatport release details (label, catalogue number, UPC, tracks) from the search and release pages' JSON
-(__NEXT_DATA__; robots.txt allows them), asked as Echolot, PAUSE apart. A refusal (403, 429) or a page without
-its data is Refused: Echolot does not get around a bot check."""
+"""Beatport release details from its pages' __NEXT_DATA__ JSON (robots.txt allows them). A 403, 429 or a page
+without
+data is Refused: never get around a bot check."""
 
 import http.client
 import json
@@ -14,10 +14,9 @@ from echolot import __version__, locks
 
 SITE = "https://www.beatport.com"
 USER_AGENT = f"Echolot/{__version__} (+https://github.com/Zweisteinium/echolot)"
-PAUSE = 2.0  # seconds between two requests
+PAUSE = 2.0  # s between requests
 TIMEOUT = 30
-# what a purchase downloads as, for any release: the account's audio quality setting (the page has no list per
-# release); best first, MP3 at 320 kbps
+# What a purchase can download as (per the account's quality setting), best first, MP3 is 320 kbps.
 FORMATS = ("FLAC", "WAV", "AIFF", "MP3")
 DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
 _PACE = locks.Pace("beatport")
@@ -32,7 +31,6 @@ class Refused(BeatportError):
 
 
 def _queries(url: str) -> list[dict[str, Any]]:
-    """The page's data queries (each with queryKey and state.data)."""
     _PACE.wait(PAUSE)
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -55,7 +53,6 @@ def _queries(url: str) -> list[dict[str, Any]]:
 
 
 def search(q: str) -> list[dict[str, Any]]:
-    """The releases a search finds: release_id, release_name, artists, track_count, release_date, ..."""
     for query in _queries(f"{SITE}/search/releases?{urllib.parse.urlencode({'q': q})}"):
         if (query.get("queryKey") or [""])[0] == "search-releases":
             data = (query.get("state") or {}).get("data")
@@ -64,8 +61,7 @@ def search(q: str) -> list[dict[str, Any]]:
 
 
 def release(release_id: int) -> dict[str, Any]:
-    """A release as the Discogs suggestion needs it: name, artists, label, catno, upc, date, cover, genre,
-    url and its tracks (name, mix, artists, remixers, seconds, isrc, bpm)."""
+    """As the Discogs suggestion needs it, with tracks."""
     queries = _queries(f"{SITE}/release/-/{int(release_id)}")
     data = [(q.get("queryKey") or [""], (q.get("state") or {}).get("data")) for q in queries]
     rel = next((d for k, d in data if k == [f"release-{release_id}"]), None)

@@ -1,18 +1,6 @@
-"""Recording Spotify songs with a recorder on the user's computer (Mitschnitt): devices, what to record,
-sessions and their songs (items), handed to the device one at a time (web/recorders).
-
-A device is its user's alone (not even an admin's). It connects like a desktop app signs in (OAuth with PKCE):
-the user approves in the browser (approve), the app trades the code for its token (exchange).
-
-What to record: a user's Spotify songs the library has worse than a tier (BELOW), worst first, each recording
-once; not what Spotify plays nowhere, what played as another song lately (SKIP_DAYS), or what Spotify has
-nothing better of (block: lossy only, or no better than the copy; while Spotify plays the song as that track).
-
-A session's songs are fixed at its start; one that got better meanwhile is skipped at its turn (found); one
-whose start failed goes to the end of the queue, and of the next session within TROUBLE_HOURS. A song handed
-out is the device's until its lease ends (its length plus LEASE_SLACK), then queued again until TRIES; a
-device restart (fresh) or a stopped session releases it at once, without costing a try. One session per
-device: a new one stops the old.
+"""Recording Spotify songs with a recorder on the user's computer (Mitschnitt): devices, what to record, sessions
+and their songs (items), handed out one at a time. A device is its user's alone, not even an admin's. One session
+per device, its songs fixed at the start. A song handed out is leased to the device until it answers.
 """
 
 import base64
@@ -29,58 +17,55 @@ from echolot import db
 from echolot.library import rules, spotify_links
 
 WORST = ["missing", "lossy-low", "lossy-mid", "lossy-high", "fake"]  # the order a session records in
-BELOW = {  # a session's choice -> the tiers it records (a fake FLAC is worse than lossless only)
+BELOW = {  # the tiers each choice records, a fake FLAC is worse than lossless only
     "lossless": tuple(WORST),
     "lossy-high": ("missing", "lossy-low", "lossy-mid"),
     "lossy-mid": ("missing", "lossy-low"),
     "missing": ("missing",),
 }
-BELOW_LABELS = {  # (the lossy tiers by format: catalog.LIMITS)
+BELOW_LABELS = {
     "lossless": "All but FLAC",
     "lossy-high": "Missing, lossy medium and low",
     "lossy-mid": "Missing and lossy low",
     "missing": "Missing only",
 }
-CODE_MINUTES = 10  # an approved connection's code works this long, once
-ONLINE_SECONDS = 75  # a device that asked this lately is online (it asks at least every 30 s)
-LEASE_SLACK = 15 * 60  # seconds a device has beyond the song's length to answer for it
-TRIES = 2  # a failed (or unanswered) song is queued again until it was handed out this often
-SKIP_DAYS = 30  # a song Spotify plays as another song (wrong_song) is not offered again for this long
-# results of songs not recorded (the session's "skipped"): skipped (by the user) for this session only,
-# lossy_only for good (block)
+CODE_MINUTES = 10  # a connection's code works this long, once
+ONLINE_SECONDS = 75  # a device asks at least every 30 s
+LEASE_SLACK = 15 * 60  # s beyond the song's length to answer
+TRIES = 2  # times a failing or unanswered song is handed out
+SKIP_DAYS = 30  # a song Spotify plays as another is not offered again this long
+# "skipped" is for this session only, lossy_only for good (block)
 SKIPS = ("lossy_only", "wrong_song", "skipped")
-BEST = {  # spotify_best.reason -> why Spotify has nothing better (the lists show it)
+BEST = {  # spotify_best.reason
     "lossy": "Spotify plays this song lossy only",
     "same": "Spotify's stream is no better than your copy",
     "recorded": "your copy is the best Spotify has (recorded, not lossless)",
     "other": "Spotify plays another recording of this song than the release's",
 }
-DIFFERENT = "Sounds different"  # a rejected recording's detail: another recording than the release's or your copy (block "other")
+DIFFERENT = "Sounds different"  # a rejected recording's detail (block "other")
 DOUBT = "Spotify plays this release in its place. Echolot has nothing to compare it with, so only you can tell."
-# spotify_links.how -> how a song from elsewhere was found on Spotify
 FOUND = {"names": "its names and length", "isrc": "its ISRC"}
 
 
 def found(how: str) -> str:
-    """Review's words for a recording of a song from elsewhere that nothing confirms (spotify_links)."""
+    """Review's words for a recording of a song from elsewhere that nothing confirms."""
     return f"Echolot found this song on Spotify by {FOUND.get(how, how)}. Nothing to compare it with, so only you can tell."
 
 
-PLAYS_AS = (  # SQL: the Spotify track a song plays as here (the release Spotify relinks it to), of {key}; a song
-    # from elsewhere: its link's (spotify_links)
+PLAYS_AS = (  # SQL: the Spotify track the song {key} plays as here: its relink, else the link of a song from elsewhere
     "'spotify:track:' || CASE WHEN a.state = 'replaced' AND a.detail LIKE 'spotify:%' THEN substr(a.detail, 9) "
     "WHEN {key} LIKE 'spotify:%' THEN substr({key}, 9) "
     "ELSE (SELECT track_id FROM spotify_links WHERE song_key = {key}) END"
 )
-OWN = "s.key LIKE 'spotify:%'"  # SQL: a Spotify song (its availability is Spotify's)
-UPLOADED = ("filed", "not_better", "rejected")  # what Echolot made of a recording (web/recorders)
-AGAIN = ("stalled", "failed")  # the device could not record it: queued again until TRIES
+OWN = "s.key LIKE 'spotify:%'"  # SQL: a Spotify song, so availability is Spotify's
+UPLOADED = ("filed", "not_better", "rejected")  # what Echolot made of a recording
+AGAIN = ("stalled", "failed")  # could not record: queued again until TRIES
 TOKEN = "echolot_rec_"
 EXPIRED = "no answer from the device"  # an item's detail once its lease ran out
 STOPPED = "its session was stopped while it was recorded"
 RELEASED = "the device restarted while it was recorded"
-LATE = (EXPIRED, STOPPED, RELEASED)  # queued again so: the device's late answer for it still counts (open_for)
-TROUBLE_HOURS = 24  # a song whose start failed this lately comes after the others in a new session
+LATE = (EXPIRED, STOPPED, RELEASED)  # queued again so, the device's late answer still counts (open_for)
+TROUBLE_HOURS = 24  # a song whose start failed within this goes last in a new session
 
 
 class RecordingError(ValueError):
@@ -104,7 +89,7 @@ def _sha(value: str) -> str:
 
 
 def approve(con: sqlite3.Connection, user_id: int, name: str, app: str, challenge: str) -> str:
-    """The user approved a device's connection (in the browser): a code for the app to exchange."""
+    """The user approved the connection in the browser: a code for the app to exchange (OAuth with PKCE)."""
     if not 43 <= len(challenge) <= 128:
         raise RecordingError("The app sent no valid challenge.")
     code = secrets.token_urlsafe(24)
@@ -121,7 +106,7 @@ def approve(con: sqlite3.Connection, user_id: int, name: str, app: str, challeng
 def exchange(
     con: sqlite3.Connection, code: str, verifier: str, name: str = "", app: str = ""
 ) -> tuple[str, sqlite3.Row]:
-    """(token, device) for an approved code (once, within CODE_MINUTES) and its PKCE verifier."""
+    """(token, device) for an approved code and its PKCE verifier."""
     row = con.execute("SELECT * FROM recorder_codes WHERE code = ?", (_sha(code),)).fetchone()
     if row is None or row["expires"] < db.now():
         raise RecordingError("Unknown or expired code: connect again.")
@@ -139,7 +124,7 @@ def exchange(
 
 
 def by_token(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
-    """The device of a token, with its user's name and rights (a disabled user's devices answer to nothing)."""
+    """A disabled user's devices answer to nothing."""
     if not token.startswith(TOKEN):
         return None
     return con.execute(
@@ -150,7 +135,7 @@ def by_token(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
 
 
 def devices(con: sqlite3.Connection, user_id: int) -> list[dict]:
-    """The user's devices, last seen first, each with whether it is online and its session."""
+    """The user's devices, last seen first, with online and session."""
     since = db.now(-timedelta(seconds=ONLINE_SECONDS))
     out = []
     sql = "SELECT * FROM recorders WHERE user_id = ? ORDER BY last_seen IS NULL, last_seen DESC, id DESC"
@@ -178,13 +163,13 @@ def rename(con: sqlite3.Connection, user_id: int, recorder_id: int, name: str) -
 
 
 def disconnect(con: sqlite3.Connection, recorder_id: int) -> None:
-    """The device and its sessions go; its token stops working at once."""
+    """Its token stops working at once."""
     with con:
         con.execute("DELETE FROM recorders WHERE id = ?", (recorder_id,))
 
 
 def seen(con: sqlite3.Connection, recorder_id: int, state: str, detail: str, spotify: str, app: str) -> None:
-    """What the device reported (it asks for work): its state, Spotify's, the app's version."""
+    """What the device reported when asking for work."""
     sql = "UPDATE recorders SET last_seen = ?, state = ?, detail = ?, spotify = ?, app = coalesce(nullif(?, ''), app) WHERE id = ?"
     with con:
         con.execute(sql, (db.now(), state[:20], detail[:200], spotify[:20], app[:80], recorder_id))
@@ -199,9 +184,8 @@ def _name(name: str) -> str:
 
 @dataclass
 class Track:
-    """A song to record: its key, the Spotify URI that plays it here (the release Spotify relinks it to: the
-    list's own can start the album one song off), names, length (s) and ISRC (the relink's, as the player shows
-    it: survey), and what the library has."""
+    """A song to record. `uri` is the release Spotify relinks it to: the list's own can start the album one song
+    off. length in s, isrc the relink's as the player shows it."""
 
     key: str
     uri: str
@@ -221,25 +205,24 @@ class Track:
 
 @dataclass(frozen=True)
 class Mark:
-    """Why a Spotify song is not to record (the lists show it, the Record dialog counts it): lossless, best
-    (Spotify has nothing better: blocks; Try again lifts it), gone (Spotify no longer plays it) or lately (it
-    played as another song in the last SKIP_DAYS)."""
+    """Why a song is not to record: lossless, best (nothing better, lifted by Try again), gone, or lately (played
+    as another song)."""
 
     kind: str
     why: str = ""
 
 
-Songs = list[tuple[sqlite3.Row, Mark | None]]  # a choice's songs, each with why it is not to record (_songs)
-Survey = tuple[list[Track], list[str]]  # its songs to record, and what is left out (survey)
+Songs = list[tuple[sqlite3.Row, Mark | None]]  # with why not to record
+Survey = tuple[list[Track], list[str]]  # songs to record, and what is left out
 
 
-GONE = {  # availability state (jobs/availability.UNPLAYABLE; none: greyed out) -> why Spotify no longer gives it
+GONE = {  # availability state (jobs/availability.UNPLAYABLE) -> why
     "taken_down": "Spotify no longer plays it (taken down)",
     "blocked": "Spotify does not play it in this country",
     "gone": "It is no longer on Spotify",
 }
 GREYED_OUT = "Spotify no longer plays it (greyed out)"
-LEFT_OUT = {  # Mark.kind -> the Record dialog's words for the songs of a choice left out so
+LEFT_OUT = {  # Mark.kind -> the Record dialog's words
     "lossless": "{n} lossless already",
     "best": "{n} Spotify has nothing better of",
     "gone": "{n} Spotify no longer plays",
@@ -248,7 +231,7 @@ LEFT_OUT = {  # Mark.kind -> the Record dialog's words for the songs of a choice
 
 
 def _mark(r: sqlite3.Row, held: dict[str, sqlite3.Row], lately: dict[str, str]) -> Mark | None:
-    """Why a song (key, file, close_match, quality, unavailable, state) is not to record; None: it is."""
+    """rows: key, file, close_match, quality, unavailable, state. None: record it."""
     if _have(r) == "lossless":
         return Mark("lossless")
     if (b := held.get(r["key"])) is not None:
@@ -265,8 +248,7 @@ def _mark(r: sqlite3.Row, held: dict[str, sqlite3.Row], lately: dict[str, str]) 
 
 
 def _lately(con: sqlite3.Connection, user_id: int) -> dict[str, str]:
-    """The user's songs that played as another song in the last SKIP_DAYS: song key -> when (the last time);
-    not those offered again since (offer_again)."""
+    """Song key -> last time it played as another song within SKIP_DAYS, unless offered again."""
     sql = (
         "SELECT i.song_key, max(i.finished) FROM recording_items i JOIN recordings r ON r.id = i.recording_id "
         "WHERE r.user_id = ? AND i.result = 'wrong_song' AND NOT i.offered_again AND i.finished >= ? "
@@ -276,23 +258,21 @@ def _lately(con: sqlite3.Connection, user_id: int) -> dict[str, str]:
 
 
 def marks(con: sqlite3.Connection, user_id: int, rows: list[sqlite3.Row] | list[dict]) -> dict[str, Mark]:
-    """Song key -> why a song Spotify plays (a Spotify song, or one from elsewhere with a link) the library has
-    worse than lossless is not to record (rows: key, file, close_match, quality, unavailable, state)."""
+    """Song key -> Mark for the songs Spotify plays that are worse than lossless yet not to record."""
     held, lately, linked = blocks(con), _lately(con, user_id), spotify_links.linked(con)
     out = {}
     for r in rows:
         if not r["key"].startswith("spotify:"):
             if r["key"] not in linked:
                 continue
-            r = {**dict(r), "unavailable": None, "state": None}  # (its own source's states: not Spotify's)
+            r = {**dict(r), "unavailable": None, "state": None}  # its own source's states, not Spotify's
         if (m := _mark(r, held, lately)) and m.kind != "lossless":
             out[r["key"]] = m
     return out
 
 
 def recordable(con: sqlite3.Connection, list_keys: list[str]) -> set[str]:
-    """The lists of these with songs Spotify plays: a Spotify list, or one with songs from elsewhere that have a
-    track there (spotify_links)."""
+    """The lists with songs that have a track on Spotify."""
     if not list_keys:
         return set()
     sql = (
@@ -304,9 +284,7 @@ def recordable(con: sqlite3.Connection, list_keys: list[str]) -> set[str]:
 
 
 def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone: bool = False) -> Songs:
-    """The songs of a choice (the user's lists, everyone's, or that one) Spotify plays: its own, and those from
-    elsewhere with a track there (spotify_links: their own source's states do not count). Each recording once
-    (the same song, file or ISRC in several lists), with why it is not to record (None: it is)."""
+    """The songs of a choice Spotify plays, each recording once across lists (key, file or ISRC), with its Mark."""
     songs = (
         "SELECT s.key, s.artist, s.artists, s.title, s.album, s.length, s.isrc, s.file, s.close_match, "
         f"CASE WHEN {OWN} THEN s.unavailable END AS unavailable, f.quality, a.state, a.detail, a.plays, k.track_id, "
@@ -319,7 +297,7 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone
         sql, args = f"{songs} WHERE l.key = ? AND {spotify} ORDER BY ls.position", (list_key,)
     else:
         followed = f"{songs} JOIN sources src ON src.key = l.key WHERE src.enabled AND {spotify}"
-        if everyone:  # (the user's own lists first)
+        if everyone:  # the user's own lists first
             sql = f"{followed} ORDER BY src.user_id IS NOT ?, src.user_id, src.position, ls.position"
         else:
             sql = f"{followed} AND src.user_id = ? ORDER BY src.position, ls.position"
@@ -341,20 +319,18 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone
 def candidates(
     con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False
 ) -> list[Track]:
-    """The songs to record of the user's lists (`everyone`: of everyone's, an admin's choice; or of that one,
-    whoever follows it: the pages decide who may see it), worst first, then in list order, each recording once
-    (_mark: what is left out)."""
+    """The songs to record, worst first, then in list order. `everyone` (admins) and `list_key` reach other users'
+    lists: the pages decide who may."""
     return survey(con, user_id, list_key, everyone)[0]
 
 
 def survey(con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False) -> Survey:
-    """A choice's songs to record (candidates), and what of it is not, and why (LEFT_OUT: ["41 lossless
-    already", "3 Spotify has nothing better of"])."""
+    """(songs to record, what is left out as words)."""
     return _survey(_songs(con, user_id, list_key, everyone))
 
 
 def dialog(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone: bool) -> tuple[Survey, list[dict]]:
-    """What the Record dialog shows of a choice, read once: survey's, and the songs played_other names."""
+    """(survey, played_other) of a choice, reading its songs once."""
     songs = _songs(con, user_id, list_key, everyone)
     return _survey(songs), _played_other(con, user_id, songs)
 
@@ -372,9 +348,8 @@ def _survey(songs: Songs) -> Survey:
             sid = r["detail"].removeprefix("spotify:")
         artists = json.loads(r["artists"]) if r["artists"] else [r["artist"]]
         names = (r["artist"], artists, r["title"], r["album"] or "", r["length"] or 0, r["isrc"] or "")
-        # the device checks the player's names: the relink's, also when it may be another recording (the audio
-        # tells once it is recorded: unsure; jobs/availability rules out what is told before); a song from
-        # elsewhere: its track's
+        # the device checks the player's names: the relink's (even if another recording, the audio tells later),
+        # for a song from elsewhere its track's
         if plays := plays_as(r) or (json.loads(r["link"]) if r["track_id"] and r["link"] else None):
             names = (*(plays[k] for k in ("artist", "artists", "title", "album", "length")), plays["isrc"] or "")
         out.append(Track(r["key"], f"spotify:track:{sid}", *names, have))
@@ -383,8 +358,7 @@ def _survey(songs: Songs) -> Survey:
 
 
 def plays_as(row: sqlite3.Row) -> dict | None:
-    """What Spotify plays a relinked song as (its availability row: jobs/availability._plays_as), while it relinks
-    it so."""
+    """What Spotify plays a relinked song as, while it still relinks it so."""
     if row["state"] != "replaced" or not row["plays"]:
         return None
     plays = json.loads(row["plays"])
@@ -392,10 +366,8 @@ def plays_as(row: sqlite3.Row) -> dict | None:
 
 
 def unsure(con: sqlite3.Connection, key: str, uri: str) -> str:
-    """The release Spotify plays a song as ("Artist – Title") when it may be another recording (a relink whose
-    ISRC, names and length do not agree: rules.same_recording) and `uri` is that release's; '' otherwise. A
-    recording of it must sound like the release's preview or the library's copy (upload.different), and of a
-    song without a copy waits in Review unless the preview confirms it (web/recorders)."""
+    """ "Artist – Title" of the release at `uri` when it may be another recording (rules.same_recording), else ''.
+    A recording of it must then sound like the release's preview or the library's copy."""
     sql = (
         "SELECT s.artist, s.title, s.length, s.isrc, a.state, a.detail, a.plays FROM songs s "
         "LEFT JOIN availability a ON a.song_key = s.key WHERE s.key = ?"
@@ -407,14 +379,12 @@ def unsure(con: sqlite3.Connection, key: str, uri: str) -> str:
     return "" if rules.same_recording(row, plays) else f"{plays['artist']} – {plays['title']}"
 
 
-ALIKE_SECONDS = 3  # a release Spotify plays in a song's place under its title, this close in length, may be it
+ALIKE_SECONDS = 3  # a release with the song's title, this close in length, may be it
 
 
 def alike(con: sqlite3.Connection, key: str, uri: str) -> str:
-    """The release Spotify plays a song as ("Artist - Title"; a song from elsewhere: its link's) when `uri` is it
-    and it has the song's title and length (ALIKE_SECONDS): a recording of it that sounds different is kept for
-    Review, not thrown away, as only you can tell (moo's Habbat Krryh is Abu Ali's nasheed, altered). ''
-    otherwise: another title or length is another version."""
+    """ "Artist - Title" when `uri` plays in the song's place with its title and length: a recording that sounds
+    different then waits in Review (moo's Habbat Krryh is Abu Ali's nasheed, altered)."""
     sql = (
         "SELECT s.title, s.length, a.state, a.detail, a.plays FROM songs s "
         "LEFT JOIN availability a ON a.song_key = s.key WHERE s.key = ?"
@@ -429,8 +399,7 @@ def alike(con: sqlite3.Connection, key: str, uri: str) -> str:
 
 
 def as_listed(con: sqlite3.Connection, key: str, uri: str) -> bool:
-    """Whether `uri` is the list's own track and Spotify plays it as itself (no relink): a recording of it is
-    the song as the list has it, whatever another reference says."""
+    """`uri` is the list's own track, played without a relink: its recording is the song as listed."""
     if not key.startswith("spotify:") or uri != f"spotify:track:{key.removeprefix('spotify:')}":
         return False
     row = con.execute("SELECT state FROM availability WHERE song_key = ?", (key,)).fetchone()
@@ -439,18 +408,16 @@ def as_listed(con: sqlite3.Connection, key: str, uri: str) -> bool:
 
 _BEST = "FROM spotify_best b LEFT JOIN availability a ON a.song_key = b.song_key"
 _HELD = f"{_BEST} WHERE b.uri = {PLAYS_AS.format(key='b.song_key')}"
-HELD = f"SELECT b.song_key {_HELD}"  # SQL: the keys of the songs Spotify has nothing better of (blocks)
+HELD = f"SELECT b.song_key {_HELD}"  # SQL: keys of the songs Spotify has nothing better of
 
 
 def blocks(con: sqlite3.Connection) -> dict[str, sqlite3.Row]:
-    """The songs Spotify has nothing better of (song key -> spotify_best row): those it still plays as the track
-    that was recorded (a song Spotify relinks to another release since may be better there)."""
+    """song key -> spotify_best row, while Spotify still plays the recorded track: a later relink may be better."""
     return {r["song_key"]: r for r in con.execute(f"SELECT b.* {_HELD}")}
 
 
 def block(con: sqlite3.Connection, key: str, uri: str | None, reason: str, detail: str = "") -> None:
-    """Spotify has nothing better of a song than the library (BEST): it is not offered for recording again while
-    Spotify plays it as `uri` (None: as it does now)."""
+    """Spotify has nothing better of the song than the library, while it plays it as `uri` (None: as now)."""
     if not uri:
         plays = PLAYS_AS.format(key="q.key")
         sql = f"SELECT {plays} FROM (SELECT ? AS key) q LEFT JOIN availability a ON a.song_key = q.key"
@@ -463,7 +430,7 @@ def block(con: sqlite3.Connection, key: str, uri: str | None, reason: str, detai
 
 
 def unblock(con: sqlite3.Connection, key: str) -> bool:
-    """Offer a song for recording again (the user wants Spotify tried again)."""
+    """The user wants Spotify tried again."""
     with con:
         return con.execute("DELETE FROM spotify_best WHERE song_key = ?", (key,)).rowcount > 0
 
@@ -471,7 +438,7 @@ def unblock(con: sqlite3.Connection, key: str) -> bool:
 def played_other(
     con: sqlite3.Connection, user_id: int, list_key: str | None = None, everyone: bool = False
 ) -> list[dict]:
-    """The songs of a choice (_songs) left out as played as another song lately: key, artist, title, when."""
+    """The choice's songs left out as played as another song lately."""
     return _played_other(con, user_id, _songs(con, user_id, list_key, everyone))
 
 
@@ -482,8 +449,7 @@ def _played_other(con: sqlite3.Connection, user_id: int, songs: Songs) -> list[d
 
 
 def offer_again(con: sqlite3.Connection, user_id: int, keys: list[str]) -> None:
-    """Offer songs of the user's that played as another song lately for recording again (often a glitch of the
-    Spotify app); playing as another song again leaves them out again."""
+    """Undo "played another song lately", often a glitch of the Spotify app."""
     if not keys:
         return
     marks = ", ".join("?" * len(keys))
@@ -496,19 +462,18 @@ def offer_again(con: sqlite3.Connection, user_id: int, keys: list[str]) -> None:
 
 
 def _have(row: sqlite3.Row) -> str:
-    """What the library has of a song: missing (also when only a close match covers it), or its file's tier."""
+    """'missing' (also under a close match) or the file's tier."""
     if not row["file"] or row["close_match"]:
         return "missing"
     return row["quality"] or "missing"
 
 
 def select(tracks: list[Track], below: str) -> list[Track]:
-    """The tracks of a choice (BELOW)."""
     return [t for t in tracks if t.have in BELOW[below]]
 
 
 def choices(tracks: list[Track]) -> list[dict]:
-    """Each choice with how many songs and how long: for the Record dialog."""
+    """For the Record dialog."""
     out = []
     for below, label in BELOW_LABELS.items():
         mine = select(tracks, below)
@@ -522,8 +487,7 @@ def choices(tracks: list[Track]) -> list[dict]:
 def start(
     con: sqlite3.Connection, user_id: int, recorder_id: int, list_key: str | None, below: str, everyone: bool = False
 ) -> int:
-    """A new session on the user's device: every song of the choice, fixed now. RecordingError when the device
-    is another's or busy with a session, or there is nothing to record."""
+    """A new session with every song of the choice, fixed now."""
     if below not in BELOW:
         raise RecordingError("Choose what to record.")
     device(con, user_id, recorder_id)
@@ -531,15 +495,15 @@ def start(
     tracks = select(candidates(con, user_id, list_key, everyone), below)
     if not tracks:
         raise RecordingError("Nothing to record: every song is there in that quality.")
-    if old := active(con, recorder_id):  # one session per device: the new one replaces it
+    if old := active(con, recorder_id):  # a new session replaces the old
         control(con, old["id"], "stop")
     since = db.now(-timedelta(hours=TROUBLE_HOURS))
-    failed = (  # songs whose start failed lately: a try counted, not done
+    failed = (  # a try counted, not done
         "SELECT i.song_key FROM recording_items i JOIN recordings r ON r.id = i.recording_id WHERE r.user_id = ? "
         "AND r.created >= ? AND (i.result = 'failed' OR (i.state = 'queued' AND i.tries > 0))"
     )
     trouble = {r[0] for r in con.execute(failed, (user_id, since))}
-    tracks.sort(key=lambda t: t.key in trouble)  # (stable: worst first otherwise)
+    tracks.sort(key=lambda t: t.key in trouble)  # stable: otherwise worst first
     with con:
         cur = con.execute(
             "INSERT INTO recordings (user_id, recorder_id, title, list_key, everyone, below, state, created) "
@@ -554,7 +518,6 @@ def start(
 
 
 def _title(con: sqlite3.Connection, list_key: str | None, below: str, everyone: bool = False) -> str:
-    """A session's title: the list's (or all lists) and the choice."""
     name = "Everyone's playlists" if everyone else "All your playlists"
     if list_key:
         row = con.execute("SELECT title FROM lists WHERE key = ?", (list_key,)).fetchone()
@@ -563,7 +526,6 @@ def _title(con: sqlite3.Connection, list_key: str | None, below: str, everyone: 
 
 
 def active(con: sqlite3.Connection, recorder_id: int) -> sqlite3.Row | None:
-    """The device's session that runs or is paused."""
     return con.execute(
         "SELECT * FROM recordings WHERE recorder_id = ? AND state IN ('running', 'paused') ORDER BY id DESC LIMIT 1",
         (recorder_id,),
@@ -571,8 +533,7 @@ def active(con: sqlite3.Connection, recorder_id: int) -> sqlite3.Row | None:
 
 
 def latest(con: sqlite3.Connection, user_id: int, list_key: str | None = None, hours: int = 24) -> sqlite3.Row | None:
-    """The user's session to show: one that runs or is paused, else the newest if it ended in the last `hours`
-    and was not dismissed (never an older one). list_key: that list's; None: any."""
+    """A running or paused session, else the newest if it ended within `hours` and was not dismissed."""
     one = " AND list_key IS ?" if list_key is not None else ""
     args = (user_id, list_key) if list_key is not None else (user_id,)
     row = con.execute(
@@ -586,8 +547,7 @@ def latest(con: sqlite3.Connection, user_id: int, list_key: str | None = None, h
 
 
 def control(con: sqlite3.Connection, session_id: int, action: str, reason: str = "by_user") -> None:
-    """Pause, resume or stop a session, or dismiss an ended one. Stopping releases the song being recorded (queued,
-    no try counted); its upload still comes in (open_for)."""
+    """Pause, resume, stop or dismiss. Stopping queues the song being recorded again without counting a try."""
     s = con.execute("SELECT * FROM recordings WHERE id = ?", (session_id,)).fetchone()
     if s is None:
         raise RecordingError("No such session.")
@@ -602,7 +562,7 @@ def control(con: sqlite3.Connection, session_id: int, action: str, reason: str =
         elif action == "stop" and s["state"] in ("running", "paused"):
             sql = "UPDATE recordings SET state = 'stopped', reason = '', ended = ? WHERE id = ?"
             con.execute(sql, (db.now(), session_id))
-        elif action == "dismiss" and s["state"] in ("done", "stopped"):  # (and the user's older ones)
+        elif action == "dismiss" and s["state"] in ("done", "stopped"):  # and the user's older ones
             sql = "UPDATE recordings SET dismissed = 1 WHERE user_id = ? AND id <= ? AND state IN ('done', 'stopped')"
             con.execute(sql, (s["user_id"], session_id))
 
@@ -615,7 +575,7 @@ def session_of(con: sqlite3.Connection, user_id: int, session_id: int) -> sqlite
 
 
 def summary(con: sqlite3.Connection, session_id: int) -> dict:
-    """A session as the device and the pages show it: its state, its songs' counts and lengths (s: all, done)."""
+    """For the device and the pages, lengths in s."""
     s = con.execute("SELECT * FROM recordings WHERE id = ?", (session_id,)).fetchone()
     counts: dict[str, int] = {}
     left = everything = 0.0
@@ -643,12 +603,11 @@ def summary(con: sqlite3.Connection, session_id: int) -> dict:
     return out | {"recording": current(con, session_id)}
 
 
-TIME = re.compile(r"(\d+):(\d{2}) / (\d+):(\d{2})")  # a recording device's detail: where it is in the song
+TIME = re.compile(r"(\d+):(\d{2}) / (\d+):(\d{2})")  # a recording device's detail: its position in the song
 
 
 def clock(device: dict) -> dict | None:
-    """Where a recording device is in its song now: its last word ("1:12 / 3:45", sent every 30 s) and the
-    time since (s: at, total); None when it records nothing."""
+    """From its last "1:12 / 3:45" (sent every 30 s) and the time since. None when it records nothing."""
     m = TIME.search(device.get("detail") or "")
     if device.get("state") != "recording" or not m or not device.get("last_seen"):
         return None
@@ -658,7 +617,6 @@ def clock(device: dict) -> dict | None:
 
 
 def current(con: sqlite3.Connection, session_id: int) -> dict | None:
-    """The song being recorded: artist and title."""
     row = con.execute(
         "SELECT s.artist, s.title FROM recording_items i JOIN songs s ON s.key = i.song_key "
         "WHERE i.recording_id = ? AND i.state = 'recording' LIMIT 1",
@@ -676,9 +634,8 @@ def items(con: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
 
 
 def hand_out(con: sqlite3.Connection, recorder_id: int) -> dict | None:
-    """The next song of the device's running session (the item for the device), leased to it; None: nothing to
-    do. Leases that ran out are queued again first; a song that got better meanwhile is skipped (found); a
-    session without songs left is done."""
+    """Lease the next song of the running session to the device, None when there is nothing to do. Songs that
+    got better meanwhile are skipped."""
     s = active(con, recorder_id)
     if s is None:
         return None
@@ -710,9 +667,7 @@ def hand_out(con: sqlite3.Connection, recorder_id: int) -> dict | None:
 
 
 def _gone(con: sqlite3.Connection, key: str) -> tuple[str, str]:
-    """Why a session's song is no longer one to record: found (the library has it in the quality now),
-    not_better (Spotify has nothing better of it, as another session found), or failed (Spotify no longer plays
-    it, or it left the user's lists)."""
+    """(result, detail) for a session's song that is no longer to record."""
     if (held := blocks(con).get(key)) is not None:
         return "not_better", f"Spotify has nothing better: {BEST.get(held['reason'], held['reason'])}"
     row = con.execute(
@@ -725,7 +680,6 @@ def _gone(con: sqlite3.Connection, key: str) -> tuple[str, str]:
 
 
 def item_of(con: sqlite3.Connection, recorder_id: int, item_id: int) -> sqlite3.Row:
-    """An item of one of the device's sessions (with its session's user, state and choice)."""
     row = con.execute(
         "SELECT i.*, r.user_id, r.state AS session_state, r.below, r.list_key, r.everyone FROM recording_items i "
         "JOIN recordings r ON r.id = i.recording_id WHERE i.id = ? AND r.recorder_id = ?",
@@ -737,14 +691,13 @@ def item_of(con: sqlite3.Connection, recorder_id: int, item_id: int) -> sqlite3.
 
 
 def open_for(item: sqlite3.Row) -> bool:
-    """Whether the device may still answer for an item: handed to it, or let go (LATE) and neither handed out
-    again nor answered since (an upload retried for a while, or after a restart, still counts)."""
+    """Handed to it, or let go (LATE) and neither handed out again nor answered since."""
     late = item["detail"] in LATE and (item["state"] == "queued" or item["result"] == "failed")
     return item["state"] == "recording" or late
 
 
 def fresh(con: sqlite3.Connection, recorder_id: int) -> int:
-    """The device (re)started: whatever it was recording is released (queued, no try counted). How many."""
+    """The device (re)started: release what it was recording. Returns how many."""
     sql = (
         "SELECT i.id FROM recording_items i JOIN recordings r ON r.id = i.recording_id "
         "WHERE r.recorder_id = ? AND i.state = 'recording'"
@@ -755,7 +708,7 @@ def fresh(con: sqlite3.Connection, recorder_id: int) -> int:
 
 
 def _release(con: sqlite3.Connection, item_ids: list[int], why: str) -> None:
-    """Items handed out, queued again as they were (the try they were handed out for does not count)."""
+    """Queue handed out items again, the try not counted."""
     if not item_ids:
         return
     marks = ", ".join("?" * len(item_ids))
@@ -770,11 +723,8 @@ def _release(con: sqlite3.Connection, item_ids: list[int], why: str) -> None:
 def answer(
     con: sqlite3.Connection, item: sqlite3.Row, result: str, detail: str = "", tier: str = "", stream: str = ""
 ) -> None:
-    """What became of a song handed out: done (UPLOADED, SKIPS), queued again (AGAIN, until handed out TRIES
-    times), or queued again as it was with its session paused (took_over: the user played Spotify or stopped
-    the device; a session paused already keeps its reason). Blocked (block) when Spotify plays it lossy only
-    (lossy_only, a lossy `tier`, or `stream` lossy as the device heard it), when a recording not genuine
-    lossless was filed, or when one was no better than the copy (even genuine lossless: upload.QUIETER)."""
+    """Record what became of a song handed out. took_over (the user played Spotify or stopped the device) pauses
+    the session. Spotify is blocked for the song when its stream is lossy or a recording is no better than the copy."""
     if result in (*UPLOADED, *SKIPS):
         _finish(con, item["id"], result, detail)
         uploaded = tier and (result == "not_better" or (result == "filed" and tier != "lossless"))
@@ -783,8 +733,7 @@ def answer(
             reason = "lossy" if lossy else "same" if result == "not_better" else "recorded"
             block(con, item["song_key"], item["uri"], reason, detail)
     elif result == "took_over":
-        # the try counts back only for an item still handed out (a released one had it back already); one that
-        # ended (failed) stays ended
+        # the try counts back only for an item still handed out, a failed one stays ended
         sql = (
             "UPDATE recording_items SET state = 'queued', tries = max(tries - (state = 'recording'), 0), "
             "lease_until = NULL WHERE id = ? AND state IN ('recording', 'queued')"
@@ -800,7 +749,7 @@ def answer(
 
 
 def _again(con: sqlite3.Connection, item_id: int, detail: str) -> None:
-    """A song that failed: failed for good after TRIES, else queued again at the end of its session."""
+    """Failed for good after TRIES, else queued again at the end."""
     row = con.execute("SELECT tries, recording_id FROM recording_items WHERE id = ?", (item_id,)).fetchone()
     if row["tries"] >= TRIES:
         _finish(con, item_id, "failed", detail)
@@ -822,7 +771,6 @@ def _finish(con: sqlite3.Connection, item_id: int, result: str, detail: str) -> 
 
 
 def _expire(con: sqlite3.Connection, session_id: int) -> None:
-    """Songs whose lease ran out (no answer from the device): queued again, or failed after TRIES."""
     late = con.execute(
         "SELECT id FROM recording_items WHERE recording_id = ? AND state = 'recording' AND lease_until < ?",
         (session_id, _now().timestamp()),
@@ -844,7 +792,7 @@ def _end_if_done(con: sqlite3.Connection, session_id: int) -> None:
 def export(
     con: sqlite3.Connection, user_id: int, user: str, base: str, list_key: str | None, below: str, everyone: bool
 ) -> dict:
-    """The songs of a choice as a file for a recorder without a connection (it records them by itself)."""
+    """A file for a recorder without a connection."""
     if below not in BELOW:
         raise RecordingError("Choose what to record.")
     everyone = everyone and not list_key

@@ -1,7 +1,5 @@
-"""Locks and request pacing shared by Echolot's processes: the web server and the worker (jobs/supervisor.py).
-
-Each holds a thread lock for the threads of one process and an flock on a file in <data>/locks/ for the other
-process. Before setup() (tests, tools run alone) only the thread lock counts."""
+"""Locks and request pacing across the web and worker processes, by thread lock plus flock in <data>/locks/.
+Before setup() (tests, tools) only the thread lock counts."""
 
 import fcntl
 import os
@@ -9,11 +7,10 @@ import threading
 import time
 from pathlib import Path
 
-_folder: list[Path] = []  # set by setup()
+_folder: list[Path] = []
 
 
 def setup(data_dir: Path) -> None:
-    """Share the locks with the other processes of this data folder."""
     folder = data_dir / "locks"
     folder.mkdir(parents=True, exist_ok=True)
     _folder[:] = [folder]
@@ -24,7 +21,7 @@ def _open(name: str) -> int | None:
 
 
 class Lock:
-    """Reentrant within a thread, exclusive across threads and processes (`with LOCK:`)."""
+    """Reentrant within a thread, exclusive across threads and processes."""
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -51,14 +48,13 @@ class Lock:
     def __exit__(self, *exc: object) -> None:
         self._depth -= 1
         if self._depth == 0 and self._fd is not None:
-            os.close(self._fd)  # (closing releases the flock)
+            os.close(self._fd)  # closing releases the flock
             self._fd = None
         self._thread.release()
 
 
 def hold(name: str) -> int | None:
-    """An flock held for as long as the process runs (or until the descriptor is closed); None: another process
-    holds it. Without setup() it always succeeds (-1)."""
+    """An flock held while the process runs. None: another process has it. Without setup() it always succeeds (-1)."""
     if (fd := _open(f"{name}.lock")) is None:
         return -1
     try:
@@ -70,13 +66,12 @@ def hold(name: str) -> int | None:
 
 
 class Pace:
-    """Spaces the requests to one service: each starts at least `seconds` after the last one of any thread or
-    process began (a service's rate limit counts them all)."""
+    """Request starts at least `seconds` apart across all threads and processes."""
 
     def __init__(self, name: str) -> None:
         self.name = name
         self._lock = threading.Lock()
-        self._last = 0.0  # (monotonic) before setup()
+        self._last = 0.0  # monotonic, used before setup()
 
     def wait(self, seconds: float) -> None:
         if seconds <= 0:
@@ -93,7 +88,7 @@ class Pace:
                 except ValueError:
                     last = 0.0
                 wait = last + seconds - time.time()
-                time.sleep(min(wait, seconds) if wait > 0 else 0)  # (a clock set back waits no longer than this)
+                time.sleep(min(wait, seconds) if wait > 0 else 0)  # the cap guards against a clock set back
                 os.pwrite(fd, f"{time.time():<32.6f}".encode(), 0)
             finally:
                 os.close(fd)

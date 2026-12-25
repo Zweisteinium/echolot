@@ -1,12 +1,6 @@
-"""The lists each user follows (sources table): Spotify playlists and likes, SoundCloud sets and likes, YouTube
-playlists and Liked Music, public Deezer playlists (a Deezer profile's Loved Tracks is one too), and artists
-(library/artists: all their songs, by their Deezer page; no playlist unless asked). Every change
-passes the config import's checks (check). Each list has a stable key and name (derive) that its state and
-playlist file are named after. A list two users follow is fetched once (lists table), with per-user options;
-Spotify and YouTube likes are per user (spotify:likes:<user id>, youtube:likes:<user id>), SoundCloud likes per
-SoundCloud account (soundcloud:<name>/likes). Lists from before users had lists are nobody's until adopt. The
-lists table follows them (sync_table).
-"""
+"""The lists each user follows (sources table). A list two users follow is fetched once (lists table) with per-user
+options. Spotify and YouTube likes are per user (<service>:likes:<user id>), SoundCloud likes per account
+(soundcloud:<name>/likes). Ownerless lists from before users had lists await adopt."""
 
 import dataclasses
 import json
@@ -28,15 +22,15 @@ from echolot.services import youtube
 from echolot.settings import options
 
 SERVICES = ("spotify", "soundcloud", "youtube", "deezer")
-PLAYLISTS_ONLY = ("deezer",)  # services without likes of their own
-TOP_LEVEL = {*SERVICES, "artists", "removed_playlists"}  # removed_playlists: of old files, ignored
+PLAYLISTS_ONLY = ("deezer",)  # services without likes
+TOP_LEVEL = {*SERVICES, "artists", "removed_playlists"}  # removed_playlists: from old files, ignored
 ENTRY_KEYS = {"url", "title", "playlist"}
 LIKES = {"Spotify Liked Songs", "SoundCloud Likes", "YouTube Likes"}  # the likes lists' names
-LIKES_TITLE = "Spotify Likes"  # the Spotify likes list's name (SoundCloud's: SoundCloud Likes)
-WISHED = "discover"  # the songs a user downloaded on Search or gave a heart in a player (web/wishes): a list that
-WISHED_TITLE = "Downloads"  # keeps them wanted. No playlist, and out of the configuration (as_config, replace_rows)
-OWN = (WISHED, LOCAL)  # the lists Echolot keeps itself (not in the configuration): Downloads, the Unreleased lists
-DEEZER_PROFILE = "deezer_profile:"  # meta + user id: the Deezer profile a user connected (deezer_profile)
+LIKES_TITLE = "Spotify Likes"  # SoundCloud's is "SoundCloud Likes"
+WISHED = "discover"  # songs downloaded on Search or hearted in a player (web/wishes)
+WISHED_TITLE = "Downloads"  # keeps them wanted: no playlist, not in the configuration
+OWN = (WISHED, LOCAL)  # lists Echolot keeps itself, not in the configuration
+DEEZER_PROFILE = "deezer_profile:"
 
 
 def slug(name: str) -> str:
@@ -45,14 +39,16 @@ def slug(name: str) -> str:
 
 @dataclass(frozen=True)
 class Source:
-    key: str  # spotify:likes:<user id>, spotify:playlist:<id>, soundcloud:<path>, youtube:likes:<user id>,
-    # youtube:playlist:<id>, deezer:playlist:<id>, artist:deezer:<id>
-    name: str  # its playlist file is named after this
+    key: str
+    # name is the playlist file's: key forms are spotify
+    # youtube:likes:<user id>, <service>:playlist:<id>,
+    # soundcloud:<path>, artist:deezer:<id>
+    name: str
     service: str
     url: str
-    title: str | None  # name override
-    playlist: bool  # also a playlist in the music server
-    user_id: int | None = None  # who follows it (None: nobody yet, see adopt)
+    title: str | None
+    playlist: bool
+    user_id: int | None = None  # None: nobody yet (adopt)
 
 
 def _entries(value: Any) -> list[dict[str, Any]]:
@@ -72,7 +68,6 @@ def youtube_likes_key(user_id: int | None) -> str:
 
 
 def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
-    """The lists of a user's sources.yml structure, in order, with their keys and names."""
     out = []
     spotify = config.get("spotify") or {}
     if likes := spotify.get("likes"):
@@ -145,14 +140,14 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
 
 
 class ConfigError(ValueError):
-    """The new content is not a valid configuration (message for the user)."""
+    """Message for the user."""
 
 
 # ---------------------------------------------------------------- URLs
 
 
 def split_link(url: str) -> urllib.parse.ParseResult:
-    """A pasted link's parts, https:// or not; empty ones for text that is none ("[Artist] Title")."""
+    """https:// or not, empty parts for non-links ("[Artist] Title")."""
     try:
         return urllib.parse.urlparse(url if "://" in url else "https://" + url)
     except ValueError:
@@ -160,7 +155,7 @@ def split_link(url: str) -> urllib.parse.ParseResult:
 
 
 def parse_url(url: str) -> tuple[str, str]:
-    """(service, canonical URL) of a list URL, or ConfigError."""
+    """(service, canonical URL), or ConfigError."""
     url = url.strip()
     if m := re.search(r"(?:open\.spotify\.com/(?:intl-[\w-]+/)?playlist/|spotify:playlist:)(\w+)", url):
         return "spotify", f"https://open.spotify.com/playlist/{m.group(1)}"
@@ -206,7 +201,7 @@ YOUTUBE_LIKES = f"https://music.youtube.com/playlist?list={youtube.LIKED_MUSIC}"
 
 
 def check(data: Any) -> list[Source]:
-    """The lists of a parsed sources.yml, or ConfigError describing every problem."""
+    """Raises ConfigError describing every problem."""
     problems = []
     if data is None:
         data = {}
@@ -268,7 +263,6 @@ def check(data: Any) -> list[Source]:
 
 
 def _check_artists(entries: Any) -> list[str]:
-    """The problems of the artists: section (Deezer artist links, each with title and playlist options)."""
     if entries is None:
         return []
     if not isinstance(entries, list):
@@ -288,10 +282,9 @@ def _check_artists(entries: Any) -> list[str]:
 
 
 def parse(text: str) -> dict[str, Any]:
-    """A sources.yml text, parsed and checked."""
     try:
         data = yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError) as err:  # (ValueError: a date like 2026-13-01)
+    except (yaml.YAMLError, ValueError) as err:  # ValueError: a date like 2026-13-01
         raise ConfigError(f"Not valid YAML: {err}") from err
     check(data)
     return data or {}
@@ -319,7 +312,6 @@ def wished_key(user_id: int) -> str:
 
 
 def wished(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
-    """The user's downloads, once they have one (add_wished)."""
     if (
         user_id is None
         or not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND service = ?", (user_id, WISHED)).fetchone()
@@ -329,7 +321,7 @@ def wished(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
 
 
 def add_wished(con: sqlite3.Connection, user_id: int) -> Source:
-    """The user's downloads, a list made with the first one (no commit)."""
+    """Made with the first download (no commit)."""
     con.execute(
         "INSERT OR IGNORE INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, "
         "added) VALUES (?, ?, ?, 1, '/search', NULL, 0, 1, 1000000, ?)",
@@ -339,7 +331,6 @@ def add_wished(con: sqlite3.Connection, user_id: int) -> Source:
 
 
 def unreleased(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
-    """The user's Unreleased lists (library/unreleased), the oldest first: lists of unreleased songs only."""
     if user_id is None:
         return []
     sql = "SELECT key, title, playlist FROM sources WHERE user_id = ? AND service = ? ORDER BY position, added, key"
@@ -351,12 +342,12 @@ def unreleased(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
 
 
 def unreleased_name(key: str) -> str:
-    """An Unreleased list's playlist file name (stable: its key's, never its title's)."""
+    """Stable file name from the key, not the title."""
     return f"echolot-unreleased-{key.rsplit(':', 1)[-1]}"
 
 
 def soundcloud_user(con: sqlite3.Connection, user_id: int | None) -> str:
-    """Whose likes a user's SoundCloud likes are (nobody's lists: the old global setting)."""
+    """Ownerless lists use the old global setting."""
     if user_id is None:
         return options.get(con, options.SourceOptions).soundcloud_user
     row = con.execute("SELECT soundcloud_user FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -364,13 +355,13 @@ def soundcloud_user(con: sqlite3.Connection, user_id: int | None) -> str:
 
 
 def deezer_profile(con: sqlite3.Connection, user_id: int) -> dict[str, str] | None:
-    """The Deezer profile a user connected (id, name): its public playlists show on the Sync page."""
+    """Its public playlists show on the Sync page."""
     value = db.get_meta(con, f"{DEEZER_PROFILE}{user_id}")
     return json.loads(value) if value else None
 
 
 def set_deezer_profile(con: sqlite3.Connection, user_id: int, profile: dict[str, str] | None) -> None:
-    """Connect a Deezer profile (id, name), or None: disconnect. Its lists stay synced."""
+    """None disconnects, its lists stay."""
     if profile:
         db.set_meta(con, f"{DEEZER_PROFILE}{user_id}", json.dumps({"id": profile["id"], "name": profile["name"]}))
     else:
@@ -378,7 +369,6 @@ def set_deezer_profile(con: sqlite3.Connection, user_id: int, profile: dict[str,
 
 
 def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:
-    """A user's lists in the structure of sources.yml."""
     sections: dict[str, dict[str, Any]] = {service: {} for service in SERVICES}
     if sc_user := soundcloud_user(con, user_id):
         sections["soundcloud"]["user"] = sc_user
@@ -388,7 +378,7 @@ def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:
             sections[r["service"]]["likes"] = (_options(r) or True) if r["enabled"] else False
     followed = []
     for r in rows:
-        if r["service"] == artists.SERVICE:  # (no playlist unless asked)
+        if r["service"] == artists.SERVICE:  # no playlist unless asked
             o = {"title": r["title"]} if r["title"] else {}
             o |= {"playlist": True} if r["playlist"] else {}
             followed.append({"url": r["url"], **o} if o else r["url"])
@@ -402,7 +392,7 @@ def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:
 
 class _Dumper(yaml.SafeDumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
-        return super().increase_indent(flow, False)  # list items indented under their key
+        return super().increase_indent(flow, False)  # indents list items under their key
 
 
 def dump(data: Any) -> str:
@@ -410,40 +400,37 @@ def dump(data: Any) -> str:
 
 
 def owners(con: sqlite3.Connection) -> list[int | None]:
-    """The users who follow lists, the oldest first (None: the lists nobody owns yet, last)."""
+    """None (ownerless) last."""
     return [r[0] for r in con.execute("SELECT DISTINCT user_id FROM sources ORDER BY user_id IS NULL, user_id")]
 
 
 def user_lists(con: sqlite3.Connection, user_id: int | None) -> list[Source]:
-    """A user's lists in order, with their keys and names (None: the lists nobody owns yet): those of the
-    configuration, then the downloads and the Unreleased lists."""
+    """Configured lists, then Downloads and Unreleased. None: ownerless."""
     return derive(as_config(con, user_id), user_id) + wished(con, user_id) + unreleased(con, user_id)
 
 
 def lists(con: sqlite3.Connection) -> list[Source]:
-    """Every user's lists (the oldest user's first): a list two users follow is in it twice."""
+    """A list two users follow appears twice."""
     return [s for uid in owners(con) for s in user_lists(con, uid)]
 
 
 def followed(con: sqlite3.Connection) -> list[Source]:
-    """Every list once (as its oldest follower has it), in order: what is fetched and stored in lists."""
+    """Each once, as its oldest follower has it: what gets fetched."""
     seen: set[str] = set()
     return [s for s in lists(con) if not (s.key in seen or seen.add(s.key))]
 
 
 def followers(con: sqlite3.Connection, key: str) -> list[int]:
-    """Who follows a list, the oldest user first."""
     sql = "SELECT user_id FROM sources WHERE key = ? AND user_id IS NOT NULL AND enabled ORDER BY user_id"
     return [r[0] for r in con.execute(sql, (key,))]
 
 
 def sync_table(con: sqlite3.Connection) -> None:
-    """The lists table follows the sources: a new source gets a row ('waiting for the first listing'),
-    a removed one loses its row and current songs (its history stays), names and flags follow."""
-    srcs = followed(con)  # once each, as its oldest follower has it
+    """The lists table follows the sources, a removed list keeps its history."""
+    srcs = followed(con)
     keys = [s.key for s in srcs]
     with con:
-        combined.settle(con)  # (a playlist nobody syncs any more: its songs are still there to keep)
+        combined.settle(con)  # a playlist nobody syncs any more keeps its songs
         for n, s in enumerate(srcs):
             con.execute(
                 "INSERT INTO lists (key, service, title, url, position, playlist, fetched) "
@@ -467,7 +454,7 @@ def default_title(s: Source) -> str:
 
 
 def _change(con: sqlite3.Connection, user_id: int | None, change: Callable[[], None]) -> None:
-    """Apply `change` in one transaction if the user's lists are valid then."""
+    """One transaction, only if the lists stay valid."""
     try:
         with con:
             change()
@@ -482,7 +469,6 @@ def _next_position(con: sqlite3.Connection, user_id: int | None) -> int:
 
 
 def list_key(service: str, url: str) -> str:
-    """The key of a list by its link (parse_url's service and canonical link)."""
     if service == artists.SERVICE:
         return derive({"artists": [url]})[0].key
     return derive({service: {"playlists": [url]}})[0].key
@@ -497,7 +483,6 @@ def _likes_key(service: str, user_id: int | None, sc_user: str) -> tuple[str, st
 
 
 def _insert(con: sqlite3.Connection, user_id: int | None, row: tuple, position: int) -> None:
-    """row: key, service, likes, url, title, playlist, enabled."""
     con.execute(
         "INSERT INTO sources (user_id, key, service, likes, url, title, playlist, enabled, position, added) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -506,8 +491,7 @@ def _insert(con: sqlite3.Connection, user_id: int | None, row: tuple, position: 
 
 
 def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | None) -> None:
-    """Replace a user's lists with those of a checked sources.yml structure (no commit), and their
-    SoundCloud user."""
+    """Lists and SoundCloud user (no commit)."""
     rows = []
     for service in SERVICES:
         section = data.get(service) or {}
@@ -538,7 +522,6 @@ def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | N
 
 
 def replace(con: sqlite3.Connection, data: Any, user_id: int | None) -> None:
-    """Replace a user's lists with those of a checked sources.yml structure."""
     check(data)
     _change(con, user_id, lambda: replace_rows(con, data or {}, user_id))
 
@@ -554,7 +537,6 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
 
 
 def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool) -> None:
-    """Also show the list as a playlist in the music server, or not."""
     if not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
         raise ConfigError("You don't sync that playlist.")
     sql = "UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?"
@@ -562,7 +544,7 @@ def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool
 
 
 def remove_list(con: sqlite3.Connection, user_id: int, key: str) -> None:
-    """Unfollow a list; not one Echolot keeps itself (OWN: the downloads, the Unreleased lists have their own ways)."""
+    """Not those Echolot keeps itself (OWN)."""
     sql = f"SELECT 1 FROM sources WHERE user_id = ? AND key = ? AND likes = 0 AND service NOT IN ({', '.join('?' * len(OWN))})"
     if not con.execute(sql, (user_id, key, *OWN)).fetchone():
         raise ConfigError("You don't sync that playlist.")
@@ -570,7 +552,7 @@ def remove_list(con: sqlite3.Connection, user_id: int, key: str) -> None:
 
 
 def set_likes(con: sqlite3.Connection, user_id: int, service: str, enabled: bool, user: str | None = None) -> None:
-    """Switch a user's likes on or off; SoundCloud: `user` whose likes (kept when empty)."""
+    """SoundCloud: `user` whose likes, kept when empty."""
     if service == "soundcloud" and user is not None:
         user = user.strip().strip("/")
         if enabled and not user:
@@ -602,9 +584,8 @@ def set_likes(con: sqlite3.Connection, user_id: int, service: str, enabled: bool
 
 
 def adopt(con: sqlite3.Connection) -> str | None:
-    """Give the lists nobody owns to the oldest admin, with the single account's Spotify likes (spotify:likes
-    -> spotify:likes:<id> in every table), logins and SoundCloud user. One transaction; returns what it did,
-    None for nothing to do (no orphans, or no admin yet)."""
+    """Give ownerless lists and the single-account logins to the oldest admin, one transaction. None if nothing to
+    do."""
     owner = con.execute(
         "SELECT id, name FROM users WHERE (admin OR navidrome_admin) AND NOT disabled ORDER BY id LIMIT 1"
     ).fetchone()
@@ -619,18 +600,18 @@ def adopt(con: sqlite3.Connection) -> str | None:
         con.execute("UPDATE sources SET user_id = ? WHERE user_id IS NULL", (uid,))
         con.execute("UPDATE sources SET key = ? WHERE key = ? AND user_id = ?", (new, old, uid))
         _rename_list(con, old, new)
-        for name in plain:  # unless they connected their own already
+        for name in plain:  # unless they connected their own
             taken = con.execute("SELECT 1 FROM secrets WHERE name = ?", (f"{name}:{uid}",)).fetchone()
             if not taken:
                 con.execute("UPDATE secrets SET name = ? WHERE name = ?", (f"{name}:{uid}", name))
     return f"{orphans} playlists and the accounts given to {owner['name']}"
 
 
-SINGLE_ACCOUNT = ("spotify.refresh_token", "soundcloud.token")  # the one account's logins, before users had lists
+SINGLE_ACCOUNT = ("spotify.refresh_token", "soundcloud.token")  # logins from before users had lists
 
 
 def _rename_list(con: sqlite3.Connection, old: str, new: str) -> None:
-    """A list's key, everywhere (no commit): its state, songs, history and snapshots."""
+    """A list's key everywhere (no commit)."""
     if not con.execute("SELECT 1 FROM lists WHERE key = ?", (old,)).fetchone():
         return
     columns = "service, title, url, position, playlist, fetched, cover_url, cover_file, snapshot, fetched_at"

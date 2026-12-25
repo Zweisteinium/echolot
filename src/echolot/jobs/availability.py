@@ -1,18 +1,9 @@
-"""The availability tracker: whether every list's songs still play at their source (check, daily), and what
-happened to them and to the lists (the changes table).
-
-Spotify, through the app's own access in one market (options.Spotify.market): a song plays (available),
-plays as another release of the recording (replaced: Spotify relinks it, or one with its ISRC plays that
-Spotify does not link, or one of other names and ISRC that sounds as its file), plays nowhere (taken_down), not in that market (blocked), or exists no more (gone).
-SoundCloud, through any user's token: gone (deleted or private: SoundCloud does not tell which), blocked
-here (policy BLOCK), or a 30-second preview without Go+ (preview); a label release that can't be
-downloaded still plays. YouTube, as its lists are read (jobs/youtube): available, blocked or gone
-(YouTube's reason as the detail).
-
-A list's songs coming and going are recorded when it is read (record_list); why a removed song went, the
-next check tells (_why_removed). A song first seen unavailable is no change. Spotify's greyed-out flag of
-the searches (songs.unavailable) follows the check.
-"""
+"""The availability tracker: daily, whether every list's songs still play at their source, and the changes to them
+and the lists.
+Spotify (app access, one market): available, replaced (another release plays), taken_down, blocked (market),
+gone.
+SoundCloud (any user's token): gone (deleted or private, not told apart), blocked, preview (30 s without Go+).
+YouTube (from jobs/youtube): available, blocked, gone. A song first seen unavailable is no change."""
 
 import datetime
 import json
@@ -30,27 +21,26 @@ if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
 log = logging.getLogger(__name__)
-GREYED_OUT = "greyed out on Spotify"  # songs.unavailable: searched first, before Spotify loses them for good
+GREYED_OUT = "greyed out on Spotify"
 UNPLAYABLE = ("taken_down", "blocked", "gone")
 WHY_REMOVED = {
     "taken_down": "taken down: it plays nowhere any more",
     "blocked": "no longer plays in this country",
     "gone": "it exists no more",
 }
-BATCH = 50  # songs per request (Spotify's and SoundCloud's limit)
-SEARCH_AGAIN = datetime.timedelta(days=7)  # another release of a song that plays nowhere: looked for again after
-SEARCHES = 50  # ... and at most this many per check
-NAMED = 10  # tracks a search by a lost song's names looks at
-RENAMED_LENGTH = 2  # s: a release of the recording under other names is as long
+BATCH = 50  # Spotify's and SoundCloud's limit
+SEARCH_AGAIN = datetime.timedelta(days=7)  # another release of a song that plays nowhere is looked for again after this
+SEARCHES = 50  # at most per check
+NAMED = 10
+RENAMED_LENGTH = 2  # s
 
 
-# ---------------------------------------------------------------- the lists' changes, as they are read
+# ---- the lists' changes
 
 
 def record_list(con: sqlite3.Connection, list_key: str, before: list[str], after: list[str], first: bool) -> None:
-    """A list's songs as last read and as now (no commit): the songs added and removed; a pair swapped for
-    another release (rules.same_recording; on SoundCloud a re-upload) as one change. Nothing for a list's
-    first reading (its songs were there before Echolot knew it)."""
+    """Records songs added and removed (no commit), a swap for another release as one change. Nothing on a first
+    reading."""
     if first:
         return
     before_set, after_set = set(before), set(after)
@@ -77,8 +67,7 @@ UNREADABLE_AFTER = datetime.timedelta(hours=1)
 
 
 def list_readable(con: sqlite3.Connection, list_key: str, readable: bool, why: str = "") -> None:
-    """A list that can't be read (gone, private) is a change once it has failed for UNREADABLE_AFTER (a
-    hiccup or a rate limit is none; meta "failing:<list>" holds since when), and again when it can be read."""
+    """A change only after UNREADABLE_AFTER of failing (hiccups, rate limits), and again when readable."""
     last = con.execute(
         "SELECT change FROM changes WHERE list_key = ? AND song_key = '' ORDER BY id DESC LIMIT 1", (list_key,)
     ).fetchone()
@@ -98,21 +87,20 @@ def list_readable(con: sqlite3.Connection, list_key: str, readable: bool, why: s
             )
 
 
-# ---------------------------------------------------------------- the daily check
+# ---- the daily check
 
 
 class NothingChecked(RuntimeError):
-    """No song's state could be asked: why (the run failed)."""
+    """No song's state could be asked."""
 
 
 def check(run: "Run") -> str:
-    """Check every song of every list (and the ones just removed, for why): record each one's state, a
-    change where it differs from the last check, why the removed ones went, and the searches' flag. The message
-    says what a failing service left out; a run that could check nothing for it fails (but not while Spotify only
-    asks to wait)."""
+    """Record each song's state, changes and why removed ones went. Fails only if a failing service left nothing
+    checked,
+    not while Spotify just asks to wait."""
     con = run.connect()
-    failed: dict[str, str] = {}  # service -> what was not checked, and why
-    broken = False  # a service failed (not: it asked to wait, or nobody is connected to it)
+    failed: dict[str, str] = {}  # service -> what was not checked and why
+    broken = False  # failed, not just asked to wait or unconnected
     try:
         pending = "SELECT song_key FROM changes WHERE change = 'removed' AND detail IS NULL"
         keys = [r[0] for r in con.execute(f"SELECT key FROM wanted UNION {pending}")]
@@ -136,12 +124,12 @@ def check(run: "Run") -> str:
         except spotify.SpotifyError as e:
             log.warning("availability, relinked songs on Spotify: %s", e)
             failed.setdefault("Spotify", f"Replaced songs only partly checked: {e}")
-        try:  # the tracks that play songs from elsewhere, for recording them
+        try:  # the tracks that play songs from elsewhere, for recording
             market = options.get(con, options.Spotify).market
             spotify_links.refresh(con, spotify.Spotify(con, run.vault), market, run.stop, every=True)
         except spotify.SpotifyError as e:
             log.warning("availability, songs from elsewhere on Spotify: %s", e)
-            if any(k.startswith("spotify:") for k in states):  # (else nobody set Spotify up)
+            if any(k.startswith("spotify:") for k in states):  # else nobody set Spotify up
                 failed.setdefault("Spotify", f"Songs from elsewhere not looked up on Spotify: {e}")
         explained = _why_removed(con, states)
     finally:
@@ -159,9 +147,8 @@ def check(run: "Run") -> str:
 
 
 def check_new(con: sqlite3.Connection, run: "Run") -> int:
-    """The Spotify songs never checked (a list just brought them in), checked now: the recorder knows a relink
-    and what it plays as from the start (else it hands out the list's track, whose names the player does not
-    show: played as another song), and a greyed-out song is searched first. How many were checked."""
+    """Check never-checked Spotify songs at once: else the recorder hands out a relinked list track, which plays as
+    another song, and greyed-out songs aren't searched first. Returns how many."""
     sql = "SELECT key FROM wanted WHERE key LIKE 'spotify:%' AND key NOT IN (SELECT song_key FROM availability)"
     if not (keys := [r[0] for r in con.execute(sql)]):
         return 0
@@ -172,21 +159,20 @@ def check_new(con: sqlite3.Connection, run: "Run") -> int:
 
 
 def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, tuple[str, str | None]]:
-    """The Spotify songs' states, in the market's catalogue (the app's own access: no user needed); their
-    release facts are stored on the way (the tags: tagging.for_file)."""
+    """Spotify states in the market's catalogue. Release facts are stored on the way (tags)."""
     if not keys:
         return {}
     sp = spotify.Spotify(con, run.vault)
     market = options.get(con, options.Spotify).market
     out: dict[str, tuple[str, str | None]] = {}
-    facts = []  # each song's place on its release (spotify.release_facts), for the tags
+    facts = []
 
     def note_facts(sid: str, t: dict | None) -> None:
         if t and t.get("id") == sid:
             f = spotify.release_facts(t)
             facts.append((f["released"], f["track"], f["tracks"], f["disc"], f"spotify:{sid}"))
 
-    lost: dict[str, str | None] = {}  # song key -> ISRC, of the ones that do not play here
+    lost: dict[str, str | None] = {}  # song key -> ISRC of those not playing here
     for n in range(0, len(keys), BATCH):
         if run.stop.is_set():
             break
@@ -195,13 +181,13 @@ def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, 
         tracks = sp.get(f"/tracks?ids={','.join(ids)}&market={market}").get("tracks") or []
         unplayable, relinked = [], []
         for sid, t in zip(ids, tracks, strict=False):
-            note_facts(sid, t)  # (a relinked one is another release: asked for again below)
+            note_facts(sid, t)  # a relinked one is another release, asked for again below
             if t is None:
                 out[f"spotify:{sid}"] = ("gone", None)
             elif t.get("is_playable") is False and _restriction(t) not in ("explicit", "product"):
-                unplayable.append(sid)  # nowhere, or only not here: asked without a market
+                unplayable.append(sid)  # nowhere or only not here: asked without a market
             elif t.get("id") and t["id"] != sid:
-                out[f"spotify:{sid}"] = ("replaced", f"spotify:{t['id']}")  # relinked to another release
+                out[f"spotify:{sid}"] = ("replaced", f"spotify:{t['id']}")
                 relinked.append(sid)
             else:
                 out[f"spotify:{sid}"] = ("available", None)
@@ -211,7 +197,7 @@ def _spotify(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, 
                 markets = (t or {}).get("available_markets") or []
                 out[f"spotify:{sid}"] = ("blocked" if markets else "taken_down", None)
                 lost[f"spotify:{sid}"] = ((t or {}).get("external_ids") or {}).get("isrc")
-        if relinked:  # asked without a market: the release in the list, for its facts
+        if relinked:
             for sid, t in zip(relinked, sp.get(f"/tracks?ids={','.join(relinked)}").get("tracks") or [], strict=False):
                 note_facts(sid, t)
     with con:
@@ -228,11 +214,9 @@ def _other_release(
     lost: dict[str, str | None],
     states: dict[str, tuple[str, str | None]],
 ) -> dict[str, tuple[str, str | None]]:
-    """Songs that do not play here as the release in their list: another release of the recording (by ISRC)
-    that plays here, which Spotify does not relink them to (it links only some). One found before is checked
-    again (looked for anew when it plays no more); one not found is looked for again after SEARCH_AGAIN,
-    SEARCHES per check. Returns the ones found (replaced) and stores when each was looked for; `states`:
-    their states without it."""
+    """For songs not playing here: a release of the recording (by ISRC) that does, which Spotify links only for
+    some.
+    Looked for after SEARCH_AGAIN, SEARCHES per check. Returns the replaced ones."""
     if not lost:
         return {}
     known = {r["song_key"]: r for r in con.execute("SELECT song_key, state, detail, searched FROM availability")}
@@ -263,7 +247,7 @@ def _other_release(
             found[key] = ("replaced", f"spotify:{t['id']}")
         searched.append(key)
     now, state = db.now(), {k: found.get(k) or states[k] for k in searched}
-    with con:  # (a song checked the first time gets its row here; apply sees no change then)
+    with con:  # a first-checked song gets its row here, apply sees no change then
         con.executemany(
             "INSERT INTO availability (song_key, state, since, checked, detail, searched) VALUES (?, ?, '', ?, ?, ?) "
             "ON CONFLICT (song_key) DO UPDATE SET searched = excluded.searched",
@@ -273,16 +257,14 @@ def _other_release(
 
 
 def _renamed(con: sqlite3.Connection, run: "Run", sp: spotify.Spotify, market: str, song: sqlite3.Row) -> dict | None:
-    """A release of the song under other names and another ISRC that plays here (a self-release a label
-    released again, renamed: "Fayahh - Robinson" as "Robinson - Fayahh (Ayo Girl & Love Me Back Beat)", its
-    artist and title swapped): a track a search for its names finds, as long (RENAMED_LENGTH), naming its
-    artist and title's core either way round, whose release sounds as the song's library file
-    (identity.check). None without a file."""
+    """A release under other names and ISRC that plays here (self-release re-released renamed, artist and title
+    swapped),
+    same length, naming both either way round, sounding as the library file. None without a file."""
     if not song["file"] or rules.mix_cut(song["title"]) or not (title := recordings.core(song["title"])):
         return None
     try:
         path = run.paths.tracks / song["file"]
-    except RuntimeError:  # no library
+    except RuntimeError:
         return None
     if not path.is_file():
         return None
@@ -309,9 +291,8 @@ def _artists(track: dict) -> list[str]:
 
 
 def _plays_as(con: sqlite3.Connection, run: "Run", states: dict[str, tuple[str, str | None]]) -> None:
-    """What each relinked song plays as (availability.plays): the release Spotify relinks it to, by its own
-    names (asked without a market: with one, Spotify gives the list's names), once per release. The list's
-    track keeps its names: the release may be renamed, or another recording."""
+    """What each relinked song plays as (availability.plays), by its own names (with a market Spotify gives the
+    list's)."""
     relinked = {k: d for k, (st, d) in states.items() if st == "replaced" and (d or "").startswith("spotify:")}
     stored = con.execute("SELECT song_key, plays FROM availability WHERE plays IS NOT NULL")
     known = {r[0]: json.loads(r[1]).get("key") for r in stored}
@@ -332,16 +313,14 @@ def _plays_as(con: sqlite3.Connection, run: "Run", states: dict[str, tuple[str, 
 
 
 PLAYS = ("artist", "artists", "title", "album", "length", "isrc")  # availability.plays, besides the key
-RELINK_LENGTH = 3  # s: a relink this much longer or shorter than the song is another recording (a BPM edit)
+RELINK_LENGTH = 3  # s: a relink further off in length is another recording (BPM edit)
 
 
 def _relink_audio(con: sqlite3.Connection, run: "Run") -> None:
-    """Whether the release a missing song plays as (a relink that may be another recording: other names and
-    ISRC) is another recording, told before anyone records it: by its length, or by Deezer's previews of both
-    ISRCs. Another one is not offered for recording (recording.block, Try again lifts it). The verdict is kept
-    in availability.plays (audio), so a lifted block stays lifted; none (no previews) is asked again next time.
-    A recording of the rest waits in Review when nothing tells (web/recorders); a song with a copy is checked
-    against it once recorded."""
+    """Tell by length or Deezer previews whether the relink of a missing song is another recording, before it is
+    recorded.
+    Another one is blocked from recording (Try again lifts it). The verdict is kept, so a lifted block stays
+    lifted."""
     sql = (
         "SELECT s.key, s.artist, s.title, s.length, s.isrc, a.state, a.detail, a.plays FROM availability a "
         "JOIN songs s ON s.key = a.song_key WHERE a.state = 'replaced' AND (s.file IS NULL OR s.close_match)"
@@ -367,7 +346,7 @@ def _relink_audio(con: sqlite3.Connection, run: "Run") -> None:
 
 
 def _relink_heard(con: sqlite3.Connection, song: sqlite3.Row, plays: dict) -> tuple[str, str]:
-    """(same, other or '' when unknown; why) for a song and the release Spotify plays it as."""
+    """(same, other or '' unknown, why)"""
     length, relink = song["length"] or 0, plays.get("length") or 0
     if length and relink and abs(relink - length) > RELINK_LENGTH:
         return "other", f"{_mmss(relink)} long, not {_mmss(length)}"
@@ -386,13 +365,12 @@ def _mmss(seconds: float) -> str:
 
 
 def _restriction(track: dict) -> str | None:
-    """Why Spotify does not play a track here: market (not in it), or explicit / product (the account's
-    settings or plan: it does play)."""
+    """market (not in it), or explicit/product (account settings or plan: it does play)"""
     return (track.get("restrictions") or {}).get("reason")
 
 
 def _soundcloud(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[str, tuple[str, str | None]]:
-    """The SoundCloud songs' states (any user's token: they are public, or gone for everyone)."""
+    """public, so any user's token does"""
     token = sc_api.any_token(con, run.vault)
     if not keys or not token:
         return {}
@@ -406,7 +384,7 @@ def _soundcloud(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[st
         for sid in ids:
             t = found.get(sid)
             if t is None:
-                out[f"soundcloud:{sid}"] = ("gone", None)  # deleted or private
+                out[f"soundcloud:{sid}"] = ("gone", None)
             elif t.get("policy") == "BLOCK":
                 out[f"soundcloud:{sid}"] = ("blocked", None)
             elif t.get("policy") == "SNIP" or t.get("snipped"):
@@ -417,8 +395,7 @@ def _soundcloud(con: sqlite3.Connection, run: "Run", keys: list[str]) -> dict[st
 
 
 def apply(con: sqlite3.Connection, states: dict[str, tuple[str, str | None]]) -> int:
-    """Store the states and Spotify's greyed-out flag; returns the number of changes (a song seen the first
-    time is none, and since when its state holds is unknown)."""
+    """Store states and greyed-out flags, returns the number of changes. A first sight is none."""
     known = {r["song_key"]: r for r in con.execute("SELECT * FROM availability")}
     now, today, changes = db.now(), datetime.date.today().isoformat(), 0
     with con:
@@ -444,8 +421,7 @@ def apply(con: sqlite3.Connection, states: dict[str, tuple[str, str | None]]) ->
 
 
 def _why_removed(con: sqlite3.Connection, checked: dict[str, tuple[str, str | None]]) -> int:
-    """The removed songs' reason, for those checked in this run (a failed check leaves the rest for the next:
-    their stored state could be days old)."""
+    """Only for songs checked in this run: stored states could be days old."""
     pending = [
         r
         for r in con.execute(

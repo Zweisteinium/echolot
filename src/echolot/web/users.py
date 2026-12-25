@@ -1,5 +1,4 @@
-"""Users page (admins): roles, permissions, what someone new gets, logging someone out everywhere. A change
-saves at once: htmx sends the row and gets it back."""
+"""Users page (admins). A change saves at once."""
 
 from sqlite3 import Connection
 from typing import Annotated, Any
@@ -21,7 +20,6 @@ TOKENS = "SELECT user_id, max(last_used) FROM api_tokens GROUP BY user_id"
 
 
 def people(con: Connection, user_id: int | None = None) -> list[dict[str, Any]]:
-    """Each user with their lists, songs (how many in the library), browser logins and when last seen."""
     usage = {r[0]: r[1:] for r in con.execute(USAGE)}
     logins = {r[0]: r[1:] for r in con.execute(LOGINS)}
     tokens = dict(con.execute(TOKENS).fetchall())
@@ -57,8 +55,8 @@ async def users_new(request: Request, con: DB) -> Response:
 
 @router.post("/users/{user_id}")
 async def users_save(request: Request, con: DB, user_id: int) -> Response:
-    """Only a Navidrome admin changes the admin flag. An admin's row has no permission boxes (locked=1): the
-    stored ones stay, for when they are no admin any more."""
+    """Only a Navidrome admin changes the admin flag. An admin's row has no permission boxes (locked=1): the stored
+    ones stay."""
     htmx = bool(request.headers.get("HX-Request"))
     row = con.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:

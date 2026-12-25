@@ -1,16 +1,5 @@
-"""A list's songs as a zip to download, in the format and quality the user picks (web/exports).
-
-The export job makes the zips one after another: the list's songs in the library, in its order, each as
-"<n> - <artist> - <title>.<ext>" with its tags, lyrics and cover, an .m3u8 in that order and the list's cover,
-in a folder named after the list. A file already in that format and no bigger than asked goes in as it is; so
-does a lossy file for a lossless format (encoding it would only make it bigger). The zip before of the same
-list and preset gives its unchanged songs. The encoders run at the lowest priority, as many at a time as fit
-under the CPU share the settings allow (options.Exports), counting what everything else on the machine uses.
-A zip can come in parts of at most 4 GB, for FAT32 sticks.
-
-Zips live in <music>/exports/<id>/ (Navidrome skips the folder) until they expire: kept days after they are
-made, or until their link ends if that is later. A link works without login; its token is in the vault.
-"""
+"""A list's songs as a zip to download, in the format and quality the user picks. Zips live in
+<music>/exports/<id>/ until they expire. A link works without login, its token is in the vault."""
 
 import contextlib
 import dataclasses
@@ -41,13 +30,13 @@ if TYPE_CHECKING:
     from echolot.jobs.worker import Run
 
 log = logging.getLogger(__name__)
-FOLDER = "exports"  # in the music folder
-PART = 4_000_000_000  # bytes: the most a part may hold, under FAT32's 4 GiB
-BUSY = threading.Event()  # the export job runs (the upkeep starts it only when it does not)
+FOLDER = "exports"  # in the music folder, Navidrome skips it
+PART = 4_000_000_000  # bytes per part at most, under FAT32's 4 GiB
+BUSY = threading.Event()  # set while the export job runs, the upkeep waits
 LINK = "export_link:{}"  # the vault's name of an export's link token
 TMP = ".tmp-"  # a file being written in the work folder
-TICK = 3.0  # seconds between looks at the encoders (progress, pace, stop)
-COPY_RATE = 100e6  # bytes a second the zipping reads and writes on one disk (for the estimate)
+TICK = 3.0  # seconds between looks at the encoders
+COPY_RATE = 100e6  # bytes/s zipping reads and writes on one disk, for the estimate
 
 
 @dataclass(frozen=True)
@@ -55,9 +44,9 @@ class Format:
     label: str
     ext: str
     args: tuple[str, ...]  # ffmpeg: encoder and container
-    speed: int  # times real time on one core (an i3-10105F; for the estimate)
-    same: tuple[str, ...]  # the codecs a file goes in as it is
-    qualities: tuple[tuple[str, str], ...]  # (value, label); none: the files as they are
+    speed: int  # times real time on one core (i3-10105F), for the estimate
+    same: tuple[str, ...]  # codecs that go in as they are
+    qualities: tuple[tuple[str, str], ...]  # (value, label), none: the files as they are
     default: str
     hint: str
     lossless: bool = False
@@ -157,10 +146,10 @@ FORMATS = {
     "original": Format("Original files", "", (), 0, (), (), "", "Each song as it is in your library.", lossless=True),
 }
 DEFAULT = "opus:256"
-VBR = {"v0": 245, "v2": 190}  # MP3's VBR levels, their usual kbps
+VBR = {"v0": 245, "v2": 190}  # usual kbps of MP3's VBR levels
 PCM = {"wav": "pcm_s{}le", "aiff": "pcm_s{}be"}
-CD = {"flac": "s16", "alac": "s16p", "wav": "s16", "aiff": "s16"}  # the 16-bit sample format each takes
-# what ffmpeg adds of its own: dropped, the tags come from the file (_tag)
+CD = {"flac": "s16", "alac": "s16p", "wav": "s16", "aiff": "s16"}  # each format's 16-bit sample format
+# what ffmpeg adds of its own, the tags come from the file
 JUNK = {
     "vorbis": {"encoder", "compatible_brands", "major_brand", "minor_version", "handler_name", "vendor_id", "language"},
     "id3": {"TSSE", "TXXX:USLT", "TXXX:isrc", "TXXX:ISRC", "TXXX:LYRICS", "TXXX:lyrics"},
@@ -169,7 +158,7 @@ JUNK = {
 
 
 def parse(preset: str) -> tuple[str, str]:
-    """'opus:256' -> ('opus', '256'); ValueError if it is none of FORMATS' presets."""
+    """'opus:256' -> ('opus', '256'), ValueError for an unknown preset."""
     name, _, quality = preset.partition(":")
     fmt = FORMATS.get(name)
     if fmt is None or (quality not in dict(fmt.qualities) if fmt.qualities else quality):
@@ -178,7 +167,7 @@ def parse(preset: str) -> tuple[str, str]:
 
 
 def label(preset: str) -> str:
-    """Opus 256k, MP3 VBR V0, FLAC, FLAC CD quality, Original files."""
+    """e.g. "Opus 256k", "MP3 VBR V0"."""
     name, quality = parse(preset)
     fmt = FORMATS[name]
     if not quality or quality == "same":
@@ -190,18 +179,16 @@ def label(preset: str) -> str:
 
 @dataclass
 class Entry:
-    """A song of an export: its name in the zip and how it gets there."""
-
     name: str
     song: str  # songs.key
     file: str  # files.path
-    sig: str  # the file's size and time: a later export takes the encoding while they stay
-    how: str  # copy (the file as it is) or encode
-    kbps: int  # a lossy file's encoding: at most its own rate (0: the preset's)
+    sig: str  # file size and time: a later export reuses the encoding while they match
+    how: str  # copy or encode
+    kbps: int  # encoding a lossy file: at most its own rate, 0 the preset's
     seconds: float
     size: int  # the file's bytes
-    label: str  # "Artist - Title", for the .m3u8
-    part: int = 0  # the zip it went into
+    label: str  # for the .m3u8
+    part: int = 0  # which zip
 
 
 SONGS = (
@@ -220,7 +207,7 @@ def codec(path: str, quality: str | None) -> str:
 
 
 def _how(name: str, quality: str, source: str, lossy: bool, kbps: int) -> tuple[str, int]:
-    """(copy or encode, the bitrate a lossy file is encoded at: never above its own; 0: the preset's)."""
+    """(copy or encode, bitrate). A lossy file is never encoded above its own rate."""
     fmt = FORMATS[name]
     if not fmt.qualities:
         return "copy", 0
@@ -236,14 +223,14 @@ def _how(name: str, quality: str, source: str, lossy: bool, kbps: int) -> tuple[
 
 
 def _cut(stem: str, most: int = 150) -> str:
-    """A name short enough for every file system (255 bytes, with room for the folder's)."""
+    """Short enough for every file system (255 bytes), with room for the folder's."""
     while len(stem.encode()) > most:
         stem = stem[:-1]
     return stem.rstrip(" .")
 
 
 def plan(con: sqlite3.Connection, key: str, preset: str) -> list[Entry]:
-    """The list's songs in the library, in its order, each file once."""
+    """The list's songs in the library, in order, each file once."""
     name, quality = parse(preset)
     seen: set[str] = set()
     table, arg = combined.rows(con, key)
@@ -262,19 +249,18 @@ def plan(con: sqlite3.Connection, key: str, preset: str) -> list[Entry]:
 
 
 def workers(share: int) -> int:
-    """The most encoders at a time: the share of the machine's threads."""
     return max(1, int((os.cpu_count() or 1) * share / 100))
 
 
 def speedup(n: int) -> float:
-    """How many encoders' work n at a time get done: a core's second thread adds little (measured on 4 cores,
-    8 threads: 4 at a time 3.1, 6 at a time 3.5)."""
+    """Encoder-equivalents of n at a time: a core's second thread adds little (measured on 4 cores, 8 threads: 4 at
+    a time 3.1, 6 at a time 3.5)."""
     cores = max(1, (os.cpu_count() or 1) // 2)
     return max(1.0, 0.77 * min(n, cores) + 0.2 * max(0, n - cores))
 
 
 def estimate(entries: list[Entry], preset: str, share: int) -> tuple[int, float]:
-    """(bytes, seconds) the zip about takes."""
+    """(bytes, seconds), roughly."""
     name, quality = parse(preset)
     fmt, size, work = FORMATS[name], 0.0, 0.0
     for e in entries:
@@ -286,7 +272,7 @@ def estimate(entries: list[Entry], preset: str, share: int) -> tuple[int, float]
             size += e.seconds * (e.kbps or VBR.get(quality) or int(quality)) * 125
         elif quality == "cd":
             size += e.seconds * 176_400 * (0.6 if name in ("flac", "alac") else 1)
-        else:  # a FLAC's audio, encoded again or unpacked
+        else:  # a FLAC's audio encoded again or unpacked
             size += e.size * (1.05 if name in ("flac", "alac") else 1.7)
     return int(size), work / speedup(workers(share)) + size / COPY_RATE
 
@@ -295,7 +281,7 @@ def estimate(entries: list[Entry], preset: str, share: int) -> tuple[int, float]
 
 
 def _info(path: Path) -> tuple[int, int]:
-    """(sample rate, bits) of a file; 0 where unknown."""
+    """(sample rate, bits), 0 where unknown."""
     from mutagen import File
 
     try:
@@ -306,14 +292,14 @@ def _info(path: Path) -> tuple[int, int]:
 
 
 def command(src: Path, dest: Path, name: str, quality: str, kbps: int) -> list[str]:
-    """ffmpeg's arguments for one file: the audio, the tags it maps (an Ogg file keeps them in its stream)."""
+    """ffmpeg's command for one file."""
     fmt = FORMATS[name]
     tags = "0:s:a:0" if src.suffix.lower() in (".ogg", ".opus") else "0"
     args = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-map", "0:a:0", "-map_metadata", tags]
     rate, bits = _info(src)
     if not fmt.lossless:
         args += ["-q:a", quality[1]] if quality in VBR else ["-b:a", f"{kbps or int(quality)}k"]
-        if rate > 48000 and name != "opus":  # (Opus is 48 kHz always)
+        if rate > 48000 and name != "opus":  # Opus is always 48 kHz
             args += ["-af", f"aresample={44100 if rate % 44100 == 0 else 48000}:resampler=soxr"]
     elif quality == "cd":
         args += ["-af", f"aresample=44100:resampler=soxr:osf={CD[name]}:dither_method=triangular"]
@@ -324,7 +310,6 @@ def command(src: Path, dest: Path, name: str, quality: str, kbps: int) -> list[s
 
 
 def _drop_junk(dest: Path) -> None:
-    """Drop what ffmpeg adds of its own (its name, keys of the file's container, misnamed copies)."""
     m = tagging._raw(dest)
     if m is None or m.tags is None:
         return
@@ -337,8 +322,8 @@ def _drop_junk(dest: Path) -> None:
 
 
 def _tag(src: Path, dest: Path) -> None:
-    """The file's tags, lyrics and cover on its encoding: ffmpeg's mapping misses some (the ISRC in M4A,
-    lyrics in MP3, every tag in WAV). MP3 gets ID3v2.3, which old players and cars read."""
+    """ffmpeg's tag mapping misses some (ISRC in M4A, lyrics in MP3, every tag in WAV). ID3v2.3 for old players
+    and cars."""
     _drop_junk(dest)
     have = tagging.read(src)
     if have["artists"] or have["title"]:
@@ -357,10 +342,9 @@ def _tag(src: Path, dest: Path) -> None:
 
 
 def encode(src: Path, dest: Path, preset: str, kbps: int = 0) -> None:
-    """Encode one file at the lowest priority, through a temporary name (a stopped encoding leaves none);
-    subprocess.CalledProcessError or OSError if it fails."""
+    """Encode at the lowest priority through a temporary name, so a stopped encoding leaves none."""
     name, quality = parse(preset)
-    tmp = dest.with_name(f"{TMP}{dest.name}")  # (its extension stays: mutagen goes by it too)
+    tmp = dest.with_name(f"{TMP}{dest.name}")  # keeps its extension: mutagen goes by it
     nice = ["nice", "-n", "19"] if shutil.which("nice") else []
     try:
         subprocess.run([*nice, *command(src, tmp, name, quality, kbps)], check=True, capture_output=True, timeout=3600)
@@ -371,8 +355,8 @@ def encode(src: Path, dest: Path, preset: str, kbps: int = 0) -> None:
 
 
 class Pace:
-    """How many encoders may run: the CPU share less what everything else uses, at least one. Inside a
-    container /proc/stat counts the whole machine and the cgroup's cpu.stat Echolot alone."""
+    """How many encoders may run: the CPU share less what others use, at least one. In a container /proc/stat
+    counts the whole machine, the cgroup's cpu.stat Echolot alone."""
 
     def __init__(self, share: int) -> None:
         self.cpus, self.share = os.cpu_count() or 1, share
@@ -381,7 +365,6 @@ class Pace:
 
     @staticmethod
     def _sample() -> tuple[float, float, float, float] | None:
-        """(busy, total) jiffies of the machine, Echolot's CPU seconds, the time."""
         try:
             fields = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
             usage = Path("/sys/fs/cgroup/cpu.stat").read_text().split("\n", 1)[0].split()
@@ -407,7 +390,7 @@ class Pace:
 
 
 def folder(music: Path, export_id: int | None = None) -> Path:
-    """The exports folder (made, Navidrome told to skip it), or one export's."""
+    """The exports folder or one export's."""
     root = music / FOLDER
     if not (ignore := root / ".ndignore").exists():
         root.mkdir(parents=True, exist_ok=True)
@@ -428,11 +411,10 @@ def gb(size: float) -> str:
 
 
 class Stopped(Exception):
-    """The export was deleted while it ran."""
+    """Deleted while it ran."""
 
 
 def run(job: "Run") -> str:
-    """The export job: the waiting exports, oldest first."""
     made: list[str] = []
     BUSY.set()
     try:
@@ -444,23 +426,22 @@ def run(job: "Run") -> str:
             if said := make(job, row["id"]):
                 made.append(said)
         if job.give_way.is_set() and not job.stop.is_set():
-            job.left = 1  # (it goes on after the pause: Worker.resume)
+            job.left = 1  # goes on after the pause (Worker.resume)
     finally:
         BUSY.clear()
     return "; ".join(made) or ("1 left" if job.left else "nothing waits")
 
 
 def make(job: "Run", export_id: int) -> str:
-    """One export: plan it (once), take what the one before has, encode the rest, zip it."""
     with contextlib.closing(job.connect()) as con:
         row = con.execute("SELECT * FROM exports WHERE id = ?", (export_id,)).fetchone()
-        if row is None:  # (deleted a moment ago)
+        if row is None:  # deleted a moment ago
             return ""
         settings = options.get(con, options.Exports)
         cover_url = con.execute("SELECT cover_url FROM lists WHERE key = ?", (row["list_key"],)).fetchone()
         try:
             entries = _entries(row["plan"]) if row["plan"] else plan(con, row["list_key"], row["preset"])
-        except ValueError as e:  # (a preset no longer known)
+        except ValueError as e:  # a preset no longer known
             return _fail(job, export_id, settings.keep_days, str(e))
         before = _before(con, row)
         with con:
@@ -492,19 +473,19 @@ def make(job: "Run", export_id: int) -> str:
 
 
 class Unfinished(Exception):
-    """The export stops: why (it failed), or nothing (it goes on after the pause)."""
+    """Carries why it failed, or nothing when it goes on after the pause."""
 
 
 def _build(
     job: "Run", row: sqlite3.Row, entries: list[Entry], before: list, share: int, cover_url: str | None
 ) -> tuple[list[Path], list[Entry], list[str]]:
-    """Encode what needs it into the work folder, then zip: (the zips, the songs in them, those that failed)."""
+    """Encode into the work folder, then zip: (zips, songs in them, labels of failed ones)."""
     if not entries:
         raise Unfinished("None of its songs is in the library yet.")
     where = folder(job.paths.music, row["id"])
     work = where / "work"
     work.mkdir(parents=True, exist_ok=True)
-    for stale in work.glob(f"{TMP}*"):  # (an encoding cut off by a stop)
+    for stale in work.glob(f"{TMP}*"):  # cut off by a stop
         stale.unlink()
     size, _ = estimate(entries, row["preset"], share)
     have = sum(f.stat().st_size for f in work.iterdir())
@@ -518,7 +499,7 @@ def _build(
     if job.stop.is_set() or job.give_way.is_set():
         _set(job, row["id"], state="waiting", message="")
         raise Unfinished("")
-    # (a copy's file may be gone since the plan: replaced by a FLAC, retired)
+    # a copy's file may be gone since the plan: replaced or retired
     failed |= {e.name for e in entries if e.how == "copy" and not (job.paths.tracks / e.file).is_file()}
     kept = [e for e in entries if e.name not in failed]
     if not kept:
@@ -531,7 +512,7 @@ def _build(
 
 
 def _set(job: "Run", export_id: int, **values: Any) -> None:
-    """Change an export's fields; Stopped if it is gone (deleted while it ran)."""
+    """Stopped if the export is gone."""
     with contextlib.closing(job.connect()) as con:
         sql = f"UPDATE exports SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?"
         with con:
@@ -549,7 +530,6 @@ def _fail(job: "Run", export_id: int, keep: int, why: str) -> str:
 
 
 def _before(con: sqlite3.Connection, row: sqlite3.Row) -> list[tuple[Path, list[Entry]]]:
-    """The newest finished export of the same list and preset: its zips' folder and songs."""
     old = con.execute(
         "SELECT id, plan FROM exports WHERE list_key = ? AND preset = ? AND state = 'ready' AND id != ? "
         "ORDER BY id DESC LIMIT 1",
@@ -559,7 +539,7 @@ def _before(con: sqlite3.Connection, row: sqlite3.Row) -> list[tuple[Path, list[
 
 
 def _reuse(before: list[tuple[Path, list[Entry]]], todo: list[Entry], work: Path) -> set[str]:
-    """Take the songs whose file is unchanged from the export before (its zips), into the work folder."""
+    """Take unchanged songs out of the previous export's zips."""
     taken: set[str] = set()
     for old_id, old in before:
         old_folder = work.parent.parent / old_id
@@ -583,8 +563,7 @@ def _reuse(before: list[tuple[Path, list[Entry]]], todo: list[Entry], work: Path
 
 
 def _encode_all(job: "Run", row: sqlite3.Row, todo: list[Entry], work: Path, share: int, ready: int) -> set[str]:
-    """Encode the songs, as many at a time as Pace allows; the names that failed. Stops taking new ones when
-    the job ends or gives way (the work folder keeps the finished ones); Stopped when the export is deleted."""
+    """Returns the names that failed. Takes no new ones when the job ends or gives way."""
     pace, queue, failed = Pace(share), deque(todo), set()
     gate, finished = threading.Condition(), threading.Event()
     state = {"active": 0, "done": 0, "stop": False, "seconds": 0.0, "alive": pace.most}
@@ -647,7 +626,6 @@ def _encode_all(job: "Run", row: sqlite3.Row, todo: list[Entry], work: Path, sha
 
 
 def _list_cover(url: str | None) -> tuple[str, bytes] | None:
-    """The list's picture for the zip ('cover.jpg' or .png), None if it has none or it can't be had."""
     if not url:
         return None
     try:
@@ -674,9 +652,8 @@ def _zip(
     cover: tuple[str, bytes] | None,
     split: bool,
 ) -> list[Path]:
-    """The zips (part1.zip, ...): a folder named after the list with its songs, the .m3u8 and the cover; in
-    parts of at most PART bytes if split, each with the .m3u8 and the cover. The songs are stored as they are
-    (audio does not compress)."""
+    """The zips, each with the .m3u8 and the cover, parts of at most PART bytes if split. Stored: audio does not
+    compress."""
     top = _cut(clean_name(title))
     extras = [(f"{top}/{top}.m3u8", _m3u8(title, entries).encode())]
     extras += [(f"{top}/{cover[0]}", cover[1])] if cover else []
@@ -727,7 +704,7 @@ def _hash(token: str) -> str:
 
 
 def make_link(con: sqlite3.Connection, vault: Vault, export_id: int, days: int) -> str:
-    """A new link for an export, valid `days` (the old one stops); the zip stays at least as long."""
+    """A new link replaces the old one, the zip stays at least as long."""
     token = secrets.token_urlsafe(24)
     until = db.now(timedelta(days=days))
     with con:
@@ -750,7 +727,6 @@ def link_token(con: sqlite3.Connection, vault: Vault, export_id: int) -> str | N
 
 
 def by_link(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
-    """The finished export a link opens, while it works."""
     row = con.execute("SELECT * FROM exports WHERE link_hash = ?", (_hash(token),)).fetchone()
     if row is None or row["state"] != "ready" or not row["link_until"] or row["link_until"] < db.now():
         return None
@@ -758,7 +734,6 @@ def by_link(con: sqlite3.Connection, token: str) -> sqlite3.Row | None:
 
 
 def zip_path(music: Path, row: sqlite3.Row, part: int) -> Path | None:
-    """An export's zip (part 1, 2, ...), None if there is no such part or its file is gone."""
     if row["state"] != "ready" or not 1 <= part <= row["parts"]:
         return None
     path = music / FOLDER / str(row["id"]) / f"part{part}.zip"
@@ -766,13 +741,13 @@ def zip_path(music: Path, row: sqlite3.Row, part: int) -> Path | None:
 
 
 def file_name(row: sqlite3.Row, part: int) -> str:
-    """The name a zip downloads as: "The Usual Playlist (Opus 256k).zip", "... part 2 of 3.zip"."""
+    """e.g. "Name (Opus 256k) part 2 of 3.zip"."""
     base = f"{_cut(clean_name(row['title']))} ({label(row['preset'])})"
     return f"{base} part {part} of {row['parts']}.zip" if row["parts"] > 1 else f"{base}.zip"
 
 
 def delete(con: sqlite3.Connection, vault: Vault, music: Path, export_id: int) -> None:
-    """An export and its zips (a running one stops: its job finds it gone)."""
+    """A running one stops: its job finds it gone."""
     with con:
         vault.delete(con, LINK.format(export_id))
         con.execute("DELETE FROM exports WHERE id = ?", (export_id,))
@@ -780,7 +755,7 @@ def delete(con: sqlite3.Connection, vault: Vault, music: Path, export_id: int) -
 
 
 def purge(con: sqlite3.Connection, vault: Vault, music: Path) -> list[str]:
-    """Delete the exports past their time, and folders of none (an export deleted while its job was away)."""
+    """Delete expired exports, and folders whose export was deleted while its job was away."""
     gone = con.execute("SELECT id, title FROM exports WHERE expires < ?", (db.now(),)).fetchall()
     for r in gone:
         delete(con, vault, music, r["id"])

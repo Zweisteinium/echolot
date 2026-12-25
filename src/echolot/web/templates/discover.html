@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% set page_field = true %}{# its own field in place of the search field at the top (base.html) #}
+{% set page_field = true %}
 {% block title %}Search · Echolot{% endblock %}
 {% block content %}
 <div class="page-head"><div class="page-title"><h1>Search</h1><p class="lead">Find songs, artists and playlists, or paste a link.</p></div></div>
@@ -21,7 +21,7 @@
 </section>
 {% include "_discover_wished.html" %}
 <script>
-  // a section's "More …" shows that section alone: its filter chosen, as if clicked
+  // "More …" acts as a click on that filter
   document.getElementById("discover-results").addEventListener("click", (e) => {
     const more = e.target.closest("[data-only]");
     const radio = more && document.querySelector(`.discover-filters input[value="${more.dataset.only}"]`);

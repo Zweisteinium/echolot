@@ -1,7 +1,5 @@
-"""Soulseek through the Sockseek daemon's HTTP job API (3.0 and 3.1; the daemon runs in the VPN's network
-namespace), polled. A job gone after a daemon restart raises Lost: the caller retries without counting a try.
-Echolot sends its search settings (SEARCH) with every job, in the shape of either version (wire).
-"""
+"""Soulseek through the Sockseek daemon's job API (3.0 and 3.1, in the VPN's network), polled. A job gone after a
+daemon restart raises Lost, to retry without counting a try."""
 
 import contextlib
 import http.client
@@ -21,22 +19,21 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from echolot.settings.vault import Vault
 
-# Sockseek's filters (necessary) and preferences. The artist is no filter: Sockseek's wants the whole name as
-# in the path ("Riko & Para" is not "Para_x_Riko"); rules.prejudge checks it (aliases, any order)
+# No artist filter: Sockseek's wants the whole name as in the path ("Riko & Para" is not "Para_x_Riko"),
+# rules.prejudge checks it.
 SEARCH: dict[str, Any] = {  # a list replaces Sockseek's own
     "necessaryCond": {"strictArtist": False, "lengthTolerance": 3},
     "preferredCond": {"formats": ["flac"], "minBitrate": 200, "maxBitrate": 2500,
                       "maxSampleRate": 48000, "strictTitle": True, "strictArtist": True},
-    "maxStaleTime": 90000,  # ms without progress before Sockseek gives a transfer up
+    "maxStaleTime": 90000,  # ms without progress before Sockseek drops a transfer
 }  # fmt: skip
-PEER_MEMORY = 6 * 3600  # s a peer's failed downloads count against it
-_peers: dict[str, tuple[int, float]] = {}  # user -> (downloads done minus failed, when that last changed)
+PEER_MEMORY = 6 * 3600  # s a peer's failures count against it
+_peers: dict[str, tuple[int, float]] = {}  # user -> (downloads done minus failed, last change)
 _peers_lock = threading.Lock()
 
 
 def peer(user: str) -> int:
-    """Downloads from the peer done minus failed (a negative count is forgotten after PEER_MEMORY): below 0
-    it is tried last, at -2 not at all. Sockseek's own fails-to-ignore never applies (it counts successes)."""
+    """Below 0 tried last, -2 not at all. Sockseek's fails-to-ignore never applies, as it counts successes."""
     with _peers_lock:
         n, at = _peers.get(user, (0, 0.0))
     return 0 if n < 0 and time.monotonic() - at > PEER_MEMORY else n
@@ -49,10 +46,8 @@ def record(user: str, ok: bool) -> None:
 
 
 def search_settings(*, desperate: bool = False, flac_only: bool = False) -> dict:
-    """downloadSettings for a job. desperate: a search without results is repeated with the title
-    alone and the artist alone. flac_only: only FLAC files count (upgrades). Sockseek 3.1 would also loosen
-    a search on its own (fallbackLevel 2); Echolot loosens by the song's tries (acquire.LOOSEN), so the level
-    is 0, or 3 when desperate (3.0's desperate search)."""
+    """desperate: repeated with title alone, then artist alone. fallbackLevel stays 0 (3 when desperate, for 3.0):
+    Echolot loosens by the song's tries (acquire.LOOSEN)."""
     search = json.loads(json.dumps(SEARCH))
     search["desperateSearch"], search["fallbackLevel"] = desperate, 3 if desperate else 0
     if flac_only:
@@ -61,9 +56,9 @@ def search_settings(*, desperate: bool = False, flac_only: bool = False) -> dict
 
 
 def wire(settings: dict) -> dict:
-    """downloadSettings as both daemon versions read them, in one object: Sockseek 3.1 takes operations on
-    its settings' paths ("Search.NecessaryCond.LengthTolerance") and refuses a request without them, 3.0
-    takes nested patches with lists as {"replace": [...]}. Each ignores the other's keys."""
+    """Both versions in one object, each ignoring the other's keys: 3.1 takes operations on setting paths
+    ("Search.NecessaryCond.LengthTolerance") and requires them, 3.0 nested patches with {"replace": [...]}
+    lists."""
 
     def nested(v: Any) -> Any:
         if isinstance(v, dict):
@@ -85,7 +80,7 @@ class DaemonError(RuntimeError):
 
 
 class Lost(DaemonError):
-    """The job is unknown to the daemon (it restarted)."""
+    """The daemon restarted."""
 
 
 class Cancelled(Exception):
@@ -94,19 +89,19 @@ class Cancelled(Exception):
 
 @dataclass
 class Candidate:
-    """A file a search found, in Sockseek's ranking order (rank 0 = best)."""
+    """rank 0 is best, in Sockseek's order."""
 
     user: str
-    path: str  # the peer's path, folders separated by \\
+    path: str  # the peer's, with \\ separators
     size: int
     bitrate: int
     samplerate: int
-    length: int  # seconds, 0 = unknown
+    length: int  # s, 0 unknown
     ext: str
     free_slot: bool
     speed: int
     rank: int
-    queue: int = 0  # the peer's upload queue (slskd reports it)
+    queue: int = 0  # peer's upload queue (slskd only)
 
     @property
     def parts(self) -> list[str]:
@@ -114,13 +109,12 @@ class Candidate:
 
     @property
     def name(self) -> str:
-        """The file name without its extension."""
         name = self.parts[-1] if self.parts else ""
         return name.rsplit(".", 1)[0]
 
     @property
     def folders(self) -> tuple[str, ...]:
-        """All folders of the path (the artist is often a few levels up)."""
+        """the artist is often a few folders up"""
         return tuple(self.parts[:-1])
 
     @property
@@ -130,8 +124,8 @@ class Candidate:
 
 @dataclass
 class Transfer:
-    state: str  # running, done, failed, cancelled
-    path: str | None  # the daemon's path of the downloaded file (done)
+    state: str
+    path: str | None
     done_bytes: int
     total_bytes: int
     reason: str
@@ -140,8 +134,8 @@ class Transfer:
 class Daemon:
     def __init__(self, url: str, timeout: float = 30) -> None:
         self.url, self.timeout = url.rstrip("/"), timeout
-        self._submitted: dict[str, float] = {}  # job id -> when it was started here
-        self._users: dict[str, str] = {}  # download job id -> its peer
+        self._submitted: dict[str, float] = {}
+        self._users: dict[str, str] = {}
 
     def _call(self, method: str, path: str, body: object = None) -> Any:
         data = None if body is None else json.dumps(body).encode()
@@ -156,21 +150,20 @@ class Daemon:
                 raise Lost(f"{method} {path}: unknown job") from e
             detail = e.read().decode(errors="replace")[:300]
             raise DaemonError(f"{method} {path}: HTTP {e.code} {detail}") from e
-        except ValueError as e:  # (a web page: another service at this address)
+        except ValueError as e:  # a web page: another service at this address
             raise DaemonError(f"No Sockseek daemon answers at {self.url}. Check its address.") from e
         except (OSError, http.client.HTTPException) as e:
             raise DaemonError(f"Sockseek daemon at {self.url} not reachable: {getattr(e, 'reason', e)}") from e
 
     def status(self) -> dict[str, Any]:
-        """{ready, state, version, started}; ready: logged in to Soulseek."""
+        """{ready, state, version, started}, ready: logged in."""
         info = self._call("GET", "/api/server/info") or {}
         s = (self._call("GET", "/api/server/status") or {}).get("soulseekClient") or {}
         return {"ready": bool(s.get("isReady")), "state": s.get("state") or "", "flags": s.get("flags") or [],
                 "version": info.get("version") or "", "started": info.get("startedAtUtc") or ""}  # fmt: skip
 
     def search(self, artist: str, title: str, length: int, settings: dict) -> str:
-        """length 0: any length (Sockseek reads 0 as 0 s, so its length tolerance would let only files without
-        a length through)."""
+        """length 0: any (Sockseek would read it as 0 s and pass only files without a length)."""
         query = {"artist": artist, "title": title} | ({"length": int(length)} if length else {})
         body = {"songQuery": query, "includeFullResults": False, "options": {"downloadSettings": wire(settings)}}
         job = self._call("POST", "/api/jobs/search/tracks", body)
@@ -181,13 +174,13 @@ class Daemon:
         try:
             return self._call("GET", f"/api/jobs/{job_id}")
         except Lost:
-            # a job is queryable only a moment after it was accepted; unknown later: the daemon restarted
+            # a job is queryable only a moment after it was accepted
             if time.monotonic() - self._submitted.get(job_id, float("-inf")) < 30:
                 return {"summary": {"lifecycleState": "Pending"}, "payload": {}}
             raise
 
     def wait(self, job_id: str, stop: threading.Event, deadline: float, every: float = 1.0) -> dict:
-        """The job's detail once it has ended (lifecycleState Terminal)."""
+        """The job's detail once its lifecycleState is Terminal."""
         while True:
             detail = self.job(job_id)
             if (detail.get("summary") or {}).get("lifecycleState") == "Terminal":
@@ -203,7 +196,7 @@ class Daemon:
         for rank, it in enumerate(items):
             ref, sender = it.get("ref") or {}, it.get("peer") or {}
             path = ref.get("filename") or it.get("filename") or ""
-            # peers send length and bitrate as attributes, if at all; the extension is often empty
+            # length and bitrate come as attributes if at all, extension is often empty
             attrs = {a.get("type"): a.get("value") for a in it.get("attributes") or [] if isinstance(a, dict)}
             ext = (it.get("extension") or "").lower().lstrip(".") or path.rsplit(".", 1)[-1].lower()
             out.append(Candidate(
@@ -220,7 +213,7 @@ class Daemon:
         return out
 
     def download(self, search_job: str, c: Candidate, parent_dir: str, settings: dict) -> str:
-        """Start downloading one found file into parent_dir (the daemon's path); the song job id."""
+        """parent_dir is the daemon's path."""
         options = {"outputParentDir": parent_dir, "downloadSettings": wire(settings)}
         body = {"files": [{"username": c.user, "filename": c.path}], "options": options}
         started = self._call("POST", f"/api/jobs/{search_job}/downloads/files", body)
@@ -251,8 +244,7 @@ CONF = "daemon.conf"
 
 
 def write_conf(folder: Path, user: str, password: str) -> None:
-    """The daemon's login, in its config file (mode 600): the daemon container restarts the daemon when
-    the file changes (deploy/sockseek/run.sh)."""
+    """Mode 600. deploy/sockseek/run.sh restarts the daemon when it changes."""
     folder.mkdir(parents=True, exist_ok=True)
     text = (
         "# Written by Echolot (Server settings): the Soulseek account the Sockseek daemon logs in with.\n"
@@ -266,9 +258,7 @@ def write_conf(folder: Path, user: str, password: str) -> None:
 
 
 def first_account(con: sqlite3.Connection, vault: "Vault", folder: Path | None) -> str:
-    """A Soulseek account for the daemon while it has none: a random name and password (Soulseek registers a new
-    name at its first login). Returns the name, or '' when there is an account already, slskd is used, or Echolot
-    has no daemon folder to write the login to."""
+    """Random Soulseek account (registered at first login) while the daemon has none. '' when nothing to do."""
     from echolot.settings import options
 
     current = options.get(con, options.Soulseek)
@@ -276,7 +266,7 @@ def first_account(con: sqlite3.Connection, vault: "Vault", folder: Path | None) 
         return ""
     name = "".join(secrets.choice(string.ascii_lowercase) for _ in range(8)) + str(secrets.randbelow(90) + 10)
     password = secrets.token_urlsafe(16)
-    write_conf(folder, name, password)  # (first: a folder Echolot can't write leaves the settings as they were)
+    write_conf(folder, name, password)  # first: a folder that can't be written leaves the settings unchanged
     with con:
         options.update(con, options.Soulseek, user=name)
         vault.set(con, "soulseek.password", password)

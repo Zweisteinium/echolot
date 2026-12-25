@@ -1,4 +1,4 @@
-"""Library pages: Quality (the library's figures) and its graphs, Missing, Buy, History (the activity)."""
+"""Quality and its graphs, Missing, Buy, History."""
 
 import sqlite3
 from datetime import datetime, timedelta
@@ -28,10 +28,10 @@ def old_overview(request: Request) -> RedirectResponse:
 def overview(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     o = cache.get(con, stats.overview, uid)
-    lists = cache.get(con, stats.lists, uid)  # Quality by list
-    record = bool(recording.recordable(con, [r["key"] for r in lists]))  # Add music: Record
+    lists = cache.get(con, stats.lists, uid)
+    record = bool(recording.recordable(con, [r["key"] for r in lists]))
     best = cache.get(con, stats.best_tiers, uid)
-    views = {"files": o["tiers"], "songs": o["song_tiers"], "best": best}  # the quality rings
+    views = {"files": o["tiers"], "songs": o["song_tiers"], "best": best}
     rings = {view: charts.donut(counts, size=176, width=22) for view, counts in views.items()}
     return page(
         request,
@@ -48,9 +48,9 @@ def overview(request: Request, con: DB) -> HTMLResponse:
 
 
 @router.get("/quality/graphs", response_class=HTMLResponse)
-@router.get("/library/graphs", response_class=HTMLResponse)  # (a Quality page loaded before it moved)
+@router.get("/library/graphs", response_class=HTMLResponse)  # a Quality page loaded before the move
 def graphs(request: Request, con: DB) -> HTMLResponse:
-    """The graphs fragment for ?range=7d|30d|90d|all or ?from=&to= (UTC); a range's are shared (cache)."""
+    """?range=7d|30d|90d|all or ?from=&to= (UTC)."""
     uid, (chosen, start, stop) = stats.scope(request.state.user), _window(request.query_params)
     o = cache.get(con, stats.overview, uid)
     graphs = cache.get(con, _ranged, uid, chosen) if chosen else _graphs(con, uid, chosen, start, stop)
@@ -58,8 +58,7 @@ def graphs(request: Request, con: DB) -> HTMLResponse:
 
 
 def library_tabs(con: sqlite3.Connection, uid: int | None) -> dict[str, int | None]:
-    """The sidebar's counts of things to do: Missing (as its page lists them), Buy, and Discogs (None while Discogs
-    is off: no entry)."""
+    """Sidebar counts: Missing, Buy, Discogs (None while off)."""
     missing, buy = stats.missing_count(con, uid), len(stats.buy(con, uid))
     return {"missing": missing, "buy": buy, "discogs": discogs.to_add(con, uid)}
 
@@ -68,8 +67,7 @@ RANGES = {"7d": ("7 d", 7), "30d": ("30 d", 30), "90d": ("3 mo", 90), "all": ("A
 
 
 def _window(query: Any) -> tuple[str, str, str]:
-    """(range, from, to): a RANGES key, or "" for a stretch dragged on the graph (from, to in UTC).
-    from "" means from the start, to "" until now."""
+    """(range, from, to): range "" is a dragged stretch (UTC). from "": the start, to "": now."""
     if (start := _stamp(query.get("from"))) and (stop := _stamp(query.get("to"))) and start < stop:
         return "", start, stop
     chosen = query.get("range") if query.get("range") in RANGES else "all"
@@ -85,7 +83,7 @@ def _stamp(value: str | None) -> str:
 
 
 def _span(start: str, stop: str) -> str:
-    """A dragged stretch in local time: "12 Oct – 19 Oct", with hours when at most two days."""
+    """ "12 Oct – 19 Oct", with hours when at most two days."""
     a, b = (datetime.fromisoformat(ts).astimezone() for ts in (start, stop))
     if b - a <= timedelta(days=2):
         return f"{a.day} {a:%b %H:%M} – {b.day} {b:%b %H:%M}"
@@ -93,13 +91,11 @@ def _span(start: str, stop: str) -> str:
 
 
 def _ranged(con: sqlite3.Connection, uid: int | None, chosen: str) -> dict[str, Any]:
-    """The graphs of a range chip (RANGES)."""
     return _graphs(con, uid, *_window({"range": chosen}))
 
 
 def _crop(points: list[tuple[str, Any]], start: str, stop: str) -> list[tuple[str, Any]]:
-    """The points from `start` to `stop` ("": open) plus one on each side, so the line reaches the edges
-    and a stretch between two points still shows."""
+    """With one point beyond each side, so the line reaches the edges."""
     inside = [n for n, (ts, _) in enumerate(points) if (not start or ts >= start) and (not stop or ts <= stop)]
     if not inside:
         before = [n for n, (ts, _) in enumerate(points) if start and ts < start]
@@ -110,8 +106,6 @@ def _crop(points: list[tuple[str, Any]], start: str, stop: str) -> list[tuple[st
 
 
 def _graphs(con: sqlite3.Connection, uid: int | None, chosen: str, start: str, stop: str) -> dict[str, Any]:
-    """The library's files (always everyone's) with the songs on the lists beside, library size (everyone's
-    too) and quality over the stretch; each series ends with the current value."""
     o, now = cache.get(con, stats.overview, uid), history.utc(datetime.now())
     files = _files(con, uid, o)
     library = [*history.totals(con, "library_files"), (now, o["library_files"])]
@@ -140,7 +134,7 @@ def _graphs(con: sqlite3.Connection, uid: int | None, chosen: str, start: str, s
 
 
 def _quality(con: sqlite3.Connection, uid: int | None, files: dict[str, float]) -> list[tuple[str, dict[str, float]]]:
-    """Files per quality tier over time; for a user, their songs per tier scaled to their file count."""
+    """For a user, their songs per tier scaled to their file count."""
     if uid is None:
         return [(ts, _tiers(n)) for ts, n in history.keyed(con, "library_files_by_quality")]
     out = []
@@ -151,8 +145,7 @@ def _quality(con: sqlite3.Connection, uid: int | None, files: dict[str, float]) 
 
 
 def _tiers(n: dict[str, float]) -> dict[str, float]:
-    """A snapshot on catalog.TIERS: older snapshots have a "fake" tier, counted as lossy-high (where most
-    fake FLACs are by their source)."""
+    """Old snapshots' "fake" tier counts as lossy-high (where most fake FLACs are by source)."""
     n = dict(n)
     if fake := n.pop("fake", 0):
         n["lossy-high"] = n.get("lossy-high", 0) + fake
@@ -160,8 +153,7 @@ def _tiers(n: dict[str, float]) -> dict[str, float]:
 
 
 def _files(con: sqlite3.Connection, uid: int | None, o: dict) -> list[tuple[str, float]]:
-    """Library files over time. A user's are counted since 2026-10-07; before that, their songs in the
-    library scaled to their files at the first count (or now)."""
+    """A user's files are counted since 2026-10-07; before, their songs scaled to the files of the first count."""
     if uid is None:
         return history.totals(con, "library_files")
     files = history.totals(con, "user_library_files", str(uid))
@@ -176,8 +168,7 @@ def _files(con: sqlite3.Connection, uid: int | None, o: dict) -> list[tuple[str,
 def missing(
     request: Request, con: DB, list_key: Annotated[str, Query(alias="list")] = "", show: str = ""
 ) -> HTMLResponse:
-    """The missing songs (of a list); `show`: only those still searched for (searching) or seemingly wiped off the
-    internet (wiped: gone from Spotify and searched for everywhere in vain)."""
+    """`show`: searching, or wiped (gone from Spotify and found nowhere)."""
     library = request.app.state.settings.library_dir
     uid = stats.scope(request.state.user)
     found = stats.missing(con, list_key or None, filing.Paths(library.parent) if library else None, uid)
@@ -191,13 +182,12 @@ def missing(
     return page(request, "missing.html", nav="missing", songs=songs, counts=counts, **extra)
 
 
-PARTS = ("spotify", "tried", "download")  # a song panel's parts it can open at (?at=)
+PARTS = ("spotify", "tried", "download")  # parts a song panel can open at (?at=)
 
 
 @router.get("/song", response_class=HTMLResponse)
 def song_page(request: Request, con: DB, key: str, at: str = "", event: int | None = None) -> HTMLResponse:
-    """Everything about a song: its panel (htmx, in the song dialog; `at`: opened at that part), else a page of
-    its own. `event`: a download of it up for review, told in full first (This download)."""
+    """The song panel in the dialog (htmx), else a page. `event`: a download up for review, shown first."""
     if request.headers.get("hx-request"):
         return song_panel(request, con, key, at or ("download" if event else ""), event)
     crumb = came_from(request)
@@ -205,7 +195,6 @@ def song_page(request: Request, con: DB, key: str, at: str = "", event: int | No
 
 
 def song_panel(request: Request, con: DB, key: str, at: str = "", event: int | None = None) -> HTMLResponse:
-    """A song's panel for the song dialog (also after a change made in it)."""
     return page(request, "_song_panel.html", at=at if at in PARTS else "", **_song(request, con, key, event))
 
 
@@ -213,7 +202,7 @@ def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict
     library = request.app.state.settings.library_dir
     paths = filing.Paths(library.parent) if library else None
     user = request.state.user
-    song = stats.file_song(con, key)  # (the player's key of a file: a song that has it, which an admin sees)
+    song = stats.file_song(con, key)  # a file's own key: a song that has it
     s = stats.song(con, song, None if song != key and user.admin else stats.scope(user), paths, user.id)
     if s is None:
         raise HTTPException(404, "Not a song of yours.")
@@ -222,12 +211,12 @@ def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict
     return {"s": s, "lyric_states": stats.LYRICS_STATES, "d": download}
 
 
-STOP_POLLING = 286  # htmx swaps the answer, then polls no more
+STOP_POLLING = 286  # htmx swaps the answer, then stops polling
 
 
 @router.get("/buy", response_class=HTMLResponse)
 def buy_page(request: Request, con: DB) -> HTMLResponse:
-    """The page; while a run gets the free downloads or refreshes, htmx polls it for its live part (_buy.html)."""
+    """While free downloads run, htmx polls the live part."""
     songs = stats.buy(con, stats.scope(request.state.user))
     last = con.execute("SELECT * FROM jobs WHERE name = 'bandcamp'").fetchone()
     runs, asked = request.app.state.worker.state()
@@ -259,7 +248,7 @@ def buy_page(request: Request, con: DB) -> HTMLResponse:
 
 @router.post("/buy/refresh")
 def buy_refresh(request: Request) -> RedirectResponse:
-    """Admins only: it asks Bandcamp for every page."""
+    """Admins only: asks Bandcamp for every page."""
     if not request.app.state.worker.trigger("bandcamp"):
         return back("/buy", error="Refresh could not start.")
     return back("/buy", ok="Refresh starts in a moment. This page shows how far it is.")
@@ -270,7 +259,7 @@ UNUSABLE_LINK = "Echolot can't use that link. Paste the page it opens, like a Hy
 
 @router.post("/buy/link")
 def buy_link(request: Request, con: DB, song: Annotated[str, Form()], url: Annotated[str, Form()]) -> RedirectResponse:
-    """Where a short link Echolot can't follow leads, pasted: the song's links are read again with it."""
+    """Where a short link leads, pasted; the song's links are read again."""
     row = next((s for s in stats.buy(con, stats.scope(request.state.user)) if s["key"] == song), None)
     if row is None or row["link_result"] != "needs link":
         raise HTTPException(404, "No such link to paste for.")
@@ -280,7 +269,7 @@ def buy_link(request: Request, con: DB, song: Annotated[str, Form()], url: Annot
     pasted = (row["link"], target, db.now())
     with con:
         con.execute("INSERT OR REPLACE INTO short_links (url, target, added) VALUES (?, ?, ?)", pasted)
-        con.execute("DELETE FROM free_links WHERE song_key = ?", (song,))  # (read again: jobs/bandcamp)
+        con.execute("DELETE FROM free_links WHERE song_key = ?", (song,))  # read again by jobs/bandcamp
         if bandcamp.links(target):
             con.execute("DELETE FROM bandcamp WHERE song_key = ?", (song,))
     request.app.state.worker.follow("bandcamp")
@@ -289,7 +278,7 @@ def buy_link(request: Request, con: DB, song: Annotated[str, Form()], url: Annot
 
 @router.post("/buy/gates")
 def buy_gates(request: Request) -> RedirectResponse:
-    """Admins only: get the Hypeddit free downloads (jobs/bandcamp.gates)."""
+    """Admins only."""
     if not request.app.state.worker.trigger("hypeddit"):
         return back("/buy", error="Getting the free downloads could not start.")
     return back("/buy", ok="Getting the free downloads. Each song shows here as it is done.")
@@ -297,7 +286,6 @@ def buy_gates(request: Request) -> RedirectResponse:
 
 @router.get("/lyrics", response_class=HTMLResponse)
 def lyrics(request: Request, con: DB, kind: str = "", q: str = "") -> HTMLResponse:
-    """The songs whose file has lyrics (Quality's figure)."""
     kind = kind if kind in stats.LYRICS_FOUND else ""
     rows, counts = stats.with_lyrics(con, stats.scope(request.state.user), kind, q.strip())
     return page(request, "lyrics.html", nav="quality", rows=rows, counts=counts, kind=kind, q=q)

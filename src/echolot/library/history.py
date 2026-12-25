@@ -1,10 +1,6 @@
-"""Metrics over time, for dashboards (the JSON API, Prometheus /metrics, or Grafana reading the database).
-
-The refresh job stores a snapshot of every metric at most once per SNAPSHOT_SECONDS in `snapshots`: one row
-per (ts, metric, key), key the label value (a tier, a format, a list, ...; '' for none), ts in UTC
-("2026-10-06T14:00:00Z": no hour twice when the clocks go back). Snapshots older than KEEP_HOURLY_DAYS are
-thinned to the last of each UTC day. Downloads are a time series already (events).
-"""
+"""Metrics over time for dashboards. The refresh job stores a snapshot of every metric at most once per
+SNAPSHOT_SECONDS, one row per (ts, metric, key), ts in UTC (no hour twice when clocks go back). Older than
+KEEP_HOURLY_DAYS, the last of each UTC day stays."""
 
 import sqlite3
 from collections import Counter
@@ -15,10 +11,10 @@ from echolot.library.catalog import COUNTED, TIERS
 
 SNAPSHOT_SECONDS = 3600
 KEEP_HOURLY_DAYS = 14
-ALWAYS = "library_files"  # a metric every snapshot has, one row each
-REASONS = ("not_found", "unavailable", "waiting")  # why a song is missing
+ALWAYS = "library_files"  # a metric every snapshot has, once
+REASONS = ("not_found", "unavailable", "waiting")
 
-# metric -> (label name, help); the label name is None for a single value
+# metric -> (label name or None for a single value, help)
 METRICS: dict[str, tuple[str | None, str]] = {
     "library_files": (None, "Audio files in the library"),
     "library_bytes": (None, "Size of the library in bytes"),
@@ -57,7 +53,6 @@ def _tries(n: int) -> str:
 
 
 def collect(con: sqlite3.Connection) -> list[tuple[str, str, float]]:
-    """(metric, key, value) for the current state."""
     rows: list[tuple[str, str, float]] = []
     counted = f"SELECT path, size, coalesce(tier, quality), quality FROM files WHERE {COUNTED}"
     files = con.execute(counted).fetchall()
@@ -112,7 +107,6 @@ def collect(con: sqlite3.Connection) -> list[tuple[str, str, float]]:
 
 
 def _per_user(con: sqlite3.Connection) -> list[tuple[str, str, float]]:
-    """Each user's songs (on the lists they follow): wanted, in the library, missing (and why), quality."""
     rows: list[tuple[str, str, float]] = []
     users = [r[0] for r in con.execute("SELECT DISTINCT user_id FROM sources WHERE user_id IS NOT NULL ORDER BY 1")]
     for uid in users:
@@ -134,14 +128,13 @@ def _per_user(con: sqlite3.Connection) -> list[tuple[str, str, float]]:
 
 
 def utc(when: datetime | str) -> str:
-    """A time as the snapshots store it (UTC); a time or ISO text without a zone is local time."""
     when = datetime.fromisoformat(when) if isinstance(when, str) else when
     return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def snapshot(con: sqlite3.Connection, now: datetime | None = None, force: bool = False) -> bool:
-    """Store a snapshot unless the last is younger than SNAPSHOT_SECONDS (less a minute, so a 5-min refresh
-    does not drift to every 65 min). True if one was stored."""
+    """Stores one unless the last is too young (a minute of slack, so a 5-min refresh does not drift to 65 min).
+    True if stored."""
     now = (now or datetime.now()).astimezone(UTC)
     last = _last(con)
     if not force and last and (now - datetime.fromisoformat(last)).total_seconds() < SNAPSHOT_SECONDS - 60:
@@ -152,7 +145,7 @@ def snapshot(con: sqlite3.Connection, now: datetime | None = None, force: bool =
             "INSERT OR REPLACE INTO snapshots (ts, metric, key, value) VALUES (?, ?, ?, ?)",
             [(ts, m, k, v) for m, k, v in collect(con)],
         )
-        old = "SELECT ts FROM snapshots WHERE metric = ? AND ts < ?"  # (every snapshot has this metric)
+        old = "SELECT ts FROM snapshots WHERE metric = ? AND ts < ?"  # every snapshot has this metric
         kept = f"SELECT max(ts) FROM ({old}) GROUP BY substr(ts, 1, 10)"
         thin = con.execute(f"{old} AND ts NOT IN ({kept})", (ALWAYS, cutoff, ALWAYS, cutoff)).fetchall()
         if thin:
@@ -161,20 +154,17 @@ def snapshot(con: sqlite3.Connection, now: datetime | None = None, force: bool =
 
 
 def _last(con: sqlite3.Connection) -> str | None:
-    """When the newest snapshot was taken."""
     return con.execute("SELECT max(ts) FROM snapshots WHERE metric = ?", (ALWAYS,)).fetchone()[0]
 
 
 def totals(con: sqlite3.Connection, metric: str, key: str | None = None) -> list[tuple[str, float]]:
-    """(ts, value) of one metric over time, its keys added up (or one key's), oldest first."""
     one = " AND key = ?" if key is not None else ""
     sql = f"SELECT ts, sum(value) FROM snapshots WHERE metric = ?{one} GROUP BY ts ORDER BY ts"
     return [(ts, v) for ts, v in con.execute(sql, (metric, key) if key is not None else (metric,))]
 
 
 def keyed(con: sqlite3.Connection, metric: str, prefix: str = "") -> list[tuple[str, dict[str, float]]]:
-    """(ts, {key: value}) of one metric over time, oldest first; with `prefix`, only its keys, without it
-    ("2:" for a user's 'user_songs_by_quality')."""
+    """(ts, {key: value}) over time. `prefix` keeps only its keys and strips it ("2:" for a user's)."""
     sql = "SELECT ts, key, value FROM snapshots WHERE metric = ? AND substr(key, 1, ?) = ? ORDER BY ts"
     out: dict[str, dict[str, float]] = {}
     for ts, key, value in con.execute(sql, (metric, len(prefix), prefix)):
@@ -183,7 +173,6 @@ def keyed(con: sqlite3.Connection, metric: str, prefix: str = "") -> list[tuple[
 
 
 def latest(con: sqlite3.Connection) -> tuple[str | None, dict[str, dict[str, float]]]:
-    """The newest snapshot: (ts, {metric: {key: value}})."""
     ts = _last(con)
     out: dict[str, dict[str, float]] = {}
     sql = "SELECT metric, key, value FROM snapshots WHERE ts = ? ORDER BY metric, key"
@@ -195,7 +184,6 @@ def latest(con: sqlite3.Connection) -> tuple[str | None, dict[str, dict[str, flo
 def series(
     con: sqlite3.Connection, metric: str, key: str | None = None, since: str | None = None, until: str | None = None
 ) -> list[sqlite3.Row]:
-    """Rows (ts, key, value) of one metric, oldest first."""
     where, args = ["metric = ?"], [metric]
     for clause, value in (("key = ?", key), ("ts >= ?", since), ("ts <= ?", until)):
         if value is not None:
@@ -206,7 +194,6 @@ def series(
 
 
 def daily_events(con: sqlite3.Connection, days: int = 30) -> list[sqlite3.Row]:
-    """Downloads per day, action, source and format (new, upgrade, wrong-song, ...)."""
     since = (datetime.now() - timedelta(days=days)).date().isoformat()
     return con.execute(
         "SELECT substr(ts, 1, 10) AS day, action, coalesce(source, '') AS source, "
@@ -221,7 +208,6 @@ def _escape(value: str) -> str:
 
 
 def prometheus(con: sqlite3.Connection) -> str:
-    """Current values in the Prometheus text format (Prometheus keeps the history)."""
     values: dict[str, dict[str, float]] = {}
     for metric, key, value in collect(con):
         values.setdefault(metric, {})[key] = value

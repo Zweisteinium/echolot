@@ -1,4 +1,3 @@
-{# music found beside Echolot's folders (web/folder.offer), and files of it that wait for the user's word #}
 {% if folder_offer %}
 <form class="card offer" method="post" action="/folder/use">{{ csrf_input }}
   <input type="hidden" name="folder" value="{{ folder_offer.folder }}">

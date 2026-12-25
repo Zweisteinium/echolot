@@ -1,4 +1,3 @@
-{# the files of your music folder by tab (web/folder): an answer about one draws it again #}
 <nav class="tabs folder-tabs" aria-label="Files">
   {% for key, label in tabs.items() %}<a href="/folder?show={{ key }}" hx-get="/folder?show={{ key }}" hx-target="#folder" hx-push-url="true"{% if key == show %} aria-current="page"{% endif %}>{{ label }} <span class="count">{{ counts[key]|num }}</span></a>{% endfor %}
 </nav>

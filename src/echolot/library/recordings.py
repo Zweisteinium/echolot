@@ -1,21 +1,6 @@
-"""The same recording under other names. Spotify lists one recording twice (single and album, another main
-artist, "Edit" and "Radio Edit", a re-release), a SoundCloud upload names it its own way; matched by name
-(catalog.Catalog.song), each would get its own file. So the library is asked first:
-
-  link_isrc   a missing song whose ISRC another song has a file of is linked to that file
-  twins       of missing songs sharing an ISRC, one is searched and shown; the others follow it (link_isrc)
-  in_library  before a missing song is searched: a file with the same core title and length (±3 s) that
-              sounds like the release (identity.check) is the song
-  already     before a SoundCloud or YouTube download is filed: a file with the same core title and length
-              that is the same audio (identity.same_master) is the song; a genuine FLAC still replaces a lossy
-              copy
-  merge_same  files of different songs that are the same audio (named alike, or with artist and title
-              swapped): the better one is kept for all of them
-  another_edit / merge_edits  a YouTube song (often a shorter edit) named as a library song of another
-              length: the same recording by its audio (SAME_EDIT) is linked to that file, a probable one
-              (ALIKE) goes to review
-
-Either way the song is linked to the file (songs.link, as a review link) and an event says why."""
+"""The same recording under other names: a song is linked to the file the library has already (songs.link, as a
+review link, with an event saying why), by ISRC, by the audio or by another edit's likeness, instead of getting a
+file of its own."""
 
 import json
 import re
@@ -27,7 +12,7 @@ from echolot.library import audio, catalog, filing, identity, rules
 from echolot.library.filing import Paths, Want
 
 ALIKE = 0.85  # identity.alike from here on: the same recording
-# not part of a title's core: versions, edits, features, genres a title is often labelled with
+# not part of a title's core
 _VERSION = (
     r"\b(?:remix|rmx|edit|mix|extended|original|radio|video|version|vip|rework|bootleg|flip|remaster(?:ed)?|"
     r"unmixed|single|album|live|feat|ft|featuring|with|hardstyle|techno|hardtekk|tekk)\b"
@@ -35,13 +20,12 @@ _VERSION = (
 
 
 def core(title: str) -> str:
-    """A title reduced to its core: no brackets, nothing after ' - ', no version words."""
     t = re.sub(r"[\(\[].*?[\)\]]", " ", rules.fold(title)).split(" - ")[0]
     return " ".join(re.findall(r"\w+", re.sub(_VERSION, " ", t)))
 
 
 class Index:
-    """The library's files by core title (not the unreleased songs' files: no other song is linked to one)."""
+    """The library's files by core title, without unreleased ones: no other song is linked to those."""
 
     def __init__(self, cat: catalog.Catalog) -> None:
         self.by_core: dict[str, list[catalog.Entry]] = {}
@@ -50,7 +34,6 @@ class Index:
                 self.by_core.setdefault(core(e.title), []).append(e)
 
     def candidates(self, title: str, length: float) -> list[catalog.Entry]:
-        """Files with the title's core and a length within 3 s, best first."""
         c = core(title)
         if len(c) < 2 or not length:
             return []
@@ -59,8 +42,7 @@ class Index:
 
 
 def link(con: sqlite3.Connection, paths: Paths, key: str, want: Want, e: catalog.Entry, why: str) -> None:
-    """The song is file `e` from now on, found by its name and length as a review link (the length tells
-    "I Remember" 3:21 from "I Remember (9m54s)")."""
+    """Linked by name and length: the length tells "I Remember" 3:21 from "I Remember (9m54s)"."""
     named_as = (e.path.partition("/")[0], e.title, round(e.duration), e.path, key)
     with con:
         con.execute("DELETE FROM attempts WHERE song_key = ?", (key,))
@@ -70,9 +52,8 @@ def link(con: sqlite3.Connection, paths: Paths, key: str, want: Want, e: catalog
 
 
 def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
-    """Missing songs whose ISRC a song with a file has: linked to that file, if it is as long and has the core of
-    the title (Spotify gives an edit and the album version one ISRC, a compilation even another track's). Returns
-    how many."""
+    """Links missing songs to the file of a song with their ISRC if length and core title agree (Spotify gives an
+    edit and the album version one ISRC, a compilation even another track's). Returns how many."""
     rows = con.execute(
         "SELECT s.*, o.file AS other FROM wanted s JOIN songs o ON o.key != s.key AND o.file IS NOT NULL "
         "AND NOT o.close_match AND upper(replace(o.isrc, '-', '')) = upper(replace(s.isrc, '-', '')) "
@@ -91,21 +72,18 @@ def link_isrc(con: sqlite3.Connection, paths: Paths) -> int:
 
 
 def _fits(song: sqlite3.Row, e: catalog.Entry) -> bool:
-    """The file can be the song's recording: as long, with the core of its title, of the same version (a live take
-    may carry the studio recording's ISRC)."""
     title, versions = song["title"], rules.version_words(song["title"])
     same_name = core(e.title) == core(title) and rules.version_words(e.title) == versions
     return rules.same_length(song["length"], e.duration) and same_name
 
 
-VERSION_LINKS = "version_links"  # meta: the links to another version are undone (unlink_versions)
-WEAK = ("(the release's audio)", "(ISRC ")  # a link's reason when a preview or an ISRC alone made it
+VERSION_LINKS = "version_links"  # meta: unlink_versions has run
+WEAK = ("(the release's audio)", "(ISRC ")  # reasons of links made by a preview or an ISRC alone
 
 
 def unlink_versions(con: sqlite3.Connection) -> list[str]:
-    """Once (meta VERSION_LINKS): the songs a preview or an ISRC alone linked to a file of another version (before
-    in_library and link_isrc compared the version words: "Despacito" to "Despacito - Remix") are missing again,
-    searched for themselves. Links made by hand or by the same audio stay. Returns their names."""
+    """Once: unlinks songs that a preview or ISRC alone linked to another version ("Despacito" to "Despacito -
+    Remix"). Returns their names."""
     if db.get_meta(con, VERSION_LINKS):
         return []
     sql = (
@@ -125,13 +103,12 @@ def unlink_versions(con: sqlite3.Connection) -> list[str]:
     return [f"{r['artist']} - {r['title']}" for r in gone]
 
 
-isrc_key = identity.standard  # an ISRC as compared ('' for none)
+isrc_key = identity.standard
 
 
 def twins(rows: list[sqlite3.Row]) -> dict[str, str]:
-    """{twin's key: the key standing for it} of missing songs (key, isrc, length, tries) sharing an ISRC and
-    their length (Spotify lists a release twice): the one searched most, then the first key, stands for them and
-    alone is searched and shown; once it has a file, link_isrc links the twins to it."""
+    """{twin's key: the key standing for it} of missing songs sharing an ISRC and length. Only the one standing
+    (searched most) is searched and shown."""
     groups: dict[str, list[list[sqlite3.Row]]] = {}
     for r in rows:
         if isrc := isrc_key(r["isrc"]):
@@ -148,8 +125,8 @@ def twins(rows: list[sqlite3.Row]) -> dict[str, str]:
 
 
 def in_library(con: sqlite3.Connection, paths: Paths, want: Want, index: Index) -> catalog.Entry | None:
-    """A library file that is this song by its release's audio (a like title of the same version, and length), or
-    None. (A preview does not tell a remix, an instrumental or a live take from the song: their names must.)"""
+    """A file that is this song by its release's audio. A preview does not tell a remix, instrumental or live take
+    apart, so the version words must match."""
     if not want.isrc or rules.mix_cut(want.title):
         return None
     versions = rules.version_words(want.title)
@@ -160,21 +137,19 @@ def in_library(con: sqlite3.Connection, paths: Paths, want: Want, index: Index) 
 
 
 def already(paths: Paths, src: Path, title: str, length: float, index: Index) -> catalog.Entry | None:
-    """A library file that is the same audio as `src` (a like title and length), or None. Not by fingerprint:
-    that takes a remix keeping the vocals for the song."""
+    """A file that is the same audio as `src`. Not by fingerprint: that takes a remix keeping the vocals."""
     for e in index.candidates(title, length):
         if identity.same_master(src, paths.tracks / e.path) >= identity.SAME_MASTER:
             return e
     return None
 
 
-SAME_CHECKED = "same_checked"  # meta: {"<file>:<size>|<file>:<size>": same_master}, each pair compared once
+SAME_CHECKED = "same_checked"  # meta: {"<file>:<size>|<file>:<size>": same_master}
 
 
 def merge_same(con: sqlite3.Connection, paths: Paths) -> list[str]:
-    """Library files of different songs that are the same audio (a like title and length, same_master): the
-    better is kept, the other's songs are linked to it and the other retired. Close matches, DJ-mix cuts and
-    unreleased songs' files (there is no other copy) are left alone."""
+    """Of files of different songs with the same audio, keeps the better, links the other's songs to it and retires
+    the other. Close matches, DJ-mix cuts and unreleased files are left alone."""
     checked = json.loads(db.get_meta(con, SAME_CHECKED, "{}"))
     entries = {e.path: e for e in catalog.Catalog.from_db(con).entries}
     sizes = dict(con.execute("SELECT path, size FROM files").fetchall())
@@ -212,18 +187,18 @@ def merge_same(con: sqlite3.Connection, paths: Paths) -> list[str]:
     return done
 
 
-GONE = "('taken_down', 'blocked', 'gone', 'replaced')"  # availability states: the song plays no more as itself
+GONE = "('taken_down', 'blocked', 'gone', 'replaced')"  # availability states: the song no longer plays as itself
 
 
 def _keep(e: catalog.Entry, rows: list[sqlite3.Row], lost: set[str]) -> tuple:
-    """Which of two files of the same audio is kept: the better one; of equals, the one of a song that still
-    plays as itself, then of the latest release (the label's re-release, not the self-release it took down)."""
+    """The better file, else a still playing song's, else the latest release's (a label re-release over a taken
+    down self-release)."""
     return (e.rank(), not all(r["key"] in lost for r in rows), max(r["released"] or "" for r in rows))
 
 
 def _pairs(files: dict[str, list[sqlite3.Row]], entries: dict[str, catalog.Entry]) -> list[tuple[str, str]]:
-    """Pairs of the files whose names or songs share a core title, or a song's artist and title either way
-    round (a self-release naming the song as the artist), within 3 s of each other's length."""
+    """Pairs within 3 s sharing a core title, or artist and title either way round (a self-release naming the song
+    as the artist)."""
     by_core: dict[str, set[str]] = {}
     by_names: dict[frozenset[str], set[str]] = {}
     for p, rows in files.items():
@@ -245,17 +220,15 @@ def _pairs(files: dict[str, list[sqlite3.Row]], entries: dict[str, catalog.Entry
 
 # ---------------------------------------------------------------- another edit of a library song (YouTube)
 
-SAME_EDIT = 0.9  # identity.alike from here on: the same recording for sure, whatever the lengths (linked)
+SAME_EDIT = 0.9  # identity.alike from here on: surely the same whatever the lengths
 EDIT_REASON = "probably the same recording as {path} in another edit (audio {share:.2f})"
 EDIT_RE = re.compile(r"probably the same recording as (?P<path>.+) in another edit \(audio [\d.]+\)")
 
 
-Named = dict[str, list[tuple[str, set[str], catalog.Entry]]]  # title key -> (song key, artist keys, its file)
+Named = dict[str, list[tuple[str, set[str], catalog.Entry]]]  # title key -> (song key, artist keys, file)
 
 
 def named(con: sqlite3.Connection, cat: catalog.Catalog, titles: set[str] | None = None) -> Named:
-    """The songs with a library file (not unreleased ones) by their title's key (one of `titles`), for
-    other_edits: built once for many songs (merge_edits), not a pass over all songs for each."""
     entries = {e.path: e for e in cat.entries}
     out: Named = {}
     sql = "SELECT key, artist, artists, title, file FROM songs WHERE file IS NOT NULL AND service != ?"
@@ -271,9 +244,7 @@ def named(con: sqlite3.Connection, cat: catalog.Catalog, titles: set[str] | None
 def other_edits(
     cat: catalog.Catalog, want: Want, seconds: float, own: str = "", songs: Named | None = None
 ) -> list[catalog.Entry]:
-    """Library files named as the song (any of its artists, its title), or of songs so named (a collaboration
-    filed under its other artist; `songs`: named), more than 3 s off `seconds`: maybe another edit; not
-    `own`."""
+    """Files named as the song but more than 3 s off `seconds`: maybe another edit."""
     if rules.mix_cut(want.title):
         return []
     found = [e for a in dict.fromkeys([want.artist, *want.artists]) for e in cat.find(a, want.title, 0)]
@@ -287,8 +258,6 @@ def other_edits(
 def another_edit(
     paths: Paths, src: Path, want: Want, cat: catalog.Catalog, own: str = "", con: sqlite3.Connection | None = None
 ) -> tuple[catalog.Entry, float] | None:
-    """The library file that sounds most like `src` among the song's other edits (other_edits), with how
-    alike they are (identity.alike); None when none is the same recording (ALIKE)."""
     seconds = audio.probe(src)[0]
     best = None
     for e in other_edits(cat, want, seconds, own, named(con, cat) if con is not None else None):
@@ -299,9 +268,8 @@ def another_edit(
 
 
 def merge_edits(con: sqlite3.Connection, paths: Paths) -> list[str]:
-    """YouTube songs whose own file is another edit of a library file under their names: from SAME_EDIT linked
-    to it and their own retired; from ALIKE up for review again. Each pair is compared once (meta
-    edits_checked)."""
+    """A YouTube song whose file is another edit of a library file is linked to it (SAME_EDIT) or goes to review
+    (ALIKE). Each pair is compared once."""
     from echolot.library import review
 
     checked = json.loads(db.get_meta(con, "edits_checked", "{}"))

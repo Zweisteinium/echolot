@@ -1,26 +1,19 @@
-// Where the festival is (static/festival.js): a night meadow, mountains at sunrise, a jungle, a beach, the open sea, the
-// desert, a winter valley under polar lights, or a moon in space. Loaded together with the festival.
-//
-// A place as rich as this would cost far too much to work out in every frame. But you only drift a few metres over the
-// crowd, and all of it is far away. So each place is made once, in small steps over the frames of a second or two, and
-// kept as two wide pictures around you: the land far off, and what grows near by, on a cylinder around the crowd. These
-// pictures hold no light but what light needs: the colour of the ground, which way it faces, how high the sun must stand
-// to reach it, how much sky it sees and how much air is before it. So the sun can rise over a song, its light creep down
-// the slopes, and the stage light up the trees, for no more than a few lookups a pixel.
-// - LAND: the relief, as heights over a fan of directions and distances (fine near by, coarse far off)
-// - VISTA: that relief seen from the crowd, into the far picture
-// - PLANT: trees, palms, ferns, cacti: thousands of bent blades, drawn once into the near picture
-// - FALL: the sky's own light, scattered in the air (Rayleigh, Mie, ozone and the earth's shadow), whenever the sun moved
-// - HEAVEN: what moves up there, each frame but small: polar lights, clouds, nebulae
-// - SKY: all of it together, with the stars, the sun or moon, a planet, and the ground under the crowd
+// Where the festival is: eight landscapes.
+// Too costly to work out every frame, and you only drift a few metres, so each is made once over a second or two and
+// kept as two wide pictures: the land far off and, on a cylinder, what grows near by. They hold no light but what
+// relighting needs (colour, normal, the sun height that reaches it, sky seen, air before it), so the sun can rise over
+// a song for a few lookups a pixel.
+// LAND: heights over a fan of directions and distances. VISTA: that relief from the crowd. PLANT: bent blades for trees
+// and plants. FALL: the scattered sky light, when the sun moved. HEAVEN: aurora, clouds, nebulae. SKY: all of it
+// together.
 
 const TAU = 2 * Math.PI, clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi), mix = (a, b, f) => a + (b - a) * f;
 const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
-const ROUND = 1.75;                                  // how far the pictures reach to each side (radians)
-const LOW = -0.10, HIGH = 0.80;                      // from where to where the far one goes, as rise over run
-const NEAR = 90, FAR = 14000;                        // the relief's first and last metre
-const RING = 82, RING_AT = -12, TALL = 0.62;         // the near one's cylinder: its radius, its middle (z), its height over its radius
-const EYE = 8;                                       // from how high the far one is seen
+const ROUND = 1.75;
+const LOW = -0.10, HIGH = 0.80;
+const NEAR = 90, FAR = 14000;
+const RING = 82, RING_AT = -12, TALL = 0.62;
+const EYE = 8;
 
 const FULL = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -30,10 +23,10 @@ precision highp sampler3D;
 const float ROUND = ${ROUND}, LOW = ${LOW.toFixed(3)}, HIGH = ${HIGH.toFixed(3)}, NEAR = ${NEAR}.0, SPAN = ${Math.log(FAR / NEAR).toFixed(5)};
 `;
 const NOISE = `
-uniform int u_more;             // always 0: a loop whose length nobody can foresee is not written out, and builds in a tenth of the time
+uniform int u_more;             // always 0: a loop with an unforeseeable length is not unrolled and builds in a tenth of the time
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 rnd2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
-vec3 noised(vec2 p) {  // smooth noise (0 to 1) and its slope
+vec3 noised(vec2 p) {
   vec2 i = floor(p), f = p - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
   float a = rnd(i), b = rnd(i + vec2(1.0, 0.0)), c = rnd(i + vec2(0.0, 1.0)), d = rnd(i + vec2(1.0)), k = a - b - c + d;
   return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
@@ -54,13 +47,13 @@ void main() {
   o = vec4(vec2(all_(p + vec2(e, 0.0), 1.0) - h, all_(p + vec2(0.0, e), 1.0) - h) * 9.0 + 0.5, h, all_(p.yx, 9.0));
 }`;
 
-// ---- the relief. Each kind of land is a height at a place (metres, x to the right, z towards you)
+// ---- the relief: height at a place (metres, x right, z towards you)
 const LANDS = { meadow: 0, alps: 1, jungle: 2, isles: 3, desert: 4, winter: 5, moon: 6 };
 const LAND = (kind) => `${BARE}#define KIND ${kind}
-${NOISE}uniform vec4 u_tile;            // where this piece begins (pixels), and the whole sheet's size
-out vec4 o;                     // the height, and what stands on it
-float crown;                    // (what stands on it: 0 bare, up to 1 in the middle of a tree)
-// steep valleys and ridges: finer noise is weaker where the slope is steep already, as worn rock is
+${NOISE}uniform vec4 u_tile;
+out vec4 o;
+float crown;                    // (0 bare, up to 1 in the middle of a tree)
+// finer noise is weaker on steep slopes, as on worn rock
 float worn(vec2 p, int n) { float s = 0.0, b = 0.5; vec2 d = vec2(0.0); for (int i = 0; i < n + u_more; i++) { vec3 v = noised(p); d += v.yz; s += b * v.x / (1.0 + dot(d, d) * 0.75); p = TWIST * p * 2.0; b *= 0.5; } return s; }
 float ridge(vec2 p, int n) { float s = 0.0, b = 0.5, last = 1.0; for (int i = 0; i < n + u_more; i++) { float v = 1.0 - abs(noised(p).x * 2.0 - 1.0); v *= v; s += v * b * last; last = clamp(v * 1.6, 0.0, 1.0); p = TWIST * p * 2.07; b *= 0.5; } return s; }
 // trees over the land: one in each cell, a cone or a dome
@@ -84,16 +77,16 @@ float height(vec2 g) {
   vec2 q = g / 1000.0;
   crown = 0.0;
 #if KIND == 0
-  {                                                                      // low hills, a wood along them
+  {
     float h = (14.0 + 70.0 * smoothstep(400.0, 3200.0, r)) * smoothstep(110.0, 900.0, r) * fbm(q * 1.3 + 3.0, 5) + 190.0 * smoothstep(2500.0, 9000.0, r) * worn(q * 0.35 + 7.0, 6);
     float wood = smoothstep(0.42, 0.56, fbm(q * 2.6 + 11.0, 3)) * smoothstep(150.0, 260.0, r);
     return h + (wood > 0.05 ? trees(g, 9.0 + 0.004 * r, (13.0 + 5.0 * wood) * wood, 0.25, 0.9) : 0.0);
   }
 #elif KIND == 1
-  {                                                               // the alps: a valley between walls of rock
+  {
     float open = smoothstep(260.0, 3600.0, r), wall = mix(0.62, 1.15, side), pass_ = 1.0 - 0.80 * exp(-pow((t - 0.52) / 0.17, 2.0));
     float h = open * (ridge(q * 0.42 + vec2(1.7, 4.2), 9) * 1500.0 + worn(q * 0.8 + 2.0, 9) * 620.0) * wall;
-    vec2 v = q - vec2(-2.55, -5.6); float d = length(v) + 0.45 * (worn(q * 1.9, 6) - 0.4);                            // (the great one, left of the stage)
+    vec2 v = q - vec2(-2.55, -5.6); float d = length(v) + 0.45 * (worn(q * 1.9, 6) - 0.4);
     h = max(h, 2650.0 * pow(max(1.0 - d / 2.5, 0.0), 1.15) + 260.0 * ridge(q * 2.2, 6) * smoothstep(2.5, 1.0, d));
     h *= pass_; v = q - vec2(5.6, -4.1); d = length(v * vec2(0.8, 1.0)) + 0.5 * (worn(q * 1.6 + 5.0, 6) - 0.4);
     h = max(h, 1950.0 * pow(max(1.0 - d / 2.4, 0.0), 1.05) + 240.0 * ridge(q * 2.4 + 9.0, 6) * smoothstep(2.4, 1.0, d));
@@ -112,7 +105,7 @@ float height(vec2 g) {
     return h + t_ * smoothstep(120.0, 200.0, r);
   }
 #elif KIND == 3
-  {                                                               // rocks that rise from the sea
+  {
     float h = -30.0;
     for (int i = 0; i < 12 + u_more; i++) { vec2 c = rnd2(vec2(i, 21.0)), w = rnd2(vec2(i, 33.0)); float a = (float(i) + 0.7 * c.x) / 12.0 * 3.2 - 1.6, far = 700.0 + 5200.0 * c.y * c.y; h = max(h, -30.0 + tower(g, far * vec2(sin(a), -cos(a)), (0.045 + 0.05 * w.x) * far + 40.0, (0.09 + 0.13 * w.y) * far + 60.0)); }
     float far_ = 420.0 * smoothstep(7000.0, 10500.0, r) * (worn(q * 0.45 + 3.0, 7) - 0.22);
@@ -120,7 +113,7 @@ float height(vec2 g) {
     return h > 12.0 ? h + trees(g, 9.0 + 0.004 * r, 11.0, 0.0, 0.95) * smoothstep(0.62, 0.4, fbm(q * 30.0, 3)) : h;
   }
 #elif KIND == 4
-  {                                                               // dunes with sharp crests, table mountains behind
+  {
     vec2 w = g / 210.0 + 0.9 * vec2(fbm(q * 2.2, 3), fbm(q * 2.2 + 9.0, 3)); float x = w.x * 0.55 - w.y, k = fract(x), big = fbm(q * 1.4 + 2.0, 3);
     float dune = (k < 0.72 ? pow(k / 0.72, 1.35) : 1.0 - smoothstep(0.0, 1.0, (k - 0.72) / 0.28)) * rnd(vec2(floor(x), 3.0)) + 0.35 * big;
     float h = smoothstep(95.0, 420.0, r) * dune * 46.0 * smoothstep(5200.0, 1500.0, r) * (0.55 + side);
@@ -135,7 +128,7 @@ float height(vec2 g) {
     return max(h, table);
   }
 #elif KIND == 5
-  {                                                               // mountains deep in snow
+  {
     float h = smoothstep(260.0, 3600.0, r) * (ridge(q * 0.45 + vec2(6.1, 2.4), 9) * 1350.0 + worn(q * 0.85 + 8.0, 9) * 640.0) * mix(0.50, 1.10, side);
     vec2 v = q - vec2(3.1, -5.2); float d = length(v) + 0.5 * (worn(q * 1.8, 7) - 0.4); h = max(h, 2150.0 * pow(max(1.0 - d / 2.4, 0.0), 1.1) + 280.0 * ridge(q * 2.3 + 3.0, 6) * smoothstep(2.4, 1.0, d));
     v = q - vec2(-3.6, -4.4); d = length(v * vec2(1.0, 0.8)) + 0.5 * (worn(q * 1.7 + 6.0, 7) - 0.4); h = max(h, 1800.0 * pow(max(1.0 - d / 2.2, 0.0), 1.1) + 260.0 * ridge(q * 2.5 + 7.0, 6) * smoothstep(2.2, 0.9, d));
@@ -143,7 +136,7 @@ float height(vec2 g) {
     return h + 5.0 * fbm(q * 12.0, 4) + (wood > 0.05 ? trees(g, 8.5 + 0.0045 * r, 23.0 * wood, 0.9, 0.9) : 0.0);
   }
 #else
-  float h = smoothstep(120.0, 2400.0, r) * (worn(q * 0.9 + 4.0, 9) * 330.0 + ridge(q * 0.55 + 2.0, 8) * 720.0 * side), scale = 620.0;                                   // a moon: jagged rims and craters
+  float h = smoothstep(120.0, 2400.0, r) * (worn(q * 0.9 + 4.0, 9) * 330.0 + ridge(q * 0.55 + 2.0, 8) * 720.0 * side), scale = 620.0;
   for (int n = 0; n < 4 + u_more; n++) { vec2 p = g / scale, i = floor(p); for (int y = -1; y <= 1 + u_more; y++) for (int x = -1; x <= 1 + u_more; x++) { vec2 c = i + vec2(x, y), w = rnd2(c + float(n) * 9.0); if (w.x > 0.62) continue; float d = length(p - c - w) / (0.16 + 0.26 * w.y); if (d < 1.8) h += scale * 0.10 * (0.3 + w.y) * (d < 1.0 ? -0.8 + 1.8 * d * d * d : exp(-(d - 1.0) * 5.0)) * smoothstep(110.0, 260.0, r); } scale *= 0.36; }
   return h;
 #endif
@@ -155,7 +148,7 @@ void main() {
 }`;
 const SLOPE = `${BARE}
 uniform sampler2D u_one;        // the heights
-out vec4 o;                     // the height, its slope to x and z, what stands on it
+out vec4 o;
 void main() {
   ivec2 i = ivec2(gl_FragCoord.xy), n = textureSize(u_one, 0) - 1; vec2 uv = gl_FragCoord.xy / vec2(n + 1);
   float t = (uv.x * 2.0 - 1.0) * ROUND, r = NEAR * exp(uv.y * SPAN);
@@ -167,10 +160,10 @@ void main() {
 
 // ---- that relief as it is seen: along each direction outwards until the ground is met
 const VISTA = `${BARE}${NOISE}
-uniform sampler2D u_land_;      // LAND
+uniform sampler2D u_land_;
 uniform vec4 u_tile, u_mist;    // (the mist: how thick at the ground, over how many metres it thins out, how far you see, how deep the snow lies)
 uniform float u_land;
-uniform vec2 u_sun;             // which way the sun is, over the ground
+uniform vec2 u_sun;
 layout(location = 0) out vec4 o_skin;   // the ground's own colour (its root), and how much of the pixel is land
 layout(location = 1) out vec4 o_lit;    // how high the sun must stand, how far it faces it, how much sky it sees, how much air is before it
 vec4 at(float t, float r) { return textureLod(u_land_, vec2(t / (2.0 * ROUND) + 0.5, log(max(r, NEAR) / NEAR) / SPAN), 0.0); }
@@ -191,14 +184,14 @@ void main() {
     for (int i = 0; i < 6; i++) { float m = 0.5 * (was + hit), r = NEAR * exp(m * SPAN); if (at(t, r).x > ${EYE}.0 + rise * r) hit = m; else was = m; }
     float r = NEAR * exp(hit * SPAN);
     vec2 g = r * vec2(sin(t), -cos(t)); vec4 here = at(t, r); float h = here.x;
-    if (u_land > 2.5 && u_land < 3.5 && h < 0.5) continue;                                  // (that is the sea)
+    if (u_land > 2.5 && u_land < 3.5 && h < 0.5) continue;
     vec3 fine = noised(g * 0.09) + 0.6 * noised(g * 0.31) - vec3(0.8, 0.0, 0.0);
     vec3 n = normalize(vec3(-here.y - 0.22 * fine.y, 1.0, -here.z - 0.22 * fine.z));
     float steep = 1.0 - n.y, tree = max(here.w, 0.0), patchy = fbm(g * 0.012, 5), speck = fbm(g * 0.15, 3);
     vec3 c;
     if (u_land < 0.5) c = mix(vec3(0.055, 0.075, 0.030), vec3(0.09, 0.085, 0.04), patchy);
     else if (u_land < 1.5) {
-      c = mix(vec3(0.050, 0.080, 0.028), vec3(0.13, 0.12, 0.10) * (0.7 + 0.8 * speck), smoothstep(0.16, 0.34, steep + 0.16 * (patchy - 0.5)));   // (grass, then rock)
+      c = mix(vec3(0.050, 0.080, 0.028), vec3(0.13, 0.12, 0.10) * (0.7 + 0.8 * speck), smoothstep(0.16, 0.34, steep + 0.16 * (patchy - 0.5)));
       c = mix(c, vec3(0.15, 0.135, 0.12) * (0.6 + 0.9 * speck), smoothstep(520.0, 900.0, h + 300.0 * (patchy - 0.5)));
       c = mix(c, vec3(0.80, 0.84, 0.90), smoothstep(620.0, 980.0, h + 420.0 * (patchy - 0.5)) * smoothstep(0.62, 0.36, steep + 0.18 * (speck - 0.5)));
     } else if (u_land < 2.5) c = mix(vec3(0.030, 0.060, 0.016), vec3(0.075, 0.105, 0.030), patchy);
@@ -207,7 +200,7 @@ void main() {
     else if (u_land < 5.5) c = mix(vec3(0.76, 0.82, 0.90), vec3(0.12, 0.13, 0.15) * (0.6 + 0.9 * speck), smoothstep(0.56, 0.74, steep + 0.22 * (speck - 0.5)));
     else c = vec3(0.17, 0.165, 0.16) * (0.65 + 0.7 * patchy);
     if (here.w < -0.5 && u_land < 2.6) c = vec3(0.20, 0.185, 0.15) * (0.6 + 0.8 * speck);
-    if (tree > 0.02) {                                                                      // (trees: dark below, their own green, and snow on them in winter)
+    if (tree > 0.02) {
       float own = rnd(floor(g / 9.0)); vec3 leaf = u_land < 1.5 && u_land > 0.5 || u_land > 4.6 ? vec3(0.020, 0.042, 0.022) : mix(vec3(0.030, 0.062, 0.016), vec3(0.075, 0.095, 0.022), own);
       c = mix(c, leaf * (0.35 + 1.5 * tree), 0.95);
       if (u_land > 4.6) c = mix(c, vec3(0.74, 0.80, 0.88), smoothstep(0.35, 0.75, n.y * 0.6 + 0.5 * tree + 0.3 * (speck - 0.5)) * 0.8);
@@ -228,15 +221,15 @@ void main() {
   o_skin = skin * 0.5; o_lit = lit * 0.5;
 }`;
 
-// ---- what grows near by. All of it is made of one thing: a blade from its root along its way, bent down by its weight,
-// flat or round, whole or feathered. So a palm's trunk is one, each of its leaves, and each branch of a fir
+// ---- what grows near by: everything is a blade from a root, bent by its weight, flat or round, whole or feathered (a
+// palm's trunk and leaves, a fir's branches)
 const WHOLE = 0, ROUNDED = 1, FEATHER = 2, NEEDLES = 3, LEAF = 4, GLOWING = 5;
 const PIECES = 7;
 const PLANT = `${BARE}
-in vec2 a_corner;               // along (0 to 1), and to its side (-1 or 1)
-in vec4 a_root, a_way;          // where it begins and how wide it is, where it goes and how far it bends down
+in vec2 a_corner;
+in vec4 a_root, a_way;
 in vec4 a_skin, a_out;          // its colour and what it is, which way that side of the plant looks and how open it is there
-uniform vec4 u_part;            // which part of the picture is drawn
+uniform vec4 u_part;
 out vec3 v_skin, v_norm, v_at;
 out vec2 v_uv;
 flat out vec2 v_is;
@@ -286,10 +279,10 @@ layout(location = 0) out vec4 o_skin;
 layout(location = 1) out vec4 o_lit;
 void main() { vec2 uv = (gl_FragCoord.xy - u_tile.xy) / u_tile.zw; o_skin = textureLod(u_one, uv, 0.0); o_lit = textureLod(u_two, uv, 0.0); }`;
 
-// ---- the sky's own light: the sun's, scattered once in the air on its way to you, with a share for all it does after
-// that, and none where the earth's shadow falls. That alone makes the blue, the red and the arch of a dawn
+// ---- the sky's light: sunlight scattered once on its way to you (plus a share for the rest), none in the earth's
+// shadow
 const FALL = `${BARE}
-uniform vec4 u_sun;             // its direction, how hazy the air is
+uniform vec4 u_sun;
 uniform vec4 u_tint;            // what the air is like: its blue's share for each colour, how bright
 uniform vec2 u_size;
 out vec4 o;
@@ -319,8 +312,8 @@ void main() {
 }`;
 
 
-// ---- what is drawn in every frame. (HEAD, SOUND, POOLED: what the festival's own shaders begin with, STAGE: how far off it is)
-const ROOF = 1.25;                                   // how high the sheet of what moves in the sky goes (radians)
+// ---- drawn every frame
+const ROOF = 1.25;
 const live = (HEAD, SOUND, POOLED, STAGE) => {
   const HEAVEN = `${HEAD}${SOUND}
 uniform sampler2D u_grain, u_fall;
@@ -344,7 +337,7 @@ void main() {
     vec2 warp = (textureLod(u_grain, way * cote * 0.016 + vec2(time * 0.0011, 0.2), 1.0).ba - 0.5) * 3.4;
     vec3 low_ = mix(vec3(0.05, 1.0, 0.42), lead.rgb * 1.5, 0.45), top_ = mix(vec3(0.42, 0.10, 0.95), a.rgb * 1.4, 0.50), glow = vec3(0.0);
     const int STEPS = 44;
-    float here_ = smoothstep(0.32, 0.52, textureLod(u_grain, vec2(t * 0.09 + time * 0.0007, 0.62 + e * 0.05), 2.0).b);  // (not everywhere, and it wanders)
+    float here_ = smoothstep(0.32, 0.52, textureLod(u_grain, vec2(t * 0.09 + time * 0.0007, 0.62 + e * 0.05), 2.0).b);
     for (int i = 0; i < STEPS; i++) {
       float h = (float(i) + grain_) / float(STEPS), alt = 1.0 + 1.9 * h * (0.45 + 0.55 * h) + 0.10 * v.r;
       vec2 p = way * cote * alt, q = p + warp;
@@ -354,7 +347,7 @@ void main() {
       float shine = smoothstep(0.0, 0.035, h) * (1.5 * exp(-h * 11.0) + (0.12 + 1.0 * rays) * exp(-h * (4.4 - 2.7 * rays)));
       glow += mix(low_, top_, smoothstep(0.08, 0.58, h)) * line * shine;
     }
-    glow *= 7.5 / float(STEPS); glow /= 1.0 + 0.55 * max(glow.r, max(glow.g, glow.b));    // (where they lie behind each other they keep their colour)
+    glow *= 7.5 / float(STEPS); glow /= 1.0 + 0.55 * max(glow.r, max(glow.g, glow.b));
     light += glow * 1.15 * u_over.x * (0.25 + 0.75 * here_) * (0.60 + 1.0 * v.g + 0.22 * sound.x) * smoothstep(0.02, 0.20, e) * smoothstep(${ROOF}, 0.75, e);
   }
   if (u_over.y > 0.01) {                                                                    // the clouds: drifting, with the light from below or behind them
@@ -393,12 +386,11 @@ vec3 rich(vec3 c) { return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c * vec3
 vec3 air(float t, float e) { return rich(textureLod(u_fall, vec2(t / 6.2832 + 0.5, sqrt(clamp(e, 0.0, 1.5708) / 1.5708)), 0.0).rgb); }
 vec3 dome() { return 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb; }  // (what the sky sends down)
 vec3 stagelight(float x) { return (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(x + beat.x * 0.2)) * (0.75 + 0.45 * beat.y + 0.5 * sound.x) * rig.x + hot.rgb * rig.y * 0.9); }  // (a soft pulse: snow and sand throw it back over much of the picture)
-// all that is above the ground in a direction: the air's light, stars, the planet, polar lights and clouds, the land and what grows
+// all that is above the ground in a direction
 vec3 world(vec3 d, vec3 from) {
   float t = atan(d.x, -d.z), flat_ = max(length(d.xz), 1e-4), e = asin(clamp(d.y, -1.0, 1.0)), night = exp(-28.0 * dot(textureLod(u_fall, vec2(t / 6.2832 + 0.5, 0.5), 3.0).rgb, vec3(0.3, 0.6, 0.1)));
   vec3 c = air(t, e) + mix(above.rgb * 1.2, below.rgb * 0.6, smoothstep(0.0, 0.6, d.y)) * (0.35 + 0.65 * night), haze = mix(air(t, 0.05), air(t, 0.22), 0.35) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x + u_day.rgb * vec3(0.55, 0.85, 1.20) * u_day.w * (0.07 + 0.34 * pow(max(dot(d, u_sun.xyz), 0.0), 9.0));
   float stars = u_ways.w * night * mix(0.45, 1.3, max(max(show.x, show.y), mood.w)) * (1.0 - 0.5 * mood.x * (1.0 - show.x)), orb = 0.0;
-  // the planet
   if (u_orb.w > 0.0) {
     float b_ = dot(d, u_orb.xyz), q = b_ * b_ - 1.0 + u_orb.w * u_orb.w; vec3 pole = normalize(vec3(0.34, 0.90, 0.26));
     if (b_ > 0.0 && q > 0.0) {
@@ -407,7 +399,7 @@ vec3 world(vec3 d, vec3 from) {
       float day_ = dot(n, u_sun.xyz), shade_ = smoothstep(-0.10, 0.55, day_), rim = pow(1.0 - max(-dot(n, d), 0.0), 3.0);
       vec3 skin = mix(u_orblit.rgb, mix(vec3(0.95, 0.85, 0.72), a.rgb, 0.35), smoothstep(0.30, 0.68, bands * 0.75 + storm * 0.25)) * (0.55 + 0.9 * storm);
       vec3 globe = skin * u_day.rgb * shade_ * 0.42 + mix(b.rgb, vec3(0.25, 0.5, 1.0), 0.5) * rim * (0.10 + 1.1 * smoothstep(-0.35, 0.4, day_));
-      float polar = smoothstep(0.80, 0.86, abs(lat)) * smoothstep(0.97, 0.90, abs(lat)); globe += mix(vec3(0.05, 1.0, 0.45), lead.rgb, 0.4) * polar * (0.4 + storm) * smoothstep(0.35, -0.15, day_) * 0.9;  // (it has polar lights of its own)
+      float polar = smoothstep(0.80, 0.86, abs(lat)) * smoothstep(0.97, 0.90, abs(lat)); globe += mix(vec3(0.05, 1.0, 0.45), lead.rgb, 0.4) * polar * (0.4 + storm) * smoothstep(0.35, -0.15, day_) * 0.9;
       c = mix(c, globe, edge); orb = edge;
     }
     float down = dot(d, pole); vec3 at = d * (dot(u_orb.xyz, pole) / (abs(down) < 1e-4 ? 1e-4 : down)); float r = length(at - u_orb.xyz) / u_orb.w;
@@ -430,7 +422,8 @@ vec3 world(vec3 d, vec3 from) {
   else c += u_day.rgb * (24.0 * smoothstep(1.0, 0.85, off) + 0.65 * exp(-max(off - 1.0, 0.0) * 0.55) + 0.12 * exp(-off * 0.09));
   vec4 over = textureLod(u_heaven, vec2(t / ${2 * ROUND} + 0.5, max(e, 0.002) / ${ROOF}), 0.0);
   if (e < ${ROOF}) c = c * (1.0 - over.a) + over.rgb * (1.0 - 0.9 * orb);
-  // the land far off, in the light of now (fine_: which size of the pictures. Chosen here, as neighbours may see other things)
+  // the far land in the light of now (fine_: which picture size, chosen here as neighbouring pixels may see other
+  // things)
   float fine_ = max(log2(float(textureSize(u_far, 0).x) * 2.0 * up.w / (${(2 * ROUND).toFixed(2)} * size.y)), 0.0), shown = 1.0 - u_ways.x, rise = d.y / flat_;
   vec3 sky_ = dome() * 1.3 + above.rgb * 1.6 + below.rgb * 0.6 + lead.rgb * 0.012 * sound.w, sun_ = u_day.rgb * mix(3.0, 1.7, u_day.w);
   vec2 uv = vec2(t / ${2 * ROUND} + 0.5, (rise - ${LOW.toFixed(3)}) / ${(HIGH - LOW).toFixed(3)});
@@ -443,7 +436,6 @@ vec3 world(vec3 d, vec3 from) {
       c = mix(c, mix(lands, haze, lit.a), skin.a * shown);
     }
   }
-  // what grows near by, on its cylinder: the stage lights it from the middle, and the wind moves its tops
   vec2 w = from.xz - vec2(0.0, ${RING_AT}.0), g = d.xz; float A = dot(g, g), B = dot(w, g), k = (-B + sqrt(max(B * B - A * (dot(w, w) - ${RING * RING}.0), 0.0))) / A; vec3 at = from + d * k;
   float high = at.y / ${(RING * TALL).toFixed(2)}, turn = atan(at.x, -(at.z - ${RING_AT}.0));
   if (high > -0.02 && high < 0.98) {
@@ -467,7 +459,6 @@ void main() {
   float k = d.y < -1e-3 ? eye.y / -d.y : 1e5;
   vec3 g = eye.xyz + d * k;
   spread = k * 2.0 * up.w / size.y / sqrt(max(abs(d.y), 0.03));
-  // where the ground ends and the water begins: a shore that waves run up, or the deck's edge
   float calm = show.y, shore = -1.0, kind = u_ways.y, water = u_ways.z, foam = 0.0, wetted = 0.0;
   if (k < 1e4 && water > 0.5) {
     if (water < 1.5) { float n = textureLod(u_grain, g.xz * 0.006, 0.0).b - 0.5, run = sin(eye.w * 0.42 + 7.0 * n) * 1.6 + sin(eye.w * 0.27 + 2.0) * 1.0; shore = -g.z * 0.80 + g.x * 0.46 - 53.0 + 16.0 * n; wetted = smoothstep(-6.5, -1.0, shore); shore += run; }
@@ -502,11 +493,11 @@ void main() {
       // the ground, by its kind: how it lies, what it is like, where it is wet
       float near_ = exp(-k * 0.03), puddle, bump = 0.5, spark = 0.0; vec3 root = u_soil.rgb;
       slope = (g1.rg + 0.7 * near_ * g2.rg - 0.5 - 0.35 * near_) * 1.6;
-      if (kind < 0.5) { root *= 0.55 + 0.9 * g2.b; puddle = smoothstep(0.50, 0.60, g1.b + 0.10 * (g2.a - 0.5)); }                                      // (trodden grass and earth)
-      else if (kind < 1.5) { float wind = g.x * 0.5 + g.z * 0.9 + 7.0 * g1.b, r_ = cos(wind * 7.0) * near_ * smoothstep(0.38, 0.55, g1.a); slope += vec2(0.30, 0.55) * r_; slope += (grains(g.xz * 1.3, 1.3).rg - 0.5) * 2.2 * near_; root *= 0.80 + 0.35 * g2.b; puddle = wetted; root *= 1.0 - 0.45 * wetted; }   // (sand: ripples and footprints)
-      else if (kind < 2.5) { slope += (grains(g.xz * 0.8, 0.8).rg - 0.5) * 2.0 * near_; root *= 0.86 + 0.24 * g2.b; puddle = smoothstep(0.58, 0.66, g1.b) * 0.8; root = mix(root, vec3(0.08, 0.13, 0.17), puddle); spark = step(0.9965, hash(floor(g.xz * 26.0))) * near_ * smoothstep(0.0, 0.5, sin(hash(floor(g.xz * 26.0) + 3.0) * 60.0 + eye.x * 9.0 + eye.z * 7.0)); }   // (snow, ice where it is blown clear)
-      else if (kind < 3.5) { vec2 cell = g.xz * 0.17, i_ = floor(cell), f_ = fract(cell) - 0.5; float w_ = 0.12 + 0.30 * hash(i_), r_ = length(f_ - 0.3 * (vec2(hash(i_ + 2.0), hash(i_ + 5.0)) - 0.5)) / w_; if (hash(i_ + 9.0) < 0.55 && r_ < 1.6) { float h_ = r_ < 1.0 ? 1.1 * r_ : -1.4 * exp(-(r_ - 1.0) * 6.0); slope += normalize(f_ + 1e-4) * h_ * 0.9; root *= r_ < 1.0 ? 0.80 : 1.12; } root *= 0.7 + 0.6 * g2.b; puddle = 0.0; slope += (grains(g.xz * 0.9, 0.9).rg - 0.5) * 1.8 * near_; }   // (dust and small craters)
-      else { float plank = fract(g.x * 1.6), row_ = floor(g.x * 1.6), seam = smoothstep(0.0, 0.05, plank) * smoothstep(1.0, 0.95, plank), end_ = fract(g.z * 0.22 + hash(vec2(row_, 1.0))); root *= (0.65 + 0.7 * hash(vec2(row_, floor(g.z * 0.22 + hash(vec2(row_, 1.0)))))) * (0.75 + 0.5 * grains(vec2(g.x * 1.1, g.z * 0.05), 1.1).b) * mix(1.0, seam * smoothstep(0.0, 0.012, end_), near_); puddle = smoothstep(0.45, 0.62, g1.b) * 0.8 + 0.2; slope *= 0.25; }   // (a deck of planks)
+      if (kind < 0.5) { root *= 0.55 + 0.9 * g2.b; puddle = smoothstep(0.50, 0.60, g1.b + 0.10 * (g2.a - 0.5)); }
+      else if (kind < 1.5) { float wind = g.x * 0.5 + g.z * 0.9 + 7.0 * g1.b, r_ = cos(wind * 7.0) * near_ * smoothstep(0.38, 0.55, g1.a); slope += vec2(0.30, 0.55) * r_; slope += (grains(g.xz * 1.3, 1.3).rg - 0.5) * 2.2 * near_; root *= 0.80 + 0.35 * g2.b; puddle = wetted; root *= 1.0 - 0.45 * wetted; }
+      else if (kind < 2.5) { slope += (grains(g.xz * 0.8, 0.8).rg - 0.5) * 2.0 * near_; root *= 0.86 + 0.24 * g2.b; puddle = smoothstep(0.58, 0.66, g1.b) * 0.8; root = mix(root, vec3(0.08, 0.13, 0.17), puddle); spark = step(0.9965, hash(floor(g.xz * 26.0))) * near_ * smoothstep(0.0, 0.5, sin(hash(floor(g.xz * 26.0) + 3.0) * 60.0 + eye.x * 9.0 + eye.z * 7.0)); }
+      else if (kind < 3.5) { vec2 cell = g.xz * 0.17, i_ = floor(cell), f_ = fract(cell) - 0.5; float w_ = 0.12 + 0.30 * hash(i_), r_ = length(f_ - 0.3 * (vec2(hash(i_ + 2.0), hash(i_ + 5.0)) - 0.5)) / w_; if (hash(i_ + 9.0) < 0.55 && r_ < 1.6) { float h_ = r_ < 1.0 ? 1.1 * r_ : -1.4 * exp(-(r_ - 1.0) * 6.0); slope += normalize(f_ + 1e-4) * h_ * 0.9; root *= r_ < 1.0 ? 0.80 : 1.12; } root *= 0.7 + 0.6 * g2.b; puddle = 0.0; slope += (grains(g.xz * 0.9, 0.9).rg - 0.5) * 1.8 * near_; }
+      else { float plank = fract(g.x * 1.6), row_ = floor(g.x * 1.6), seam = smoothstep(0.0, 0.05, plank) * smoothstep(1.0, 0.95, plank), end_ = fract(g.z * 0.22 + hash(vec2(row_, 1.0))); root *= (0.65 + 0.7 * hash(vec2(row_, floor(g.z * 0.22 + hash(vec2(row_, 1.0)))))) * (0.75 + 0.5 * grains(vec2(g.x * 1.1, g.z * 0.05), 1.1).b) * mix(1.0, seam * smoothstep(0.0, 0.012, end_), near_); puddle = smoothstep(0.45, 0.62, g1.b) * 0.8 + 0.2; slope *= 0.25; }
       puddle = mix(puddle, 0.4 * u_soil.w, smoothstep(30.0, 60.0, k)) * u_soil.w;
       vec3 n = normalize(vec3(-slope.x, 1.6, -slope.y) * vec3(1.0 - 0.9 * puddle, 1.0, 1.0 - 0.9 * puddle)), toward = normalize(vec3(-g.x * 0.5, 9.0, -${STAGE}.0 - g.z));
       vec2 bend = slope * vec2(0.010, 0.03) * (1.15 - puddle) * smoothstep(0.0, 0.10, -d.y);
@@ -551,7 +542,7 @@ const garden = (chance) => {
   const blade = (list, at, wide, way, droop, skin, kind, out = [0, 1, 0], open = 1) => list.push(at[0], at[1], at[2], wide, way[0], way[1], way[2], droop, skin[0], skin[1], skin[2], kind + 0.25, out[0], out[1], out[2], open);
   const tint = (c, by) => { const k = 1 + by * (chance() * 2 - 1); return c.map((v) => v * k * (1 + 0.5 * by * (chance() * 2 - 1))); };
   const end = (at, way, droop, k = 1) => { const l = Math.hypot(...way); return [at[0] + way[0] * k, at[1] + way[1] * k - droop * l * k * k, at[2] + way[2] * k]; };
-  const tuft = (at, r, n, size, skin, { flat = 0.8, dark = 0.35 } = {}) => {  // a cloud of leaves
+  const tuft = (at, r, n, size, skin, { flat = 0.8, dark = 0.35 } = {}) => {
     for (let i = 0; i < n; i++) {
       const a = chance() * TAU, y = chance() * 1.7 - 0.7, w = Math.sqrt(Math.max(1 - Math.min(y * y, 1), 0)), n_ = one([Math.cos(a) * w, y, Math.sin(a) * w]), d = r * (0.62 + 0.38 * Math.sqrt(chance()));
       const p = [at[0] + n_[0] * d, at[1] + n_[1] * d * flat, at[2] + n_[2] * d], way = one([n_[0] + between(-0.9, 0.9), n_[1] * 0.6 + between(-0.8, 0.4), n_[2] + between(-0.9, 0.9)]).map((v) => v * size * between(0.7, 1.4));
@@ -602,9 +593,8 @@ const garden = (chance) => {
   return { long_, small, between, palm, fir, tree, tuft, fern, grass, cactus, crystal, lamp, around, chance };
 };
 
-// ---- the places. land, mist (how thick at the ground, over how many metres it thins, how far you see), the sun's or
-// moon's way (radians to the right of the stage) and height in degrees at the song's first and last moment, its light,
-// the air (how much each colour is scattered, how bright, how hazy), and how much there is of what the sky holds
+// ---- the places. mist: thickness at the ground, height it thins over, sight. Sun or moon: direction (radians right of
+// the stage) and height (degrees) at the song's start and end. air: scattering per colour, brightness, haze
 const SAND = 1, SNOW = 2, DUST = 3, DECK = 4;
 export const PLACES = {
   meadow: { land: "meadow", mist: [0.0011, 26, 9000], air: 0.35, sun: { way: 0.62, from: 15, to: 21, moon: true, light: [0.13, 0.155, 0.20], size: 0.020 }, sky: [1, 1, 1, 1.5, 1.2], stars: 1, aurora: 0.75, clouds: 0.30, soil: [0.040, 0.047, 0.030, 1], mote: [1, 0.55, 0.3],
@@ -644,12 +634,12 @@ export const SUITS = {
 export const dressed = (HEAD, SOUND, POOLED, STAGE) => { const { heaven, sky, mote } = live(HEAD, SOUND, POOLED, STAGE); return { heaven, sky, mote, grain: [FULL, GRAIN], slope: [FULL, SLOPE], vista: [FULL, VISTA], plant: [PLANT, PLANT_LIGHT], halve: [FULL, HALVE], fall: [FULL, FALL] }; };
 
 const UNITS = { u_land_: 16, u_fall: 17, u_heaven: 18, u_far: 19, u_farlit: 20, u_near: 21, u_nearlit: 22, u_grain: 23, u_one: 24, u_two: 25 };
-export const landing = (id) => [FULL, LAND(id)];  // (a land's program)
+export const landing = (id) => [FULL, LAND(id)];
 // the scenery: it makes the places' pictures and hands them to the shaders. program: the festival's own
 export const scenery = (kit, program, SHADERS) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => { const d = program(...code); for (const [u, unit] of Object.entries(UNITS)) if (d.at[u]) gl.uniform1i(d.at[u], unit); return [name, d]; }));
   const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  let across = Math.min(WIDE, MOST), tall = across / 4, light = false;  // (light: the low performance mode, for the next place that is made)
+  let across = Math.min(WIDE, MOST), tall = across / 4, light = false;
   const lands = {}, landed = (id) => (lands[id] ??= (() => { const code = landing(id); if (!kit.begin(...code)) return null; return program(...code); })() || undefined);  // (each land's program is built when it is needed, beside the picture)
   const sheet = (unit, w, h, { wide = false, mips = false, depth = false, repeat = false, full: exact = false } = {}) => {
     const s = { unit, w, h, texture: gl.createTexture(), buffer: gl.createFramebuffer(), depth: null };
@@ -685,8 +675,8 @@ export const scenery = (kit, program, SHADERS) => {
     gl.bindVertexArray(null);
     return { vao, buffer, n: shape.n, count: list.length / 16 };
   };
-  // makes a place's pictures: one step each time it is asked, none longer than a few milliseconds
-  const brief = [];  // (the sheets that only the making needs)
+  // makes a place's pictures: one step per call, none longer than a few ms
+  const brief = [];
   function* make(place, much) {
     const { mist, sun, land } = place, id = LANDS[land], ways = [Math.sin(sun.way), -Math.cos(sun.way)];
     sheets();
@@ -739,7 +729,7 @@ export const scenery = (kit, program, SHADERS) => {
     get name() { return name; }, get place() { return place; }, get shown() { return 1 - ease(veil); }, get busy() { return !!making || next !== name; },
     want(to) { if (PLACES[to]) next = to; },
     rest() { for (const s of [far, farLit, near, nearLit, ...(making ? brief : [])]) away(s); far = farLit = near = nearLit = making = null; name = ""; veil = 1; },  // (the large pictures' memory, while another theme shows)
-    // a step of all that. done: how far the song is (0 to 1), lights: how strong its polar lights are, wind, much: how fine
+    // a step of all that. done: the song's progress (0 to 1)
     step(dt, { done, lights, much, still, light: low }) {
       light = !!low;
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
@@ -767,9 +757,9 @@ export const scenery = (kit, program, SHADERS) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, heaven.buffer); gl.viewport(0, 0, heaven.w, heaven.h); gl.useProgram(D.heaven.p); set(D.heaven.at);
       gl.uniform4fv(D.heaven.at.u_over, over); gl.uniform2f(D.heaven.at.u_size, heaven.w, heaven.h); bind(fall); bind(grain);
       const parts = much < 1 ? 4 : 2, wide = heaven.w / parts;
-      if (veil < 1) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: one half in each frame will do, on a slow card a quarter)
+      if (veil < 1) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: half per frame will do, a quarter on a slow card)
       full(); gl.disable(gl.SCISSOR_TEST);
-      nextFall -= dt; fell += dt;  // (a falling star now and then)
+      nextFall -= dt; fell += dt;
       if (nextFall < 0 && !still) { nextFall = 7 + 16 * Math.random(); fell = 0; fellAt = [Math.random() * 1.6 - 0.8, 0.42 + 0.3 * Math.random(), Math.random() < 0.5 ? 1 : -1]; }
     },
     motes(much) {

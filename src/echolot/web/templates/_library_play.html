@@ -1,5 +1,4 @@
-{# Play and Shuffle of the Library's songs, Liked and Recently played, for the songs as the filter now shows them (the
-   rows' queue) #}
+{# plays the songs as the filter shows them #}
 {% from "_icons.html" import icon %}
 <span class="lib-play">
   <button type="button" data-player-list="{{ queue }}"{% if not found %} disabled{% endif %} title="Play these songs in this order"><span class="when-paused">{{ icon('play', 14) }} Play</span><span class="when-playing">{{ icon('pause', 14) }} Pause</span></button>

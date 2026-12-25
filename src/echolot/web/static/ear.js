@@ -1,26 +1,21 @@
-// The drums and the beat by ear, for the visualizer (static/visualizer.js, static/feel.js). It hears the samples
-// themselves, a hundredth of a second at a time, so neither the frame rate nor a late frame changes what it hears:
+// Drums and beat by ear, for the visualizer. It reads the samples themselves, a hundredth of a second at a time, so the
+// frame rate does not change what it hears.
 //
-// - listen() joins an analyser's newest samples to the last ones, without a gap.
-// - A drum is sound that is new in its bands and soon fades: strikes() tells a kick, a snare or clap and a hi-hat apart.
+// - strikes() tells a kick, a snare or clap and a hi-hat apart by new sound in their bands.
 // - A small net (BEATS) hears where a beat falls, DELAY frames after it sounds.
-// - The beat's place is weighed over all tempos at once: each moves on with time, and those where the net hears beats
-//   gain weight. How much of the weight agrees is how sure it is (sure).
-// - A second net (BARS) hears one whole beat at a time and says whether it was a bar's first. The bar's place is weighed
-//   the same way (placed).
-//
-// Both nets learned from songs of all kinds, whose beats and bars were found by beat_this (CPJKU, MIT licence), a model
-// far too big for a frame.
+// - The beat's place is weighed over all tempos at once, how much of the weight agrees is how sure it is.
+// - A second net (BARS) says after each whole beat whether it was a bar's first.
+// Both nets learned from songs whose beats and bars were found by beat_this (CPJKU, MIT licence).
 const RATE = 100, DELAY = 4, BANDS = 36, F_LOW = 32, F_HIGH = 14500, GAIN = 200, NOTES = 48;
-const FAST = 27, SLOW = 110;  // (frames a beat lasts, at the least and at the most: 222 to 55 beats a minute)
+const FAST = 27, SLOW = 110;
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 
-// the bands' power in the last some 45 ms, 100 times a second, as the net was taught them
+// the bands' power over the last 45 ms, 100 times a second, as the net was trained
 function spectrum(rate) {
   const n = 2 ** Math.round(Math.log2(0.045 * rate)), half = n >> 1, hz = rate / n, step = (F_HIGH / F_LOW) ** (1 / (BANDS - 1));
   const window = Float32Array.from({ length: n }, (_, i) => ((0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)) * 4) / n);
   const from = new Int32Array(BANDS), weights = [];
-  for (let b = 0; b < BANDS; b++) {  // (a triangle over each band's middle, at least 26 Hz to each side)
+  for (let b = 0; b < BANDS; b++) {
     const middle = F_LOW * step ** b, wide = Math.max(middle * (step - 1), 26), row = [];
     from[b] = Math.max(Math.ceil((middle - wide) / hz), 1);
     for (let i = from[b]; i < half && i * hz < middle + wide; i++) row.push(1 - Math.abs(i * hz - middle) / wide);
@@ -36,7 +31,7 @@ function spectrum(rate) {
   const power = new Float32Array(half);
   return {
     n,
-    of(tape, at, out) {  // (the window from `at` on)
+    of(tape, at, out) {
       for (let i = 0; i < half; i++) { const j = back[i]; re[j] = tape[at + 2 * i] * window[2 * i]; im[j] = tape[at + 2 * i + 1] * window[2 * i + 1]; }
       for (let len = 2; len <= half; len <<= 1) {
         const mid = len >> 1, by = n / len;
@@ -58,7 +53,7 @@ function spectrum(rate) {
   };
 }
 
-// a net of recurrent cells (GRU), its tables' rows each as whole numbers up to 127 and their scale
+// a net of GRU cells, its tables' rows stored as whole numbers up to 127 and a scale
 function net(text, IN, OUT) {
   const all = Uint8Array.from(atob(text), (c) => c.charCodeAt(0)), view = new DataView(all.buffer);
   let H = 1, at = 0;
@@ -91,8 +86,7 @@ function net(text, IN, OUT) {
   };
 }
 
-// what the nets are told of the sound: the bands' levels against the loudest of late, and how much each just rose. The
-// last few seconds of it are kept
+// the nets' input: band levels against the loudest of late, and how much each just rose
 function hearing() {
   const KEEP = 512, told = new Float32Array(2 * BANDS), kept = new Float32Array(KEEP * 2 * BANDS), was = [new Float32Array(BANDS), new Float32Array(BANDS)];
   let loudest = 0.01, frames = 0;
@@ -118,12 +112,12 @@ function hearing() {
   };
 }
 
-// the drums as they are hit. Each frame: how loud some groups of bands are (dB), how far each band rose over the last 30
-// to 50 ms, and the loudest of late (falling 1.5 dB a second). A lane's rise at its top is a hit, if 60 ms on
-// - a kick: the lows (38 to 170 Hz) rose far, are as loud as they get and carry the sound
-// - a snare or clap: the crack (1 to 4.5 kHz) rose over most of its bands, it and the highs are loud, and they fade
-// - a hi-hat: the highs (from 7 kHz) rose and fade
-// The figures were picked on 31 songs of all kinds and checked on 30 others
+// the drums: per group of bands its loudness (dB), its rise over the last 30 to 50 ms and the loudest of late (falling
+// 1.5 dB/s). A lane's peak rise is a hit if 60 ms on
+// - kick: the lows (38 to 170 Hz) rose far, are near their loudest and carry the sound
+// - snare or clap: 1 to 4.5 kHz rose over most bands, it and the highs are loud, and they fade
+// - hi-hat: the highs (from 7 kHz) rose and fade
+// The figures were picked on 31 songs and checked on 30 others
 function strikes() {
   const KEEP = 16, SURE = 6, SUB = 0, LOW = 1, CRACK = 2, AIR = 3, GROUPS = [[1, 6], [5, 10], [20, 29], [31, 36]], [FROM, TO] = GROUPS[CRACK];
   const rows = (n) => Array.from({ length: KEEP }, () => new Float32Array(n)), dB = (x) => 10 * Math.log10(x + 1e-9);
@@ -136,7 +130,7 @@ function strikes() {
   return {
     reset() { frames = 0; top.fill(-70); last.fill(-9); },
     again() { last.fill(-9); },
-    take(power, when, hits) {  // (when: the time in the song the newest frame's window ends at)
+    take(power, when, hits) {
       const here = frames % KEEP;
       frames += 1;
       let sum = 0;
@@ -169,9 +163,9 @@ function strikes() {
   };
 }
 
-// the beat's place: a weight for each length a beat may have and each frame of it (a bar's pointer, as beat trackers do
-// it). Every frame all move on by one. At a beat's end its length may change a little. A state near a beat's start expects
-// the net to hear one, the others expect none
+// the beat's place: a weight for each beat length and each frame of it (a bar pointer, as beat trackers use). All move
+// on by one each frame, the length may change a little at a beat's end, and states near a beat's start expect the net
+// to hear one
 const SPANS = [];
 for (let n = FAST; n <= SLOW; n++) SPANS.push(n);
 function tracker() {
@@ -179,7 +173,6 @@ function tracker() {
   let size = 0, all = 1;
   for (const n of SPANS) { places.push({ n, at: size, head: 0, zone: Math.max(Math.round(n / T.wide), 2), anew: 0 }); size += n; }
   const weight = new Float32Array(size), ends = new Float32Array(S), REACH = 5;
-  // (how readily a beat's length becomes another one, by where it goes to)
   const change = SPANS.map((to) => Float32Array.from(SPANS, (from) => Math.exp(-T.turn * Math.abs(to / from - 1)) / SPANS.reduce((sum, n) => sum + Math.exp(-T.turn * Math.abs(n / from - 1)), 0)));
   const best = { span: 50, pos: 0, sure: 0 };
   // (period: the tempo it is told, in frames, or 0. pos: where in the beat it may be)
@@ -193,8 +186,8 @@ function tracker() {
     if (pos >= 0) for (const p of places) if (Math.abs(p.n / period - 1) < 0.02) for (let k = -1; k <= 1; k++) weight[p.at + ((Math.round(pos * p.n) + k + p.n) % p.n)] += 0.1;
     all = 1;
   };
-  // one frame on. A place's frames turn round in their stretch: its `head` is where the beat's first frame is. What
-  // every state would lose alike is left out: only the states near a beat's start change (the sum is evened out in look)
+  // one frame on. Each length's frames rotate within their stretch (`head` is the beat's first). Only states near a
+  // beat's start change, what all would lose alike is left out
   const step = (beat) => {
     const more = (Math.max(beat, T.floor) * 13) / Math.max(1 - beat, T.floor);
     for (let s = 0; s < S; s++) { const p = places[s]; p.head = p.head ? p.head - 1 : p.n - 1; ends[s] = weight[p.at + p.head]; }
@@ -218,9 +211,9 @@ function tracker() {
     return sum / all;
   };
   const BINS = 20, table = new Float32Array(S * BINS), BIN = SPANS.map((n) => Uint8Array.from({ length: n }, (_, k) => (k * BINS) / n));
-  const look = () => {  // the length and place most of the weight is at
+  const look = () => {
     table.fill(0);
-    const by = 1 / all;  // (and evened out to a sum of one on the way)
+    const by = 1 / all;
     all = 0;
     for (let i = 0; i < S; i++) {
       const { at, n, head } = places[i], row = i * BINS, bins = BIN[i];
@@ -237,7 +230,6 @@ function tracker() {
       for (let u = Math.max(s - 1, 0) * BINS, end = Math.min(s + 1, S - 1) * BINS; u <= end; u += BINS) sum += table[u + k] + 0.7 * (table[u + on] + table[u + off]);
       if (sum > top) { top = sum; where = s * BINS + k; }
     }
-    // (the middle of the weight around it)
     const s = Math.floor(where / BINS), k = where % BINS;
     let x = 0, sum = 0, spans = 0;
     for (let u = Math.max(s - 3, 0); u <= Math.min(s + 3, S - 1); u++) for (let d = -2; d <= 2; d++) { const w = table[u * BINS + ((k + d + BINS) % BINS)]; sum += w; x += w * d; spans += w * SPANS[u]; }
@@ -249,11 +241,11 @@ function tracker() {
   return { step, look, agree, start, tune: T };
 }
 
-// the low notes of a beat, 48 half tones from 41 Hz up, against the loudest: the bass and the chords change with the bar
+// the low notes of a beat, 48 semitones from 41 Hz against the loudest: bass and chords change with the bar
 function lows(rate) {
   const N = 2048, BY = 8, x = new Float32Array(N), out = new Float32Array(NOTES), window = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
   const turns = Float64Array.from({ length: NOTES }, (_, i) => 2 * Math.cos((2 * Math.PI * 41.2 * 2 ** (i / 12) * BY) / rate));
-  return (tape, end) => {  // (the 16384 samples before `end`, every eight made one)
+  return (tape, end) => {
     const from = clamp(Math.round(end) - N * BY, 0, tape.length - N * BY);
     for (let i = 0; i < N; i++) { let sum = 0; for (let k = from + i * BY, z = k + BY; k < z; k++) sum += tape[k]; x[i] = (sum / BY) * window[i]; }
     let top = 0;
@@ -269,8 +261,7 @@ function lows(rate) {
   };
 }
 
-// which beat of the bar it is: a weight for each beat of a bar of four or three. beat() tells it a beat that has passed
-// whole: the first of its frames and that of the next beat. Each beat all move on by one, and the net's word on it counts
+// which beat of the bar it is, weighed for bars of four and three, one step per whole beat
 function barred(sound) {
   const HALVES = 2 * BANDS, WIDE = 12, QUARTERS = 4, LOWS = HALVES + QUARTERS * WIDE, OWN = LOWS + NOTES, IN = OWN + HALVES + NOTES, told = new Float32Array(IN), older = new Float32Array(HALVES + NOTES), ears = net(BARS, IN, 1);
   const weight = new Float32Array(7), { row, kept } = sound, T = { slip: 0.01, trust: 0.2, three: 0.08 };
@@ -280,14 +271,14 @@ function barred(sound) {
   return {
     weight, tune: T,
     set(old) { weight.set(old); },
-    // (keep: how much of what it thought still holds, moved on by `by` beats)
+    // (keep: how much of the old weight still holds, moved `by` beats)
     turn(by, keep) {
       const old = weight.slice();
       even();
       for (let i = 0; i < 7; i++) { const bar = i < 4 ? 4 : 3, base = i < 4 ? 0 : 4, from = base + ((((i - base - by) % bar) + bar) % bar); weight[i] = (1 - keep) * weight[i] + keep * old[from]; }
     },
     reset() { ears.reset(); first = true; },
-    beat(from, to, low) {  // (fractions of a frame, and the low notes)
+    beat(from, to, low) {
       const at = Array.from({ length: QUARTERS + 1 }, (_, q) => Math.round(from + ((to - from) * q) / QUARTERS));
       told.fill(0);
       for (let half = 0; half < 2; half++) {
@@ -310,14 +301,14 @@ function barred(sound) {
   };
 }
 
-// `rate`: the audio's samples a second. listen() once a frame, with the newest samples (`tape`, the last the newest), the
-// audio clock's time (`at`), the song's (`t`) and whether it plays
+// `rate`: samples per second. listen() once a frame: `tape` (newest last), the audio clock's time (`at`), the song's
+// (`t`), whether it plays
 export function create(rate) {
   const { n: WINDOW, of } = spectrum(rate), sound = hearing(), ears = net(BEATS, 2 * BANDS, 1), drums = strikes(), track = tracker(), bars = barred(sound), low = lows(rate), bands = new Float32Array(BANDS), PROBES = 48;
   const pulse = { period: 0, anchor: 0, down: 0, count: 0, bar: 4, sure: 0, placed: 0 }, hits = [], tail = new Float32Array(PROBES);
   let was = 0, total = 0, done = 0, shift = NaN, length = 0, beatA = 0, beatB = 0, astray = 0, since = 0, passed = 0;
-  // the samples that are new since the last call: the audio clock says how many, and the last ones heard are found again
-  // just before them (a browser may tell the time a block early or late)
+  // the new samples since the last call: the audio clock says how many, and the last ones heard are found again just
+  // before them (a browser may tell the time a block early or late)
   const joined = (tape, n) => { for (let k = 0; k < PROBES; k++) if (tape[tape.length - 1 - n - 37 * k] !== tail[k]) return false; return true; };
   const fresh = (tape, at) => {
     const most = tape.length - 37 * PROBES, guess = Math.round((at - was) * rate);
@@ -327,9 +318,8 @@ export function create(rate) {
     for (let k = 1; k <= 64; k++) for (const n of [guess - 128 * k, guess + 128 * k]) if (n >= 0 && n < most && joined(tape, n)) return n;
     return -1;
   };
-  const line = { w: 0, x: 0, y: 0, xx: 0, xy: 0 };  // (the last beats' times, for the exact tempo)
-  const counted = (when) => pulse.count + Math.floor((when - pulse.anchor) / pulse.period + 1e-6);  // (the beat that goes on)
-  // the bar's place after the last beat that passed. Another one takes over when it has most of the weight
+  const line = { w: 0, x: 0, y: 0, xx: 0, xy: 0 };
+  const counted = (when) => pulse.count + Math.floor((when - pulse.anchor) / pulse.period + 1e-6);
   const placing = () => {
     const w = bars.weight, three = w[4] + w[5] + w[6], bar = three > 0.6 ? 3 : three < 0.4 ? 4 : pulse.bar, base = bar === 4 ? 0 : 4;
     const last = passed - 1, down = pulse.count + Math.round((pulse.down - pulse.anchor) / pulse.period), at = (((last - down) % bar) + bar) % bar;
@@ -339,11 +329,11 @@ export function create(rate) {
     if (other) { pulse.bar = bar; pulse.down = pulse.anchor + (last - top - pulse.count) * pulse.period; }
     pulse.placed = w[base + (other ? top : at)];
   };
-  // (most songs keep one tempo, and a breakdown only hides their beat: the clock that held longest is kept in mind, and
-  // where the beat is found on it again it is that one, its count and its bar with it)
+  // most songs keep one tempo and a breakdown only hides the beat: the clock held longest is remembered, and found
+  // again it keeps its count and bar
   let held = 0, quiet = 0, home = null, tempo = 0;
   const T = { patience: 0.4, longest: 20, coast: 30, ramp: 3 };
-  const unheard = (dt) => {  // (a tempo it was told that is nowhere in the song for long was not its tempo)
+  const unheard = (dt) => {  // (a tempo given that is nowhere in the song for long was wrong)
     quiet += dt;
     if (tempo && !held && quiet > 25) { tempo = 0; track.start(0, 0); }
   };
@@ -360,7 +350,6 @@ export function create(rate) {
       return placing();
     }
     held = 0;
-    // (it counts on from the beat it was at, else as if from the song's start)
     const count = pulse.period ? Math.round(pulse.count + (anchor - pulse.anchor) / pulse.period) : Math.max(Math.round(anchor / period), 0);
     Object.assign(pulse, { period, anchor, down: anchor, count, placed: 0 });
     astray = 0;
@@ -372,7 +361,6 @@ export function create(rate) {
   const fit = (when) => {  // a beat was heard at `when`: the clock's line through the last ones, near the tempo it follows
     const n = Math.round((when - pulse.anchor) / pulse.period), off = when - pulse.anchor - n * pulse.period;
     if (Math.abs(off) > Math.min(0.13 * pulse.period, 0.07)) return;
-    // (from the newest beat on: x how many beats ago, y how far off the clock it is)
     const anchor = pulse.anchor + n * pulse.period, keep = Math.exp(-1 / 16), { w, x, y, xx, xy } = line;
     Object.assign(line, { w: keep * w, x: keep * (x - n * w), y: keep * y, xx: keep * (xx - 2 * n * x + n * n * w), xy: keep * (xy - n * y) });
     line.w += 1; line.y += off;
@@ -389,7 +377,6 @@ export function create(rate) {
     beatA = beatB; beatB = beat;
     track.step(beat);
     if (!pulse.period || counted(when) <= passed) return;
-    // a beat has passed whole: which one of the bar was it?
     const by = counted(when) - passed, start = pulse.anchor + (passed + by - 1 - pulse.count) * pulse.period, at = (time) => sound.frames - 2 + (time - when) * RATE;
     if (by > 1) bars.turn(by - 1, 1);
     bars.beat(at(start), at(start + pulse.period), low(tape, end + (start + pulse.period - when) * rate));
@@ -420,12 +407,12 @@ export function create(rate) {
       let more = fresh(tape, at);
       for (let k = 0; k < PROBES; k++) tail[k] = tape[tape.length - 1 - 37 * k];
       if (!playing) return;
-      if (more < 0) { more = 0; done = total; }  // (too late: what is missing is not made up)
+      if (more < 0) { more = 0; done = total; }
       total += more;
-      // the song's time of a sample: the clock against the samples heard, evened out, as both move on in steps
+      // the song's time of a sample, evened out as clock and samples both move in steps
       const off = t - total / rate, late = (DELAY + 1) / RATE;
       if (Math.abs(off - shift) < 0.12) shift += (off - shift) * 0.02;
-      else {  // (played on from elsewhere: the same tempo, and perhaps the same beat counted on)
+      else {
         shift = off;
         const { period, anchor } = pulse, pos = (t - late - anchor) / period;
         drums.again();
