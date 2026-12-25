@@ -64,11 +64,20 @@ def of_artist(con: sqlite3.Connection, uid: int | None, aid: str, name: str, alb
     return {"groups": [g for g in groups if g[2]], "uploads": found["uploads"], "releases": len(tiles)}
 
 
-def library(con: sqlite3.Connection, uid: int | None, aid: str, name: str) -> list[dict[str, Any]]:
-    """Library songs credited to the name, unless that name is known to be another artist's."""
+def goes_by(con: sqlite3.Connection, aid: str, name: str) -> bool:
+    """The name is not known to be another artist's."""
     key = rules.artist_key(name)
-    known = cache.get(con, stats.artist_ids).get(key) or named_artists.faces(con).get(key, {}).get("id")
-    return stats.artist_songs(con, uid, name) if known in (None, aid) else []
+    return (cache.get(con, stats.artist_ids).get(key) or named_artists.faces(con).get(key, {}).get("id")) in (None, aid)
+
+
+def library(con: sqlite3.Connection, uid: int | None, aid: str, name: str) -> list[dict[str, Any]]:
+    """Library songs credited to the name."""
+    return stats.artist_songs(con, uid, name) if goes_by(con, aid, name) else []
+
+
+def missing(con: sqlite3.Connection, uid: int | None, aid: str, name: str) -> list[dict[str, Any]]:
+    """Their songs on the user's lists without a file."""
+    return stats.artist_missing(con, uid, name) if goes_by(con, aid, name) else []
 
 
 def context(request: Request, con: sqlite3.Connection, aid: str, name: str, albums: list[dict]) -> dict[str, Any]:

@@ -32,7 +32,7 @@
   </dl>
   <dl class="song-panel-facts">
     <dt>Playlists</dt>
-    <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None of yours</span>{% endfor %}</dd>
+    <dd>{% for l in s.lists %}<a href="/lists/{{ l.key|urlencode }}">{{ l.title }}</a> <span class="muted small">#{{ l.position + 1 }}</span>{{ ', ' if not loop.last }}{% else %}{% if s.following %}<span class="muted">From following</span> {% for a in s.following %}<a href="{{ a.key|list_url }}">{{ a.title }}</a>{{ ', ' if not loop.last }}{% endfor %}{% else %}<span class="muted">None of yours</span>{% endif %}{% endfor %}</dd>
     {% if s.same %}<dt>Same song</dt>
     <dd>{% for o in s.same %}<a href="/song?key={{ o.key|urlencode }}" hx-get="/song?key={{ o.key|urlencode }}" hx-target="#song-panel-body">{{ o.artist }} – {{ o.title }}</a>{{ ', ' if not loop.last }}{% endfor %} <span class="muted small">· one file for all</span></dd>{% endif %}
     {% set PLAYS = {'taken_down': 'Taken down, plays nowhere', 'blocked': 'Not in your country', 'gone': 'Gone', 'preview': 'A 30 s preview only', 'replaced': 'Plays as another release'} %}

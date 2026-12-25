@@ -134,8 +134,8 @@ def derive(config: dict[str, Any], user_id: int | None = None) -> list[Source]:
         out.append(Source(f"deezer:playlist:{pid}", f"deezer-{pid}", "deezer", url, e.get("title"), shown))
     for e in _entries(config.get("artists")):
         aid = deezer_api.artist_id(e["url"]) or slug(e["url"])
-        url, shown = deezer_api.artist_url(aid), e.get("playlist") is True
-        out.append(Source(artists.key_of(aid), f"artist-{aid}", artists.SERVICE, url, e.get("title"), shown))
+        url = deezer_api.artist_url(aid)  # never a Navidrome playlist, an old echolot.yml may ask for one
+        out.append(Source(artists.key_of(aid), f"artist-{aid}", artists.SERVICE, url, e.get("title"), False))
     return [dataclasses.replace(x, user_id=user_id) for x in out]
 
 
@@ -378,10 +378,8 @@ def as_config(con: sqlite3.Connection, user_id: int | None) -> dict[str, Any]:
             sections[r["service"]]["likes"] = (_options(r) or True) if r["enabled"] else False
     followed = []
     for r in rows:
-        if r["service"] == artists.SERVICE:  # no playlist unless asked
-            o = {"title": r["title"]} if r["title"] else {}
-            o |= {"playlist": True} if r["playlist"] else {}
-            followed.append({"url": r["url"], **o} if o else r["url"])
+        if r["service"] == artists.SERVICE:
+            followed.append({"url": r["url"], "title": r["title"]} if r["title"] else r["url"])
         elif not r["likes"]:
             o = _options(r)
             entry = {"url": r["url"], **o} if o else r["url"]
@@ -508,9 +506,8 @@ def replace_rows(con: sqlite3.Connection, data: dict[str, Any], user_id: int | N
             playlist = int(e.get("playlist", True) is not False)
             rows.append((list_key(service, canonical), service, 0, canonical, e.get("title") or None, playlist, 1))
     for e in _entries(data.get("artists")):
-        aid, playlist = deezer_api.artist_id(e["url"]) or "", int(e.get("playlist") is True)
-        url, title = deezer_api.artist_url(aid), e.get("title") or None
-        rows.append((artists.key_of(aid), artists.SERVICE, 0, url, title, playlist, 1))
+        aid, title = deezer_api.artist_id(e["url"]) or "", e.get("title") or None
+        rows.append((artists.key_of(aid), artists.SERVICE, 0, deezer_api.artist_url(aid), title, 0, 1))
     con.execute("DELETE FROM sources WHERE user_id IS ? AND service NOT IN (?, ?)", (user_id, *OWN))
     for n, row in enumerate(rows):
         _insert(con, user_id, row, n)
@@ -531,7 +528,8 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
     key = list_key(service, canonical)
     if con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
         raise ConfigError("You follow that artist already." if service == "artist" else "You sync it already.")
-    row = (key, service, 0, canonical, title.strip() or None, int(playlist), 1)
+    shown = int(playlist and service != artists.SERVICE)
+    row = (key, service, 0, canonical, title.strip() or None, shown, 1)
     _change(con, user_id, lambda: _insert(con, user_id, row, _next_position(con, user_id)))
     return key
 
@@ -539,6 +537,7 @@ def add_list(con: sqlite3.Connection, user_id: int, url: str, title: str = "", p
 def set_playlist(con: sqlite3.Connection, user_id: int, key: str, playlist: bool) -> None:
     if not con.execute("SELECT 1 FROM sources WHERE user_id = ? AND key = ?", (user_id, key)).fetchone():
         raise ConfigError("You don't sync that playlist.")
+    playlist = playlist and artists.artist_of(key) is None
     sql = "UPDATE sources SET playlist = ? WHERE user_id = ? AND key = ?"
     _change(con, user_id, lambda: con.execute(sql, (int(playlist), user_id, key)))
 

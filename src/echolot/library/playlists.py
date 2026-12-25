@@ -117,10 +117,13 @@ def write(con: sqlite3.Connection, folder: Path) -> str:
         written += _m3u(mine, name, row["title"], [f for f in files if f])
         missing[f"{folders[uid]}/{name}.m3u"] = files.count(None)
         _cover(con, mine, name, row["key"], row["cover_url"], row["cover_file"])
-    if not keep:  # a missing configuration must not empty the folder
-        return f"{written} playlists written"
     ours = set(json.loads(db.get_meta(con, "playlist_files", "[]")))
     stale = [rel for rel in ours if rel not in keep and OURS.match(rel.rsplit("/", 1)[-1])]
+    if not keep:  # a missing configuration must not empty the folder, but an artist has no playlist any more
+        stale = [rel for rel in stale if rel.rsplit("/", 1)[-1].startswith("artist-")]
+        if not stale:
+            return f"{written} playlists written"
+        keep = ours - set(stale)
     for rel in stale:
         (folder / rel).unlink(missing_ok=True)
         if (parent := (folder / rel).parent) != folder:

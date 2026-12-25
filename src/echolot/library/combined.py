@@ -69,9 +69,14 @@ def parts(con: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def given(keys: list[str]) -> tuple[str, str]:
+    """Songs in this order, as rows() has a list's."""
+    return "(SELECT key AS position, value AS song_key FROM json_each(?))", json.dumps(keys)
+
+
 def rows(con: sqlite3.Connection, key: str) -> tuple[str, str]:
     if is_one(key):
-        return "(SELECT key AS position, value AS song_key FROM json_each(?))", json.dumps(songs(con, key))
+        return given(songs(con, key))
     return "(SELECT position, song_key FROM list_songs WHERE list_key = ?)", key
 
 

@@ -12,6 +12,7 @@ from echolot.jobs.soundcloud import READ_AGAIN
 from echolot.library import artists, combined, recordings, takes
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
+from echolot.web.format import list_url
 
 router = APIRouter(include_in_schema=False)
 CHOICES = {"keep": "keep", "out": "out", "undo": None}  # form choice -> list_choices.choice
@@ -30,7 +31,7 @@ def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
 
 
 def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict[str, Any]:
-    """The held songs of the list page."""
+    """The held songs of a playlist's or artist's page."""
     rows = takes.held(con, lst["key"])
     asked = [r for r in rows if r["why"] in takes.ASKED]
     long = "Long videos" if lst["service"] == "youtube" else "Long uploads"
@@ -65,7 +66,7 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
 def _answer(request: Request, con: sqlite3.Connection, lst: sqlite3.Row, ok: str) -> Response:
     if request.headers.get("hx-request"):
         return page(request, "_held.html", lst=lst, **context(request, con, lst))
-    return back(f"/lists/{lst['key']}#held", ok=ok)
+    return back(f"{list_url(lst['key'])}#held", ok=ok)
 
 
 def _after(request: Request, con: sqlite3.Connection, key: str, taken: set[str], held: set[str]) -> None:
@@ -99,7 +100,7 @@ def choose(
     taken, held = takes.apply(con, key)
     _after(request, con, key, taken, held)
     if choice == "undo":
-        ok = "Back to the playlist's rule."
+        ok = "Back to your choice of songs." if artists.artist_of(key) else "Back to the playlist's rule."
     elif len(chosen) == 1:
         ok = "It comes in." if choice == "keep" else "It stays out."
     else:
@@ -135,15 +136,15 @@ def rule(
     try:
         minutes = int(longest) if longest.strip() else None
     except ValueError:
-        return back(f"/lists/{key}", error="The longest song is a number of minutes.")
+        return back(list_url(key), error="The longest song is a number of minutes.")
     if minutes is not None and not 1 <= minutes <= LONGEST:
-        return back(f"/lists/{key}", error=f"The longest song is 1 to {LONGEST} minutes. Leave it empty for no limit.")
+        return back(list_url(key), error=f"The longest song is 1 to {LONGEST} minutes. Leave it empty for no limit.")
     takes.set_rule(con, key, which, minutes)
     taken, held = takes.apply(con, key)
     _after(request, con, key, taken, held)
     if job := JOB.get(key.split(":", 1)[0]):  # songs to judge for the new rule (an artist's are judged here)
         request.app.state.worker.trigger(job)
-    return back(f"/lists/{key}", ok="Saved. The playlist follows it now.")
+    return back(list_url(key), ok="Saved. The playlist follows it now.")
 
 
 @router.get("/held/match", response_class=HTMLResponse)

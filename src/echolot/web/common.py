@@ -169,6 +169,8 @@ def _page_of(request: Request, path: str, href: str) -> Back | None:
     if path == "/artists/named":
         name = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("name", [""])[0].strip()
         return Back(name or "Artist", href, "artists")
+    if path.startswith("/artists/") and path.endswith("/songs"):
+        return Back("All songs", href, "artists")
     if path.startswith("/artists/") and "/releases/" in path:
         return Back("Release", href, "artists")
     aid = path.removeprefix("/artists/") if path.removeprefix("/artists/").isdigit() else None
@@ -182,7 +184,7 @@ def _page_of(request: Request, path: str, href: str) -> Back | None:
         lst = stats.get_list(con, key, None if aid else stats.scope(user))
     if aid:
         return Back(lst["title"] if lst and lst["title"] else "Artist", href, "artists")
-    return Back(lst["title"] or "Playlist", href, "artists" if artists.artist_of(key) else "library") if lst else None
+    return Back(lst["title"] or "Playlist", href, "library") if lst else None
 
 
 def safe_next(target: str) -> str:

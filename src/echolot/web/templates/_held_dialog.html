@@ -1,0 +1,64 @@
+{% from "_icons.html" import icon %}
+<dialog id="held-dialog" class="modal held-dialog" data-light aria-labelledby="held-title">
+  <div class="dialog-head"><h2 id="held-title">Held back</h2><button type="button" class="icon-button" data-close aria-label="Close">{{ icon('close', 18) }}</button></div>
+  {% include "_held.html" %}
+</dialog>
+<script>
+  // held songs' dialog (also opened by #held): one plays at a time, stopped by a second click or closing
+  (() => {
+    const audio = new Audio();
+    let current = null;
+    const stop = () => {
+      audio.pause();
+      if (current) {
+        current.classList.remove("playing");
+        current.closest(".held-row")?.querySelector(".held-player")?.replaceChildren();
+      }
+      current = null;
+    };
+    audio.addEventListener("ended", stop);
+    document.addEventListener("click", (e) => {
+      const find = e.target.closest("[data-held-find]");
+      if (find) {
+        const box = find.closest(".held-row").querySelector(".held-find");
+        box.hidden = !box.hidden;
+        find.setAttribute("aria-expanded", String(!box.hidden));
+        if (!box.hidden) box.querySelector("input").focus();
+        return;
+      }
+      const b = e.target.closest("[data-held-play]");
+      if (!b) return;
+      const again = b === current;
+      stop();
+      if (again) return;
+      current = b;
+      b.classList.add("playing");
+      const hear = (src) => { audio.src = src; audio.play().catch(() => { if (current === b) stop(); }); };
+      if (b.dataset.audio) hear(b.dataset.audio);
+      else if (b.dataset.listen) {
+        const say = (text, find) => {
+          if (current !== b) return;
+          stop();
+          const p = Object.assign(document.createElement("p"), { className: "muted small", textContent: `${text} ` });
+          if (find) p.append(Object.assign(document.createElement("a"), { href: find, target: "_blank", rel: "noopener", textContent: "Find it on YouTube ↗" }));
+          b.closest(".held-row").querySelector(".held-player").replaceChildren(p);
+        };
+        fetch(`/discover/listen?track=${b.dataset.listen}`).then((r) => r.json()).then(
+          (found) => { if (current === b) found.src ? hear(found.src) : say(found.say, found.find); },
+          () => say("Echolot did not answer. Try it again later."));
+      } else {
+        const frame = Object.assign(document.createElement("iframe"), { src: b.dataset.embed, title: "Player", allow: "autoplay; encrypted-media" });
+        b.closest(".held-row").querySelector(".held-player").append(frame);
+      }
+    });
+    document.body.addEventListener("htmx:beforeSwap", (e) => { if (e.detail.target.id === "held") stop(); });
+    const dialog = document.getElementById("held-dialog");
+    dialog.addEventListener("close", () => {
+      stop();
+      if (location.hash === "#held") history.replaceState(history.state, "", location.pathname + location.search);
+    });
+    const asked = () => { if (location.hash === "#held" && !dialog.open) dialog.showModal(); };
+    addEventListener("hashchange", asked);
+    asked();
+  })();
+</script>

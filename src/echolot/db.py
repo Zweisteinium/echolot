@@ -13,7 +13,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 79
+VERSION = 80
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -1067,6 +1067,10 @@ MIGRATIONS = {
         "WITHOUT ROWID",
         "ALTER TABLE users ADD COLUMN scheme TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE users ADD COLUMN accent TEXT NOT NULL DEFAULT ''",
+    ],
+    80: [  # an artist is no playlist: none in Navidrome any more
+        "UPDATE sources SET playlist = 0 WHERE service = 'artist'",
+        "UPDATE lists SET playlist = 0 WHERE service = 'artist'",
     ],
 }
 

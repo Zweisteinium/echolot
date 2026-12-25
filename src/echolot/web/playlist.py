@@ -5,14 +5,14 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from echolot import db
 from echolot.library import artists as followed
 from echolot.library import combined, origin, recording, stars, unreleased
 from echolot.settings import sources
 from echolot.web import cache, exports, held, stats
-from echolot.web.common import DB, ROWS, Back, came_from, page
+from echolot.web.common import DB, ROWS, came_from, page
 from echolot.web.format import ago, source
 from echolot.web.pictures import thumb
 from echolot.web.sources import JOB
@@ -28,7 +28,6 @@ KINDS = {
     "soundcloud": ("SoundCloud playlist", "soundcloud"),
     "youtube": ("YouTube playlist", "youtube"),
     "deezer": ("Deezer playlist", "deezer"),
-    followed.SERVICE: ("Artist", "artist"),
     unreleased.LOCAL: ("Your playlist", "echolot"),
     "discover": ("From Search", "download"),  # no playlist: web/wishes
     combined.SERVICE: ("Combined playlist", "combine"),
@@ -41,9 +40,14 @@ def _index(con: sqlite3.Connection, key: str) -> tuple[list[sqlite3.Row], dict[i
     return songs, stats.twins_in(con, key), [stats.song_words(s) for s in songs]
 
 
-@router.get("/lists/{key:path}", response_class=HTMLResponse)
-def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "", show: str = "") -> HTMLResponse:
+@router.get("/lists/{key:path}", response_model=None)
+def list_page(
+    request: Request, con: DB, key: str, start: From = 0, q: str = "", show: str = ""
+) -> HTMLResponse | RedirectResponse:
     """?from=: the rows from this position on (songs left out meanwhile shift none), ?q= and ?show= filter."""
+    if aid := followed.artist_of(key):  # an old link: an artist is no playlist. The browser keeps its #held
+        left = "?left=all" if request.query_params.get("left") == "all" else ""
+        return RedirectResponse(f"/artists/{aid}{left}", status_code=303)
     lst = stats.get_list(con, key, stats.scope(request.state.user))
     if lst is None:
         raise HTTPException(404, "No such playlist.")
@@ -86,9 +90,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     named = sorted(parts, key=lambda p: p["followed"]) if len(parts) > PARTS else parts  # no longer synced first
     extra |= {"parts": named, "parts_shown": PARTS, "follows": request.state.user.id in sources.followers(con, key)}
     extra |= {"synced": _synced(request, con, lst), "cover": _cover(lst, songs, parts)}
-    artist = followed.artist_of(key) if lst["service"] == followed.SERVICE else None
-    home = Back(lst["title"], f"/artists/{artist}", "artists") if artist else "/library"
-    crumb = came_from(request, home)
+    crumb = came_from(request, "/library")
     held_songs = held.context(request, con, lst) if chooses else {}
     downloads = exports.context(request, con, lst)
     return page(request, "list.html", nav=crumb.nav, crumb=crumb, **rows, **extra, **held_songs, **downloads)

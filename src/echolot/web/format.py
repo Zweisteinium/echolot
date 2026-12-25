@@ -10,6 +10,8 @@ from urllib.parse import urlencode
 
 from markupsafe import Markup, escape
 
+from echolot.library import artists
+
 
 def num(n: int | None) -> str:
     return f"{n or 0:,}"
@@ -171,7 +173,25 @@ def artist_url(name: str) -> str:
     return "/artists/named?" + urlencode({"name": name})
 
 
-FILTERS = {"num": num, "size": size, "ago": ago, "until": until, "mmss": mmss, "minutes": minutes, "source": source}
+def list_url(key: str) -> str:
+    """The page of a list: a playlist's, an artist's, or all their songs (by:<name>)."""
+    if aid := artists.artist_of(key):
+        return f"/artists/{aid}"
+    if key.startswith(artists.BY):
+        return "/artists/named/songs?" + urlencode({"name": key.removeprefix(artists.BY)})
+    return f"/lists/{key}"
+
+
+FILTERS = {
+    "list_url": list_url,
+    "num": num,
+    "size": size,
+    "ago": ago,
+    "until": until,
+    "mmss": mmss,
+    "minutes": minutes,
+    "source": source,
+}
 FILTERS["sentence"] = sentence
 FILTERS["scores"] = scores
 FILTERS["width"] = width

@@ -25,7 +25,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V78 = (  # schema 78
+V79 = ""  # schema 79
+V78 = V79 + (  # schema 78
     "ALTER TABLE artist_isrcs DROP COLUMN credits; DROP TABLE spotify_profiles; "
     "ALTER TABLE users DROP COLUMN scheme; ALTER TABLE users DROP COLUMN accent; "
 )
@@ -325,7 +326,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V78} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V79} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -916,4 +917,23 @@ def test_songs_credited_to_others_are_looked_up_again(tmp_path: Path) -> None:
     assert [tuple(r) for r in con.execute("SELECT isrc, credits FROM artist_isrcs")] == [("A", None)]
     assert con.execute("SELECT sp_read FROM artist_settings").fetchone()[0] is None
     assert tuple(con.execute("SELECT scheme, accent FROM users").fetchone()) == ("", "")
+    con.close()
+
+
+def test_an_artist_is_no_navidrome_playlist_any_more(tmp_path: Path) -> None:
+    """Schema 80: an artist's switch is off for whoever had it on, a playlist's stays."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V79} PRAGMA user_version = 79;")
+    with con:
+        for n, (key, service) in enumerate([("artist:deezer:1", "artist"), ("spotify:playlist:A", "spotify")]):
+            con.execute("INSERT INTO lists (key, service, title, position) VALUES (?, ?, 'x', ?)", (key, service, n))
+            sql = "INSERT INTO sources (key, service, url, position, added) VALUES (?, ?, 'u', ?, 't')"
+            con.execute(sql, (key, service, n))
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    for table in ("sources", "lists"):
+        assert dict(con.execute(f"SELECT service, playlist FROM {table}").fetchall()) == {"artist": 0, "spotify": 1}
     con.close()

@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 from echolot import db
+from echolot.library import artists as followed
 from echolot.library import rules, spotify_links
 
 WORST = ["missing", "lossy-low", "lossy-mid", "lossy-high", "fake"]  # the order a session records in
@@ -283,8 +284,23 @@ def recordable(con: sqlite3.Connection, list_keys: list[str]) -> set[str]:
     return {r[0] for r in con.execute(sql, list_keys)}
 
 
+def any_recordable(con: sqlite3.Connection, keys: list[str]) -> bool:
+    """One of these songs has a track on Spotify."""
+    linked = "SELECT 1 FROM spotify_links WHERE track_id IS NOT NULL AND song_key IN (SELECT value FROM json_each(?))"
+    if any(k.startswith("spotify:") for k in keys):
+        return True
+    return con.execute(f"{linked} LIMIT 1", (json.dumps(keys),)).fetchone() is not None
+
+
+def _by(row: sqlite3.Row, name: str) -> bool:
+    """The song credits the artist."""
+    return rules.artist_key(name) in {rules.artist_key(n) for n in (row["artist"], *json.loads(row["artists"] or "[]"))}
+
+
 def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone: bool = False) -> Songs:
-    """The songs of a choice Spotify plays, each recording once across lists (key, file or ISRC), with its Mark."""
+    """The songs of a choice Spotify plays, each recording once across lists (key, file or ISRC), with its Mark.
+    list_key by:<name>: the artist's on all of the user's lists."""
+    by = list_key.removeprefix(followed.BY) if list_key and list_key.startswith(followed.BY) else ""
     songs = (
         "SELECT s.key, s.artist, s.artists, s.title, s.album, s.length, s.isrc, s.file, s.close_match, "
         f"CASE WHEN {OWN} THEN s.unavailable END AS unavailable, f.quality, a.state, a.detail, a.plays, k.track_id, "
@@ -293,19 +309,21 @@ def _songs(con: sqlite3.Connection, user_id: int, list_key: str | None, everyone
         "LEFT JOIN spotify_links k ON k.song_key = s.key"
     )
     spotify = f"({OWN} OR k.track_id IS NOT NULL)"
-    if list_key:
+    if list_key and not by:
         sql, args = f"{songs} WHERE l.key = ? AND {spotify} ORDER BY ls.position", (list_key,)
     else:
-        followed = f"{songs} JOIN sources src ON src.key = l.key WHERE src.enabled AND {spotify}"
+        theirs = f"{songs} JOIN sources src ON src.key = l.key WHERE src.enabled AND {spotify}"
         if everyone:  # the user's own lists first
-            sql = f"{followed} ORDER BY src.user_id IS NOT ?, src.user_id, src.position, ls.position"
+            sql = f"{theirs} ORDER BY src.user_id IS NOT ?, src.user_id, src.position, ls.position"
         else:
-            sql = f"{followed} AND src.user_id = ? ORDER BY src.position, ls.position"
+            sql = f"{theirs} AND src.user_id = ? ORDER BY src.position, ls.position"
         args = (user_id,)
     held, lately = blocks(con), _lately(con, user_id)
     seen: set[str] = set()
     out = []
     for r in con.execute(sql, args):
+        if by and not _by(r, by):
+            continue
         ids = {f"key:{r['key']}"} | {
             m for m in (r["file"] and f"file:{r['file']}", r["isrc"] and f"isrc:{r['isrc']}") if m
         }
@@ -521,7 +539,7 @@ def _title(con: sqlite3.Connection, list_key: str | None, below: str, everyone: 
     name = "Everyone's playlists" if everyone else "All your playlists"
     if list_key:
         row = con.execute("SELECT title FROM lists WHERE key = ?", (list_key,)).fetchone()
-        name = row["title"] if row else list_key
+        name = row["title"] if row else list_key.removeprefix(followed.BY)
     return f"{name} · {BELOW_LABELS[below]}"
 
 

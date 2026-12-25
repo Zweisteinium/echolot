@@ -16,7 +16,7 @@
       <label class="combine-row" data-name="{{ r.title|lower }} {{ service|source|lower }}" data-title="{{ r.title }}"><input type="checkbox" name="list" value="{{ r.key }}" data-songs="{{ r.songs }}"{% if r.picked %} checked{% endif %}>
         <span class="row-cover" aria-hidden="true">{{ icon(service, 16) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}</span>
         <span class="combine-text"><span class="combine-name">{{ r.title }}</span>
-          <span class="muted small">{% if r.kept and not r.followed %}Not synced any more, its songs stay{% else %}{{ 'Your own' if r.service in ('local', 'discover') else 'Artist' if r.service == 'artist' else r.service|source }} · {{ r.songs|num }} song{{ 's' if r.songs != 1 }}{% endif %}</span></span>
+          <span class="muted small">{% if r.kept and not r.followed %}{{ 'Not followed any more, their' if r.service == 'artist' else 'Not synced any more, its' }} songs stay{% else %}{{ 'Your own' if r.service in ('local', 'discover') else 'Artist' if r.service == 'artist' else r.service|source }} · {{ r.songs|num }} song{{ 's' if r.songs != 1 }}{% endif %}</span></span>
         <span class="combine-nr" aria-hidden="true"></span></label>
       {% endfor %}
       <p class="muted small" data-none hidden>No playlist of that name.</p>

@@ -318,7 +318,16 @@ def song(
         text = "\n".join(_LRC_STAMP.sub("", line) for line in raw.splitlines()).strip()
     avail = con.execute("SELECT state, since, detail, plays FROM availability WHERE song_key = ?", (key,)).fetchone()
     tried = None if row["file"] else next(iter(missing(con, None, paths, uid, song=key)), None)
-    out = dict(row) | {"lists": lists, "lyrics": lyric, "lyrics_text": text, "availability": avail, "tried": tried}
+    names = [r for r in lists if r["service"] == followed.SERVICE]
+    lists = [r for r in lists if r["service"] != followed.SERVICE]
+    out = dict(row) | {
+        "lists": lists,
+        "following": names,
+        "lyrics": lyric,
+        "lyrics_text": text,
+        "availability": avail,
+        "tried": tried,
+    }
     out["same"] = _same_recording(con, row, uid)
     out["spotify"] = _on_spotify(con, row, avail, user_id)
     out["heard"] = con.execute("SELECT genre, second, bpm, bpm_sure FROM song_genres WHERE key = ?", (key,)).fetchone()
@@ -589,6 +598,11 @@ def best_tiers(con: Connection, uid: int | None = None) -> list[tuple[str, str, 
     return [(k, label, counts[k]) for k, label, _ in BEST_TIERS]
 
 
+def playlists(con: Connection, uid: int | None = None) -> list[Row]:
+    """Followed lists but the artists', which are no playlists to a user."""
+    return [r for r in cache.get(con, lists, uid) if r["service"] != followed.SERVICE]
+
+
 def lists(con: Connection, uid: int | None = None) -> list[Row]:
     """Followed lists with tier counts. missing counts each song once (one ISRC is one song)."""
     owners = (
@@ -629,6 +643,7 @@ def links(con: Connection) -> dict[str, Row]:
 
 
 # only the songs Buy starts from
+FROM = "CASE WHEN l.service = 'artist' THEN 'From following ' || l.title ELSE {} END"  # where a song comes from
 _OFFERED = (
     "JOIN (SELECT song_key FROM bandcamp WHERE url > '' AND (price IS NOT NULL OR free) UNION SELECT song_key FROM "
     "free_links WHERE url > '') o ON o.song_key = s.key AND EXISTS (SELECT 1 FROM list_songs WHERE song_key = s.key)"
@@ -643,7 +658,7 @@ def buy(con: Connection, uid: int | None = None) -> list[Row]:
         "SELECT s.key, s.artist, s.title, s.length, s.file, f.quality, f.kbps, b.url AS offer, b.artist AS offer_artist, "
         "b.title AS offer_title, b.price, b.currency, b.free, b.result, b.checked, fl.url AS link, fl.site AS "
         "link_site, fl.label AS link_label, fl.fetch AS link_fetch, fl.result AS link_result, "
-        "(SELECT group_concat(l.title, ' · ') FROM list_songs ls JOIN lists l ON l.key = ls.list_key "
+        f"(SELECT group_concat({FROM.format('l.title')}, ' · ') FROM list_songs ls JOIN lists l ON l.key = ls.list_key "
         f" WHERE ls.song_key = s.key{theirs}) AS in_lists "
         f"FROM songs s LEFT JOIN files f ON f.path = s.file {_OFFERED} "
         "LEFT JOIN bandcamp b ON b.song_key = s.key AND b.url > '' AND (b.price IS NOT NULL OR b.free) "
@@ -725,7 +740,10 @@ def cover_sql(con: Connection) -> str:
 
 
 def list_songs(con: Connection, key: str) -> list[Row]:
-    table, arg = combined.rows(con, key)
+    return _listed(con, *combined.rows(con, key))
+
+
+def _listed(con: Connection, table: str, arg: str) -> list[Row]:
     return con.execute(
         "SELECT ls.position, s.key, s.service, s.artist, s.artists, s.title, s.length, s.unavailable, "
         f"{db.play_url()} AS url, s.isrc, "
@@ -784,11 +802,12 @@ def missing(
     if song:
         where += " AND s.key = ?"
         args.append(song)
+    place = FROM.format("l.title || ' #' || (ls.position + 1)")
     rows = con.execute(
-        f"SELECT s.key, s.service, s.artist, s.title, s.length, s.unavailable, {db.play_url()} AS url, s.isrc, "
-        "s.file, s.close_match, NULL AS quality, av.state, a.tries, a.last_try, a.last_fallback, a.result, "
+        "SELECT s.key, s.service, s.artist, s.artists, s.title, s.length, s.unavailable, "
+        f"{db.play_url()} AS url, s.isrc, s.file, s.close_match, NULL AS quality, av.state, a.tries, a.last_try, a.last_fallback, a.result, "
         f"a.fallback_result, {_WIPED} AS wiped, "
-        "(SELECT group_concat(place, ' · ') FROM (SELECT l.title || ' #' || (ls.position + 1) AS place "
+        f"(SELECT group_concat(place, ' · ') FROM (SELECT {place} AS place "
         f" FROM list_songs ls JOIN lists l ON l.key = ls.list_key WHERE ls.song_key = s.key{theirs} "
         " ORDER BY l.position, ls.position)) AS in_lists "
         "FROM wanted s LEFT JOIN attempts a ON a.song_key = s.key LEFT JOIN availability av ON av.song_key = s.key "
@@ -1161,7 +1180,7 @@ def changes(con: Connection, uid: int | None = None, kind: str = "", limit: int 
     named, named_args = _words_like(names, query)
     where, args = where + named, (*args, *named_args)
     return con.execute(
-        f"SELECT c.*, s.artist, s.title, s.service, {db.play_url()} AS url, s.file, l.title AS list_title, "
+        f"SELECT c.*, s.artist, s.title, s.service, {db.play_url()} AS url, s.file, {FROM.format('l.title')} AS list_title, "
         "r.artist AS new_artist, r.title AS new_title FROM changes c LEFT JOIN songs s ON s.key = c.song_key "
         "LEFT JOIN lists l ON l.key = c.list_key "
         "LEFT JOIN songs r ON r.key = c.detail AND c.change IN ('replaced', 're-uploaded') "
@@ -1331,7 +1350,7 @@ def library_queue(con: Connection, uid: int | None, key: str) -> list[dict[str, 
     return library_find(con, uid, sort, query)
 
 
-BY = "by:"  # queue key by:<artist name>
+BY = followed.BY  # queue key by:<artist name>
 ALBUM = "album:"  # album:<album id>
 RELEASE = "release:"  # release:<Deezer artist id>:<release id>
 
@@ -1359,15 +1378,44 @@ def by_artist(con: Connection, uid: int | None, name: str) -> list[dict[str, Any
 
 
 def artist_songs(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
-    """A followed one's in their list's order, then the rest."""
+    """A followed one's in their list's order (some do not credit them), then the rest."""
     songs = by_artist(con, uid, name)
-    if not songs or not (aid := cache.get(con, artist_ids).get(rules.artist_key(name))):
+    if not (aid := cache.get(con, artist_ids).get(rules.artist_key(name))):
         return songs
     sql = (
         "SELECT s.file, min(ls.position) FROM list_songs ls JOIN songs s ON s.key = ls.song_key WHERE ls.list_key = ? "
     )
     places = dict(con.execute(f"{sql} AND s.file IS NOT NULL GROUP BY s.file", (followed.key_of(aid),)).fetchall())
+    known, library = {s["file"] for s in songs}, cache.get(con, _library_files, uid)
+    songs = songs + [library[f] for f in places if f in library and f not in known]
     return sorted(songs, key=lambda s: places.get(s["file"], len(places) + 10**6))
+
+
+def _missing_by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+    out = defaultdict(list)
+    for s in missing(con, uid=uid):
+        for key in {rules.artist_key(n) for n in (*credit_names(s["artist"], s["artists"]), s["artist"])}:
+            out[key].append(s)
+    return dict(out)
+
+
+def artist_missing(con: Connection, uid: int | None, name: str) -> list[dict[str, Any]]:
+    """Their songs on the user's lists without a file, each once."""
+    return cache.get(con, _missing_by_artist, uid).get(rules.artist_key(name), [])
+
+
+def artist_rows(con: Connection, songs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Library and missing songs as rows of a playlist, with their album."""
+    known = {r["position"]: r for r in _listed(con, *combined.given([s["key"] for s in songs]))}
+    bare = {"service": "", "url": "", "unavailable": None, "isrc": None, "close_match": 0, "state": None}
+    return [{"album": "", **bare, **s, **dict(known.get(n, ())), "position": n} for n, s in enumerate(songs)]
+
+
+def named_list(con: Connection, uid: int | None, key: str) -> dict[str, Any] | None:
+    """All songs of an artist (by:<name>) as a list, None if the user has none."""
+    name = key.removeprefix(BY)
+    found = key.startswith(BY) and (artist_songs(con, uid, name) or artist_missing(con, uid, name))
+    return {"key": key, "service": followed.SERVICE, "title": name} if found else None
 
 
 def artist_lists(con: Connection, uid: int | None, files: list[str]) -> list[dict[str, Any]]:
@@ -1403,7 +1451,6 @@ GROUPS = {  # group -> Library filter
     "spotify": "Spotify",
     "soundcloud": "SoundCloud",
     "youtube": "YouTube",
-    "artist": "Artists",
     "echolot": "Your own",
 }
 MOSAIC = 4  # covers in a playlist's mosaic
@@ -1430,8 +1477,8 @@ def list_picture(own: str | None, pictures: Iterable[str]) -> tuple[str, list[st
 
 
 def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
-    """Playlists with picture and dates. Not Downloads: those are just library songs."""
-    rows = [r for r in cache.get(con, lists, uid) if r["service"] != "discover"]
+    """Playlists with picture and dates. Not Downloads: those are just library songs. Nor artists."""
+    rows = [r for r in playlists(con, uid) if r["service"] != "discover"]
     more = "SELECT key, cover_url, fetched_at, (SELECT max(added) FROM list_songs WHERE list_key = l.key) FROM lists l"
     found = {key: rest for key, *rest in con.execute(more)}
     bare = {r["key"]: r["service"] for r in rows if not found.get(r["key"], [None])[0]}

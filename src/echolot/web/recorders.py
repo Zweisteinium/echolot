@@ -19,6 +19,7 @@ from echolot.library import filing, recording, review, spotify_links, upload
 from echolot.settings import auth, options, sources
 from echolot.web import pages, stats
 from echolot.web.common import DB, back, page
+from echolot.web.format import list_url
 
 router = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/recorder", tags=["recorder"])
@@ -120,8 +121,10 @@ def _everyone(request: Request, key: str | None, lists: str) -> bool:
     return not key and lists == EVERYONE and request.state.user.admin
 
 
-def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3.Row | None:
-    """404 unless one of theirs with recordable songs."""
+def _list(request: Request, con: sqlite3.Connection, key: str | None) -> sqlite3.Row | dict[str, Any] | None:
+    """404 unless one of theirs with recordable songs, or an artist with songs."""
+    if key and key.startswith(stats.BY) and (lst := stats.named_list(con, stats.scope(request.state.user), key)):
+        return lst
     lst = stats.get_list(con, key, stats.scope(request.state.user)) if key else None
     if key and (lst is None or not recording.recordable(con, [key])):
         raise HTTPException(404, NOT_RECORDABLE)
@@ -158,11 +161,12 @@ def record_start(
 ) -> Response:
     """From the dialog (htmx) the panel is swapped in without a reload."""
     user, htmx = request.state.user, request.headers.get("HX-Request") == "true"
-    where = f"/lists/{list_key}" if list_key else "/quality"
-    lst = stats.get_list(con, list_key, stats.scope(user)) if list_key else None
-    if list_key and (lst is None or not recording.recordable(con, [list_key])):
+    where = list_url(list_key) if list_key else "/quality"
+    try:
+        _list(request, con, list_key or None)
+    except HTTPException:
         if htmx:
-            raise HTTPException(404, NOT_RECORDABLE)
+            raise
         return back("/quality", error=NOT_RECORDABLE)
     try:
         old = recording.active(con, recording.device(con, user.id, recorder)["id"])
@@ -174,7 +178,8 @@ def record_start(
     note = f"The device's previous session ({old['title']}) was stopped." if old else ""
     done = back(where, ok=note) if note else back(where)
     shown = urllib.parse.unquote(urllib.parse.urlsplit(request.headers.get("HX-Current-URL", "")).path)
-    if not htmx or shown != where:
+    here = shown == where or (list_key.startswith(stats.BY) and shown.startswith("/artists/"))
+    if not htmx or not here:
         return Response(headers={"HX-Redirect": done.headers["location"]}) if htmx else done
     response = _panel(request, con, list_key or None)
     response.headers.update({"HX-Retarget": "#recording", "HX-Reswap": "outerHTML"})
@@ -461,9 +466,7 @@ def api_export(request: Request, con: DB, below: str = "lossless") -> Response:
     """The songs of a choice as a file, for a recorder without a connection (the user's login or API token)."""
     user = request.state.user
     key = request.query_params.get("list") or None
-    lst = stats.get_list(con, key, stats.scope(user)) if key else None
-    if key and (lst is None or not recording.recordable(con, [key])):
-        raise HTTPException(404, NOT_RECORDABLE)
+    _list(request, con, key)
     try:
         everyone = _everyone(request, key, request.query_params.get("lists", ""))
         data = recording.export(con, user.id, user.name, _base(request), key, below, everyone)

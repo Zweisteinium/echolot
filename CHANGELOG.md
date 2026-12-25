@@ -20,7 +20,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search field on
   every page finds everything you have, and any song on Deezer, Apple Music or SoundCloud.
 - **Artists.** Follow one and their songs come in by themselves. Every artist has a page with all their releases.
-  Songs of others with the same name stay out by themselves.
+  Songs of others with the same name stay out by themselves. An artist is no longer a playlist: their page
+  leads to all their songs, and Navidrome playlists of artists are removed.
 - **Your look.** Each account chooses light or dark pages and one of nine accent colours.
 - **Albums.** Your songs as albums. One click gets the songs an album lacks.
 - **Your music folder.** Echolot plays the library you already have and counts its songs as yours. It never changes
@@ -30,7 +31,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - **Notifications.** Through ntfy or a webhook, when a job keeps failing, a login ends or the disk fills up.
 - **Even volume.** Loud and quiet songs play equally loud.
 - **Right click and keys.** A right click on a song, playlist or album opens its menu. Point at a song and press A to
-  add it to the queue, N to play it next or P to put it on a playlist. The keyboard button in the sidebar shows all keys.
+  add it to the queue, N to play it next or P to put it on a playlist. The keyboard button in the sidebar shows all keys
+  and turns the letters, or all of them, off.
 - **On your phone.** Echolot installs to the home screen like an app. Swipe a song to the left to play it next, or to
   the right to add it to the queue.
 - **Genres and BPM.** Optional. An extra container hears each file's genre and tempo from the sound itself.

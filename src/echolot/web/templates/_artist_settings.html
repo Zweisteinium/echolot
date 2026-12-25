@@ -1,4 +1,4 @@
-{# shared by all followers, but the Navidrome playlist is the user's own #}
+{# shared by all followers #}
 {% from "_icons.html" import icon %}
 {% set sc = settings.soundcloud %}
 {% set action = '/artists/' ~ aid ~ '/settings' %}
@@ -50,10 +50,4 @@
     {% if sp in ('link', 'musicbrainz') %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#artist-settings" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="set" value="spotify"><button class="link-button">Look for it by their name again</button></form>{% endif %}
   </details>{% endif %}
   <p class="muted small">{% if may %}Everyone who follows {{ about.name }} shares these settings.{% else %}Those who follow {{ about.name }} change these settings.{% endif %}</p>
-  {% if c.mode == 'playlist' %}<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-trigger="change" hx-target="#artist-settings" hx-swap="outerHTML" class="setting">{{ csrf_input }}
-    <input type="hidden" name="set" value="playlist">
-    <label class="switch"><input type="checkbox" role="switch" name="on" value="1" checked><span class="switch-track" aria-hidden="true"></span>Navidrome playlist</label>
-    <span class="hint">Your playlist of them in the music server. New ones are no longer made, so once off it stays off.</span>
-    <noscript><button>Save</button></noscript>
-  </form>{% endif %}
 </section>

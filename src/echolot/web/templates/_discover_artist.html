@@ -10,7 +10,7 @@
     {% set facts = [] %}
     {% if c.fans %}{% set facts = facts + [c.fans|num ~ (' fan' if c.fans == 1 else ' fans')] %}{% endif %}
     {% if c.releases %}{% set facts = facts + [c.releases|num ~ (' release' if c.releases == 1 else ' releases')] %}{% endif %}
-    <div class="muted small">{% if on and c.in_library %}<a href="/lists/{{ c.key }}" title="Songs in the library">{{ c.have|num }} of {{ c.in_library|num }} songs</a>{% elif on and not c.fetched %}Fetching their songs{% elif on %}No songs of theirs yet{% else %}{{ facts|join(' · ') }}{% endif %}</div>
+    <div class="muted small">{% if on and c.in_library %}<a href="{{ artist_page }}/songs" title="Songs in the library">{{ c.have|num }} of {{ c.in_library|num }} songs</a>{% elif on and not c.fetched %}Fetching their songs{% elif on %}No songs of theirs yet{% else %}{{ facts|join(' · ') }}{% endif %}</div>
     {% if on %}{{ card_steps(c, csrf_input, 'artist') }}{% endif %}
     {% if error %}<p class="pl-note bad-text">{{ error }}</p>{% endif %}
   </div>

@@ -1,0 +1,11 @@
+{# a double click on a row plays it #}
+<script>
+  (() => {
+    document.getElementById("list-rows")?.addEventListener("dblclick", (e) => {
+      const play = !e.target.closest("a, button, input, label, form") && e.target.closest("tr")?.querySelector(".row-play");
+      if (!play) return;
+      getSelection()?.removeAllRanges();
+      play.click();
+    });
+  })();
+</script>

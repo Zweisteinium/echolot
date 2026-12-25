@@ -1,5 +1,4 @@
-{# the last row loads the next; the title is inline so the panel button stays on its last line.
-   rows_url: an artist page's next rows #}
+{# the last row loads the next; the title is inline so the panel button stays on its last line. #}
 {% from "_macros.html" import credit_links, quality, song_more %}
 {% from "_icons.html" import play_marks %}
 {% for s in rows %}
@@ -17,5 +16,5 @@
 <tr><td colspan="6" class="muted">No song matches “{{ q }}”.</td></tr>
 {% endif %}
 {% if more %}
-<tr class="more-rows" hx-get="{% if rows_url %}{{ rows_url }}&amp;from={{ more }}{% else %}/library?tab={{ tab or 'songs' }}&amp;from={{ more }}&amp;sort={{ sort }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% endif %}" hx-trigger="near" hx-swap="outerHTML"><td colspan="6" class="muted">Loading more songs…</td></tr>
+<tr class="more-rows" hx-get="/library?tab={{ tab or 'songs' }}&amp;from={{ more }}&amp;sort={{ sort }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="near" hx-swap="outerHTML"><td colspan="6" class="muted">Loading more songs…</td></tr>
 {% endif %}

@@ -122,43 +122,31 @@ def offer(
 
 
 @router.get("/artists/named", response_model=None)
-def named(
-    request: Request, con: DB, name: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
-) -> HTMLResponse | RedirectResponse:
+def named(request: Request, con: DB, name: str = "") -> HTMLResponse | RedirectResponse:
     """An artist as a song credits them: their own page where known, else by name until their songs prove who they
-    are on Deezer. ?from= the next rows."""
+    are on Deezer."""
     name, key = " ".join(name.split()), rules.artist_key(name)
     if not key:
         raise HTTPException(404, "No such artist.")
-    if start:
-        songs = stats.artist_songs(con, stats.scope(request.state.user), name)
-        return page(request, "_library_rows.html", **_rows(name, songs, start, ROWS))
     if aid := cache.get(con, stats.artist_ids).get(key):
         return RedirectResponse(f"/artists/{aid}", status_code=303)
-    songs = stats.artist_songs(con, stats.scope(request.state.user), name)
+    uid = stats.scope(request.state.user)
+    songs, missing = stats.artist_songs(con, uid, name), stats.artist_missing(con, uid, name)
     spelled = (n for s in songs for n in credit_names(s["artist"], s["artists"]) if rules.artist_key(n) == key)
     name = next(spelled, name)  # as their songs spell it
     out = {"aid": None, "picture": named_artists.faces(con).get(key, {}).get("picture"), "fallback": None}
     out |= {"may_picture": False, "followers": 0, "mine": False, "may": False, "disco": None}
+    out |= {"missing": len(missing), "songs_url": "/artists/named/songs?" + urlencode({"name": name})}
     crumb = came_from(request, "/artists?view=library")
     return page(request, "artist.html", crumb=crumb, nav=crumb.nav, **out, **_theirs(request, con, name, songs))
 
 
-def _rows(name: str, songs: list[dict[str, Any]], start: int, most: int) -> dict[str, Any]:
-    stop = start + most
-    rows = [s | {"cover": of_song(s, "row")} for s in songs[start:stop]]
-    more = {"more": stop if stop < len(songs) else None, "rows_url": "/artists/named?" + urlencode({"name": name})}
-    return {"rows": rows, "queue": stats.BY + name} | more
-
-
-def _theirs(
-    request: Request, con: sqlite3.Connection, name: str, songs: list[dict[str, Any]], own: str = ""
-) -> dict[str, Any]:
-    """The artist's library songs, and the playlists with them but their own list (`own`)."""
+def _theirs(request: Request, con: sqlite3.Connection, name: str, songs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The artist's first library songs, and the playlists with them."""
     uid = stats.scope(request.state.user)
     playlists = stats.artist_lists(con, uid, [s["file"] for s in songs]) if songs else []
-    playlists = [p for p in playlists if p["key"] != own]
-    return {"name": name, "songs": len(songs), "playlists": playlists} | _rows(name, songs, 0, FIRST_SONGS)
+    rows = [s | {"cover": of_song(s, "row")} for s in songs[:FIRST_SONGS]]
+    return {"name": name, "songs": len(songs), "playlists": playlists, "rows": rows, "queue": stats.BY + name}
 
 
 @router.get("/artists/named/follow", response_class=HTMLResponse)
@@ -207,9 +195,20 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     out = {"aid": aid, "about": about, "picture": about["picture"], "crumb": crumb, "nav": crumb.nav}
     out |= {"fallback": deezers, "may_picture": _may_picture(request, con, aid)}
     out |= _followed(request, con, aid, about)
-    out |= _theirs(request, con, name, discography.library(con, uid, aid, name), artists.key_of(aid))
+    out |= _held(request, con, aid)
+    out |= _theirs(request, con, name, discography.library(con, uid, aid, name))
+    out |= {"missing": len(discography.missing(con, uid, aid, name)), "songs_url": f"/artists/{aid}/songs"}
     out["disco"] = discography.context(request, con, aid, name, albums)
     return page(request, "artist.html", **out)
+
+
+def _held(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, Any]:
+    """The songs following them does not take, for their followers and admins."""
+    lst = stats.get_list(con, artists.key_of(aid), stats.reach(request.state.user))
+    if lst is None:
+        return {"held_any": False}
+    out = held.context(request, con, lst)
+    return out | {"lst": lst, "held_any": bool(out["asked"] or out["left_total"] or out["checking"])}
 
 
 def _followed(request: Request, con: sqlite3.Connection, aid: str, about: dict[str, Any]) -> dict[str, Any]:
@@ -465,7 +464,7 @@ def settings(
     at: Annotated[str, Form()] = "",
 ) -> Response:
     """Settings shared by all followers: takes (artists.TAKES, nothing is deleted), soundcloud, profile and spotify
-    (a link, or none to look again). playlist is the user's own. at: card, artist (Search), else the artist page."""
+    (a link, or none to look again). at: card, artist (Search), else the artist page."""
     key, user = artists.key_of(aid), request.state.user
     mine = con.execute("SELECT 1 FROM sources WHERE key = ? AND user_id = ?", (key, user.id)).fetchone()
     anyone = con.execute("SELECT 1 FROM sources WHERE key = ?", (key,)).fetchone()
@@ -477,10 +476,6 @@ def settings(
         taken, kept_out = takes.apply(con, key)
         held._after(request, con, key, taken, kept_out)
         cache.clear()  # the answer counts them
-    elif change == "playlist" and mine and not on:
-        sources.set_playlist(con, user.id, key, False)
-        sources.sync_table(con)
-        worker.trigger("artists")
     elif change == "soundcloud":
         with con:
             artists.save_settings(con, aid, soundcloud=1 if on else 0)

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon, sprite %}
-{% from "_macros.html" import STEPS, face, head_more, queue_items, sync_form, takes_steps %}
+{% from "_macros.html" import STEPS, face, head_more, held_face, queue_items, sync_form, takes_steps %}
 {% from "_music.html" import list_cover, list_play %}
 {# by Deezer id (aid), or by name alone until their songs prove who they are #}
 {% set on = followers > 0 and c.mode != 'off' %}
@@ -15,9 +15,10 @@
       <p class="lp-kind"><span>{{ icon('artist', 15) }}Artist</span>{% if followers %}<span>{% if mine %}{{ 'Only you follow them' if followers == 1 else 'You and ' ~ (followers - 1) ~ (' other follow them' if followers == 2 else ' others follow them') }}{% else %}{{ followers }} {{ 'user follows' if followers == 1 else 'users follow' }} them{% endif %}</span>{% endif %}</p>
       <h1>{{ name|breakable }}</h1>
       {% set facts = [(songs|num ~ ' song' ~ ('s' if songs != 1 else '') ~ ' in your library') if songs else 'No songs in your library yet'] %}
+      {% if missing %}{% set get %}<a class="bad-text" href="{{ songs_url }}{{ '&amp;'|safe if '?' in songs_url else '?' }}show=missing">{{ missing|num }} to get</a>{% endset %}{% set _ = facts.append(get) %}{% endif %}
       {% if disco and disco.releases %}{% set _ = facts.append(disco.releases|num ~ ' release' ~ ('s' if disco.releases != 1 else '')) %}{% endif %}
       {% if on and not c.fetched %}{% set _ = facts.append('their songs are being fetched') %}{% endif %}
-      {% if on and c.asks %}{% set waits %}<a href="/lists/{{ c.key }}#held">{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you</a>{% endset %}{% set _ = facts.append(waits) %}{% endif %}
+      {% if on and c.asks %}{% set waits %}{% if held_any %}<button type="button" class="link" data-dialog="held-dialog">{% endif %}{{ c.asks|num }} {{ 'waits' if c.asks == 1 else 'wait' }} for you{% if held_any %}</button>{% endif %}{% endset %}{% set _ = facts.append(waits) %}{% endif %}
       <p class="lp-facts">{% for f in facts %}<span>{{ f }}{{ ' ·' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</p>
       <div class="actions lp-actions">
         {% if songs %}<button type="button" class="primary" data-player-list="{{ queue }}" title="Play their songs in your library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
@@ -25,7 +26,7 @@
         {% if aid %}{{ sync_form(c, csrf_input, false, 'page', id='follow') }}{% endif %}
         {% if songs %}{{ queue_items(queue) }}{% endif %}
         {% call head_more() %}
-          {% if on %}<a href="/lists/{{ c.key }}">{{ face('playlist', 'Songs that come in', 'As a playlist, with what was held back') }}</a>{% endif %}
+          {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="head-more" popovertargetaction="hide">{{ held_face(asked, left_total, checking) }}</button>{% endif %}
           {% if followers %}<button type="button" data-dialog="settings-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('tune', 'Settings', 'SoundCloud, and who they are on Spotify') }}</button>{% endif %}
         {% endcall %}
       </div>
@@ -39,12 +40,12 @@
 {% if songs %}
 <section class="shelf" aria-labelledby="songs-title">
   <div class="shelf-head"><h2 id="songs-title">Songs <span class="count">{{ songs|num }}</span></h2>
-    {% if more %}<button type="button" class="link" hx-get="{{ rows_url }}&amp;from={{ more }}" hx-target="#artist-songs" hx-swap="beforeend" hx-on::after-request="if (event.detail.successful) this.remove()">Show all</button>{% endif %}</div>
+    <a href="{{ songs_url }}">All songs</a></div>
   <div class="card">
   <table class="rows songs library-songs">
     <thead class="sr-only"><tr><th class="cover-cell">Cover</th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
     <tbody id="artist-songs">
-    {% with more=none %}{% include "_library_rows.html" %}{% endwith %}
+    {% include "_library_rows.html" %}
     </tbody>
   </table>
   </div>
@@ -76,6 +77,7 @@
   {% include "_artist_settings.html" %}
 </dialog>
 {% endif %}
+{% if held_any %}{% include "_held_dialog.html" %}{% endif %}
 {% if may_picture %}<dialog id="picture-dialog" class="modal picture-dialog" data-light aria-labelledby="picture-title"><div id="picture-body">
   <h2 id="picture-title">Picture</h2><div class="picture-grid skeleton" aria-busy="true" aria-label="Loading">{% for _ in range(4) %}<div class="picture-pick"><span class="picture-frame line"></span><span class="line short"></span></div>{% endfor %}</div>
 </div></dialog>{% endif %}

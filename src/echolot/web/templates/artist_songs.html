@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import face, head_more, legend, qbar, queue_items %}
+{% from "_icons.html" import icon, sprite, use %}
+{# all songs of an artist, in the look of a playlist #}
+{% block title %}All songs of {{ name }} · Echolot{% endblock %}
+{% block content %}
+{{ sprite(['play', 'pause', 'more', 'songs', 'block', 'upload']) }}
+<script>
+  // the icon under it shows
+  document.addEventListener("error", (e) => { if (e.target.matches?.(".lp-cover img, .row-cover img")) e.target.remove(); }, true);
+</script>
+<a class="crumb" href="{{ crumb.href }}" data-back>{{ crumb.name }}</a>
+<header class="lp-hero">
+  <div class="lp-hero-in">
+    <a class="lp-cover round" href="{{ home }}" tabindex="-1" aria-hidden="true">{{ icon('artist', 56) }}{% if picture %}<img src="{{ picture }}" alt="" decoding="async" referrerpolicy="no-referrer">{% endif %}</a>
+    <div class="lp-body">
+      <p class="lp-kind"><span>{{ icon('songs', 15) }}All songs</span></p>
+      <h1>{{ name|breakable }}</h1>
+      {% set facts = [total|num ~ ' song' ~ ('s' if total != 1 else '')] %}
+      {% if seconds %}{% set _ = facts.append(seconds|playtime) %}{% endif %}
+      {% if total %}{% set _ = facts.append(('all' if have == total else have|num) ~ ' in your library') %}{% endif %}
+      {% if have < total %}{% set get %}<a class="bad-text" href="{{ rows_url }}{{ '&amp;'|safe if '?' in rows_url else '?' }}show=missing">{{ (total - have)|num }} to get</a>{% endset %}{% set _ = facts.append(get) %}{% endif %}
+      <p class="lp-facts">{% for f in facts %}<span>{{ f }}{{ ' ·' if not loop.last }}</span>{{ ' ' if not loop.last }}{% endfor %}</p>
+      {% if total %}<div class="lp-quality">{{ qbar(tiers, large=True) }}{{ legend(tiers|rejectattr('2', 'equalto', 0)|list) }}</div>{% endif %}
+      <div class="actions lp-actions">
+        {% if have %}<button type="button" class="primary" data-player-list="{{ lst.key }}" title="Play the songs that are in your library"><span class="when-paused">{{ use('play', 16) }} Play</span><span class="when-playing">{{ use('pause', 16) }} Pause</span></button>
+        <button type="button" data-shuffle="{{ lst.key }}" title="Play them in a random order" aria-label="Shuffle">{{ icon('shuffle', 16) }}<span class="lp-label">Shuffle</span></button>
+        {{ queue_items(lst.key) }}
+        <button type="button" data-fold data-export-open title="Download the songs as a zip" aria-label="Download">{{ face('download', 'Download', 'The songs as a zip') }}</button>{% endif %}
+        {% if recordable and user.can('upload') %}<button type="button" data-fold class="record-button" hx-get="/recordings/new?list={{ lst.key|urlencode }}" hx-target="#record-body" data-title="Record “{{ name }}”" title="Record from Spotify with Mitschnitt" aria-label="Record">{{ face('record', 'Record', 'From Spotify with Mitschnitt, bit-exact') }}</button>{% endif %}
+        <a class="button" data-fold href="{{ home }}" title="Open the artist’s page" aria-label="Artist page">{{ face('artist', 'Artist page', 'Their releases and which songs come in') }}</a>
+        {% call head_more() %}{% endcall %}
+      </div>
+    </div>
+  </div>
+</header>
+{% if recordable and user.can('upload') %}<div id="recording" hx-get="/recordings/panel?list={{ lst.key|urlencode }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+{% include "_exports.html" %}
+
+<section class="card lp-songs">
+  {% if filter %}
+  <form class="list-filter" role="search" action="{{ rows_url.partition('?')[0] }}" hx-get="{{ rows_url.partition('?')[0] }}" hx-target="#list-rows"
+        hx-trigger="input changed delay:250ms from:input[type=search], change from:input[type=radio], submit" hx-replace-url="true" hx-sync="this:replace">
+    {% if '?' in rows_url %}<input type="hidden" name="name" value="{{ name }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Find in these songs: artist or title" aria-label="Find in these songs" autocomplete="off">
+    <span class="segmented" role="radiogroup" aria-label="Show">
+      <label><input type="radio" name="show" value=""{% if not show %} checked{% endif %}> All</label>
+      {% for value, label in shows.items() %}<label><input type="radio" name="show" value="{{ value }}"{% if show == value %} checked{% endif %}> {{ label }}</label>{% endfor %}
+    </span>
+  </form>
+  {% endif %}
+  {% if total %}
+  <table class="rows songs list-songs">
+    <thead><tr><th class="num">#</th><th>Title</th><th class="hide-narrow">Artist</th><th class="num hide-narrow">Length</th><th class="hide-narrow {{ 'album-cell' if albums else 'file-cell' }}">{{ 'Album' if albums else 'File' }}</th><th class="row-action"></th><th class="quality-cell">Quality</th></tr></thead>
+    <tbody id="list-rows">
+    {% include "_list_rows.html" %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No songs of theirs yet. Follow them on their page, and their songs come in.</p>{% endif %}
+</section>
+{% if user.can('upload') %}{% include "_upload_dialog.html" %}{% endif %}
+{% include "_export_dialog.html" %}
+{% include "_list_dblclick.html" %}
+{% if recordable and user.can('upload') %}{% include "_record.html" %}{% endif %}
+{% endblock %}

@@ -198,7 +198,8 @@ def read_lists(run: "Run", service: str, failure: type[Exception], read: ReadLis
                 availability.list_readable(con, s.key, False, str(e))
         new = _new_songs(run, con, before)
         linked = _link(run, con, sp)
-    message = f"{playlists(done)}, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
+    read = playlists(done) if service != followed.SERVICE else f"{done} artist{'' if done == 1 else 's'}"
+    message = f"{read}, {changed} changed" + (f", failed: {'; '.join(failed)}" if failed else "")
     return message + (f", {linked} found on Spotify for recording" if linked else "") + new
 
 

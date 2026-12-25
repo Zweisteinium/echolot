@@ -28,8 +28,8 @@ def old_overview(request: Request) -> RedirectResponse:
 def overview(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     o = cache.get(con, stats.overview, uid)
-    lists = cache.get(con, stats.lists, uid)
-    record = bool(recording.recordable(con, [r["key"] for r in lists]))
+    record = bool(recording.recordable(con, [r["key"] for r in cache.get(con, stats.lists, uid)]))
+    lists = stats.playlists(con, uid)
     best = cache.get(con, stats.best_tiers, uid)
     views = {"files": o["tiers"], "songs": o["song_tiers"], "best": best}
     rings = {view: charts.donut(counts, size=176, width=22) for view, counts in views.items()}
@@ -175,7 +175,7 @@ def missing(
     wiped = sum(1 for s in found if s["wiped"])
     shown = {"wiped": True, "searching": False}.get(show)
     songs = found if shown is None else [s for s in found if bool(s["wiped"]) is shown]
-    lists, close = cache.get(con, stats.lists, uid), stats.close_matches(con, uid)
+    lists, close = stats.playlists(con, uid), stats.close_matches(con, uid)
     marks, show = recording.marks(con, request.state.user.id, songs), show if shown is not None else ""
     extra = {"close": close, "lists": lists, "selected": list_key, "marks": marks, "show": show}
     counts = {"all": len(found), "wiped": wiped, "searching": len(found) - wiped}

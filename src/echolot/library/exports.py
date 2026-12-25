@@ -229,11 +229,11 @@ def _cut(stem: str, most: int = 150) -> str:
     return stem.rstrip(" .")
 
 
-def plan(con: sqlite3.Connection, key: str, preset: str) -> list[Entry]:
-    """The list's songs in the library, in order, each file once."""
+def plan(con: sqlite3.Connection, key: str, preset: str, songs: list[str] | None = None) -> list[Entry]:
+    """The list's songs in the library (or these `songs`), in order, each file once."""
     name, quality = parse(preset)
     seen: set[str] = set()
-    table, arg = combined.rows(con, key)
+    table, arg = combined.rows(con, key) if songs is None else combined.given(songs)
     rows = [r for r in con.execute(SONGS.format(table), (arg,)) if not (r["path"] in seen or seen.add(r["path"]))]
     width = max(2, len(str(len(rows))))
     out = []
@@ -402,7 +402,7 @@ def _entries(text: str | None) -> list[Entry]:
     return [Entry(**e) for e in json.loads(text or "[]")]
 
 
-def _dump(entries: list[Entry]) -> str:
+def dump(entries: list[Entry]) -> str:
     return json.dumps([dataclasses.asdict(e) for e in entries], ensure_ascii=False)
 
 
@@ -445,7 +445,7 @@ def make(job: "Run", export_id: int) -> str:
             return _fail(job, export_id, settings.keep_days, str(e))
         before = _before(con, row)
         with con:
-            con.execute(RUNNING, (_dump(entries), len(entries), db.now(), export_id))
+            con.execute(RUNNING, (dump(entries), len(entries), db.now(), export_id))
     where = folder(job.paths.music, export_id)
     try:
         parts, kept, missed = _build(job, row, entries, before, settings.cpu, cover_url[0] if cover_url else None)
@@ -463,7 +463,7 @@ def make(job: "Run", export_id: int) -> str:
         link = con.execute("SELECT link_until FROM exports WHERE id = ?", (export_id,)).fetchone()
         expires = db.now(timedelta(days=settings.keep_days))
         done = {"finished": db.now(), "expires": max(expires, (link and link[0]) or ""), "size": total}
-        done |= {"parts": len(parts), "done": len(kept), "songs": len(kept), "message": note, "plan": _dump(kept)}
+        done |= {"parts": len(parts), "done": len(kept), "songs": len(kept), "message": note, "plan": dump(kept)}
     try:
         _set(job, export_id, state="ready", **done)
     except Stopped:

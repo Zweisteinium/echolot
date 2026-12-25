@@ -22,6 +22,7 @@ from echolot import db
 from echolot.library import recordings, rules
 
 SERVICE = "artist"
+BY = "by:"  # by:<name>: all songs of an artist in the library (queue, zip, recording)
 KEY = "artist:deezer:"
 TAKES = ("main", "own", "all")  # each step includes the ones before
 DEFAULT = "own"

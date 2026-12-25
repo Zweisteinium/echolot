@@ -12,17 +12,28 @@ from echolot.library import exports
 from echolot.settings import options
 from echolot.web import stats
 from echolot.web.common import DB, back, page
+from echolot.web.format import list_url
 
 router = APIRouter(include_in_schema=False)
 LINK_DAYS = (1, 365)  # range of days
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow"}
 
 
-def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row:
-    lst = stats.get_list(con, key, stats.reach(request.state.user))
+def _list(request: Request, con: sqlite3.Connection, key: str) -> sqlite3.Row | dict[str, Any]:
+    if key.startswith(stats.BY):
+        lst = stats.named_list(con, stats.scope(request.state.user), key)
+    else:
+        lst = stats.get_list(con, key, stats.reach(request.state.user))
     if lst is None:
         raise HTTPException(404, "No such playlist, or not yours.")
     return lst
+
+
+def _plan(request: Request, con: sqlite3.Connection, key: str, preset: str) -> list[exports.Entry]:
+    if not key.startswith(stats.BY):
+        return exports.plan(con, key, preset)
+    songs = stats.artist_songs(con, stats.scope(request.state.user), key.removeprefix(stats.BY))
+    return exports.plan(con, key, preset, [s["key"] for s in songs])
 
 
 def _export(request: Request, con: sqlite3.Connection, export_id: int) -> sqlite3.Row:
@@ -66,7 +77,7 @@ def _row(request: Request, con: sqlite3.Connection, r: sqlite3.Row) -> dict[str,
     return out
 
 
-def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict[str, Any]:
+def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     rows = con.execute(
         "SELECT * FROM exports WHERE list_key = ? AND user_id = ? ORDER BY id DESC", (lst["key"], request.state.user.id)
     ).fetchall()
@@ -74,7 +85,7 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     return {"exports": [_row(request, con, r) for r in rows], "formats": exports.FORMATS, "links_on": links}
 
 
-def _panel(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> HTMLResponse:
+def _panel(request: Request, con: sqlite3.Connection, lst: sqlite3.Row | dict[str, Any]) -> HTMLResponse:
     return page(request, "_exports.html", lst=lst, **context(request, con, lst))
 
 
@@ -82,14 +93,14 @@ def _answer(request: Request, con: sqlite3.Connection, key: str, ok: str) -> Res
     lst = _list(request, con, key)
     if request.headers.get("hx-request"):
         return _panel(request, con, lst)
-    return back(f"/lists/{key}#exports", ok=ok)
+    return back(f"{list_url(key)}#exports", ok=ok)
 
 
 @router.get("/exports/estimate", response_class=HTMLResponse)
 def estimate(request: Request, con: DB, key: str, format: str = "opus", quality: str = "") -> HTMLResponse:
     lst = _list(request, con, key)
     preset = _preset(format, quality)
-    entries = exports.plan(con, lst["key"], preset)
+    entries = _plan(request, con, lst["key"], preset)
     share = options.get(con, options.Exports).cpu
     size, seconds = exports.estimate(entries, preset, share)
     copied = sum(1 for e in entries if e.how == "copy")
@@ -110,11 +121,13 @@ def create(
 ) -> Response:
     lst = _list(request, con, key)
     preset = _preset(format, quality)
+    # an artist's songs are chosen now, a playlist's when it is made
+    plan = exports.dump(_plan(request, con, key, preset)) if key.startswith(stats.BY) else None
     with con:
         con.execute(
-            "INSERT INTO exports (user_id, list_key, title, preset, split, state, created) "
-            "VALUES (?, ?, ?, ?, ?, 'waiting', ?)",
-            (request.state.user.id, lst["key"], lst["title"], preset, int(split), db.now()),
+            "INSERT INTO exports (user_id, list_key, title, preset, split, state, created, plan) "
+            "VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)",
+            (request.state.user.id, lst["key"], lst["title"], preset, int(split), db.now(), plan),
         )
     request.app.state.worker.trigger("export")
     return _answer(request, con, lst["key"], "The download is being made. It shows here when it's ready.")
