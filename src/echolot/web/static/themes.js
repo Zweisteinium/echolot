@@ -59,11 +59,12 @@ function sheet(kit, filter) {
   };
   return s;
 }
-// ---- fluid: a real flow simulation (Jos Stam's "Stable Fluids"). It surges on each beat and glides to the next. A
-// bar's first beat blooms, the third sends jets apart, the others turn a ring, and each bar the water turns the other
-// way. Voice and melody are two currents. A build draws in, the drop bursts, a quiet stretch stills it
+// ---- fluid: a real flow simulation (Jos Stam's "Stable Fluids"), laid out as the ear hears, low to high. Kicks heave
+// up from the floor over the bass's swell, snares and claps sweep in from both sides, held notes are two currents left
+// and right, the melody is a pen whose height is its pitch, hi-hats are flecks along the top. A push lasts a moment
+// and swells and ebbs, so the water answers at once and never jerks. A build draws in, the drop bursts, quiet stills it
 const SIM = 128, MOST = 16;
-const EARLY = 0.035, RISE = 0.09;  // (early: the beat's clock runs behind the sound, seconds. rise: how long before its beat the water surges)
+const EARLY = 0.035, RISE = 0.11;  // (early: the beat's clock runs behind the sound, seconds. rise: how long before its beat the water surges)
 const SPLAT = `#version 300 es
 precision highp float;
 uniform sampler2D u_src;
@@ -198,8 +199,8 @@ function fluid(kit) {
   const P = Object.fromEntries(Object.entries({ splat: SPLAT, stir: STIR, curl: CURL, swirl: SWIRL, spread: SPREAD, press: PRESS, settle: SETTLE, carry: CARRY, ink: INK }).map(([k, v]) => [k, kit.program(FULL, v)]));
   const vel = pair(), dye = pair(), press = pair(), div = sheet(kit, gl.NEAREST), curl = sheet(kit, gl.NEAREST);
   const at = new Float32Array(4 * MOST), add = new Float32Array(3 * MOST), pushes = [], inks = [];
-  let jet = Math.random() * TAU, spin = 1, flash = 0, flashed = 0, wander = 0, turn = 0, song = null, sides = [0.5, 0.5], mid = [0, 0];
-  let x = 0, fallen = 0, count = 0, sure = false, deep = 0.4;
+  let jet = Math.random() * TAU, spin = 1, flash = 0, flashed = 0, wander = 0, roll = 0, turn = 0, song = null, sides = [0.5, 0.5], bass = 0, pen = null, strokes = [];
+  let x = 0, fallen = 0, count = 0, sure = false, deep = 0.2;
   const small = matchMedia("(pointer: coarse)").matches;  // (a phone: a finer ink would cost too much)
   const smooth = (v) => v * v * (3 - 2 * v), around = (n, by) => ((n % by) + by) % by, wrapped = (d) => d - Math.round(d);
   const run = (prog, to, inputs, set) => {  // one pass over a sheet: its inputs on units 5 onwards
@@ -237,15 +238,17 @@ function fluid(kit) {
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
       const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
       const drip = (x, y, colour, size) => inks.push({ ...spot(x, y), size, add: colour });
+      // (places in halves of the window: x from -1 at the left to 1, y from -1 at the floor to 1. life: how long a stroke lasts, seconds)
+      const hw = ax / 2, hh = ay / 2, stroke = (x, y, dx, dy, size, colour, drop, life = 0.18) => strokes.push({ x: x * hw, y: y * hh, dx, dy, size, colour, drop, life, age: 0 });
       const wide = 0.7 + 0.3 / swing, b = now.beat;
       sure = b.lock > (sure ? 0.35 : 0.5);
       const stride = b.period >= 0.36 ? 1 : b.bar & 1 ? b.bar : 2, period = sure ? b.period * stride : 1.9;
       const first = b.count - b.inBar, pos = (b.pos + EARLY / b.period - first) / stride;
       const rise = Math.min(RISE, 0.2 * period);
       x += (dt * (sure ? clamp(1 + 3 * wrapped(pos - x), 0.4, 1.6) : 1 + 2.5 * heard.kick)) / period;
-      const since = around(x + rise / period, 1) * period, slow = 0.28 * period, ebb = (t) => Math.exp(-(t - rise) / slow);
+      const since = around(x + rise / period, 1) * period, slow = 0.4 * period, ebb = (t) => Math.exp(-(t - rise) / slow);
       const surge = Math.max(since < rise ? smooth(since / rise) : ebb(since), ebb(since + period)), usual = (rise / 2 + slow * (1 - Math.exp((rise - period) / slow))) / period;
-      deep = follow(deep, (sure ? 0.82 : 0.5) * (1 - 0.6 * now.hush), dt, 1);
+      deep = follow(deep, (sure ? 0.36 : 0.2) * (1 - 0.6 * now.hush), dt, 1);
       const flowing = dt * speed * (1 - deep + (deep * surge) / usual);
       const live = (0.35 + 0.65 * lively) * still, force = (0.5 + 0.9 * I) * live * swing * (1 - 0.5 * now.hush) * clamp(4 * heard.loud) * (0.6 + 0.4 * hits) * (sure ? 1 : 0.7), ink = 1 + 1.3 * (1 - lively);
       if (song !== now.song) {
@@ -256,57 +259,84 @@ function fluid(kit) {
           push(x, y, -Math.sin(a) * 1.5, Math.cos(a) * 1.5, 0.08);
         }
       }
+      bass = follow(bass, heard.low, dt, heard.low > bass ? 0.04 : 0.7);
+      // a kick: the floor heaves, all of it on a bar's first beat, else left and right in turn
+      const heave = (hit, all) => {
+        const shift = 0.12 * Math.sin(2.4 * fallen), spots = all ? [-0.72, -0.24, 0.24, 0.72] : fallen % 2 ? [-0.62, 0.08] : [-0.08, 0.62];
+        for (const at of spots) stroke(at + shift, -0.86, 0.5 * Math.sin(5 * at + fallen), (0.7 + 2.1 * hit) * ay, (0.075 + 0.03 * hit) * wide, scaled(all && Math.abs(at) < 0.5 ? p.b : p.a, ink * (0.1 + 0.6 * hit)), (0.034 + 0.016 * hit) * wide, 0.2);
+      };
+      // a snare or clap: both sides sweep in at half height, the upper and the lower edge in turn
+      const clap = (hit) => {
+        const y = 0.05 + 0.2 * spin;
+        spin = -spin;
+        for (const side of [-1, 1]) stroke(side * 0.9, y, -side * (0.8 + 2.2 * hit), -0.7 * spin * hit, (0.045 + 0.02 * hit) * wide, scaled(p.c, ink * (0.35 + 0.9 * hit)), 0.036 * wide, 0.12);
+      };
+      const felt = dt && force > 0.03, low = clamp(1.35 * bass - 0.1);
       if (Math.floor(x + rise / period) > fallen) {
         fallen = Math.floor(x + rise / period);
         count = sure ? Math.round(pos) * stride : count + 1;
-        const inBar = around(count, b.bar), bars = Math.floor(count / b.bar), place = stride > 1 ? (inBar ? 1 : 2 * around(bars, 2)) : inBar;
-        if (place === 0) spin = -spin;
-        mid = [0.3 * Math.sin(0.9 * bars) * (aspect > 1 ? 1 : 0.4), 0.13 * Math.sin(1.7 * bars + 1)];
+        const inBar = around(count, b.bar);
         jet += 2.39996;
-        if (dt && force > 0.03) for (let j = 0, n = Math.max(Math.round((place === 0 ? 4 : 2) * detail), 1); j < n; j++) {
-          const a = jet + (j * TAU) / n, cx = Math.cos(a), cy = Math.sin(a), hit = place === 0 ? force : 0.75 * force;
-          push(mid[0] + cx * 0.03, mid[1] + cy * 0.03, cx * (0.9 + 2.4 * hit), cy * (0.9 + 2.4 * hit), (0.035 + 0.02 * hit) * wide);
-          drip(mid[0] + cx * 0.04, mid[1] + cy * 0.04, scaled(j % 2 && n > 3 ? p.b : place === 2 ? p.c : p.a, ink * (place === 0 ? 0.2 + 0.5 * hit : 0.25 + 0.8 * hit)), (0.022 + 0.012 * hit) * wide);
-        }
-        if (dt && force > 0.03 && place % 2) for (let j = 0; j < 6; j++) {
-          const a = jet + (j * TAU) / 6, cx = Math.cos(a), cy = Math.sin(a), at = 0.24, by = spin * (0.5 + 1.7 * force);
-          push(mid[0] + cx * at, mid[1] + cy * at, -cy * by, cx * by, 0.035);
-          drip(mid[0] + cx * at, mid[1] + cy * at, scaled(p.b, ink * (0.15 + 0.5 * force)), 0.018);
-        }
+        if (felt && low) heave(force * low * (sure ? 1 : 0.6), inBar === 0);
+        if (felt && !heard.ear && sure && stride === 1 && inBar % 2) clap(0.7 * force);
       }
-      // the hi-hats: flecks of light near the edge, on the side that sounds louder (either, for a song much the same on both)
-      if (heard.sparked && heard.high > 0.15 && Math.random() < 0.6 * detail) {
-        const lean = sides[1] - sides[0], side = Math.abs(lean) > 0.04 ? Math.sign(lean) : Math.random() < 0.5 ? -1 : 1;
-        const a = (Math.random() - 0.5) * Math.PI, at = 0.32 + 0.16 * Math.random(), hx = side * Math.cos(a) * at, hy = Math.sin(a) * at;
-        drip(hx, hy, scaled(p.hot, 0.15 + 0.4 * heard.high * live), 0.012);
-        push(hx, hy, -hy * 3 * live, hx * 3 * live, 0.02);
+      if (felt && !sure && heard.beat) heave(0.8 * force, false);
+      if (felt) for (const h of heard.hits) if (h.lane === 1) clap(force * h.v);
+      // the bass: slow rollers along the floor
+      roll += dt * (0.5 + 0.9 * bass) * speed * still;
+      if (bass > 0.05) for (const side of [-1, 1]) {
+        const way = Math.sin(roll + side), by = bass * (0.4 + 0.6 * lively) * dt;
+        push(side * (0.5 + 0.22 * Math.cos(0.6 * roll)) * hw, -0.8 * hh, 9 * way * by, 2.5 * by, 0.1);
+        drip(side * (0.5 + 0.22 * Math.cos(0.6 * roll)) * hw, -0.88 * hh, scaled(tint(p.a, p.b, 0.35), 0.8 * ink * by), 0.05);
+      }
+      // the hi-hats: flecks along the top, on the side that sounds louder (either, for a song much the same on both)
+      if (heard.sparked && heard.high > 0.15 && Math.random() < 0.8 * detail) {
+        const lean = sides[1] - sides[0], side = Math.abs(lean) > 0.04 ? Math.sign(lean) : Math.random() < 0.5 ? -1 : 1, way = Math.random() < 0.5 ? -1 : 1;
+        for (let j = 0, at = side * (0.1 + 0.8 * Math.random()); j < 2; j++) stroke(at + 0.07 * j * way, 0.66 + 0.26 * Math.random(), way * 1.8 * live, -0.6 * live, 0.024, scaled(p.hot, 0.3 + 0.6 * heard.high * live), 0.015, 0.09);
       }
       let l2 = 0, r2 = 0;
       for (let i = 0; i < heard.left.length; i += 4) { l2 += heard.left[i] * heard.left[i]; r2 += heard.right[i] * heard.right[i]; }
       const both = l2 + r2 || 1;
       sides = [follow(sides[0], l2 / both, dt, 0.3), follow(sides[1], r2 / both, dt, 0.3)];
-      const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2);
-      wander += flowing * (0.25 + 1.1 * heard.mid) * still;
+      // held notes and the voice's body: a current on each side, as loud as that side
+      const sung = clamp(0.6 + 0.6 * (now.traits.voice || 0.5)) * clamp(heard.mid * 2.2), flowed = dt * speed;
+      wander += flowed * (0.25 + 1.1 * heard.mid) * still;
       if (sung > 0.03) for (const [side, share] of [[-1, sides[0]], [1, sides[1]]]) {
-        const x = side * (0.22 + 0.12 * Math.sin(wander * 0.7 + side)), y = 0.24 * Math.sin(wander * 1.13 + side * 2.1);
-        const dx = side * 0.084 * Math.cos(wander * 0.7 + side), dy = 0.27 * Math.cos(wander * 1.13 + side * 2.1), d = Math.hypot(dx, dy) || 1;
-        const by = sung * share * 2;
-        const flow = 80 * by * (0.5 + 0.7 * lively) * flowing;
-        push(x, y, (dx / d) * flow, (dy / d) * flow, 0.03);
-        drip(x, y, scaled(tint(p.a, p.b, 0.5 + 0.5 * Math.sin(wander * 0.4)), 2 * ink * by * flowing), 0.022);
+        const x = side * (0.58 + 0.2 * Math.sin(wander * 0.7 + side)), y = 0.12 + 0.42 * Math.sin(wander * 1.13 + side * 2.1);
+        const dx = side * 0.14 * hw * Math.cos(wander * 0.7 + side), dy = 0.47 * hh * Math.cos(wander * 1.13 + side * 2.1), d = Math.hypot(dx, dy) || 1;
+        const by = sung * share * 2, flow = 70 * by * (0.5 + 0.7 * lively) * flowed;
+        push(x * hw, y * hh, (dx / d) * flow, (dy / d) * flow, 0.035);
+        drip(x * hw, y * hh, scaled(tint(p.a, p.b, 0.5 + 0.5 * Math.sin(wander * 0.4)), 1.6 * ink * by * flowed), 0.026);
       }
+      // the melody: the pen goes to and fro, as high as the note
+      const tune = heard.lead * clamp(3 * heard.loud), high = mix(-0.45, 0.75, clamp((heard.leadAt / heard.leads.length - 0.27) / 0.45));  // (180 Hz to 3 kHz)
+      if (tune > 0.08 && dt) {
+        const to = { x: 0.8 * Math.sin(wander * 0.55 + 1) * hw, y: high * hh }, was = pen || to, near = 1 - Math.exp(-dt / 0.07);
+        pen = { x: mix(was.x, to.x, near), y: mix(was.y, to.y, near) };
+        const dx = clamp((pen.x - was.x) / dt, -3, 3), dy = clamp((pen.y - was.y) / dt, -3, 3), by = 14 * tune * flowed * still;
+        push(pen.x, pen.y, dx * by, dy * by, 0.03);
+        drip(pen.x, pen.y, scaled(p.lead, 9 * tune * flowed), 0.02);
+      } else if (tune < 0.03) pen = null;
       if (now.dropped) {
         const d = now.drop;  // (as big as the drop)
         flash = Math.max(flash, d);
-        for (let j = 0; j < 12; j++) {
-          const a = jet + (j * TAU) / 12, cx = Math.cos(a), cy = Math.sin(a);
-          push(cx * 0.05, cy * 0.05, cx * 5.5 * d * still * swing, cy * 5.5 * d * still * swing, 0.05 * wide);
-          drip(cx * 0.07, cy * 0.07, scaled(j % 2 ? p.warm : p.hot, 1.2 * d), 0.035 * wide);
+        for (let j = 0; j < 7; j++) stroke((j - 3) / 3.4, -0.9, 0, 5 * d * still * swing * ay, 0.09 * wide, scaled(j % 2 ? p.warm : p.hot, 0.8 * d), 0.055 * wide, 0.3);
+        for (let j = 0; j < 8; j++) {
+          const a = jet + (j * TAU) / 8, cx = Math.cos(a), cy = Math.sin(a);
+          stroke(0.12 * cx, 0.1 + 0.12 * cy, cx * 5 * d * still * swing, cy * 5 * d * still * swing, 0.05 * wide, scaled(j % 2 ? p.hot : p.warm, 0.8 * d), 0.035 * wide, 0.24);
         }
       }
+      for (const s of strokes) {
+        const was = smooth(s.age / s.life);
+        s.age = Math.min(s.age + dt, s.life);
+        const is = smooth(s.age / s.life), part = is - was, on = 0.05 * is;
+        push(s.x + s.dx * on, s.y + s.dy * on, s.dx * part, s.dy * part, s.size);
+        drip(s.x + s.dx * on, s.y + s.dy * on, scaled(s.colour, part), s.drop);
+      }
+      strokes = strokes.filter((s) => s.age < s.life);
       flash *= Math.exp(-dt / 0.35);
       flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * Math.max(lag, 0.75));
-      turn = follow(turn, spin * (0.12 * force + 0.45 * now.tension) * still, dt, 0.3 * lag);
+      turn = follow(turn, 0.45 * now.tension * still, dt, 0.3 * lag);
 
       gl.disable(gl.BLEND);
       if (pushes.length) splats(vel, pushes.splice(0));
@@ -318,7 +348,7 @@ function fluid(kit) {
         run(P.stir, vel.b, { u_vel: vel.a }, (u) => { middle(u); gl.uniform4f(u.u_field, turn, 0.6 * now.tension * still * spiral, 0.5, 0.5); gl.uniform1f(u.u_dt, step); });
         vel.swap();
         run(P.curl, curl, { u_vel: vel.a });
-        run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (2 + 9 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed) * spiral); gl.uniform1f(u.u_dt, step); });  // (spiral: the whirls as strong as asked)
+        run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (3 + 12 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed) * spiral); gl.uniform1f(u.u_dt, step); });  // (spiral: the whirls as strong as asked)
         vel.swap();
         run(P.spread, div, { u_vel: vel.a });
         run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
