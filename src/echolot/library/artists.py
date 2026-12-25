@@ -14,6 +14,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -592,7 +593,21 @@ def checks(con: sqlite3.Connection, artist_id: str) -> dict[str, str]:
     clean = clean and not waits and 2 * len(left) <= len(set(map(song_key, songs)))  # else it may be another's page
     for isrc in [i for i, why in judged.items() if why == LOOSE]:  # told by the page, once all of it was looked at
         judged[isrc], asked[isrc] = "wait" if waits else "doubt", clean
-    return doubts(releases, appearances, theirs, asked, judged, clean)
+    return _worth_asking(con, artist_id, songs, doubts(releases, appearances, theirs, asked, judged, clean))
+
+
+def _worth_asking(
+    con: sqlite3.Connection, artist_id: str, songs: Sequence[Mapping[str, Any]], left: dict[str, str]
+) -> dict[str, str]:
+    """A 'doubt' is asked when Spotify vouches for no song at all (it may be the wrong artist there) or ASK of them
+    are one other profile's. Else it is 'unsure': left out, to be taken by hand."""
+    isrcs = {song_key(x): recordings.isrc_key(x["isrc"]) for x in songs}
+    if "doubt" not in left.values() or left.keys() >= isrcs.keys():
+        return left
+    others = other_profiles(con, artist_id)
+    whose = {k: others[isrcs[k]][0] for k, why in left.items() if why == "doubt" and isrcs[k] in others}
+    many = {i for i, n in Counter(whose.values()).items() if n >= ASK}
+    return {k: "unsure" if why == "doubt" and whose.get(k) not in many else why for k, why in left.items()}
 
 
 def _asked(con: sqlite3.Connection, artist_id: str) -> list[sqlite3.Row]:
@@ -600,6 +615,7 @@ def _asked(con: sqlite3.Connection, artist_id: str) -> list[sqlite3.Row]:
 
 
 VARIOUS = "0LyfQWJT6nXafLPZqxe9Of"  # Spotify's "Various Artists": sharing it says nothing
+ASK = 3  # unclear songs of one other profile that are worth a question
 OWN = 2  # releases of its own: with as many, a profile is an artist of its own
 LOOSE = "loose"  # a recording Spotify lacks, or credits nobody of their name on
 

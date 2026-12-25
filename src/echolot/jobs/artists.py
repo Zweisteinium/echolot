@@ -8,13 +8,14 @@ import json
 import logging
 import re
 import sqlite3
+import time
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from echolot import db
 from echolot.jobs.lists import active_users, read_lists, store, store_song, unchanged
 from echolot.library import artists as followed
-from echolot.library import recordings, rules
+from echolot.library import recordings, rules, takes
 from echolot.library.titles import plain_title, spotify_artists, track_names
 from echolot.services import deezer as deezer_api
 from echolot.services import musicbrainz, spotify
@@ -39,10 +40,22 @@ def run(run: "Run") -> str:
             for table in ("artist_releases", "artist_songs", "artist_settings", "artist_isrcs"):
                 sql = f"DELETE FROM {table} WHERE artist NOT IN ({followed_now})"
                 con.execute(sql, (len(followed.KEY) + 1, followed.SERVICE))
-        none = not any(s.service == followed.SERVICE for s in sources.followed(con))
+        keys = [s.key for s in sources.followed(con) if s.service == followed.SERVICE]
+        for key in keys:  # also while Spotify rests: no question from before an update stays
+            takes.sort_again(con, key)
     read = lambda con, sp, s: _fetch_artist(run, con, s)  # noqa: E731
-    message = "no followed artists" if none else read_lists(run, followed.SERVICE, deezer_api.DeezerError, read)
+    message = "no followed artists" if not keys else read_lists(run, followed.SERVICE, deezer_api.DeezerError, read)
     return message + _spotify_follows(run)
+
+
+def waits(con: sqlite3.Connection) -> bool:
+    """Songs wait for Spotify, and the pause it asked for ended since the last run."""
+    until = spotify.resting_until(con)
+    last = con.execute("SELECT started FROM jobs WHERE name = 'artists'").fetchone()
+    if until > time.time() or not last or datetime.datetime.fromisoformat(last[0]).timestamp() >= until:
+        return False
+    sql = "SELECT 1 FROM list_held WHERE why = ? AND list_key LIKE ?"
+    return con.execute(sql, (takes.WAIT, followed.KEY + "%")).fetchone() is not None
 
 
 def _fetch_artist(run: "Run", con: sqlite3.Connection, s: Source) -> bool:

@@ -26,7 +26,7 @@
         {% if aid %}{{ sync_form(c, csrf_input, false, 'page', id='follow') }}{% endif %}
         {% if songs %}{{ queue_items(queue) }}{% endif %}
         {% call head_more() %}
-          {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="head-more" popovertargetaction="hide">{{ held_face(asked, left_total, checking) }}</button>{% endif %}
+          {% if held_any %}<button type="button" data-dialog="held-dialog" popovertarget="head-more" popovertargetaction="hide">{{ held_face(asked, left_total, checking, unsure|length) }}</button>{% endif %}
           {% if followers %}<button type="button" data-dialog="settings-dialog" popovertarget="head-more" popovertargetaction="hide">{{ face('tune', 'Settings', 'SoundCloud, and who they are on Spotify') }}</button>{% endif %}
         {% endcall %}
       </div>

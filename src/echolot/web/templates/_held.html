@@ -4,7 +4,7 @@
         <button name="choice" value="keep">{{ yes }}</button><button name="choice" value="out">{{ no }}</button>
       </form>{% endmacro -%}
 <section class="held" id="held">
-  {% if not (asked or left_total or checking) %}<p class="muted">Nothing is held back.{{ ' Every song of it comes in.' if lst.service != 'artist' }}</p>{% endif %}
+  {% if not (asked or unsure or left_total or checking) %}<p class="muted">Nothing is held back.{{ ' Every song of it comes in.' if lst.service != 'artist' }}</p>{% endif %}
   {% if asked %}
   <h2>Waiting for you <span class="count">{{ asked|num }}</span></h2>
   {% for p in profiles %}
@@ -24,7 +24,15 @@
   </div>
   {% endfor %}
   {% endif %}
-  {% if checking %}<p class="muted small">{{ checking|num }} more {{ 'waits' if checking == 1 else 'wait' }} for a release check. That takes a few minutes.</p>{% endif %}
+  {% if checking and lst.service == 'artist' %}<p class="muted">{{ checking|num }} {{ 'song waits' if checking == 1 else 'songs wait' }} for Spotify. {{ 'It lets Echolot ask again at ' ~ resting ~ '.' if resting else 'The next check asks whether ' ~ ('it is' if checking == 1 else 'they are') ~ ' theirs.' }}</p>
+  {% elif checking %}<p class="muted small">{{ checking|num }} more {{ 'waits' if checking == 1 else 'wait' }} for a release check. That takes a few minutes.</p>{% endif %}
+  {% if unsure %}
+  <details class="held-left"{% if not asked %} open{% endif %}>
+    <summary>Not sure <span class="count">{{ unsure|length|num }}</span></summary>
+    <p class="muted small">Spotify could not confirm that {{ 'this song is' if unsure|length == 1 else 'these songs are' }} theirs, so {{ 'it stays' if unsure|length == 1 else 'they stay' }} out until you take {{ 'it' if unsure|length == 1 else 'them' }}.</p>
+    <ul class="held-rows">{% for r in unsure %}{% include "_held_row.html" %}{% endfor %}</ul>
+  </details>
+  {% endif %}
   {% if left_total %}
   <details class="held-left"{% if left_open %} open{% endif %}>
     <summary>Left out <span class="count">{{ left_total|num }}</span></summary>

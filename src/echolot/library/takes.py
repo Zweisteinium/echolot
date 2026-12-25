@@ -20,7 +20,7 @@ UPLOADS = ("youtube", "soundcloud")  # services whose lists hold uploads
 TAKES = ("songs", "strict", "all")  # songs and ask about the rest, songs only, everything
 LONGEST = 12  # minutes, default longest song
 ASKED = ("long", "unreleased", "doubt")  # list_held.why waiting for a choice (doubt: artists.checks)
-LEFT_OUT = ("out", "skip", "namesake")  # left out by choice, rule, or as a namesake's
+LEFT_OUT = ("out", "skip", "namesake", "unsure")  # by choice, rule, as a namesake's, or unclear (artists.checks)
 WAIT = "wait"  # not judged yet, at the next read
 KINDS = ("release", "official", "version", "known", "upload")  # song_uploads.kind
 VERSIONS = re.compile(
@@ -122,6 +122,21 @@ EACH_SONG = (  # SQL: a list's songs, taken or held, in its order
 def steps(con: sqlite3.Connection, key: str) -> dict[str, int]:
     songs = [r[1] for r in con.execute(EACH_SONG, (key, key))]
     return {takes: split(con, key, songs, Rule(takes, None)).count(None) for takes in followed.TAKES}
+
+
+def sort_again(con: sqlite3.Connection, key: str) -> None:
+    """After the rules or what they go by changed. A song of the list stays on it while it waits for its check."""
+    rows = con.execute(
+        "SELECT position, song_key, added, NULL AS why FROM list_songs WHERE list_key = ? UNION ALL "
+        "SELECT position, song_key, added, why FROM list_held WHERE list_key = ? ORDER BY position",
+        (key, key),
+    ).fetchall()
+    before = [r["why"] for r in rows]
+    whys = split(con, key, [r["song_key"] for r in rows])
+    whys = [None if why == WAIT and was is None else why for why, was in zip(whys, before, strict=True)]
+    if whys != before:
+        with con:
+            write(con, key, [tuple(r)[:3] for r in rows], whys)
 
 
 def apply(con: sqlite3.Connection, key: str) -> tuple[set[str], set[str]]:

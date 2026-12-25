@@ -4,6 +4,7 @@ offered one by one, the search order, and the pages: Search, Artists, an artist'
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import ClassVar
 
@@ -593,7 +594,7 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An artist followed from Spotify is checked against the artist followed there: a release of the same
-    barcode is theirs, a song Spotify credits them on too; the rest waits for the user, by release. A song
+    barcode is theirs, a song Spotify credits them on too; the rest stays out without a question. A song
     Spotify credits them on that Deezer's search by their name missed is looked for by its title (a namesake's
     of that title stays out). A recording found not theirs is looked up again a week on; nothing is looked up
     twice before."""
@@ -632,13 +633,14 @@ def test_their_artist_on_spotify_vouches_for_their_songs(
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     assert [r[0] for r in con.execute(listed, (KEY,))] == ["deezer:20", "deezer:3", "deezer:1", "deezer:5"]
     held_now = dict(con.execute("SELECT song_key, why FROM list_held WHERE list_key = ?", (KEY,)).fetchall())
-    assert held_now == {"deezer:2": "skip", "deezer:4": "doubt"}  # (5: no namesake about)
+    assert held_now == {"deezer:2": "skip", "deezer:4": "unsure"}  # (5: no namesake about)
     assert sorted(asked) == ["SE20", "SE3", "SE4"] and sorted(api["asked"]) == ["20", "21"]
-    assert takes.asks(con, 1, artists=True) == 1 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
+    assert takes.asks(con, 1, artists=True) == 0 and "sp:" + SPOTIFY_ID in lists_snapshot(con)
     cover = con.execute("SELECT cover_url FROM lists WHERE key = ?", (KEY,)).fetchone()[0]
     assert cover == artists.settings(con, AID)["sp_picture"] == f"https://i.scdn.co/image/{SPOTIFY_ID}"
     page = client.get(f"/artists/{AID}").text
-    assert "Spotify could not confirm that these songs are theirs." in page and "True · 2013" in page
+    assert "Spotify could not confirm that this song is theirs, so it stays out until you take it." in page
+    assert "waits for you" not in page and "1 not sure · 1 left out" in page
     assert run_artists(settings)[0] == "1 artist, 0 changed" and len(asked) == 3 and len(api["asked"]) == 2
     credits["SE4"] = theirs  # (Spotify credits them now)
     with con:
@@ -665,7 +667,9 @@ def test_who_another_profile_of_the_name_is(same_spelling: bool, linked: bool, o
     assert artists.verdict(same_spelling, linked, own, guest) == why
 
 
-def test_songs_of_other_profiles_are_decided_by_profile(settings: Settings, api: dict) -> None:
+def test_songs_of_other_profiles_are_decided_by_profile(
+    settings: Settings, api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Songs Spotify credits to another profile of their name: a namesake's stay out without a question, a second
     profile's of theirs come in, and an answer for one song of a profile holds for its others."""
     con = db.connect(settings.db_path)
@@ -692,13 +696,18 @@ def test_songs_of_other_profiles_are_decided_by_profile(settings: Settings, api:
         con.executemany("INSERT INTO spotify_profiles VALUES (?, ?, '2026-01-01')", own)
     assert artists.to_judge(con, AID, "2026-01-01") == []
     found = {"deezer:2": "namesake", "deezer:3": "namesake", "deezer:7": "namesake"}
-    asks = {"deezer:5": "doubt", "deezer:6": "doubt", "deezer:8": "doubt"}  # (8: Spotify lacks it, and namesakes exist)
+    unclear = dict.fromkeys(
+        ["deezer:5", "deezer:6", "deezer:8"], "unsure"
+    )  # (8: Spotify lacks it, and namesakes exist)
+    assert artists.checks(con, AID) == found | unclear
+    monkeypatch.setattr(artists, "ASK", 2)  # (enough songs of one profile are worth a question)
+    asks = {"deezer:5": "doubt", "deezer:6": "doubt", "deezer:8": "unsure"}
     assert artists.checks(con, AID) == found | asks
     assert artists.other_profiles(con, AID)["D1"] == ("open", "Avicii")
     choose = "INSERT OR REPLACE INTO list_choices (list_key, song_key, choice, at) VALUES (?, 'deezer:5', ?, 't')"
     with con:
         con.execute(choose, (KEY, "keep"))
-    assert artists.checks(con, AID) == found | {"deezer:8": "doubt"}
+    assert artists.checks(con, AID) == found | {"deezer:8": "unsure"}
     with con:
         con.execute(choose, (KEY, "out"))
     assert artists.checks(con, AID)["deezer:6"] == "namesake"
@@ -706,6 +715,42 @@ def test_songs_of_other_profiles_are_decided_by_profile(settings: Settings, api:
         con.execute("DELETE FROM artist_isrcs WHERE isrc NOT IN ('C1', 'F1')")
         con.execute("DELETE FROM artist_releases WHERE release IN ('r2', 'r3', 'r5', 'r6', 'r7')")
     assert artists.checks(con, AID) == {}
+    con.close()
+
+
+def test_no_question_stays_while_spotify_rests(
+    settings: Settings, login: Callable[..., TestClient], api: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After an update cleared Spotify's answers its questions are gone and the page says what the songs wait for,
+    songs that came in stay, and the job is due once when Spotify's pause is over."""
+    client = login(create_app(settings))
+    client.post("/sources/follow", data={"key": KEY, "service": "artist", "url": URL, "mode": "songs"})
+    run_artists(settings)
+    con = db.connect(settings.db_path)
+    listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
+    held = "SELECT song_key, why FROM list_held WHERE list_key = ?"
+    came = [r[0] for r in con.execute(listed, (KEY,))]
+    first = con.execute(held, (KEY,)).fetchone()[0]
+    with con:
+        con.execute("UPDATE list_held SET why = 'doubt' WHERE list_key = ?", (KEY,))
+    until = time.time() + 600
+    monkeypatch.setitem(spotify._rest, "until", 0.0)  # (restored afterwards)
+    spotify.rest(con, 600)
+    monkeypatch.setattr(artists, "checks", lambda con, aid: dict.fromkeys([first, came[0]], "wait"))
+    takes.sort_again(con, KEY)
+    assert dict(con.execute(held, (KEY,)).fetchall())[first] == "wait"
+    assert [r[0] for r in con.execute(listed, (KEY,))] == came
+    page = client.get(f"/artists/{AID}").text
+    assert "1 song waits for Spotify. It lets Echolot ask again at" in page and "for you" not in page
+    assert not job.waits(con)
+    monkeypatch.setattr(job.spotify, "resting_until", lambda con: until - 600.5)
+    with con:
+        con.execute("UPDATE jobs SET started = ?", (db.now(),))
+        con.execute("INSERT OR IGNORE INTO jobs (name, started) VALUES ('artists', ?)", (db.now(),))
+    assert not job.waits(con)  # (it ran since)
+    with con:
+        con.execute("UPDATE jobs SET started = '2026-01-01T00:00:00' WHERE name = 'artists'")
+    assert job.waits(con)
     con.close()
 
 

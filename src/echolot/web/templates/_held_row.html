@@ -16,7 +16,7 @@
     </div>
     <form class="held-actions" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML">{{ csrf_input }}
       <input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ r.key }}">
-      {% if r.why in ('out', 'skip', 'namesake') %}<button name="choice" value="keep">Take it</button>
+      {% if r.why in ('out', 'skip', 'namesake', 'unsure') %}<button name="choice" value="keep">Take it</button>
       {% elif not asked_once %}<button name="choice" value="keep" class="primary">Keep</button><button name="choice" value="out">Leave out</button>{% endif %}
     </form>
   </div>

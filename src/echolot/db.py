@@ -13,7 +13,7 @@ from typing import Any
 from echolot import locks
 
 log = logging.getLogger(__name__)
-VERSION = 80
+VERSION = 81
 SCHEMA = """
 CREATE TABLE files (                -- audio files in the library
     path TEXT PRIMARY KEY,          -- relative to the library: <Artist>/<Artist> - <Title>.<ext>; ../<folder>/...: a
@@ -1072,6 +1072,7 @@ MIGRATIONS = {
         "UPDATE sources SET playlist = 0 WHERE service = 'artist'",
         "UPDATE lists SET playlist = 0 WHERE service = 'artist'",
     ],
+    81: ["DELETE FROM jobs WHERE name = 'artists'"],  # held songs are sorted by newer rules: due at once
 }
 
 

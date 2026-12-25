@@ -240,6 +240,7 @@ def _daily(run: Run, con: sqlite3.Connection) -> list[str]:
 
 # job -> whether something waits: what was missed, is older or a setting changed
 WAITING: dict[str, Callable[[sqlite3.Connection, Run], bool]] = {
+    "artists": lambda con, run: artists.waits(con),
     "search_new": lambda con, run: bool(acquire.unsearched(con)),
     "fallback": lambda con, run: bool(acquire.fallback_songs(con)),  # a site was down, or a day or week passed
     "bandcamp": lambda con, run: bandcamp.waits(con),

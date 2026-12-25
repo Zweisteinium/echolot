@@ -208,7 +208,7 @@ def _held(request: Request, con: sqlite3.Connection, aid: str) -> dict[str, Any]
     if lst is None:
         return {"held_any": False}
     out = held.context(request, con, lst)
-    return out | {"lst": lst, "held_any": bool(out["asked"] or out["left_total"] or out["checking"])}
+    return out | {"lst": lst, "held_any": bool(out["asked"] or out["unsure"] or out["left_total"] or out["checking"])}
 
 
 def _followed(request: Request, con: sqlite3.Connection, aid: str, about: dict[str, Any]) -> dict[str, Any]:

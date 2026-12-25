@@ -20,7 +20,7 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - **Home, Library and Search.** Home shows what is new, Library your playlists, albums and songs. The search field on
   every page finds everything you have, and any song on Deezer, Apple Music or SoundCloud.
 - **Artists.** Follow one and their songs come in by themselves. Every artist has a page with all their releases.
-  Songs of others with the same name stay out by themselves. An artist is no longer a playlist: their page
+  Songs of others with the same name stay out by themselves, and what is unclear waits under Held back. An artist is no longer a playlist: their page
   leads to all their songs, and Navidrome playlists of artists are removed.
 - **Your look.** Each account chooses light or dark pages and one of nine accent colours.
 - **Albums.** Your songs as albums. One click gets the songs an album lacks.

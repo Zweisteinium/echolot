@@ -174,6 +174,7 @@ def _held(place: str | None, may: bool) -> dict[str, str] | None:
     """Why a followed artist's song is not on their list (may: the user chooses), None if nobody follows."""
     states = {
         "doubt": ("warn", "Waits for you" if may else "Not confirmed", DOUBT),
+        "unsure": ("", "Not sure", DOUBT),
         "wait": ("", "Being checked", "Echolot asks Spotify whether this song is theirs."),
         "skip": ("", "Not taken", "The choice of songs leaves it out."),
         "namesake": ("", "Another artist", "Spotify credits it to another artist of this name."),

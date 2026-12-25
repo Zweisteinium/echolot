@@ -25,7 +25,8 @@ V12_USERS = (
 V22_SONGS = "".join(
     f"ALTER TABLE songs DROP COLUMN {c}; " for c in ("released", "track", "tracks", "disc")
 )  # schema 22
-V79 = ""  # schema 79
+V80 = ""  # schema 80
+V79 = V80  # schema 79
 V78 = V79 + (  # schema 78
     "ALTER TABLE artist_isrcs DROP COLUMN credits; DROP TABLE spotify_profiles; "
     "ALTER TABLE users DROP COLUMN scheme; ALTER TABLE users DROP COLUMN accent; "
@@ -326,7 +327,7 @@ def test_connections_and_the_isrc_lookup(tmp_path: Path) -> None:
 
 
 def _undo_last_step(con: sqlite3.Connection) -> None:
-    con.executescript(f"{V79} PRAGMA user_version = {db.VERSION - 1};")
+    con.executescript(f"{V80} PRAGMA user_version = {db.VERSION - 1};")
 
 
 def test_the_worker_bus(tmp_path: Path) -> None:
@@ -936,4 +937,19 @@ def test_an_artist_is_no_navidrome_playlist_any_more(tmp_path: Path) -> None:
     con = db.connect(path)
     for table in ("sources", "lists"):
         assert dict(con.execute(f"SELECT service, playlist FROM {table}").fetchall()) == {"artist": 0, "spotify": 1}
+    con.close()
+
+
+def test_followed_artists_are_sorted_again_at_once(tmp_path: Path) -> None:
+    """Schema 81: the artists job is due, the others keep their times."""
+    path = tmp_path / "echolot.db"
+    db.init(path)
+    con = db.connect(path)
+    con.executescript(f"{V80} PRAGMA user_version = 80;")
+    with con:
+        con.execute("INSERT INTO jobs (name, started) VALUES ('artists', 't'), ('sync', 't')")
+    con.close()
+    db.init(path)
+    con = db.connect(path)
+    assert [r[0] for r in con.execute("SELECT name FROM jobs")] == ["sync"]
     con.close()

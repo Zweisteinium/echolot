@@ -35,9 +35,10 @@
 {% from "_icons.html" import icon -%}
 {{ icon(name, 18) }}<span><b>{{ label }}</b>{% if hint %}<span>{{ hint }}</span>{% endif %}</span>
 {%- endmacro %}
-{% macro held_face(asked, left_total, checking) -%}
+{% macro held_face(asked, left_total, checking, unsure=0) -%}
 {% from "_icons.html" import icon -%}
-{{ icon('block', 18) }}<span><b>Held back</b><span>{% if asked %}{{ asked|num }} {{ 'waits' if asked == 1 else 'wait' }} for you{% if left_total %} · {% endif %}{% endif %}{% if left_total %}{{ left_total|num }} left out{% endif %}{% if checking and not (asked or left_total) %}{{ checking|num }} {{ 'waits' if checking == 1 else 'wait' }} for a check{% endif %}</span></span>
+{% set parts = [(asked, 'waits for you' if asked == 1 else 'wait for you'), (checking, 'waits for a check' if checking == 1 else 'wait for a check'), (unsure, 'not sure'), (left_total, 'left out')] -%}
+{{ icon('block', 18) }}<span><b>Held back</b><span>{% for n, what in parts if n %}{{ n|num }} {{ what }}{{ ' · ' if not loop.last }}{% endfor %}</span></span>
 {%- endmacro %}
 {% macro queue_items(list) -%}
 <button type="button" data-fold data-queue-list="{{ list }}" data-when="next" title="Play next" aria-label="Play next">{{ face('play-next', 'Play next') }}</button>

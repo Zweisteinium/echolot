@@ -1,6 +1,7 @@
 """Songs a list does not take (library/takes): its followers (an admin: anyone) keep, leave out or link them."""
 
 import sqlite3
+import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
@@ -10,6 +11,7 @@ from echolot import db
 from echolot.jobs import lists
 from echolot.jobs.soundcloud import READ_AGAIN
 from echolot.library import artists, combined, recordings, takes
+from echolot.services import spotify
 from echolot.web import cache, stats
 from echolot.web.common import DB, back, page
 from echolot.web.format import list_url
@@ -53,10 +55,13 @@ def context(request: Request, con: sqlite3.Connection, lst: sqlite3.Row) -> dict
     out = {"held_groups": [g for g in groups if g[2]], "asked": len(asked), "rule": takes.rule_of(con, lst["key"])}
     out["profiles"] = asks
     out["maybe"] = {r["key"]: takes.maybe_same(index, r) for r in asked if r["service"] == "youtube"}
-    left = [r for r in rows if r["why"] in takes.LEFT_OUT]
+    out["unsure"] = [r for r in rows if r["why"] == "unsure"]
+    left = [r for r in rows if r["why"] in takes.LEFT_OUT and r["why"] != "unsure"]
     shown = len(left) if request.query_params.get("left") == "all" else LEFT_SHOWN
     out["left_out"], out["left_total"] = left[:shown], len(left)
     out["checking"] = sum(1 for r in rows if r["why"] == takes.WAIT)
+    until = spotify.resting_until(con) if lst["service"] == artists.SERVICE else 0
+    out["resting"] = spotify.SpotifyResting(until).when if until > time.time() else ""
     asked_for = request.query_params.get("left") == "all" or request.method == "POST"  # Show all, or a choice in it
     out["left_open"] = not asked and (lst["service"] != artists.SERVICE or asked_for)
     out["has_rule"], out["default_rule"] = takes.sorted_by_rule(lst["key"]), takes.default(lst["key"])
