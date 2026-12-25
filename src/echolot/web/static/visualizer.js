@@ -27,7 +27,7 @@ const WIDE = 80;                     // columns from 20 Hz to 20 kHz, all the ea
 const FLOOR = -70, RANGE = 50;       // dB: a level's zero and its span
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
 const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canvas
-const QUALITY = { late: 22, fine: 17.5, least: 0.5, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
+const QUALITY = { late: 22, fine: 17.5, least: 0.4, step: 0.85, pixels: 3.7e6 };  // ms a frame, the scale's floor and step
 // What the picture is made of, per piece in the middle (LOOKS: what differs from BASE). The song's feel moves
 // some of it further (scene()), and every value follows its aim over a second or two.
 const BASE = {
@@ -669,7 +669,7 @@ export function create(canvas, ears, parts) {
   };
   const pace = (ms) => {  // frames that come late: a smaller drawing. Back up once they are quick for a while
     spent += (ms - spent) * 0.05;
-    slow = spent > QUALITY.late ? slow + 1 : 0;
+    slow = spent > QUALITY.late ? slow + Math.min(spent / QUALITY.late, 4) : 0;  // (the slower, the sooner)
     quick = spent < QUALITY.fine ? quick + 1 : 0;
     hold = Math.max(0, hold - 1);
     if (slow > 45 && scale > QUALITY.least) { scale = Math.max(QUALITY.least, scale * QUALITY.step); slow = 0; hold = 1800; }
@@ -711,7 +711,8 @@ export function create(canvas, ears, parts) {
       else if (!drawn) return;  // (just opened: dark until its own picture is there)
     }
     drawn = true;
-    if (ms < 250) pace(ms);  // (a longer gap is a hidden tab or a stall, not a slow drawing)
+    gaps = ms < 250 ? 0 : gaps + 1;
+    if (!gaps || gaps > 2) pace(Math.min(ms, 250));  // (a single long gap is a hidden tab or a stall, several in a row are a slow drawing)
     fit();
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
     heard.listen(dt, clock);
@@ -919,7 +920,7 @@ export function create(canvas, ears, parts) {
     },
     screen() { gl.bindFramebuffer(gl.FRAMEBUFFER, draws.whole.buffer); gl.viewport(0, 0, canvas.width, canvas.height); },  // (back to the sheet the glow reads)
   };
-  let theme = "", next = "", asked = "", made = {}, drawn = false, faults = 0;  // (next: the theme wanted, shown as soon as it is ready)
+  let theme = "", next = "", asked = "", made = {}, drawn = false, faults = 0, gaps = 0;  // (next: the theme wanted, shown as soon as it is ready)
   const homes = {}, broken = new Set();  // theme -> its module; those this graphics card can't draw
   const FAULTS = 10;  // frames in a row a theme may fail to draw
   const fail = (e) => {  // this theme can't be drawn here: the fountain instead

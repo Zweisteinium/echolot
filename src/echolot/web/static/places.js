@@ -720,7 +720,7 @@ export const scenery = (kit, program, SHADERS) => {
     }
     for (const s of [far, farLit, near, nearLit]) { bind(s); gl.generateMipmap(gl.TEXTURE_2D); yield; }
   }
-  let half = false, name = "", place = PLACES.meadow, next = "", making = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
+  let part = 0, name = "", place = PLACES.meadow, next = "", making = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
   const sun = new Float32Array(4), day = new Float32Array(4), over = new Float32Array(4), last = [9, ""];
   const set = (at) => {
     const p = place, soil = p.soil, deep = p.deep || [0.01, 0.02, 0.03, 0.5], orb = p.orb;
@@ -761,7 +761,8 @@ export const scenery = (kit, program, SHADERS) => {
       over.set([aurora * (s.moon || !thick ? 1 : clamp((3 - deg) / 6, 0.12, 1)), place.clouds, place.nebula || 0, 1]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, heaven.buffer); gl.viewport(0, 0, heaven.w, heaven.h); gl.useProgram(D.heaven.p); set(D.heaven.at);
       gl.uniform4fv(D.heaven.at.u_over, over); gl.uniform2f(D.heaven.at.u_size, heaven.w, heaven.h); bind(fall); bind(grain);
-      if (veil < 1) { half = !half; gl.enable(gl.SCISSOR_TEST); gl.scissor(half ? 0 : heaven.w / 2, 0, heaven.w / 2, heaven.h); }  // (it moves slowly: one half in each frame will do)
+      const parts = much < 1 ? 4 : 2, wide = heaven.w / parts;
+      if (veil < 1) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: one half in each frame will do, on a slow card a quarter)
       full(); gl.disable(gl.SCISSOR_TEST);
       nextFall -= dt; fell += dt;  // (a falling star now and then)
       if (nextFall < 0 && !still) { nextFall = 7 + 16 * Math.random(); fell = 0; fellAt = [Math.random() * 1.6 - 0.8, 0.42 + 0.3 * Math.random(), Math.random() < 0.5 ? 1 : -1]; }

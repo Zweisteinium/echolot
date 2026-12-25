@@ -7,7 +7,7 @@
 // sessionStorage. The queue is kept in localStorage too, for the next tab, and one tab plays at a time.
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", ADVISED = "echolot:advised", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
   const SETUP = "echolot:stage";  // the stage's settings
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;  // the queue for the next tab, and for how long
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
@@ -650,7 +650,10 @@
           await making;
           if (!view) making = null;  // (asked again with the next opening)
         }
-        if (view && dialog.open) view.start();
+        if (view && dialog.open) {
+          view.start();
+          if (navigator.userAgent.includes("Firefox/") && !read(sessionStorage, ADVISED)) { write(sessionStorage, ADVISED, "1"); tell("word", "The visualizer runs best in a Chromium browser, such as Chrome, Edge or Brave."); }
+        }
         else if (ears && !view && renewed && dialog.open) gone();
         else if (ears && !view) tell("word", "This browser can't draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
       } catch (e) { making = null; console.error(e); }

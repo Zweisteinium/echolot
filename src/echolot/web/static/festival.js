@@ -464,6 +464,7 @@ uniform vec4 u_kind;            // the figure's row and its edges, those of the 
 uniform vec4 u_form;            // how far it has turned into that, how round, how near the eye of the fourth dimension is, how far it has burst
 uniform vec4 u_place;           // where it hangs and its size
 uniform vec4 u_look;            // its light, its lines' width, how far its echoes show, how white
+uniform float u_pieces;         // in how many pieces each edge bends
 in vec2 a_corner, a_place;      // (place: the edge, and the piece of it)
 flat out vec3 v_light;
 vec4 on(float row, float count, float s, out float echo) {
@@ -479,7 +480,7 @@ vec3 flat_(vec4 p, vec4 middle, out float w) {
 }
 void main() {
   float ea, eb, own = hash(vec2(a_place.x, 3.0)), go = smoothstep(own * 0.6, own * 0.6 + 0.4, u_form.x), wa, wb;
-  float gap = 0.5 * u_form.w / (1.0 + u_form.w), s0 = mix(gap, 1.0 - gap, a_place.y / ${PIECES}.0), s1 = mix(gap, 1.0 - gap, (a_place.y + 1.0) / ${PIECES}.0);
+  float gap = 0.5 * u_form.w / (1.0 + u_form.w), s0 = mix(gap, 1.0 - gap, a_place.y / u_pieces), s1 = mix(gap, 1.0 - gap, (a_place.y + 1.0) / u_pieces);
   vec4 p = on(u_kind.x, u_kind.y, s0, ea), q = on(u_kind.x, u_kind.y, s1, ea), m = on(u_kind.x, u_kind.y, 0.5, ea);
   if (go > 0.0) {
     p = mix(p, on(u_kind.z, u_kind.w, s0, eb), go); q = mix(q, on(u_kind.z, u_kind.w, s1, eb), go); m = mix(m, on(u_kind.z, u_kind.w, 0.5, eb), go);
@@ -562,18 +563,30 @@ void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); o = vec4(
 // stage behind them, the lights that wander over them (pool) and what the haze gives back
 const SKIN = 0, TOP = 1, LEGS = 2, SHOES = 3, FACE = 4, HAIR = 5, HAT = 6, SLEEVE = 7, SHIN = 8, BAND = 9, STICK = 10;
 const GLOW = 11, CLOTH = 12, CORD = 13, TRAIL = 14;  // (the toys: what shines, the flow star's cloth, what holds it, and the light it leaves behind)
-const CROWD = `${HEAD}
-in vec4 a_bone;                 // the two joints it hangs between, how far along, metres past that
-in vec3 a_off;                  // out to the side and forward from there, and what it is
-in vec3 a_norm;
-in vec4 a_who;                  // where they stand (x, z), how tall, their seed
-in vec4 a_now;                  // the dance, the next, how far between them, the beat in the first
-in vec2 a_turn;                 // which way they face, how high they stand
-in vec4 a_move;                 // how far they are from their place (x, z), how big their toy is, the beat in the next dance
+// where each dancer's joints are in this frame, between two dances: worked out once for each of them into a small sheet
+// (a row for each, a column for each joint, then where the ends of a toy were in the last beats), which the bodies read.
+// Worked out for each corner of a body instead, it was the most costly part of the picture and too much for some drivers
+const LAGS = 15, LAG = 0.05, POINTS = JOINTS + 2 * LAGS, FINE = 8192;  // (LAG: in beats. FINE: the steps a metre has in the sheet)
+const POSE = `#version 300 es
+precision highp float;
+uniform float u_rows;
+in vec2 a_corner;
+in vec4 a_who, a_now, a_move;   // (as in CROWD)
+in vec2 a_turn;
+in float a_row;
+flat out vec4 v_now;
+flat out float v_seed, v_next;
+void main() {
+  v_now = a_now; v_seed = a_who.w; v_next = a_move.w;
+  gl_Position = a_turn.y < -1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(a_corner.x * 2.0 - 1.0, (a_row + 0.5 + 0.5 * a_corner.y) / u_rows * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const POSE_LIGHT = `#version 300 es
+precision highp float;
+flat in vec4 v_now;             // the dance, the next, how far between them, the beat in the first
+flat in float v_seed, v_next;   // (the beat in the next dance)
 uniform sampler2D u_dance;      // JOINTS a dance along, FRAMES of eight beats up
 uniform vec2 u_dances;          // (one over its size)
-out vec3 v_norm, v_at, v_own;   // (own: where on the head)
-flat out vec3 v_is;             // what it is, their seed, how high they stand
+out highp ivec4 o;
 vec2 one, two;                  // (where this moment of the two dances is in the sheet)
 vec2 place(float dance, float beat_) {
   float wide = floor(1.0 / (u_dances.x * ${JOINTS}.0) + 0.5), left = floor(dance / wide);  // (a left-handed one is in the sheet's upper half)
@@ -583,12 +596,12 @@ vec3 now_(float j) { return textureLod(u_dance, (two + vec2(j, 0.0)) * u_dances,
 vec3 both(float j, float f) { return mix(textureLod(u_dance, (one + vec2(j, 0.0)) * u_dances, 0.0).xyz, now_(j), f); }
 // from one dance into the next: a foot after the other steps over to where it is needed, and no arm or leg gets shorter
 vec3 joint(float j) {
-  if (a_now.z >= 1.0) return now_(j);
-  if (j < 3.5 || j == 6.0 || j == 9.0 || j == 12.0 || j > 16.5) return both(j, a_now.z);
+  if (v_now.z >= 1.0) return now_(j);
+  if (j < 3.5 || j == 6.0 || j == 9.0 || j == 12.0 || j > 16.5) return both(j, v_now.z);
   bool leg = j > 8.5, left_ = leg ? j < 11.5 || j == 15.0 : j < 5.5;
-  float root = leg ? (left_ ? 9.0 : 12.0) : left_ ? 3.0 : 6.0, f = a_now.z;
-  if (leg) f = left_ == fract(a_who.w * 7.3) > 0.5 ? smoothstep(0.0, 0.6, f) : smoothstep(0.4, 1.0, f);
-  vec3 p = both(root, a_now.z), was_ = textureLod(u_dance, (one + vec2(root + 2.0, 0.0)) * u_dances, 0.0).xyz, will = now_(root + 2.0), to = mix(was_, will, f);
+  float root = leg ? (left_ ? 9.0 : 12.0) : left_ ? 3.0 : 6.0, f = v_now.z;
+  if (leg) f = left_ == fract(v_seed * 7.3) > 0.5 ? smoothstep(0.0, 0.6, f) : smoothstep(0.4, 1.0, f);
+  vec3 p = both(root, v_now.z), was_ = textureLod(u_dance, (one + vec2(root + 2.0, 0.0)) * u_dances, 0.0).xyz, will = now_(root + 2.0), to = mix(was_, will, f);
   if (leg) to.y += 0.11 * sin(3.14159 * f) * min(length(was_.xz - will.xz) * 5.0, 1.0);
   vec2 bones = leg ? vec2(0.43, 0.425) : vec2(0.285, 0.265);
   vec3 way = to - p;
@@ -596,9 +609,31 @@ vec3 joint(float j) {
   way = normalize(way + 1e-5);
   if (j > 14.5) return p + way * far + both(j, f) - to + vec3(0.0, to.y - mix(was_.y, will.y, f), 0.0);
   if (j == root + 2.0) return p + way * far;
-  vec3 bend = both(root + 1.0, a_now.z) - p;
+  vec3 bend = both(root + 1.0, v_now.z) - p;
   float along = (bones.x * bones.x - bones.y * bones.y + far * far) / (2.0 * far);
   return p + way * along + normalize(bend - way * dot(bend, way) + 1e-5) * sqrt(max(bones.x * bones.x - along * along, 0.0));
+}
+void main() {
+  float j = floor(gl_FragCoord.x), ago = 0.0;
+  if (j >= ${JOINTS}.0) { float k = j - ${JOINTS}.0; j = k < ${LAGS}.0 ? 17.0 : 18.0; ago = mod(k, ${LAGS}.0) * ${LAG}; }
+  one = place(v_now.x, v_now.w - ago); two = place(v_now.y, v_next - ago);
+  o = ivec4(round(clamp(joint(j), -3.99, 3.99) * ${FINE}.0), 0);
+}`;
+const CROWD = `${HEAD}
+in vec4 a_bone;                 // the two joints it hangs between, how far along, metres past that
+in vec3 a_off;                  // out to the side and forward from there, and what it is
+in vec3 a_norm;
+in vec4 a_who;                  // where they stand (x, z), how tall, their seed
+in vec2 a_turn;                 // which way they face, how high they stand
+in vec4 a_move;                 // how far they are from their place (x, z), how big their toy is
+uniform highp isampler2D u_pose;  // POSE: a row for each of them
+in float a_row;
+out vec3 v_norm, v_at, v_own;   // (own: where on the head)
+flat out vec3 v_is;             // what it is, their seed, how high they stand
+vec3 joint(float j) { return vec3(texelFetch(u_pose, ivec2(int(j), int(a_row)), 0).xyz) / ${FINE}.0; }
+vec3 trailed(float j, float ago) {  // where a toy's point was so many beats ago
+  float k = ago / ${LAG}, at = ${JOINTS}.0 + (j > 17.5 ? ${LAGS}.0 : 0.0) + floor(k);
+  return mix(joint(at), joint(at + 1.0), fract(k));
 }
 void main() {
   float s = a_who.w, kind = a_off.z, own = fract(s * 41.3);
@@ -606,10 +641,7 @@ void main() {
   bool toy = kind > ${STICK}.5, trail = kind == ${TRAIL}.0;
   if (gone || a_turn.y < -1.0 || toy && a_move.z < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float ago = trail ? a_bone.z : 0.0;
-  one = place(a_now.x, a_now.w - ago); two = place(a_now.y, a_move.w - ago);
-  vec3 p = joint(a_bone.x);
-  if (trail) { one = place(a_now.x, a_now.w - ago - 0.05); two = place(a_now.y, a_move.w - ago - 0.05); }
-  vec3 q = joint(a_bone.y), along = normalize(q - p + 1e-5);
+  vec3 p = trail ? trailed(a_bone.x, ago) : joint(a_bone.x), q = trail ? trailed(a_bone.y, ago + ${LAG}) : joint(a_bone.y), along = normalize(q - p + 1e-5);
   bool leg = a_bone.x > 8.5 && !toy;
   bool back = a_bone.x < 0.5, head = kind >= ${FACE}.0 && kind <= ${HAT}.0;
   vec3 hip = leg || back || head ? joint(12.0) - joint(9.0) : vec3(0.0), chest = leg ? vec3(0.0) : joint(toy ? 19.0 : 6.0) - joint(toy ? 17.0 : 3.0) + 1e-5;
@@ -1319,7 +1351,7 @@ function festival(kit, LAND, SHADES) {
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];  // (below: the same, seen in the floor)
   for (const block of blocks) { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferData(gl.UNIFORM_BUFFER, frame.byteLength, gl.DYNAMIC_DRAW); }
-  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14, u_fall: 17 };  // (each texture keeps its unit)
+  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14, u_pose: 15, u_fall: 17 };  // (each texture keeps its unit)
   const program = (vertex, light) => {
     const prog = kit.program(vertex, light), at = gl.getUniformBlockIndex(prog.p, "Frame");
     if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog.p, at, 0);
@@ -1348,15 +1380,16 @@ function festival(kit, LAND, SHADES) {
     return { ...prog, vao, data, buffer: buffers[1], corners: 6 * n, count: data.length / size };
   };
   // the crowd: two bodies (a plain one for those far away), and what changes with each of them in every frame
-  const EACH = 10, people = () => {  // (EACH: the numbers of a dancer that change)
-    const who = crowd(), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT);
+  const EACH = 11, people = () => {  // (EACH: the numbers of a dancer that change)
+    const who = crowd(), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
+    for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
     let far = 1;
     while (far < count && who[4 * far + 1] < -16) far += 1;
     const point = (p, name, size, stride, offset, each) => { const loc = gl.getAttribLocation(p, name); if (loc < 0) return; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 4 * stride, 4 * offset); gl.vertexAttribDivisor(loc, each); };
     const theirs = (p, first, stands = still, moves = live) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, stands); point(p, "a_who", 4, 4, 4 * first, 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, moves); point(p, "a_now", 4, EACH, EACH * first, 1); point(p, "a_turn", 2, EACH, EACH * first + 4, 1); point(p, "a_move", 4, EACH, EACH * first + 6, 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, moves); point(p, "a_now", 4, EACH, EACH * first, 1); point(p, "a_turn", 2, EACH, EACH * first + 4, 1); point(p, "a_move", 4, EACH, EACH * first + 6, 1); point(p, "a_row", 1, EACH, EACH * first + 10, 1);
     };
     const made = ({ list, index }) => {
       const corners = gl.createBuffer(), order = gl.createBuffer();
@@ -1382,12 +1415,16 @@ function festival(kit, LAND, SHADES) {
     gl.bindBuffer(gl.ARRAY_BUFFER, theirPlaces); gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(holders.flatMap((i) => [...who.subarray(4 * i, 4 * i + 4)])), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, theirMoves); gl.bufferData(gl.ARRAY_BUFFER, toyMoves, gl.DYNAMIC_DRAW);
     const props = { holders, has, moving: toyMoves, live: theirMoves, groups: played.map(([name, first, n]) => group(made(toys[name]()), first, n, theirPlaces, theirMoves)) };
-    const vao = gl.createVertexArray(), corner = gl.createBuffer();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW); point(shade_.p, "a_corner", 2, 2, 0, 0);
-    theirs(shade_.p, 0);
-    gl.bindVertexArray(null);
-    return { crowd: { ...prog, who, moving, live, count, props, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao, corners: 6, count } };
+    const corner = gl.createBuffer(), flat = (p) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, corner); point(p, "a_corner", 2, 2, 0, 0);
+      theirs(p, 0);
+      gl.bindVertexArray(null);
+      return vao;
+    };
+    gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW);
+    return { crowd: { ...prog, who, moving, live, count, props, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
   };
   const texture = (unit_, kind, make, filter, wrap) => {
     const t = gl.createTexture();
@@ -1417,7 +1454,7 @@ function festival(kit, LAND, SHADES) {
   const sphere = () => { for (;;) { const p = [0, 0, 0, 0].map(() => chance() * 2 - 1), l = Math.hypot(...p); if (l > 0.1 && l < 1) return p.map((x) => x / l); } };
   const HUNG = [["a_from", 4], ["a_way", 4], ["a_light", 4]], beams = new Float32Array(12 * LAMPS), lines = new Float32Array(12 * LASERS), fans = new Float32Array(16 * SHEETS);
   const places = new Float32Array(2 * EDGES * PIECES);
-  for (let e = 0; e < EDGES; e++) for (let k = 0; k < PIECES; k++) places.set([e, k], 2 * (e * PIECES + k));
+  for (let k = 0; k < PIECES; k++) for (let e = 0; e < EDGES; e++) places.set([e, k], 2 * (k * EDGES + e));  // (all first pieces, then all second ones: fewer of them are a first part of it)
   const D = {
     haze: program(FULL, HAZE), copy: program(FULL, COPY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
     panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], stage()),
@@ -1462,6 +1499,10 @@ function festival(kit, LAND, SHADES) {
     known_ = Math.max(known_, ready);
   };
   learn(8);
+  const poses = { buffer: gl.createFramebuffer(), w: POINTS, h: D.pose.count };  // (POSE. Whole numbers: every card can draw to those)
+  const poseSheet = texture(15, gl.TEXTURE_2D, () => gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16I, poses.w, poses.h), gl.NEAREST, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, poses.buffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, poseSheet, 0);
   // the picture itself, with smoothed edges (as many samples as the size allows) and the crowd's depth
   const whole = { buffer: gl.createFramebuffer(), light: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), w: 0, h: 0, samples: -1 };
   whole.size = (w, h, samples) => {
@@ -1971,13 +2012,14 @@ function festival(kit, LAND, SHADES) {
   const feed = (d, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
   const into = (s) => { gl.bindFramebuffer(gl.FRAMEBUFFER, s.buffer); gl.viewport(0, 0, s.w, s.h); };
   const full = () => { gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-  const figure = (W, H, wide, much) => {
+  const figure = (W, H, wide, much, pieces) => {
     const u = use(D.edge);
     gl.uniform2f(u.u_sheet, W, H);
     gl.uniformMatrix4fv(u.u_turns, false, turns);
     gl.uniform4fv(u.u_kind, kinds); gl.uniform4fv(u.u_form, form); gl.uniform4fv(u.u_place, place);
     gl.uniform4f(u.u_look, drawn[0] * much, drawn[1] * wide, wide > 2 ? 0 : drawn[2], drawn[3]);
-    put(D.edge);
+    gl.uniform1f(u.u_pieces, pieces);
+    put(D.edge, EDGES * pieces);
   };
   const panels = (only) => {
     const u = use(D.panel);
@@ -2062,8 +2104,13 @@ function festival(kit, LAND, SHADES) {
       whole.size(W, H, fine > 0.8 ? (W * H > 2.8e6 ? Math.min(most, 2) : most) : fine > 0.65 ? Math.min(most, 2) : 0);
       read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
+      gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
+      into(poses);
+      let u = use(D.pose);
+      gl.uniform1f(u.u_rows, poses.h); gl.uniform2f(u.u_dances, 1 / (JOINTS * dances.length), 1 / (2 * (FRAMES + 1)));
+      put(D.pose);
       into(haze);
-      let u = use(D.haze);
+      u = use(D.haze);
       gl.uniform2f(u.u_sheet, haze.w, haze.h); gl.uniform2f(u.u_keep, fresh ? 0 : 0.88, frac(frames * 0.61803398875)); gl.uniform4fv(u.u_from, from); gl.uniform4fv(u.u_glow, glow);
       scene_.set(u);
       full();
@@ -2094,7 +2141,7 @@ function festival(kit, LAND, SHADES) {
       sky();
       gl.enable(gl.BLEND);
       if (inside < 0.97) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); panels(0); gl.blendFunc(gl.ONE, gl.ONE); }
-      figure(mirror.w, mirror.h, 1, 0.8);
+      figure(mirror.w, mirror.h, 1, 0.8, PIECES / 2);
       use(D.beam); put(D.beam);
       swarm(0.8);
       lanterns();
@@ -2118,7 +2165,7 @@ function festival(kit, LAND, SHADES) {
       u = use(D.copy);
       gl.uniform2f(u.u_sheet, W, H); gl.uniform1f(u.u_grain, 0); gl.uniform1f(u.u_much, 1);
       full();
-      figure(W, H, 1, 1);
+      figure(W, H, 1, 1, fine > 0.8 ? PIECES : 6);
       swarm(1);
       lanterns();
       use(D.laser); feed(D.laser, lines); gl.uniform2f(D.laser.at.u_sheet, W, H); put(D.laser);
@@ -2132,8 +2179,6 @@ function festival(kit, LAND, SHADES) {
       gl.enable(gl.DEPTH_TEST);
       u = use(D.crowd);
       scene_.set(u);
-      gl.uniform2f(u.u_dances, 1 / (JOINTS * dances.length), 1 / (2 * (FRAMES + 1)));
-      gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
       D.crowd.groups.forEach(each);
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
@@ -2210,5 +2255,5 @@ export const dressed = (places) => {
 };
 const SHADERS = [
   [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
-  [SHEET, SHEET_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT],
+  [SHEET, SHEET_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT], [POSE, POSE_LIGHT],
 ];
