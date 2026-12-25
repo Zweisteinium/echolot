@@ -2,6 +2,7 @@
 release on Deezer it surely is, and getting the songs it lacks."""
 
 import json
+import re
 from collections.abc import Callable
 
 import pytest
@@ -103,6 +104,7 @@ def test_the_albums_tab_and_an_albums_page(client: TestClient, settings: Setting
     assert f'href="/albums/{album["id"]}"' in tab and "2 of 5 songs" in tab
     assert "No album matches" in client.get("/library?tab=albums&q=nowhere").text
     page = client.get(f"/albums/{album['id']}").text
+    assert len(re.findall(r'class="row-cover" aria-hidden="true"><svg.*?</svg><img src="[^"]', page)) == 2
     assert "2 of 5 songs here" in page and f'hx-get="/albums/{album["id"]}/songs" hx-trigger="load"' in page
     queue = client.get("/player/queue", params={"list": f"album:{album['id']}"}).json()
     assert [s["key"] for s in queue["songs"]] == ["spotify:s1", "spotify:s2"] and queue["title"] == "Harbour"
@@ -125,6 +127,9 @@ def test_the_whole_album_is_got_with_one_click(client: TestClient, settings: Set
     con = db.connect(settings.db_path)
     key = next(a["id"] for a in stats.albums(con, 1) if a["title"] == "Harbour")
     songs = client.get(f"/albums/{key}/songs").text
+    assert (
+        songs.count('class="row-cover"') == songs.count('referrerpolicy="no-referrer" onerror') == 5
+    )  # (missing ones too)
     assert "3 songs missing." in songs and "Get the 3 songs" in songs and "Something else" not in songs
     got = client.post(f"/albums/{key}/get", headers={"hx-request": "true"}).text
     assert "missing." not in got and "Third" in got

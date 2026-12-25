@@ -14,14 +14,14 @@ from echolot.library.discover import Hit, Result
 from echolot.services import deezer
 from echolot.web import cache, discover, held, kept, stats, wishes
 from echolot.web.common import DB, Back, back, page
-from echolot.web.pictures import of_song
+from echolot.web.pictures import of_song, thumb
 
 router = APIRouter(include_in_schema=False)
 GROUPS = {"albums": "Albums", "singles": "Singles and EPs", "appears": "Appears on"}
 KINDS = {"album": "Album", "ep": "EP", "single": "Single", "compile": "Compilation"}
 UPLOADS = "soundcloud"  # release id of the SoundCloud-only songs
 UPLOADS_SHOWN = 6
-TILE, LARGE = 300, 500  # px
+ROW, TILE, LARGE = 120, 300, 500  # px
 DOUBT = "Spotify could not confirm that this song is theirs."
 
 
@@ -151,15 +151,20 @@ def queue(con: sqlite3.Connection, uid: int | None, key: str) -> tuple[str, list
     return release["title"], stats.library_files(con, uid, [s["file"] for s in release["songs"] if s["file"]])
 
 
-def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`own`: the library's song, else where it is (`state`) and what plays instead (`play`)."""
+def _rows(
+    request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[str, Any]], cover: str = ""
+) -> list[dict[str, Any]]:
+    """`own`: the library's song, else where it is (`state`) and what plays instead (`play`). `cover`: the release's,
+    without one (SoundCloud's songs) each has its own."""
     uid = stats.scope(request.state.user)
     files = {s["file"]: s for s in stats.library_files(con, uid, [s["file"] for s in songs if s["file"]])}
     missing = [s["at"] for s in songs if s["place"] == discography.IN and s["file"] not in files]
     searched, may, out = discover.places(request, con, missing), may_choose(request, con, aid), []
+    pictures = {} if cover else stats.pictures(con, [s["key"] for s in songs])
     for s in songs:
         own = files.get(s["file"])
-        row = s | {"own": own, "state": None, "play": None, "offer": None, "image": of_song(own, "row") if own else ""}
+        image = cover or (of_song(own, "row") if own else thumb(pictures.get(s["key"]), "row"))
+        row = s | {"own": own, "state": None, "play": None, "offer": None, "image": image}
         if own is None:
             row["state"] = searched.get(s["at"]) if s["place"] == discography.IN else _held(s["place"], may)
             source = "soundcloud" if s["key"].startswith("soundcloud:") else "deezer"
@@ -186,7 +191,8 @@ def _held(place: str | None, may: bool) -> dict[str, str] | None:
 
 
 def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, release: dict[str, Any]) -> dict[str, Any]:
-    rows, may = _rows(request, con, aid, release["songs"]), may_choose(request, con, aid)
+    cover = _cover(rid, release.get("cover"), ROW) if rid != UPLOADS else ""
+    rows, may = _rows(request, con, aid, release["songs"], cover), may_choose(request, con, aid)
     follows = any(r["place"] for r in rows)
     if not follows:
         _offer(request, con, release, rows)

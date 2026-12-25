@@ -46,7 +46,7 @@ def test_the_sidebar_and_the_tab_bar(settings, login) -> None:
 
 
 def test_the_search_opens_over_every_page_but_search(settings, login) -> None:
-    """From the sidebar, the tab bar or /. The Search page has its own field."""
+    """From the bar at the top, the tab bar or /. The Search page has its own field."""
     client = login(create_app(settings))
     for path in ("/missing", "/jobs", "/settings", "/artists", "/lists/spotify:likes:1"):
         html = client.get(path).text
@@ -54,7 +54,7 @@ def test_the_search_opens_over_every_page_but_search(settings, login) -> None:
         assert html.count(" data-quick-open") == 2 and "data-quick hidden>" in html.split("</main>")[1], path
     search = client.get("/search").text
     assert "data-quick hidden>" not in search and 'action="/search" class="discover-search"' in search
-    assert 'href="/search" data-quick-open aria-current="page"' in search
+    assert 'href="/search" data-quick-open aria-current="page"' in search and "float-search" not in search
 
 
 def test_the_search_page_moved(settings, login) -> None:
@@ -104,16 +104,9 @@ def test_quick_search_finds_the_library(settings, login) -> None:
     assert rows(html)[0] == ("/artists/123", "Artist A") and "Artist · 1 song · following" in html
 
 
-def boss_finds(app, login, words: str) -> str:
-    """What an admin finds who looks at everyone's."""
-    boss = login(app, "boss")
-    boss.post("/account/view", data={"view": "everyone"})
-    return boss.get("/search/quick", params={"q": words}).text
-
-
 def test_quick_search_finds_every_library_file(settings, login) -> None:
     """A user finds their songs by their own key and all others of the library by file, also one no playlist ever
-    had, but not another user's unreleased ones. Playlists are theirs only (Mine), or everyone's for an admin."""
+    had and another user's unreleased ones. Playlists are theirs only (Mine), or everyone's for an admin."""
     app = create_app(settings)
     timon = login(app, "timon", admin=False)
     con = db.connect(settings.db_path)
@@ -134,9 +127,9 @@ def test_quick_search_finds_every_library_file(settings, login) -> None:
     assert second[0].startswith("file:") and second[1] == "Second Song (Original Mix)"
     assert '<span class="quick-sub">Artist</span>' in timon.get("/search/quick", params={"q": "artist b"}).text
     bare = dict(rows(timon.get("/search/quick", params={"q": "found"}).text))
-    assert bare["file:Someone/Someone - Found There.flac"] == "Found There" and "Secret" not in str(bare)
+    assert bare["file:Someone/Someone - Found There.flac"] == "Found There"
     assert timon.get("/player/queue", params={"song": "file:Someone/Someone - Found There.flac"}).status_code == 200
-    assert "Secret Found" in boss_finds(app, login, "found")
+    assert "file:Unreleased/Boss - Secret Found.flac" in bare
     assert "Liked Songs" not in timon.get("/search/quick", params={"q": "liked"}).text
     boss = login(app, "boss")
     boss.post("/account/view", data={"view": "everyone"})

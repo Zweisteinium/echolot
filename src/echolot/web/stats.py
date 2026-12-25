@@ -744,6 +744,14 @@ def cover_sql(con: Connection) -> str:
     return LISTED_COVER if as_listed(con) else "r.image"
 
 
+def pictures(con: Connection, keys: list[str]) -> dict[str, str]:
+    """The covers known of songs, with a file or without."""
+    sql = (
+        f"SELECT r.song_key, {cover_sql(con)} FROM song_releases r WHERE r.song_key IN (SELECT value FROM json_each(?))"
+    )
+    return {key: url for key, url in con.execute(sql, (json.dumps(keys),)) if url}
+
+
 def list_songs(con: Connection, key: str) -> list[Row]:
     return _listed(con, *combined.rows(con, key))
 
@@ -1240,12 +1248,12 @@ def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
 
 def other_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
     """The library's files that library_songs leaves out: other users', of playlists nobody follows any more, or put
-    there by hand (named by their path). By FILE key: everyone may play them. Not others' unreleased songs."""
+    there by hand (named by their path). By FILE key: everyone may find and play them, unreleased ones too."""
     seen, arrived, out = {s["file"] for s in cache.get(con, library_songs, uid)}, _arrivals(con), []
     found = [dict(r) for r in _filed(con, "f.file IS NOT NULL")]
     bare = f"SELECT path AS file, duration AS length, size, mtime, quality, tier, kbps FROM files WHERE {catalog.OWN}"
     for s in [*found, *map(dict, con.execute(bare))]:
-        if s["file"] in seen or (uid is not None and catalog.unreleased(s["file"])):
+        if s["file"] in seen:
             continue
         seen.add(s["file"])
         if "title" not in s:

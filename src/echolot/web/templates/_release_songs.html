@@ -1,7 +1,7 @@
 {# a choice answers with the table again #}
 {% from "_macros.html" import credit_links, quality, song_more %}
 {% from "_discover_macros.html" import get_action %}
-{% from "_icons.html" import play_marks %}
+{% from "_icons.html" import icon, play_marks %}
 {% set choose = '/artists/' ~ aid ~ '/releases/' ~ rid ~ '/choose' %}
 <div class="release-songs">
 <table class="rows songs list-songs release-table">
@@ -13,8 +13,9 @@
     <td class="num muted">{% if r.own %}<button type="button" class="row-play" data-player-list="{{ queue }}" data-player-song="{{ r.own.key }}" title="Play it" aria-label="Play {{ r.title }}"><span>{{ loop.index }}</span>{{ play_marks(14) }}</button>
       {%- elif r.play %}<button type="button" class="row-play" data-player-src="{{ r.play.src }}" data-kind="{{ r.play.kind }}" data-page="{{ r.play.page }}" data-source="{{ r.play.source }}" data-title="{{ r.title }}" data-artist="{{ r.artist }}" data-cover="{{ cover or '' }}" title="{{ 'Play the 30 s preview' if r.play.kind == 'preview' else 'Play it on SoundCloud' }}" aria-label="Play a preview of {{ r.title }}"><span>{{ loop.index }}</span>{{ play_marks(14) }}</button>
       {%- else %}{{ loop.index }}{% endif %}</td>
-    <td class="song-cell"><div class="song-name"><span class="row-title">{{ r.title|breakable }}{% if r.own %}{{ song_more(r.own.key, r.own.title, r.own.artist) }}{% endif %}</span>
-      <span class="muted small{{ ' show-narrow' if not credits }}">{% if credits %}{{ credit_links(r.artist, r.own.artists if r.own else none) }}{% endif %}<span class="show-narrow nowrap">{{ ' · ' if credits }}{{ r.length|mmss }}</span></span></div></td>
+    <td class="song-cell"><div class="song-line"><span class="row-cover" aria-hidden="true">{{ icon('songs', 16) }}{% if r.image %}<img src="{{ r.image }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+      <div class="song-name"><span class="row-title">{{ r.title|breakable }}{% if r.own %}{{ song_more(r.own.key, r.own.title, r.own.artist) }}{% endif %}</span>
+      <span class="muted small{{ ' show-narrow' if not credits }}">{% if credits %}{{ credit_links(r.artist, r.own.artists if r.own else none) }}{% endif %}<span class="show-narrow nowrap">{{ ' · ' if credits }}{{ r.length|mmss }}</span></span></div></div></td>
     <td class="num muted hide-narrow">{{ r.length|mmss }}</td>
     <td class="row-action">{% if may and r.at and not r.own and r.place in ('skip', 'out', 'doubt', 'unsure', 'namesake') %}<form class="inline-form" method="post" action="{{ choose }}" hx-post="{{ choose }}" hx-target="closest .release-songs" hx-swap="outerHTML">{{ csrf_input }}<input type="hidden" name="song" value="{{ r.at }}"><button name="choice" value="keep" class="small-button" title="It comes into the library">Take it</button></form>{% endif %}</td>
     <td class="quality-cell">{% if r.own %}{{ quality(r.own.quality, r.own.kbps) }}{% elif r.offer %}{{ get_action(r.offer) }}{% elif r.state %}<span class="pill{{ ' ' ~ r.state.tone ~ '-pill' if r.state.tone }}" title="{{ r.state.hint }}">{{ r.state.text }}</span>{% endif %}</td>

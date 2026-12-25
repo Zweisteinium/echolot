@@ -24,7 +24,7 @@
     field.focus();
     field.select();
   });
-  // the sidebar's and the tab bar's Search
+  // the floating bar's and the tab bar's Search
   document.addEventListener("click", (e) => {
     const tab = e.target.closest?.("[data-quick-open]");
     if (!tab || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -36,6 +36,9 @@
     field.focus();
   });
   if (!input) return;
+  const scrolled = () => html.classList.toggle("scrolled", scrollY > 24);  // (the bar shrinks to its icon)
+  addEventListener("scroll", scrolled, { passive: true });
+  scrolled();
 
   let timer = 0, shown = "", active = -1, asking = null;
   const words = () => input.value.trim().replace(/\s+/g, " ");
@@ -57,7 +60,7 @@
   // from the button's place to its own and back
   let back = null, moving = null;
   const buttons = () => [...document.querySelectorAll("[data-quick-open]")];
-  const seen = (el) => !!el?.isConnected && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== "hidden";
+  const seen = (el) => !!el?.isConnected && el.getBoundingClientRect().width > 0;
   const grow = (button, yes) => {
     moving?.cancel();
     if (still.matches) return null;

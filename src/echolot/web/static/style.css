@@ -210,6 +210,7 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .page-title h1 .count { margin: 0; }
 .page-title .lead, .page-title .intro { margin: 0; }
 .page-head > .actions { min-height: var(--h); min-width: 0; max-width: 100%; }
+.page-head > .actions:has(> .tabs) { flex-basis: 100%; }  /* (too long to end before the search bar) */
 .narrow { max-width: 24rem; margin: 3rem auto 0; width: 100%; }
 .narrow input[type=text], .narrow input[type=password] { width: 100%; }
 .stack { display: grid; gap: 0.75rem; }
@@ -1835,8 +1836,6 @@ label.check input { flex: none; }
   .side-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .user-button { flex: none; justify-content: center; width: 2.75rem; padding: 0; }
   .side-group-rule { display: block; }
-  .side-search { justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; }
-  .side-search :is(.label, kbd) { display: none; }
   .side-nav { align-self: stretch; margin-inline: -0.5rem; }
   .side-nav a { justify-content: center; padding: 0; }
   .side-nav .nav-count { position: absolute; top: 0.1rem; right: calc(50% - 1.3rem); min-width: 1.1rem; padding: 0 0.25rem; line-height: 1.1rem;
@@ -2218,19 +2217,25 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 }
 
 /* ---- the search over the page (quick.js grows .quick-box out of its button) */
-.side-search { display: flex; align-items: center; gap: 0.7rem; height: var(--h); margin: 0 0.1rem; padding: 0 0.5rem 0 0.4rem; border: 1px solid var(--border);
-  border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--muted); font-weight: 500;
-  transition: color 0.15s, border-color 0.15s, background 0.15s; }
-.side-search .label { flex: 1; }
-.side-search:is(:hover, [aria-current], [aria-expanded="true"]) { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); text-decoration: none; }
-.side-search:is(:hover, [aria-current], [aria-expanded="true"]) .icon { color: var(--accent); }
+/* a small bar over the top middle of the page, an icon once scrolled (html.scrolled) */
+.float-search { --middle: calc(var(--side) + (100vw - var(--side)) / 2); position: fixed; z-index: 39; top: 0.6rem; left: var(--middle); translate: -50%;
+  display: flex; align-items: center; gap: 0.6rem; width: 15rem; height: 2.25rem; padding: 0 0.45rem 0 0.65rem; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: var(--radius); background: var(--raised); box-shadow: var(--lift); color: var(--muted); font-weight: 500;
+  transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.15s, border-color 0.15s; }
+.float-search .icon { flex: none; color: var(--accent); }
+.float-search .label { flex: 1; }
+.float-search:is(:hover, [aria-expanded="true"]) { color: var(--text); border-color: color-mix(in srgb, var(--accent) 65%, var(--border)); text-decoration: none; }
+html.scrolled .float-search { width: 2.25rem; padding-right: 0; gap: 1.5rem; }
+html.quick-open .float-search { visibility: hidden; }
+html.has-player.queue-open .float-search { --middle: calc(var(--side) + (100vw - var(--side) - 22.25rem) / 2); }  /* (beside the queue) */
+@media (max-width: 1240px) { .float-search, html.scrolled .float-search { width: 2.25rem; padding-right: 0; gap: 1.5rem; } }  /* (titles and buttons reach the middle) */
 @media (hover: none) { .quick-key { display: none; } }
 .quick { position: fixed; inset: 0; z-index: 50; margin: 0; }
 .quick-backdrop { position: absolute; inset: 0; background: light-dark(rgb(23 35 54 / 0.32), rgb(3 6 12 / 0.62)); backdrop-filter: blur(3px); opacity: 0;
   transition: opacity 0.18s; }
 html.quick-open .quick-backdrop { opacity: 1; }
 @starting-style { html.quick-open .quick-backdrop { opacity: 0; } }
-.quick-box { position: absolute; top: min(12vh, 7rem); left: max(1.5rem, 50% - 23rem); width: min(100% - 3rem, 46rem); overflow: hidden; transform-origin: 0 0;
+.quick-box { position: absolute; top: min(8vh, 4.5rem); left: max(1.5rem, var(--side) / 2 + 50% - 23rem); width: min(100% - 3rem, 46rem); overflow: hidden; transform-origin: 0 0;
   background: var(--raised); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 10px;
   box-shadow: 0 24px 64px -16px light-dark(rgb(16 24 40 / 0.4), rgb(0 0 0 / 0.85)), 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent); }
 .quick-field { position: relative; display: flex; align-items: center; gap: 0.9rem; height: 3.75rem; padding: 0 0.75rem 0 1.15rem; }
@@ -2240,7 +2245,7 @@ html.quick-open .quick-backdrop { opacity: 1; }
 .quick-field input::-webkit-search-cancel-button, .quick-field input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
 .quick-icon { flex: none; line-height: 0; color: var(--accent); }
 .quick-close { flex: none; }
-.quick-pop { max-height: min(38rem, calc(100vh - min(12vh, 7rem) - 14rem)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 3rem;
+.quick-pop { max-height: min(38rem, calc(100vh - min(8vh, 4.5rem) - 14rem)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 3rem;
   padding: 0.3rem 0.5rem; border-top: 1px solid var(--border); }
 .quick-foot { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0; padding: 0.55rem 1.15rem; border-top: 1px solid var(--border);
   font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
@@ -2275,7 +2280,7 @@ html.quick-open .quick-backdrop { opacity: 1; }
 .quick-row.playing:not([aria-selected="true"]) .quick-play > .bars,
 .quick-row.playing[aria-selected="true"] .quick-play > .mark-pause { visibility: visible; }
 @media (max-width: 720px) {
-  .side-search { display: none; }  /* (the tab bar has it) */
+  .float-search { display: none; }  /* (the tab bar has it) */
   .quick-box { top: calc(0.5rem + env(safe-area-inset-top)); left: 0.5rem; width: calc(100% - 1rem); }
   .quick-field { height: 3.25rem; padding: 0 0.4rem 0 0.9rem; gap: 0.7rem; }
   .quick-field input[type="search"] { font-size: var(--fs-lg); }  /* (16 px: no zoom on iOS) */
@@ -2545,6 +2550,7 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 /* the cover goes where the title would keep under 100 px: number 26 + quality up to 100 + cover 36 + gaps 29 = 191
    px, plus 100 = 291 px */
 @container rows (max-width: 18.2rem) { table.list-songs .row-cover { display: none; } }
+@container rows (max-width: 28rem) { table.release-table .row-cover { display: none; } }  /* (all alike, and Download needs the room) */
 /* Sync: on a phone the filter's choices as wide as their words, so Not synced keeps one line at 320 px */
 @media (max-width: 640px) { .pl-tools > .seg label { flex: 1 1 auto; padding: 0 0.5rem; } }
 

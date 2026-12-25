@@ -43,7 +43,6 @@
   <aside class="sidebar" id="sidebar" aria-label="Menu">
     <div class="side-inner">
       <a class="logo" href="/"><img src="{{ asset('echolot.svg') }}" alt="" width="26" height="26"><span>Echolot</span></a>
-      <a class="side-search" href="/search" data-quick-open aria-keyshortcuts="/"{% if nav == 'search' %} aria-current="page"{% endif %} title="Search">{{ icon('search', 18) }}<span class="label">Search</span><kbd class="quick-key" aria-hidden="true">/</kbd></a>
       <nav class="side-nav" aria-label="Pages">
         {{ item('/', 'Home', 'home', 'home') }}
         {{ item('/library', 'Library', 'library', 'library') }}
@@ -113,6 +112,7 @@
   {% if user %}</div>{% endif %}
   {# the search over the page (static/quick.js). The Search page has its own field (page_field) #}
   {% if user and not page_field %}
+  <a class="float-search" href="/search" data-quick-open aria-label="Search" aria-keyshortcuts="/" title="Search">{{ icon('search', 18) }}<span class="label" aria-hidden="true">Search</span><kbd class="quick-key" aria-hidden="true">/</kbd></a>
   <form class="quick" role="search" method="get" action="/search" data-quick hidden>
     <div class="quick-backdrop" data-quick-close></div>
     <div class="quick-box">

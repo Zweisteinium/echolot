@@ -25,9 +25,9 @@ def _album(request: Request, con: sqlite3.Connection, key: str) -> dict[str, Any
 
 
 def _own_rows(album: dict[str, Any]) -> list[dict[str, Any]]:
-    none = dict.fromkeys(("play", "offer", "state", "place", "at"))
+    none, cover = dict.fromkeys(("play", "offer", "state", "place", "at")), of_album(album, "row")
     names = ("title", "artist", "length", "track", "disc")
-    return [none | {k: s[k] for k in names} | {"own": s, "image": ""} for s in album["songs"]]
+    return [none | {k: s[k] for k in names} | {"own": s, "image": cover} for s in album["songs"]]
 
 
 def _whole(request: Request, con: sqlite3.Connection, album: dict[str, Any]) -> dict[str, Any]:
@@ -51,7 +51,7 @@ def _whole(request: Request, con: sqlite3.Connection, album: dict[str, Any]) -> 
             "release": None,
             "why": "Deezer has no release that is surely this album.",
         }
-    rows = discography._rows(request, con, "", release["songs"])
+    rows = discography._rows(request, con, "", release["songs"], of_album(album, "row"))
     wanted = _on_lists(con, [r["key"] for r in rows if r["own"] is None])
     places = discover.places(request, con, wanted)
     for r in rows:
