@@ -29,7 +29,7 @@
   <div class="found-artists{{ ' found-row' if every }}">
     {% for a in shown %}
     <a class="artist-tile" href="{{ '/artists/' ~ a.id if a.id else '/search?' ~ {'q': a.name}|urlencode }}">
-      <span class="discover-cover artist-pic">{{ icon('artist', 28) }}{% if a.picture %}<img src="{{ a.picture|thumb('row') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
+      <span class="discover-cover artist-pic">{{ icon('artist', 28) }}{% if a.picture %}<img src="{{ a.picture|thumb('tile') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
       <span class="tile-name" title="{{ a.name }}">{{ a.name }}</span>
       <span class="tile-meta">{% if a.songs %}{{ a.songs|num }} song{{ 's' if a.songs != 1 }} here{% elif a.following %}Following{% else %}Artist{% endif %}</span>
     </a>

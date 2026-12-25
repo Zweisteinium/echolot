@@ -294,7 +294,8 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
 def _row(r: discover.Result, q: str) -> dict[str, Any]:
     strong = max(discover.match(q, h.artist, h.title) for h in r.hits) >= STRONG
     row = {"title": r.title, "artist": r.artist, "album": r.album if r.album != r.title else "", "year": r.year}
-    row |= {"seconds": r.seconds, "cover": thumb(r.cover, "row"), "sources": r.sources, "strong": strong}
+    row |= {"cover": thumb(r.cover, "row"), "large": thumb(r.cover, "large")}  # large: the player's
+    row |= {"seconds": r.seconds, "sources": r.sources, "strong": strong}
     return row | {"play": None, "song": None, "have": None, "id": None, "state": None, "credits": None}
 
 

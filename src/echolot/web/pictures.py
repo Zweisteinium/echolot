@@ -3,7 +3,6 @@
 import re
 import shutil
 import subprocess
-import threading
 import zlib
 from typing import Any
 from urllib.parse import quote
@@ -19,7 +18,6 @@ _HOSTED = (  # the size's place in a host's address -> row, tile, large
     (re.compile(r"(?<=-)(?:t\d+x\d+|large)(?=\.\w+$)"), ("large", "t300x300", "t500x500")),  # SoundCloud
 )
 SMALL_BYTES = 8 * 1024  # up to this size a picture goes out as it is
-_turns = threading.BoundedSemaphore(4)  # ffmpeg runs at a time (some 40 ms each)
 
 
 def thumb(url: str | None, size: str) -> str:
@@ -59,25 +57,10 @@ def shrink(data: bytes, size: str) -> bytes:
     if len(data) <= SMALL_BYTES or not shutil.which("ffmpeg"):
         return data
     scale = f"scale='min({SIZES[size]},iw)':-2:flags=area"
-    cmd = [
-        "ffmpeg",
-        "-v",
-        "error",
-        "-i",
-        "pipe:0",
-        "-frames:v",
-        "1",
-        "-vf",
-        scale,
-        "-q:v",
-        "3",
-        "-f",
-        "mjpeg",
-        "pipe:1",
-    ]
+    made_as = ["-frames:v", "1", "-vf", scale, "-q:v", "3", "-f", "mjpeg"]
+    cmd = ["ffmpeg", "-v", "error", "-i", "pipe:0", *made_as, "pipe:1"]
     try:
-        with _turns:
-            made = subprocess.run(cmd, input=data, capture_output=True, timeout=20)
+        made = subprocess.run(cmd, input=data, capture_output=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return data
     return made.stdout if made.returncode == 0 and 0 < len(made.stdout) < len(data) else data

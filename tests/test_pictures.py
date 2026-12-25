@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from echolot.config import Settings
-from echolot.library import audio
+from echolot.library import audio, existing
 from echolot.web import create_app, pictures, player
 
 SPOTIFY = "https://i.scdn.co/image/ab67616d0000{}e319baafd16e84f0408af2a0"
@@ -68,6 +68,11 @@ def test_a_files_picture_is_kept_by_its_version(
     assert kept.content == b"\xff\xd8small" and "immutable" in kept.headers["cache-control"]
     assert "immutable" not in client.get("/player/cover", params={"song": "a"}).headers["cache-control"]
     assert client.get("/player/cover", params={"song": "a", "size": "huge"}).status_code == 422
+    monkeypatch.setattr(audio, "picture", lambda _: None)  # the one in its folder: no version tells of a change
+    monkeypatch.setattr(audio, "READ_ONLY", [settings.db_path.parent.resolve()])
+    monkeypatch.setattr(existing, "picture", lambda _: b"\xff\xd8folder")
+    kept = client.get("/player/cover", params={"song": "a", "v": "1"})
+    assert kept.content == b"\xff\xd8folder" and "immutable" not in kept.headers["cache-control"]
 
 
 def test_scripts_go_out_compressed(settings: Settings) -> None:

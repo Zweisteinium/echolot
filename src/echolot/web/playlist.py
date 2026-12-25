@@ -43,7 +43,7 @@ def _index(con: sqlite3.Connection, key: str) -> tuple[list[sqlite3.Row], dict[i
 
 @router.get("/lists/{key:path}", response_class=HTMLResponse)
 def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "", show: str = "") -> HTMLResponse:
-    """?from=: the next rows, ?q= and ?show= filter."""
+    """?from=: the rows from this position on (songs left out meanwhile shift none), ?q= and ?show= filter."""
     lst = stats.get_list(con, key, stats.scope(request.state.user))
     if lst is None:
         raise HTTPException(404, "No such playlist.")
@@ -51,8 +51,8 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     show = show if show in SHOW else ""
     chosen = stats.filter_songs(songs, q, show, names) if q or show else songs
     drag = lst["service"] == unreleased.LOCAL and len(songs) <= DRAGGED  # dragging needs all rows
-    stop = len(chosen) if drag else start + ROWS
-    shown = chosen[start:stop]
+    rest = [s for s in chosen if s["position"] >= start]
+    shown = rest if drag else rest[:ROWS]
     marks = recording.marks(con, request.state.user.id, shown)
     marks |= {k: recording.Mark("original", why) for k, why in origin.marks(con, [s["key"] for s in shown]).items()}
     offers = stats.offers(con) if lst["service"] == "soundcloud" else {}
@@ -69,7 +69,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
         "joined": joined,
         "chooses": chooses,
         "alone": alone,
-        "more": stop if stop < len(chosen) else None,
+        "more": shown[-1]["position"] + 1 if len(shown) < len(rest) else None,
         "drag": drag,
         **filters,
     }

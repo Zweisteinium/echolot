@@ -36,7 +36,7 @@
 {% macro song_row(r) -%}
 <li class="discover-item{{ ' in-library' if r.have }}">
   <div class="discover-cover">{{ icon('songs', 22) }}{% if r.cover %}<img src="{{ r.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-    {% if r.id %}{{ play_slot(r.id, r.play, r.title, r.artist, r.cover, r.song) }}{% else %}{{ play_button(r.play, r.title, r.artist, r.cover, r.song) }}{% endif %}
+    {% if r.id %}{{ play_slot(r.id, r.play, r.title, r.artist, r.large, r.song) }}{% else %}{{ play_button(r.play, r.title, r.artist, r.large, r.song) }}{% endif %}
   </div>
   <div class="discover-body">
     <div class="discover-title">{{ r.title }}</div>

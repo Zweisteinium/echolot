@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -139,6 +140,7 @@ OPUS, GROWING = "audio/webm", "audio/ogg"  # a whole copy, one still being made
 FIRST_S = 5.0  # s; a copy not begun by then streams anyway
 STEP_S = 0.05
 NOT_KEPT = {"Cache-Control": "no-store"}
+_covers = CapacityLimiter(4)  # ffmpeg takes some 40 ms each
 _warming: dict[int, object] = {}  # user id -> newest warm request: an older one stops waiting
 
 
@@ -332,10 +334,15 @@ def shown(con: sqlite3.Connection, song: str) -> str | None:
 
 
 @router.get("/player/cover")
-def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large") -> Response:
+async def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large") -> Response:
+    """A page asks for many at once: only a few run at a time, the other requests keep their threads."""
+    return await to_thread.run_sync(_cover, request, con, song, v, size, limiter=_covers)
+
+
+def _cover(request: Request, con: sqlite3.Connection, song: str, v: str, size: Size) -> Response:
     """A file without a cover shows the pages' picture."""
     path = _file(request, con, song)
-    data = audio.picture(path)
+    data = own = audio.picture(path)
     if not data and any(path.resolve().is_relative_to(root) for root in audio.READ_ONLY):
         data = existing.picture(path)
     if not data and (url := shown(con, song)):
@@ -344,7 +351,7 @@ def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large
         raise HTTPException(404, "No picture in the file.", headers=KEPT)
     data = pictures.shrink(data, size)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
-    return Response(data, media_type=kind, headers=SAVED if v else KEPT)
+    return Response(data, media_type=kind, headers=SAVED if v and own else KEPT)  # a folder's picture changes unseen
 
 
 @router.get("/player/wave")

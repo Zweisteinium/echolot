@@ -278,6 +278,11 @@ def test_a_long_list_loads_its_rows_as_the_page_scrolls(
     rows = client.get("/lists/spotify:likes:1?from=2").text
     assert "Gone Song" in rows and "same song as #1, another release" in rows and "<html" not in rows
     assert "from=4" not in rows  # the last part
+    con = db.connect(settings.db_path)
+    with con:  # one left out after the first part came: the second still begins with the song after it
+        con.execute("DELETE FROM list_songs WHERE list_key = 'spotify:likes:1' AND position = 0")
+    con.close()
+    assert "Gone Song" in client.get("/lists/spotify:likes:1?from=2").text
 
 
 def test_a_list_page_finds_its_songs(client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
