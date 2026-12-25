@@ -6,34 +6,23 @@ from datetime import date, timedelta
 from itertools import islice, takewhile
 from sqlite3 import Connection
 from typing import Annotated, Any
-from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from echolot import db
 from echolot.library import existing
-from echolot.web import cache, folder, listening, player, setup, stats
-from echolot.web.common import DB, page
+from echolot.web import cache, folder, listening, setup, stats
+from echolot.web.common import DB, ROWS, page
+from echolot.web.pictures import of_album, of_song
 
 router = APIRouter(include_in_schema=False)
 PLAYLISTS = 8  # Home's playlists
 SHELF = 12  # songs on a shelf of Home's
 # the Library's tabs (?tab=), the first the default
 TABS = {"playlists": "Playlists", "albums": "Albums", "songs": "Songs", **listening.TABS}
-COVERS = 120  # and its albums
-ROWS = 200  # the Library's songs at first and per scroll
+COVERS = 60  # and its albums, at first and per scroll
 From = Annotated[int, Query(alias="from", ge=0)]
-
-
-def cover(s: dict[str, Any], small: bool = False) -> str:
-    """A song's cover for a tile or a row (small): its own release's, else the picture in its file (player.cover)."""
-    return stats.thumb(s["image"], small) or f"/player/cover?song={quote(s['key'])}&v={player._entry(s)['v']}"
-
-
-def album_cover(a: dict[str, Any], small: bool = False) -> str:
-    """An album's cover: its release's, else the picture in or beside its first file."""
-    return stats.thumb(a["image"], small) or cover(a["songs"][0] | {"image": None})
 
 
 def _playlists(request: Request, con: Connection) -> list[dict[str, Any]]:
@@ -66,9 +55,9 @@ def home(request: Request, con: DB) -> HTMLResponse:
         folder_offer=folder.offer(request, con),
         setup_open=setup.open_for(con, request.state.user),
         playlists=playlists[:PLAYLISTS],
-        played=[s | {"cover": cover(s)} for s in played[:SHELF]],
+        played=[s | {"cover": of_song(s, "tile")} for s in played[:SHELF]],
         played_key=stats.library_key("played"),
-        added=[s | {"cover": cover(s)} for s in added],
+        added=[s | {"cover": of_song(s, "tile")} for s in added],
         added_week=sum(1 for _ in takewhile(lambda s: s["added"] >= week, songs)),
         newest=stats.library_key("newest"),
         news=[r | {"day": _day(r["released"])} for r in cache.get(con, stats.artist_news, uid)],
@@ -83,7 +72,7 @@ def _albums(
     """The Library's albums, ?show=all with the singles; the next COVERS as the page scrolls."""
     sort, show = sort if sort in stats.ALBUM_SORTS else "newest", "all" if show == "all" else ""
     found = stats.albums_find(con, uid, sort, q, singles=show == "all")
-    tiles = [a | {"cover": album_cover(a)} for a in found[start : start + COVERS]]
+    tiles = [a | {"cover": of_album(a, "tile")} for a in found[start : start + COVERS]]
     more = start + COVERS if start + COVERS < len(found) else None
     shown = {"tiles": tiles, "more": more, "sort": sort, "q": q, "show": show}
     if start or request.headers.get("hx-target") == "album-tiles":
@@ -113,7 +102,7 @@ def library(
     shown = songs[start : start + ROWS] if tab != "playlists" else []
     more = start + ROWS if start + ROWS < len(songs) else None
     queue = stats.library_key(tab if tab in listening.TABS else sort, q)
-    found = {"rows": [s | {"cover": cover(s, small=True)} for s in shown], "more": more, "sort": sort, "q": q}
+    found = {"rows": [s | {"cover": of_song(s, "row")} for s in shown], "more": more, "sort": sort, "q": q}
     found |= {"tab": tab, "queue": queue, "found": len(songs), "away": tab in listening.TABS and heard is None}
     if start or request.headers.get("hx-target") == "library-rows":
         return page(request, "_library_rows.html", **found)

@@ -34,6 +34,7 @@ from echolot.library.filing import Paths
 from echolot.library.tagging import as_listed
 from echolot.web import cache
 from echolot.web.format import artist_url, credit_names, mmss, sentence
+from echolot.web.pictures import thumb
 
 TIERS = [*catalog.TIERS, ("missing", "Missing")]  # best first; a fake FLAC counts in its source's tier
 _TIER = facts.TIER
@@ -1213,20 +1214,6 @@ def changes(con: Connection, uid: int | None = None, kind: str = "", limit: int 
 
 LIBRARY = "library:"  # the player's key of a queue of the Library's songs: library:<sort>[:<filter words>]
 SORTS = {"newest": "Newest", "title": "Title", "artist": "Artist"}  # the Library's songs, its first the default
-_THUMBS = (  # a cover's address -> a smaller one at its host (a row's, a tile's): Spotify 64 or 300 px, Deezer
-    ("ab67616d0000b273", "ab67616d00004851", "ab67616d00001e02"),
-    ("ab67616d000082c1", "ab67616d00004851", "ab67616d00001e02"),
-    ("/1000x1000-", "/120x120-", "/500x500-"),
-    ("-t500x500.", "-large.", "-t300x300."),
-)
-
-
-def thumb(url: str | None, small: bool = False) -> str:
-    """A cover's address in the size a row (small) or a tile shows, where its host has one."""
-    for big, row, tile in _THUMBS:
-        if url and big in url:
-            return url.replace(big, row if small else tile)
-    return url or ""
 
 
 def _arrivals(con: Connection) -> dict[str, str]:
@@ -1521,7 +1508,7 @@ def library_lists(con: Connection, uid: int | None = None) -> list[dict[str, Any
     for r in rows:
         cover, fetched_at, changed = found.get(r["key"], (None, None, None))
         picture, mosaic = list_picture(cover, covers.get(r["key"], ()))
-        extra = {"cover": thumb(picture), "mosaic": [thumb(m) for m in mosaic]}
+        extra = {"cover": thumb(picture, "tile"), "mosaic": [thumb(m, "tile") for m in mosaic]}
         extra |= {"fetched_at": fetched_at, "changed": changed or "", "tiers": tier_counts(r)}
         out.append(dict(r) | extra)
     return recent_first(out + [_combined_card(con, r, uid) for r in combined.of(con, uid)])
@@ -1532,7 +1519,7 @@ def _combined_card(con: Connection, r: Row, uid: int | None) -> dict[str, Any]:
     songs, parts = cache.get(con, list_songs, r["key"]), combined.parts(con, r["key"])
     picture, mosaic = combined_picture(parts, songs)
     out = dict(r) | {"grp": "echolot", "songs": len(songs), "have": sum(1 for s in songs if s["file"])}
-    out |= {"cover": thumb(picture), "mosaic": [thumb(m) for m in mosaic], "tiers": tiers_of(songs)}
+    out |= {"cover": thumb(picture, "tile"), "mosaic": [thumb(m, "tile") for m in mosaic], "tiers": tiers_of(songs)}
     if uid is None:
         out["owners"] = con.execute("SELECT name FROM users WHERE id = ?", (r["user_id"],)).fetchone()["name"]
     return out | {"changed": combined.changed(con, r["key"]), "parts": len(parts)}
@@ -1580,7 +1567,7 @@ def artist_news(con: Connection, uid: int | None = None, limit: int = 8) -> list
         query = _RELEASE_SONG.format(marks=", ".join("?" * len(keys)), cover=cover_sql(con))
         if not keys or (song := con.execute(query, (r["list_key"], *keys)).fetchone()) is None:
             continue
-        cover = thumb(song["image"]) or f"https://api.deezer.com/album/{r['release']}/image?size=big"
+        cover = thumb(song["image"], "tile") or f"https://api.deezer.com/album/{r['release']}/image?size=big"
         out.append(dict(r) | {"song": song["key"], "playable": bool(song["playable"]), "cover": cover})
         if len(out) == limit:
             break

@@ -14,10 +14,9 @@ import socket
 import sqlite3
 import threading
 import time
-import zlib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -25,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from echolot.library import audio, existing, loudness, lyrics, sense, transcode
 from echolot.services import autoeq
-from echolot.web import cache, listening, stats, stream, wishes
+from echolot.web import cache, listening, pictures, stats, stream, wishes
 from echolot.web.common import DB
 from echolot.web.format import credit
 
@@ -33,6 +32,7 @@ router = APIRouter(include_in_schema=False)
 MEDIA = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg"}
 PICTURES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 FLAC = {"lossless": "FLAC", "fake": "Fake FLAC"}  # a file's quality as the stage names it (a lossy one: its bitrate)
+Size = Literal["row", "tile", "large"]  # pictures.SIZES
 KEPT = {"Cache-Control": "private, max-age=86400"}  # a picture, by its file's address
 LENT = {"Cache-Control": "private, max-age=3600"}  # the pages' picture, until the file has its own (covers)
 SAVED = {"Cache-Control": "private, max-age=31536000, immutable"}  # a file by its address with its version (`v`)
@@ -48,8 +48,7 @@ def _entry(s: sqlite3.Row) -> dict[str, Any]:
     names = {"key": s["key"], "artist": s["artist"], "title": s["title"], "length": s["length"] or 0}
     credited = credit(s["artist"], dict(s).get("artists"))  # (Search's songs come without)
     names["credit"] = [[text, int(name)] for text, name in credited]
-    file = f"{s['file']}:{s['size']}:{s['mtime']}"
-    return names | {"quality": FLAC.get(s["quality"], lossy), "v": f"{zlib.crc32(file.encode()):x}"}
+    return names | {"quality": FLAC.get(s["quality"], lossy), "v": pictures.version(s)}
 
 
 def _entries(request: Request, con: sqlite3.Connection, rows: list) -> list[dict[str, Any]]:
@@ -356,19 +355,20 @@ def shown(con: sqlite3.Connection, song: str) -> str | None:
 
 
 @router.get("/player/cover")
-def cover(request: Request, con: DB, song: str) -> Response:
-    """The file's picture. A file without one (its cover failed when it was filed) shows the pages' picture,
-    by its address, so the browser has it already."""
+def cover(request: Request, con: DB, song: str, v: str = "", size: Size = "large") -> Response:
+    """The file's picture as a small copy (web/pictures), kept while the file stays the same (`v`). A file without one
+    (its cover failed when it was filed) shows the pages' picture, by its address."""
     path = _file(request, con, song)
     data = audio.picture(path)
     if not data and any(path.resolve().is_relative_to(root) for root in audio.READ_ONLY):
         data = existing.picture(path)
     if not data and (url := shown(con, song)):
-        return RedirectResponse(url, headers=LENT)
+        return RedirectResponse(pictures.thumb(url, size), headers=LENT)
     if not data:  # (kept too: the line, the stage and the next song's prefetch ask for it)
         raise HTTPException(404, "No picture in the file.", headers=KEPT)
+    data = pictures.shrink(data, size)
     kind = next((mime for magic, mime in PICTURES if data.startswith(magic)), "application/octet-stream")
-    return Response(data, media_type=kind, headers=KEPT)
+    return Response(data, media_type=kind, headers=SAVED if v else KEPT)
 
 
 @router.get("/player/wave")

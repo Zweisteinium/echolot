@@ -31,10 +31,11 @@ from echolot.services import catalogs, deezer, spotify, ytdlp
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, kept, player, stats, wishes
+from echolot.web import cache, kept, stats, wishes
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, page
 from echolot.web.format import pct, sentence, size, until
+from echolot.web.pictures import in_file, of_album, thumb
 
 router = APIRouter(include_in_schema=False)
 WAIT = 8.0  # s for all sources together; a slower one is left out
@@ -167,8 +168,8 @@ def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, lis
     """The library's best matches (in_library), at most QUICK of each."""
     found = in_library(con, query, uid)
     if found:
-        found["songs"] = [s | {"cover": _cover(s)} for s in found["songs"][: QUICK["songs"]]]
-        found["albums"] = [a | {"cover": album_cover(a, small=True)} for a in found["albums"][: QUICK["albums"]]]
+        found["songs"] = [s | {"cover": in_file(s, "row")} for s in found["songs"][: QUICK["songs"]]]
+        found["albums"] = [a | {"cover": of_album(a, "row")} for a in found["albums"][: QUICK["albums"]]]
     return {name: rows[: QUICK[name]] for name, rows in found.items()}
 
 
@@ -199,16 +200,6 @@ def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str
 def _lead(name: str) -> str:
     """The artist key of the first artist a name credits."""
     return rules.artist_key(rules.first_artist(name))
-
-
-def album_cover(album: dict[str, Any], small: bool = False) -> str:
-    """An album's picture: its release's, else the one in its first song's file."""
-    return stats.thumb(album["image"], small) or _cover(album["songs"][0])
-
-
-def _cover(song: dict[str, Any]) -> str:
-    """A library song's picture, at the address the player asks for it by (its file's version: player._entry)."""
-    return "/player/cover?" + urllib.parse.urlencode({"song": song["key"], "v": player._entry(song)["v"]})
 
 
 @router.get("/discover/results", response_class=HTMLResponse)
@@ -275,7 +266,7 @@ def _answer(
     if only in ("all", "playlists"):
         tiles = {p["key"]: p for p in cache.get(con, stats.library_lists, uid)}
         found = mine["playlists"][: FOUND["playlists"]]
-        out["playlists"] = [tiles.get(p["key"]) or p | {"cover": p["cover_url"]} for p in found]
+        out["playlists"] = [tiles.get(p["key"]) or p | {"cover": thumb(p["cover_url"], "tile")} for p in found]
     if only in ("all", "songs"):
         songs = _songs(request, con, q, mine["songs"][: FOUND["songs"]], states, step)
         out |= songs | {"coming": list(dict.fromkeys(songs["coming"] + out["coming"]))}
@@ -332,14 +323,14 @@ def _row(r: discover.Result, q: str) -> dict[str, Any]:
     """A catalogues' song as Search lists it."""
     strong = max(discover.match(q, h.artist, h.title) for h in r.hits) >= STRONG
     row = {"title": r.title, "artist": r.artist, "album": r.album if r.album != r.title else "", "year": r.year}
-    row |= {"seconds": r.seconds, "cover": r.cover, "sources": r.sources, "strong": strong}
+    row |= {"seconds": r.seconds, "cover": thumb(r.cover, "row"), "sources": r.sources, "strong": strong}
     return row | {"play": None, "song": None, "have": None, "id": None, "state": None, "credits": None}
 
 
 def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
     """A library's song (stats.quick_index) as Search lists it: it plays its file."""
     row = {"title": s["title"], "artist": s["names"], "album": "", "year": "", "seconds": s["length"]}
-    row |= {"cover": _cover(s), "sources": [], "strong": discover.match(q, s["names"], s["title"]) >= STRONG}
+    row |= {"cover": in_file(s, "row"), "sources": [], "strong": discover.match(q, s["names"], s["title"]) >= STRONG}
     have = {"path": s["file"], "quality": s["quality"], "kbps": s["kbps"]}
     return row | {"play": None, "song": s["key"], "have": have, "id": None, "state": None, "credits": None}
 
@@ -377,7 +368,7 @@ def _albums(q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str
     except (TimeoutError, deezer.DeezerError):
         found = []
     name = lambda a: (rules.artist_key(a["artist"]), rules.words(a["title"]))  # noqa: E731
-    tiles = [a | {"cover": album_cover(a), "href": f"/albums/{a['id']}"} for a in own]
+    tiles = [a | {"cover": of_album(a, "tile"), "href": f"/albums/{a['id']}"} for a in own]
     seen = {name(a) for a in tiles}
     for a in found:
         if a["kind"] == "single" or name(a) in seen or discover.match(q, a["artist"], a["title"]) < STRONG:

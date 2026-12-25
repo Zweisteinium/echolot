@@ -16,7 +16,8 @@ from echolot.services import spotify
 from echolot.settings import sources
 from echolot.settings.vault import Vault
 from echolot.web import create_app
-from echolot.web.format import playtime, thumb
+from echolot.web.format import playtime
+from echolot.web.pictures import thumb
 
 LIKES = "spotify:likes:1"
 COVER = "https://i.scdn.co/image/ab67616d0000b273{}aaaaaaaaaaaaaaaaaaaaaaaa"  # a song's cover, 640 px
@@ -33,7 +34,7 @@ def test_the_head_tells_the_kind_the_facts_and_how_fresh_it_is(
     client = login(create_app(settings))
     html = client.get(f"/lists/{LIKES}").text
     assert '<p class="lp-kind">' in html and "Spotify playlist</span>" in html and "lp-sync" not in html
-    assert f'<img src="{spotify.LIKED_SONGS_IMAGE}"' in html  # its own picture
+    assert f'<img src="{thumb(spotify.LIKED_SONGS_IMAGE, "tile")}"' in html  # its own picture
     facts = '<span>3 songs ·</span> <span>11 min ·</span> <span>2 in your library ·</span> <span><a class="bad-text"'
     assert facts in html and ">1 to get</a></span>" in html
     assert 'class="qbar large"' in html and "data-shuffle" in html and "data-export-open" in html
@@ -147,11 +148,6 @@ def test_sync_is_the_old_playlists_page(settings: Settings, login: Callable[...,
     assert login(owner.app, "timon", admin=False).get("/sync").status_code == 200
 
 
-def test_a_playlists_time_and_a_covers_size() -> None:
+def test_a_playlists_time() -> None:
     times = ["0 min", "42 min", "2 h 15 min", "10 h", "612 h"]
     assert [playtime(s) for s in (0, 2520, 8100, 36000, 2_203_200)] == times
-    assert thumb(COVER.format(0), 64) == COVER.format(0).replace("b273", "4851")
-    assert thumb(COVER.format(0), 300) == COVER.format(0).replace("b273", "1e02")
-    deezer = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
-    assert thumb(deezer, 64) == "https://cdn-images.dzcdn.net/images/cover/abc/64x64-000000-80-0-0.jpg"
-    assert thumb("https://i.scdn.co/image/5a3e91a4", 64) == "https://i.scdn.co/image/5a3e91a4" and thumb(None, 64) == ""

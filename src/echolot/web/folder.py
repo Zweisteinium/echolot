@@ -13,11 +13,10 @@ from echolot import db
 from echolot.library import existing, rules
 from echolot.settings import options
 from echolot.web import cache, stats
-from echolot.web.common import DB, back, page, safe_next
+from echolot.web.common import DB, ROWS, back, page, safe_next
 
 router = APIRouter(include_in_schema=False)
 SHOWN = {"unsure": "Unsure", "found": "On playlists", "only": "Only here"}  # the page's tabs (?show=)
-ROWS = 200  # files at first and per scroll
 SKIPPED = "existing_skipped"  # meta: 1 once an admin skipped the offer
 From = Annotated[int, Query(alias="from", ge=0)]
 

@@ -4,7 +4,7 @@
 {% set on = c.mode != 'off' %}
 {% set artist_page = '/artists/' ~ c.key.rsplit(':', 1)[-1] if c.service == 'artist' else '' %}
 <article class="pl{{ ' on' if on }}" id="card-{{ c.key|replace(':', '-')|replace('/', '-') }}" data-name="{{ c.name|lower }}"{% if c.kind %} data-kind="{{ c.kind }}"{% endif %}>
-  {% if artist_page %}<a href="{{ artist_page }}" tabindex="-1" aria-hidden="true" class="pl-cover">{% else %}<div class="pl-cover">{% endif %}{% if c.image %}<img src="{{ c.image }}" alt="" loading="lazy" decoding="async" onload="this.classList.add('shown')">{% else %}<span class="no-cover" aria-hidden="true">♫</span>{% endif %}
+  {% if artist_page %}<a href="{{ artist_page }}" tabindex="-1" aria-hidden="true" class="pl-cover">{% else %}<div class="pl-cover">{% endif %}{% if c.image %}<img src="{{ c.image|thumb('tile') }}" alt="" loading="lazy" decoding="async" onload="this.classList.add('shown')">{% else %}<span class="no-cover" aria-hidden="true">♫</span>{% endif %}
     {%- if on and c.in_library %}<span class="bar" style="--have: {{ (100 * c.have / c.in_library)|round(1) }}%"></span>{% endif %}{% if artist_page %}</a>{% else %}</div>{% endif %}
   <div class="pl-body">
     <div class="pl-name" title="{{ c.name }}">{% if artist_page %}<a href="{{ artist_page }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</div>

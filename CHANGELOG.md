@@ -41,6 +41,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - The festival asks less of the graphics card, and every visualizer finds a smooth size sooner on a slow one.
 - The visualizer has a low performance mode with fewer details, for slow devices. It turns on by itself where drawing
   stays slow, and you can turn it off under Visualization.
+- Pages load faster and use far less data. Covers come in the size they are shown at, and long lists load the next songs
+  before you reach the end.
 - The pages stay quick with 100,000 songs. The jobs run in a process of their own, so they no longer slow the pages.
 - Review understands names written another way. A setting decides whether other versions are shown or turned down.
 - Fewer jobs to think about. Only those that look for something new have a schedule. The rest start by themselves when

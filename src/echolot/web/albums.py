@@ -12,8 +12,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot.library import albums as shelves
 from echolot.services import deezer
-from echolot.web import cache, discography, discover, home, kept, stats
+from echolot.web import cache, discography, discover, kept, stats
 from echolot.web.common import DB, Back, back, page
+from echolot.web.pictures import of_album
 
 router = APIRouter(include_in_schema=False)
 GONE = "That album is no longer in the library."
@@ -102,7 +103,7 @@ def album_page(request: Request, con: DB, key: str) -> HTMLResponse:
         "asked": False,
     }
     artist = "" if album["various"] else stats.artist_page(con, album["artist"])
-    out |= {"album": album, "cover": home.album_cover(album), "artist": artist, "release": None}
+    out |= {"album": album, "cover": of_album(album, "large"), "artist": artist, "release": None}
     out["seconds"] = sum(s["length"] or 0 for s in album["songs"])
     return page(request, "album.html", crumb=Back("Albums", "/library?tab=albums", "library"), nav="library", **out)
 

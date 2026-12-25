@@ -17,6 +17,7 @@ from echolot.services import deezer
 from echolot.settings.vault import Vault
 from echolot.web import cache, create_app
 from echolot.web import discover as discover_page
+from echolot.web.pictures import thumb
 
 URL = "https://www.deezer.com/artist/"
 PIC = "https://cdn-images.dzcdn.net/images/artist/abc/250x250-000000-80-0-0.jpg"
@@ -103,9 +104,9 @@ def test_their_page_asks_once_and_shows_them(client: TestClient, settings: Setti
     client.get("/artists/named/follow", params={"name": "artista"})
     assert len(deezer_of["asked"]) == 2  # (known for 30 days)
     cache.clear()
-    assert f'<img src="{PIC}"' in client.get("/artists/named", params={"name": "Artist A"}).text
-    assert f'<img src="{PIC}"' in client.get("/artists", params={"view": "library"}).text
-    assert f'<img src="{PIC}"' in client.get("/search/quick", params={"q": "artista"}).text
+    assert f'<img src="{thumb(PIC, "row")}"' in client.get("/artists/named", params={"name": "Artist A"}).text
+    assert f'<img src="{thumb(PIC, "row")}"' in client.get("/artists", params={"view": "library"}).text
+    assert f'<img src="{thumb(PIC, "row")}"' in client.get("/search/quick", params={"q": "artista"}).text
 
 
 def test_no_proof_is_remembered_and_asked_again_later(client: TestClient, settings: Settings, deezer_of: dict) -> None:

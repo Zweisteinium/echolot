@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from echolot.library import artists, combined
 from echolot.web.common import DB, back, page
-from echolot.web.format import thumb
+from echolot.web.pictures import thumb
 
 router = APIRouter(include_in_schema=False)
 FIND_FROM = 9  # playlists to pick from: more than the dialog shows at once have a field to find one
@@ -22,7 +22,7 @@ def _form(request: Request, con: sqlite3.Connection, key: str, first: str) -> HT
         raise HTTPException(404, combined.NOT_YOURS)
     lists = [r | {"picked": r["picked"] or r["key"] == first} for r in combined.choices(con, uid, key)]
     for r in lists:
-        r["cover"] = thumb(r["cover_url"], 64)
+        r["cover"] = thumb(r["cover_url"], "row")
     lists.sort(key=lambda r: (not r["picked"], r["service"] == artists.SERVICE))  # (the many artists last)
     find = len(lists) >= FIND_FROM
     return page(request, "_combine.html", lst=row, lists=lists, arrange=combined.ARRANGE, find=find)

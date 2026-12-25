@@ -57,6 +57,7 @@ from echolot.web import (
 )
 from echolot.web.common import Assets, asset_urls, came_from, page
 from echolot.web.format import FILTERS, credit, pct, share
+from echolot.web.pictures import in_file, thumb
 from echolot.web.timing import Timing
 
 HERE = Path(__file__).parent
@@ -150,7 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(Timing)  # around everything
     app.mount("/static", Assets(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.filters.update(FILTERS)
+    templates.env.filters.update(FILTERS, thumb=thumb, in_file=in_file)
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
     templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
     templates.env.globals["unavailable_why"] = stats.UNAVAILABLE  # (a badge's hover text: why a source has no song)

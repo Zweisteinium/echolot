@@ -274,7 +274,7 @@ def test_a_long_list_loads_its_rows_as_the_page_scrolls(
     con.close()
     html = client.get("/lists/spotify:likes:1").text
     assert "4 songs" in html and "First Song" in html and "Second Song" in html
-    assert "Gone Song" not in html and 'hx-get="/lists/spotify:likes:1?from=2" hx-trigger="revealed"' in html
+    assert "Gone Song" not in html and 'hx-get="/lists/spotify:likes:1?from=2" hx-trigger="near"' in html
     rows = client.get("/lists/spotify:likes:1?from=2").text
     assert "Gone Song" in rows and "same song as #1, another release" in rows and "<html" not in rows
     assert "from=4" not in rows  # the last part

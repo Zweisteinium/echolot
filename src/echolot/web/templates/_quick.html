@@ -9,7 +9,7 @@
 <p class="quick-label" aria-hidden="true">In your library</p>
 {% for a in found.artists %}
 <a class="quick-row" role="option" id="quick-artist-{{ loop.index }}" aria-selected="false" href="{{ '/artists/' ~ a.id if a.id else a.name|artist_url }}">
-  <span class="quick-pic round discover-cover">{{ icon('artist', 20) }}{% if a.picture %}<img src="{{ a.picture }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
+  <span class="quick-pic round discover-cover">{{ icon('artist', 20) }}{% if a.picture %}<img src="{{ a.picture|thumb('row') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
   <span class="quick-text"><span class="quick-title">{{ a.name }}</span><span class="quick-sub">Artist{% if a.songs %} · {{ a.songs|num }} song{{ 's' if a.songs != 1 }}{% endif %}{% if a.following %} · following{% endif %}</span></span>
 </a>
 {% endfor %}
@@ -28,7 +28,7 @@
 {% endfor %}
 {% for p in found.playlists %}
 <a class="quick-row" role="option" id="quick-list-{{ loop.index }}" aria-selected="false" href="/lists/{{ p.key }}">
-  <span class="quick-pic discover-cover">{{ icon('playlist', 20) }}{% if p.cover_url %}<img src="{{ p.cover_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
+  <span class="quick-pic discover-cover">{{ icon('playlist', 20) }}{% if p.cover_url %}<img src="{{ p.cover_url|thumb('row') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
   <span class="quick-text"><span class="quick-title">{{ p.title }}</span><span class="quick-sub">Playlist · {{ p.grp|source }} · {{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span></span>
 </a>
 {% endfor %}

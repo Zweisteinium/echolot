@@ -11,7 +11,7 @@
 {% set twin = same.get(s.position) %}
 {% set name = s.artist ~ ' – ' ~ s.title %}
 {% set by = credit(s.artist, s.artists)|map('first')|join %}
-{% set picture = s.image|thumb(64) or ('/player/cover?song=' ~ s.key|urlencode if s.file else '') %}
+{% set picture = s.image|thumb('row') or (s|in_file('row') if s.file) %}
 <tr{% if twin is not none %} class="same"{% elif not s.file %} class="missing"{% endif %}{% if manage %} data-song="{{ s.key }}"{% endif %}>
   <td class="num muted">{% if s.file and twin is none %}<button type="button" class="row-play" data-player-list="{{ lst.key }}" data-player-song="{{ s.key }}" title="Play it" aria-label="Play {{ name }}"><span>{{ s.position + 1 }}</span><span class="mark-play">{{ use('play', 14) }}</span><span class="mark-pause">{{ use('pause', 14) }}</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span></button>{% else %}{{ s.position + 1 }}{% endif %}</td>
   <td class="song-cell{{ ' short' if s.title|width <= 40 }}"><div class="song-line"><span class="row-cover" aria-hidden="true">{{ use('songs', 16) }}{% if picture %}<img src="{{ picture }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}</span>
@@ -35,5 +35,5 @@
 <tr><td colspan="8" class="muted">No {{ shows[show]|lower ~ ' ' if show }}song matches{% if q %} “{{ q }}”{% endif %}.</td></tr>
 {% endif %}
 {% if more %}
-<tr class="more-rows" hx-get="/lists/{{ lst.key }}?from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if show %}&amp;show={{ show }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML"><td colspan="8" class="muted">Loading more songs…</td></tr>
+<tr class="more-rows" hx-get="/lists/{{ lst.key }}?from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if show %}&amp;show={{ show }}{% endif %}" hx-trigger="near" hx-swap="outerHTML"><td colspan="8" class="muted">Loading more songs…</td></tr>
 {% endif %}

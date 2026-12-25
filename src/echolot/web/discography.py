@@ -15,8 +15,9 @@ from echolot.library import artists, discography, rules, takes
 from echolot.library import named as named_artists
 from echolot.library.discover import Hit, Result
 from echolot.services import deezer
-from echolot.web import cache, discover, held, home, kept, stats, wishes
+from echolot.web import cache, discover, held, kept, stats, wishes
 from echolot.web.common import DB, Back, back, page
+from echolot.web.pictures import of_song
 
 router = APIRouter(include_in_schema=False)
 GROUPS = {"albums": "Albums", "singles": "Singles and EPs", "appears": "Appears on"}
@@ -161,13 +162,7 @@ def _rows(request: Request, con: sqlite3.Connection, aid: str, songs: list[dict[
     searched, may, out = discover.places(request, con, missing), may_choose(request, con, aid), []
     for s in songs:
         own = files.get(s["file"])
-        row = s | {
-            "own": own,
-            "state": None,
-            "play": None,
-            "offer": None,
-            "image": home.cover(own, small=True) if own else "",
-        }
+        row = s | {"own": own, "state": None, "play": None, "offer": None, "image": of_song(own, "row") if own else ""}
         if own is None:
             row["state"] = searched.get(s["at"]) if s["place"] == discography.IN else _held(s["place"], may)
             source = "soundcloud" if s["key"].startswith("soundcloud:") else "deezer"

@@ -1,6 +1,8 @@
 """Shared web helpers: a DB connection per request, page rendering, static assets, redirects."""
 
 import contextlib
+import functools
+import gzip
 import hashlib
 import urllib.parse
 from collections.abc import Callable, Iterator
@@ -8,14 +10,19 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import Annotated, Any, NamedTuple
 
+import brotli
 from fastapi import Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from markupsafe import Markup, escape
+from starlette.datastructures import Headers
 from starlette.types import Scope
 
 from echolot import db
 from echolot.web import cache
+
+ROWS = 100  # a long table's rows at first and per scroll (static/page.js loads the next before the end shows)
 
 
 def get_db(request: Request) -> Iterator[Connection]:
@@ -82,14 +89,30 @@ def asset_urls(folder: Path) -> Callable[[str], str]:
     return lambda name: f"/static/{name}?v={versions[name]}"
 
 
+@functools.cache
+def packed(path: str, coding: str) -> bytes:
+    """A script or style sheet compressed as far as it goes, once: 0.3 s for the largest."""
+    data = Path(path).read_bytes()
+    return brotli.compress(data) if coding == "br" else gzip.compress(data)
+
+
 class Assets(StaticFiles):
-    """Static files; a hashed address (asset_urls) never changes, so it is cached for a year."""
+    """Static files; a hashed address (asset_urls) never changes, so it is cached for a year. Scripts and style sheets
+    go out compressed (packed), as Brotli where the browser takes it (over https), 15 % smaller than gzip."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
-        if b"v=" in scope.get("query_string", b"") and response.status_code == 200:
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        return response
+        if b"v=" not in scope.get("query_string", b"") or response.status_code != 200:
+            return response
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        taken = Headers(scope=scope).get("accept-encoding", "")
+        coding = next((c for c in ("br", "gzip") if c in taken), None)
+        if coding is None or scope["method"] != "GET" or not path.endswith((".js", ".css")):
+            return response
+        data = await run_in_threadpool(packed, str(response.path), coding)
+        kept = {name: response.headers[name] for name in ("cache-control", "etag", "last-modified")}
+        headers = kept | {"content-encoding": coding, "vary": "Accept-Encoding"}
+        return Response(data, media_type=response.media_type, headers=headers)
 
 
 class Back(NamedTuple):

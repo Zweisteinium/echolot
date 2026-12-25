@@ -217,25 +217,3 @@ def test_each_sees_their_own(app, client: TestClient, login: Callable[..., TestC
     assert client.post("/account/view", data={"view": "everyone"}, follow_redirects=False).status_code == 303
     everyone = client.get("/library").text
     assert everyone.count('class="lib-card"') == 5 and "owner, timon" in everyone  # (whose, in everyone's)
-
-
-def test_covers() -> None:
-    """A row's and a tile's covers in their sizes; a song without its release's shows its file's picture."""
-    big = "https://i.scdn.co/image/ab67616d0000b273abc"
-    assert stats.thumb(big) == "https://i.scdn.co/image/ab67616d00001e02abc"
-    assert stats.thumb(big, small=True) == "https://i.scdn.co/image/ab67616d00004851abc"
-    assert stats.thumb("https://cdn-images.dzcdn.net/images/cover/x/1000x1000-000000-80-0-0.jpg").endswith(
-        "/500x500-000000-80-0-0.jpg"
-    )
-    assert stats.thumb(None) == "" and stats.thumb("/static/soundcloud-likes.png") == "/static/soundcloud-likes.png"
-    song = {
-        "key": "spotify:s1",
-        "image": None,
-        "file": "A/A - B.mp3",
-        "size": 1,
-        "mtime": 2,
-        "artist": "A",
-        "title": "B",
-    }
-    song |= {"length": 1, "quality": "lossy-high", "kbps": 320}
-    assert home.cover(song).startswith("/player/cover?song=spotify%3As1&v=")

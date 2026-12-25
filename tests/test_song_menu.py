@@ -224,7 +224,7 @@ def test_a_long_own_playlist_pages_and_takes_out_one_row(app, login: Callable[..
     owner = login(app, "felix", admin=False)
     key = owner.post("/playlists/new", data={"name": "Long"}, headers=JSON).json()["key"]
     con = db.connect(settings.db_path)
-    keys = [f"spotify:x{n}" for n in range(playlist.ROWS + 5)]
+    keys = [f"spotify:x{n}" for n in range(playlist.DRAGGED + 5)]
     with con:
         song = "INSERT INTO songs (key, service, artist, title, file) VALUES (?, 'spotify', 'A', ?, ?)"
         con.executemany(song, [(k, k, f"A/A - {k}.mp3") for k in keys])

@@ -4,7 +4,7 @@
 {% from "_icons.html" import play_marks %}
 {% for f in rows %}
 <li class="folder-row">
-  <button type="button" class="row-cover" data-player-song="{{ f.key }}" title="Play it" aria-label="Play {{ f.artist }} – {{ f.title }}"><img src="/player/cover?song={{ f.key|urlencode }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{ play_marks(14) }}</button>
+  <button type="button" class="row-cover" data-player-song="{{ f.key }}" title="Play it" aria-label="Play {{ f.artist }} – {{ f.title }}"><img src="{{ ('/player/cover?song=' ~ f.key|urlencode)|thumb('row') }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{ play_marks(14) }}</button>
   <div class="folder-file"><b>{{ f.title|breakable }}</b> <span class="muted">{{ f.artist|breakable }} · {{ f.duration|mmss }}</span>
     <span class="muted small" title="{{ f.place }}">{{ f.place|breakable }}</span></div>
   {% if f.tab != 'only' %}<div class="folder-song"><span class="muted small">{{ 'Is it this song?' if f.tab == 'unsure' else 'Plays as' if f.plays == f.path else 'Same song, better copy in Echolot' }}</span>
@@ -21,4 +21,4 @@
 </li>
 {% endfor %}
 {% if not rows %}<li class="muted">{% if q %}No file matches “{{ q }}”.{% else %}{{ {'unsure': 'All clear. Every file knows what it is.', 'found': 'No song of your playlists is in here yet.', 'only': 'Every file here is on a playlist. Tidy!'}[show] }}{% endif %}</li>{% endif %}
-{% if more %}<li class="more-rows muted" hx-get="/folder?show={{ show }}&amp;from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="revealed" hx-swap="outerHTML">Loading more files…</li>{% endif %}
+{% if more %}<li class="more-rows muted" hx-get="/folder?show={{ show }}&amp;from={{ more }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" hx-trigger="near" hx-swap="outerHTML">Loading more files…</li>{% endif %}

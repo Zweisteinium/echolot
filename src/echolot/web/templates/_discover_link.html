@@ -3,7 +3,7 @@
 {% from "_icons.html" import icon, sprite %}{% from "_macros.html" import sync_form %}
 <article class="link-card">
   {{ sprite(['playlist', 'check', 'add']) }}
-  <div class="discover-cover link-cover">{{ icon('playlist', 22) }}{% if c.image %}<img src="{{ c.image }}" alt="" referrerpolicy="no-referrer">{% endif %}</div>
+  <div class="discover-cover link-cover">{{ icon('playlist', 22) }}{% if c.image %}<img src="{{ c.image|thumb('tile') }}" alt="" referrerpolicy="no-referrer">{% endif %}</div>
   <div class="discover-body">
     <div class="muted small">{{ icon(c.service, 14) }} {{ {'spotify': 'Spotify playlist', 'soundcloud': 'SoundCloud playlist', 'youtube': 'YouTube playlist', 'deezer': 'Deezer playlist'}[c.service] }}</div>
     <div class="discover-title">{{ c.name }}</div>

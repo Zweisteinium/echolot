@@ -426,6 +426,7 @@ name = "echolot"
 version = "1.0.0rc1"
 source = { editable = "." }
 dependencies = [
+    { name = "brotli" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "jinja2" },
@@ -447,6 +448,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "brotli", specifier = ">=1.2.1" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.162.2" },
     { name = "jinja2", specifier = ">=3.1.6" },

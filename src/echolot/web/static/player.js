@@ -70,7 +70,7 @@
     return webkit && url.includes("&q=") && warmth.get(url) !== true ? address(song, "audio") : url;
   };
   const id = (song) => (song.key ? song.key + song.v : song.src);
-  const picture = (song) => (song.key ? address(song, "cover") : song.cover || "");
+  const picture = (song) => (song.files?.cover || (song.key ? `${address(song, "cover")}&size=large` : song.cover || ""));
 
   let above = null;  // the engine of the window this page is framed in
   try { if (window.top !== window && window.top.EcholotPlayer) above = window.top.EcholotPlayer; } catch (e) {}

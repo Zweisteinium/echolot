@@ -25,10 +25,11 @@ from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, discography, discover, held, home, kept, stats
+from echolot.web import cache, discography, discover, held, kept, stats
 from echolot.web import sources as sources_page
-from echolot.web.common import DB, back, came_from, page
+from echolot.web.common import DB, ROWS, back, came_from, page
 from echolot.web.format import credit_names
+from echolot.web.pictures import of_song
 
 router = APIRouter(include_in_schema=False)
 log = logging.getLogger(__name__)
@@ -36,9 +37,7 @@ KIND_NAMES = {"album": ("album", "albums"), "ep": ("EP", "EPs"), "single": ("sin
 KIND_NAMES["compile"] = ("compilation", "compilations")
 SPOTIFY_KINDS = {"album": "album", "single": "single", "compilation": "compile"}  # spotify.RELEASE_KINDS -> ours
 NO_ARTIST = "That link leads to no artist. Playlists sync on the Sync page."
-IN_LIBRARY = 100  # artists of the view In your library on the page at first and per scroll
 FIRST_SONGS = 5  # songs on an artist's page at first
-MORE_SONGS = 200  # and per scroll once all are asked for (as the Library's)
 FAILED = (ConfigError, deezer.DeezerError, spotify.SpotifyError, catalogs.CatalogError)
 
 
@@ -47,14 +46,14 @@ def artists_page(
     request: Request, con: DB, q: str = "", view: str = "", start: Annotated[int, Query(alias="from", ge=0)] = 0
 ) -> HTMLResponse:
     """The artists the user follows, those they follow on Spotify, and those the field finds (without script).
-    ?view=library: the artists of their songs, their first IN_LIBRARY (?q= narrows them by name, ?from= the next
+    ?view=library: the artists of their songs, their first ROWS (?q= narrows them by name, ?from= the next
     rows, the rows alone for the field's htmx request)."""
     if view != "library":
         return page(request, "artists.html", nav="artists", view="", **_cards(request, con), **_found(request, con, q))
     user = request.state.user
     uid = stats.scope(user)
     found = stats.library_artists_find(con, uid, user.id, q)
-    stop = start + IN_LIBRARY
+    stop = start + ROWS
     rows = {"rows": found[start:stop], "more": stop if stop < len(found) else None, "q": q}
     if start or request.headers.get("hx-target") == "artist-rows":
         return page(request, "_artist_rows.html", **rows)
@@ -145,7 +144,7 @@ def named(
         raise HTTPException(404, "No such artist.")
     if start:
         songs = stats.artist_songs(con, stats.scope(request.state.user), name)
-        return page(request, "_library_rows.html", **_rows(name, songs, start, MORE_SONGS))
+        return page(request, "_library_rows.html", **_rows(name, songs, start, ROWS))
     if aid := cache.get(con, stats.artist_ids).get(key):
         return RedirectResponse(f"/artists/{aid}", status_code=303)
     songs = stats.artist_songs(con, stats.scope(request.state.user), name)
@@ -160,7 +159,7 @@ def named(
 def _rows(name: str, songs: list[dict[str, Any]], start: int, most: int) -> dict[str, Any]:
     """Rows of an artist's songs (_library_rows.html) and where the next come from."""
     stop = start + most
-    rows = [s | {"cover": home.cover(s, small=True)} for s in songs[start:stop]]
+    rows = [s | {"cover": of_song(s, "row")} for s in songs[start:stop]]
     more = {"more": stop if stop < len(songs) else None, "rows_url": "/artists/named?" + urlencode({"name": name})}
     return {"rows": rows, "queue": stats.BY + name} | more
 

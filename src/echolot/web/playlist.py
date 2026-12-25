@@ -13,12 +13,13 @@ from echolot.library import artists as followed
 from echolot.library import combined, origin, recording, stars, unreleased
 from echolot.settings import sources
 from echolot.web import cache, exports, held, stats
-from echolot.web.common import DB, Back, came_from, page
-from echolot.web.format import ago, source, thumb
+from echolot.web.common import DB, ROWS, Back, came_from, page
+from echolot.web.format import ago, source
+from echolot.web.pictures import thumb
 from echolot.web.sources import JOB
 
 router = APIRouter(include_in_schema=False)
-ROWS = 300  # a list's songs on its page at first and per scroll (an own playlist up to this long: all, dragged)
+DRAGGED = 300  # songs: an own playlist up to this long has all its rows at once, to drag them
 From = Annotated[int, Query(alias="from", ge=0)]
 SHOW = {"missing": "Missing", "lossy": "Lossy"}  # a list page's filters besides the words: ?show=
 PARTS = 6  # playlists a combined one names under its title
@@ -52,7 +53,7 @@ def list_page(request: Request, con: DB, key: str, start: From = 0, q: str = "",
     songs, same, names = cache.get(con, _index, key)  # (same: counted once in the quality bar)
     show = show if show in SHOW else ""
     chosen = stats.filter_songs(songs, q, show, names) if q or show else songs
-    drag = lst["service"] == unreleased.LOCAL and len(songs) <= ROWS  # (its order by dragging: all its rows shown)
+    drag = lst["service"] == unreleased.LOCAL and len(songs) <= DRAGGED  # (its order by dragging: all its rows shown)
     stop = len(chosen) if drag else start + ROWS
     shown = chosen[start:stop]
     marks = recording.marks(con, request.state.user.id, shown)
@@ -121,5 +122,4 @@ def _cover(lst: sqlite3.Row, songs: list[sqlite3.Row], parts: list[sqlite3.Row])
     """The list's picture, as the Library and Home show it (stats.list_picture); none: its kind's icon."""
     shown = (stats.song_picture(lst["service"], s["key"], s["file"], s["image"]) for s in songs)
     picture, mosaic = stats.combined_picture(parts, songs) if parts else stats.list_picture(lst["cover_url"], shown)
-    url = picture if picture == lst["cover_url"] else thumb(picture, 300)  # (a song's cover: in the mosaic's size)
-    return {"url": url, "mosaic": [thumb(m, 300) for m in mosaic]}
+    return {"url": thumb(picture, "tile"), "mosaic": [thumb(m, "tile") for m in mosaic]}

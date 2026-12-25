@@ -1,7 +1,7 @@
 {# an artist's releases as covers, the newest first, by group (web/discography.context): two rows of each group until
    one is asked for whole (style.css .disco, the script of artist.html). A release leads to its page, its Play plays
    its songs in the library; one without any is dimmed. Then their songs only on SoundCloud #}
-{% from "_icons.html" import icon, play_marks, use %}
+{% from "_icons.html" import play_marks, use %}
 {% if not disco %}<p class="muted" id="discography">Deezer did not list their releases. Reload the page to try again.</p>
 {% else %}
 {% set d = disco %}

@@ -2,4 +2,4 @@
 {% from "_music.html" import album_tile %}
 {% for a in tiles %}{{ album_tile(a) }}{% endfor %}
 {% if not tiles %}<p class="muted">{% if q %}No album matches “{{ q }}”.{% else %}Only singles so far. “With singles” shows them.{% endif %}</p>{% endif %}
-{% if more %}<p class="more-rows muted" hx-get="/library?{{ {'tab': 'albums', 'from': more, 'sort': sort, 'show': show, 'q': q}|urlencode }}" hx-trigger="revealed" hx-swap="outerHTML">Loading more albums…</p>{% endif %}
+{% if more %}<p class="more-rows muted" hx-get="/library?{{ {'tab': 'albums', 'from': more, 'sort': sort, 'show': show, 'q': q}|urlencode }}" hx-trigger="near" hx-swap="outerHTML">Loading more albums…</p>{% endif %}

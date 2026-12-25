@@ -111,22 +111,6 @@ def playtime(seconds: float | None) -> str:
     return f"{h} h {m} min" if h < 10 and m else f"{h} h"
 
 
-# a cover's address at another size where its site serves any (Spotify: three, by a code in the address)
-_SPOTIFY_SIZES = {64: "4851", 300: "1e02", 640: "b273"}
-_SPOTIFY_COVER = re.compile(r"^(https://i\.scdn\.co/image/ab67616d0000)(?:4851|1e02|b273)")
-_ANY_SIZE = re.compile(r"^(https://(?:cdn-images\.dzcdn\.net/images/cover/|[^/]+\.mzstatic\.com/image/).+/)\d+x\d+")
-
-
-def thumb(url: str | None, px: int) -> str:
-    """A song's cover (song_releases.image) at about `px` pixels, so a row loads a small picture."""
-    if not url:
-        return ""
-    if m := _SPOTIFY_COVER.match(url):
-        code = _SPOTIFY_SIZES[min(_SPOTIFY_SIZES, key=lambda size: (size < px, abs(size - px)))]
-        return m.group(1) + code + url[m.end() :]
-    return _ANY_SIZE.sub(lambda m: f"{m.group(1)}{px}x{px}", url, count=1)
-
-
 CURRENCIES = {"EUR": "{} €", "USD": "${}", "GBP": "£{}", "JPY": "¥{}"}  # others: "2.00 AUD"
 
 
@@ -205,7 +189,6 @@ FILTERS["fromjson"] = lambda text: json.loads(text) if text else []
 FILTERS["span"] = span
 FILTERS["price"] = price
 FILTERS["playtime"] = playtime
-FILTERS["thumb"] = thumb
 FILTERS["artist_url"] = artist_url
 
 

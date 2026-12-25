@@ -158,7 +158,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'data-themes="/static/themes.js?v=' in page.text and 'data-festival="/static/festival.js?v=' in page.text
     assert 'data-places="/static/places.js?v=' in page.text
     themes = re.findall(r'<input type="radio" name="theme" value="(\w*)">', page.text)
-    assert themes == ["", "fluid", "lab", "festival"]  # (T goes through them in this order)
+    assert themes == ["", "festival", "lab", "fluid"]  # (T goes through them in this order)
     assert f'<button type="button" class="primary" data-player-list="{LIKES}"' in page.text  # Play, in the head
     assert page.text.count(f'data-queue-list="{LIKES}"') == 2  # Play next and Add to queue, in the More menu
     assert page.text.count('class="row-play"') == 2  # a song with a file plays from its number, a missing one not
