@@ -442,6 +442,9 @@ export function create(heard, style) {
     if (!now.saved && !wanted.length) { a = BLUE; b = TEAL; }
     if (named != null && wish.colour === "cover") { b = Math.abs(turn(named, a)) >= 45 ? a : named + 55; a = named; }
     if (now.eggs.rainbow && wish.colour === "cover") { a += age * 14; b += age * 14; }
+    // (red beside green looks like neither: two moods that ask for them get pink and teal)
+    const red = (h) => clamp(1.6 - Math.abs(turn(h, 27)) / 25), green = (h) => clamp(1.8 - Math.abs(turn(h, 142)) / 25), clash = Math.max(Math.min(red(a), green(b)), Math.min(red(b), green(a)));
+    if (clash > 0 && wish.colour !== "own") [a, b] = [a, b].map((h) => h + clash * (red(h) > green(h) ? turn(h, 350) : turn(h, 188)));
     const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1, vivid = (VIVID[wish.style] || 1) * pale;
     const rate = age < 1.5 ? 0.05 : 2.5;
     let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * vivid;
@@ -450,7 +453,7 @@ export function create(heard, style) {
     if (own.length) {  // their own colours, light enough to shine on the dark
       const n = own.length, stop = (x) => { const i = Math.floor(x), f = x - i, p = own[((i % n) + n) % n], q = own[(((i + 1) % n) + n) % n]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + turn(p[2], q[2]) * f]; };
       along += dt * (1 / 40 + 0.05 * now.drop);
-      const first = n > 2 ? stop(along * n) : own[0], second = n > 2 ? stop(along * n + 1) : n > 1 ? own[1] : [own[0][0] + 0.06, own[0][1] * 0.8, own[0][2] + 35];
+      const first = n > 2 ? stop(along * n) : own[0], second = n > 2 ? stop(along * n + 1) : n > 1 ? own[1] : [own[0][0] + 0.06, own[0][1] * 0.8, own[0][2] + (sun(own[0][2]) > 0.3 ? -35 : 35)];
       [la, ca, a] = [clamp(first[0], 0.62, 0.9), Math.min(first[1], 0.3), first[2]];
       [lb, cb, b] = [clamp(second[0], 0.62, 0.92), Math.min(second[1], 0.3), second[2]];
     }

@@ -14,7 +14,7 @@ from echolot import web
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 STATIC = Path(web.__file__).parent / "static"
-FESTIVAL, PLACES = STATIC / "festival.js", STATIC / "places.js"
+FESTIVAL, PLACES, GEAR = STATIC / "festival.js", STATIC / "places.js", STATIC / "gear.js"
 READ = """
 import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
@@ -123,4 +123,24 @@ def test_every_place_can_be_chosen_and_has_its_land(festival: dict) -> None:
 
 def test_no_joint_is_chosen_inside_its_call() -> None:
     # Direct3D's shader compiler crashed on joint(toy ? 19.0 : 6.0), and Windows browsers lost the whole drawing
-    assert not re.findall(r"\b(?:joint|trailed)\([^()]*\?", FESTIVAL.read_text())
+    for script in (FESTIVAL, GEAR):
+        assert not re.findall(r"\b(?:joint|trailed)\([^()]*\?", script.read_text())
+
+
+def test_every_stage_can_be_chosen_and_is_whole() -> None:
+    told = """
+const stages = Object.fromEntries(Object.entries(STAGES).map(([name, make]) => {
+  const { panels, solids, shapes, lamps, jets, projectors } = make(34), numbers = [...panels, ...(solids || [])];
+  const count = [panels.length % 12, (solids || []).length % 45, lamps.length, jets.length, projectors.length];
+  return [name, { count, shapes, whole: numbers.every(Number.isFinite) }];
+}));
+console.log(JSON.stringify(stages));"""
+    ran = subprocess.run(["node", "--input-type=module", "-e", GEAR.read_text() + told], capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    stages = json.loads(ran.stdout)
+    for stage in stages.values():  # corners and triangles, then what festival.js counts on
+        assert stage["count"] == [0, 0, 48, 8, 6] and stage["whole"]
+        assert max(stage["shapes"]) <= 11  # (festival.js, formed: the ways the blades stand)
+    page = (STATIC.parent / "templates" / "_player.html").read_text()
+    select = page.partition('<select name="scene">')[2].partition("</select>")[0]
+    assert re.findall(r'value="(\w*)"', select) == ["", *stages]

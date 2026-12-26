@@ -1,6 +1,6 @@
 // The festival theme: you float over the crowd at night before a vast stage, and each part of the sound has a part of
 // the show. A four-dimensional figure hangs above the stage. A light operator phrases it all in 4, 8 and 16 bars, and
-// the song's kind picks the show (SHOWS).
+// the song's kind picks the show (SHOWS). What stands, flies and is worn is in gear.js, the land around in places.js.
 // A frame, in linear light: the haze is marched at a quarter size and kept over frames, the air (beams, smoke, glow) at
 // half size, a small mirrored pass feeds the floor, and sky, stage, lines and crowd are drawn full size. A slow card
 // gets fewer dancers and coarser air before a smaller picture (f.fine)
@@ -117,6 +117,11 @@ void main() {
     float dense = (0.35 + 1.3 * smoothstep(0.42, 0.80, cloud)) * exp(-max(at.y, 0.0) / 9.0) * 0.0034;
     vec3 light = dawn;
     for (int k2 = 0; k2 < ${GLOWS}; k2++) { vec3 to = u_from[k2].xyz - at; light += u_glow[k2].rgb * (1.0 - 0.75 * show.z) / (1.0 + dot(to, to) / (u_from[k2].w * u_from[k2].w)); }
+    if (show.w > 0.01) {          // (the machines' fog: low, it rolls from the stage over the floor and takes the show's light)
+      float roll = textureLod(u_smoke, (at + vec3(eye.w * 0.25, 0.0, eye.w * 0.9)) * vec3(0.055, 0.11, 0.055), 0.0).r, out_ = at.z + ${STAGE}.0, low = show.w * exp(-max(at.y, 0.0) * 0.62) * smoothstep(0.30, 0.68, roll * 0.7 + cloud * 0.3) * smoothstep(-14.0, 2.0, out_) * smoothstep(20.0 + 60.0 * show.w, 10.0, out_) * 0.055;
+      dense += low; light += (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(at.x * 0.07 + beat.x * 0.1)) * (0.30 + 0.35 * beat.y + 0.3 * sound.x) * rig.x * exp(-max(out_, 0.0) * 0.030) + above.rgb * 1.5) * low / max(dense, 1e-5);
+    }
+    light = mix(light, vec3(dot(light, vec3(0.3, 0.55, 0.15))), 0.18) * mix(1.0, 0.60, clamp(a.r * 1.4 - a.g * 3.0 - a.b * 1.5, 0.0, 1.0));  // (deep red fog is heavy)
     sum += light * dense * step_ * seen;
     seen *= exp(-dense * step_ * 0.5);
     last = t;
@@ -157,11 +162,28 @@ void formed(float kind, float ring, float j, float side, float level, out vec3 a
     at = vec3(side * (7.4 + 1.02 * j), 5.6 + ring * 2.95, back + 2.0 + 0.25 * j); u = vec3(0.40, 0.0, side * 0.1); v = vec3(0.0, 1.32, 0.0);
   } else if (kind < 3.5) {
     float x = side * (0.95 + 1.9 * j);
-    at = vec3(x, 29.0 - 0.010 * x * x - 1.1 * ring + 1.3 * sin(x * 0.22 + ring * 0.8 + eye.w * 0.7 * size.z) - 2.5 * level, back + 2.0 + ring * 5.6); u = vec3(0.72, 0.0, 0.0); v = vec3(0.0, 0.62, -0.95);
+    at = vec3(x, 29.0 - 0.010 * x * x - 1.1 * ring + 1.3 * sin(x * 0.22 + ring * 0.8 + eye.w * 0.5 * size.z) - 0.8 * level, back + 2.0 + ring * 5.6); u = vec3(0.72, 0.0, 0.0); v = vec3(0.0, 0.62, -0.95);
   } else if (kind < 4.5) {
-    float flap = 0.10 * sin(beat.x * 0.7854 * size.z) + 0.05 * beat.y, t = 1.15 - 1.25 * k + flap * k, out_ = 6.2 + 1.18 * j;
+    float flap = 0.09 * sin(eye.w * 0.9 * size.z), t = 1.15 - 1.25 * k + flap * k, out_ = 6.2 + 1.18 * j;
     vec2 dir = vec2(side * cos(t + 0.35), sin(t + 0.35));
     at = vec3(side * out_, 9.0 + 11.0 * sin(1.7 * k) + 22.0 * flap * k * k, back + 1.0 + ring * 0.9) + vec3(dir, 0.0) * ring * (0.75 + 0.95 * k); u = vec3(-dir.y, dir.x, 0.0) * 0.46; v = vec3(dir, 0.0) * 0.86;
+  } else if (kind > 5.5 && kind < 6.5) {                          // columns, the tallest at the gate
+    at = vec3(side * (12.6 + 2.05 * ring), 5.4 + (1.52 - 0.11 * ring) * j, back + 1.0 + 1.1 * ring); u = vec3(0.84, 0.0, side * 0.12); v = vec3(0.0, 0.64 - 0.045 * ring, 0.0);
+  } else if (kind > 5.5 && kind < 7.5) {                          // gables, one before the other
+    vec2 low = vec2(12.0 + 2.2 * ring, 5.0), high = vec2(0.9, 28.0 + 1.9 * ring), way = normalize(high - low), p = mix(low, high, k + 0.03);
+    at = vec3(side * p.x, p.y, back + 1.4 + 1.5 * ring); u = vec3(side * way.x, way.y, 0.0) * (0.70 + 0.03 * ring); v = vec3(side * way.y, -way.x, 0.0) * 0.62;
+  } else if (kind > 5.5 && kind < 8.5) {                          // a bird's long feathers, each ring one of them
+    float t = mix(1.18, -0.02, ring / 6.0) + 0.045 * sin(eye.w * 0.8 * size.z - 0.5 * k), long_ = 1.52 - 0.13 * abs(ring - 2.0), r = 3.2 + long_ * j, droop = 0.010 * r * r; vec2 dir = normalize(vec2(cos(t), sin(t) - 0.018 * r));
+    at = vec3(side * (5.2 + r * cos(t)), 13.2 + 0.7 * ring * 0.4 + r * sin(t) - droop, back + 3.6 - 0.45 * ring); u = vec3(-side * dir.y, dir.x, 0.0) * (0.86 - 0.42 * k); v = vec3(side * dir.x, dir.y, 0.0) * (long_ * 0.43);
+  } else if (kind > 5.5 && kind < 9.5) {                          // squares on their corners, one in the other
+    float R = 7.6 + 2.15 * ring, from = 0.5 - 0.5 * min(1.0, 11.0 / R), q = mix(from, 1.0, (j + 0.5) / 17.0), x = R * (1.0 - abs(2.0 * q - 1.0)), up_ = q < 0.5 ? 1.0 : -1.0;
+    at = vec3(side * x, 15.6 + R * (2.0 * q - 1.0) * 0.94, back + 0.6 + ring * 1.5); u = vec3(side * up_, 1.0, 0.0) * R * (1.0 - from) * 0.045; v = vec3(side, -up_, 0.0) * 0.60;
+  } else if (kind > 5.5 && kind < 10.5) {                         // a curtain in long waves
+    float x = side * (0.95 + 1.85 * j), w = x * 0.16 + 0.55 * ring - eye.w * 0.45 * size.z;
+    at = vec3(x, 15.0 + 2.3 * ring + 1.4 * sin(w), back + 2.0 + 0.4 * ring + 1.6 * cos(w)); u = vec3(0.74, 0.18 * cos(w), 0.0); v = vec3(0.0, 1.06, 0.30 * sin(w));
+  } else if (kind > 5.5) {                                        // a barrel that turns over the stage
+    float t = 6.2832 * ring / 7.0 + eye.w * 0.22 * size.z + 0.10 * j, c = cos(t), s = sin(t), r = 8.0 + 0.17 * j;
+    at = vec3(side * (0.95 + 1.85 * j), 16.5 + r * c, back + 9.0 + r * s * 0.8); u = vec3(0.74, 0.0, 0.0); v = vec3(0.0, -s, c * 0.8) * 1.45;
   } else {
     float t = 1.5708 - side * (k + 0.03) * 3.05 + ring * 0.34 + eye.w * 0.11 * size.z, r = 7.6 + ring * 2.35, c = cos(t), s = sin(t);
     at = vec3(r * c, 14.4 + 0.55 * r * s, back + 1.0 + ring * 1.2 - 2.5 * s); u = vec3(-s, 0.62 * c, 0.0) * (0.09 * r); v = vec3(c, 0.62 * s, 0.0) * 0.95;
@@ -171,17 +193,18 @@ void main() {
   vec3 u = a_u.xyz, v = a_v.xyz, at = a_at.xyz;
   vec2 q = vec2(a_corner.x * 2.0 - 1.0, a_corner.y);
   if (a_at.w < 0.5) {
-    float ring = floor(a_u.w / 64.0), i = mod(a_u.w, 64.0), side = i < ${BLADES / 2}.0 ? -1.0 : 1.0, j = mod(i, ${BLADES / 2}.0), level = told(a_v.w, ring * 4.0).r;
-    float own = hash(vec2(a_u.w, 5.0)), go = smoothstep(own * 0.55, own * 0.55 + 0.45, u_shape.z);
+    float ring = floor(a_u.w / 64.0), i = mod(a_u.w, 64.0), side = i < ${BLADES / 2}.0 ? -1.0 : 1.0, j = mod(i, ${BLADES / 2}.0), ago = ring * 4.0, level = 0.25 * (told(a_v.w, ago).r + told(a_v.w, ago + 9.0).r + told(a_v.w, ago + 18.0).r + told(a_v.w, ago + 27.0).r);  // (where they stand never jumps: only their light does)
+    float own = hash(vec2(a_u.w, 5.0)), go = smoothstep(own * 0.35, own * 0.35 + 0.65, u_shape.z);
     formed(u_shape.x, ring, j, side, level, at, u, v);
     if (go > 0.0) {
       vec3 at2, u2, v2;
       formed(u_shape.y, ring, j, side, level, at2, u2, v2);
-      at = mix(at, at2, go) + vec3(0.0, 0.0, 3.0 * go * (1.0 - go)); u = mix(u, u2, go); v = mix(v, v2, go);
+      at = mix(at, at2, go) + vec3(0.0, 0.0, 3.0 * go * (1.0 - go)); if (dot(u, u2) < 0.0) u2 = -u2;
+      float lu = mix(length(u), length(u2), go), lv = mix(length(v), length(v2), go); u = normalize(mix(normalize(u), normalize(u2), go) + 1e-4) * lu; v = mix(normalize(v), normalize(v2), go); v = normalize(v - normalize(u) * dot(v, normalize(u)) + vec3(0.0, 0.0, 2e-3)) * lv;
     }
-    float tip = (0.5 * sin(eye.w * 0.31 * size.z + ring * 0.9) - 0.7 * level + 0.5 * mood.y) * (0.4 + 0.6 * size.z);
+    float tip = (0.34 * sin(eye.w * 0.31 * size.z + ring * 0.9) - 0.30 * level) * (0.4 + 0.6 * size.z);
     v = v * cos(tip) + normalize(cross(u, v)) * length(v) * sin(tip);
-    v *= 0.86 + 0.3 * level + 0.25 * mood.z;
+    v *= 0.92 + 0.12 * level;
   }
   vec4 P = view * vec4(at + u * q.x + v * q.y, 1.0);
   v_uv = q;
@@ -196,6 +219,7 @@ uniform vec4 u_film;            // (the blades' pattern, the screens', the phras
 uniform vec4 u_strobe;
 uniform vec3 u_shape;
 uniform float u_only;
+uniform vec4 u_pulse;           // (the figure's and screens' jolt on the beat, a build, the wall's outline, how far the stage has faded in)
 in vec2 v_uv;
 flat in vec4 v_is;
 flat in vec2 v_half;
@@ -203,6 +227,7 @@ out vec4 o;
 float line(float d, float wide) { return exp(-d * d / (wide * wide)); }
 // the great screen behind the figure (p: metres from its middle)
 vec3 wall(vec2 p) {
+  p *= 1.0 - 0.07 * u_pulse.x;
   float r = length(p), k = r / 21.0, turn = atan(p.x, p.y);
   if (u_film.z < 0.5) {
     float n = 12.0, fold = abs(fract(turn * n / 6.2832 + 0.02 * beat.x + 0.10 * sin(r * 0.35 - beat.x * 0.4)) - 0.5) * 2.0, deep = log(r + 0.6) * 3.2 - beat.x * 0.25, cell = fract(deep), id = floor(deep);
@@ -242,6 +267,15 @@ vec3 blade(float ring, float at, float side) {
   } else if (u_film.x < 2.5) {
     float own = beat.x + 1.0 - 0.03 * ring, on = step(0.62, fract(sin((floor(at * 9.0) + ring * 3.0 + floor(own) * 7.0) * 12.99) * 43758.5)) * (0.25 + 0.75 * exp(-2.5 * fract(own) * size.z));
     c = mix(tone, hot.rgb, 0.25) * on * (0.4 + 0.8 * sound.x) + tone * rim * 0.6;
+  } else if (u_film.x > 3.5 && u_film.x < 4.5) {                // a ring runs outwards with every beat
+    float run = fract(beat.x) * 9.0 - ring, on = exp(-run * run * 0.9) + 0.35 * exp(-(run + 9.0) * (run + 9.0) * 0.5);
+    c = mix(tone, hot.rgb, 0.12) * on * (0.40 + 0.55 * sound.x) + tone * (0.16 + 0.40 * level * meter);
+  } else if (u_film.x > 3.5 && u_film.x < 5.5) {                  // black and white of a chessboard change places on the beat
+    float own = mod(ring + floor(at * 17.0) + floor(beat.x), 2.0), old = exp(-3.0 * fract(beat.x));
+    c = tone * mix(0.17, 0.40 + 0.36 * old, own);
+  } else if (u_film.x > 3.5) {                                    // a bar sweeps across, there and back over four beats
+    float to = abs(fract(beat.x * 0.25) * 2.0 - 1.0), d = (side < 0.0 ? 1.0 - at : 1.0 + at) * 0.5 - to, on = exp(-d * d * 60.0);
+    c = mix(tone, hot.rgb, 0.12 * on) * (0.24 + 0.55 * on + 0.20 * exp(-abs(d) * 5.0)) + tone * 0.22 * level * meter;
   } else {
     float wave = 0.5 + 0.5 * sin(6.2832 * (k * 1.2 - beat.x * 0.125 + 0.35 * sin(at * 5.0 + eye.w * 0.3)));
     c = shade(fract(k * 0.6 + at * 0.5 + beat.x * 0.03)) * (0.15 + 0.85 * wave * wave * wave) * (0.3 + 0.9 * level) ;
@@ -253,6 +287,8 @@ vec3 blade(float ring, float at, float side) {
 }
 vec3 film(vec2 p, float side) {
   vec3 c = vec3(0.0);
+  float torn = hash(vec2(floor(p.y * 9.0), floor(beat.x * 4.0))) - 0.5;
+  p *= 1.0 - 0.16 * u_pulse.x; p.x += torn * step(0.30, abs(torn)) * (0.9 * u_pulse.y * u_pulse.x + 0.10 * u_pulse.x);  // (they jolt on the beat and tear in a build)
   float x = side < 0.0 ? 0.5 - 0.5 * p.x : 0.5 + 0.5 * p.x, y = 0.5 + 0.5 * p.y;
   if (u_film.y < 0.5) {
     float n = 26.0, at = (floor(x * n) + 0.5) / n, level = told(at, 0.0).r, in_ = abs(fract(x * n) - 0.5);
@@ -270,6 +306,13 @@ vec3 film(vec2 p, float side) {
     vec2 q = p * vec2(v_half.x / v_half.y, 1.0);
     float r = length(q), ago = r * 62.0;
     c = shade(fract(r * 0.5 - beat.x * 0.06)) * (hits(ago).x * hits(ago).x * 1.5 + told(abs(atan(q.x, q.y)) / 3.1416, ago * 0.5).r * 0.55) * exp(-r * 0.6);
+  } else if (u_film.y > 4.5 && u_film.y < 5.5) {                // shapes in shapes, a step further on every beat
+    vec2 q = p * vec2(v_half.x / v_half.y, 1.0); float step_ = floor(beat.x) + smoothstep(0.0, 0.25, fract(beat.x)), t = step_ * 0.3927, n = 3.0 + mod(floor(beat.x / 16.0), 4.0), seg = 6.2832 / n, turn = atan(q.x, q.y) + t;
+    float r = length(q) * cos(mod(turn, seg) - 0.5 * seg) / cos(0.5 * seg), f = r * 4.2 - step_ * 0.5, d = abs(fract(f) - 0.5), level = told(clamp(r * 0.55, 0.0, 1.0), 10.0 * r).r;
+    c = mix(shade(fract(floor(f) * 0.31)), hot.rgb, 0.25 * u_pulse.x) * (smoothstep(0.24, 0.16, d) * (0.18 + 1.1 * level + 0.5 * u_pulse.x));
+  } else if (u_film.y > 5.5) {                                    // the spectrum as a sun
+    vec2 q = p * vec2(v_half.x / v_half.y, 1.0); float turn = abs(atan(q.x, q.y)) / 3.1416, n = 30.0, at = (floor(turn * n) + 0.5) / n, level = told(at, 2.0).r, r = length(q), in_ = smoothstep(0.42, 0.30, abs(fract(turn * n) - 0.5)), low = 0.30 + 0.10 * u_pulse.x;
+    c = shade(at) * in_ * smoothstep(low, low + 0.02, r) * smoothstep(low + 0.05 + 0.75 * level, low + 0.03 + 0.75 * level, r) * 1.1 + mix(shade(0.5), hot.rgb, 0.4) * (line(r - low + 0.05, 0.02) + 0.5 * u_pulse.x * smoothstep(low - 0.06, 0.0, r));
   } else {
     float n = textureLod(u_smoke, vec3(p * vec2(0.42, 0.25), eye.w * 0.05), 0.0).r, m = textureLod(u_smoke, vec3(p.yx * 0.35 + n * 0.55, eye.w * 0.04 + side), 0.0).r;
     c = shade(smoothstep(0.3, 0.7, m)) * smoothstep(0.36, 0.72, n) * (0.35 + 0.9 * sound.y) + hot.rgb * smoothstep(0.66, 0.9, m * (0.8 + 0.4 * sound.x)) * 0.3;
@@ -281,7 +324,7 @@ void main() {
     float along = v_uv.y * v_half.y, w = v_half.x, x = v_uv.x * w, px = v_is.w * 0.7, zig = abs(fract(along / (3.2 * w)) * 2.0 - 1.0) * 2.0 - 1.0, tube = max(0.055, px);
     float d = min(abs(abs(x) - w + 0.06), abs(x - zig * (w - 0.06)) * 0.72), cover = smoothstep(tube + px, tube - px, d) * min(0.055 / tube + 0.15, 1.0) * (1.0 - smoothstep(0.35, 0.65, show.y));
     vec3 steel = below.rgb * 0.4 + show.z * vec3(0.26, 0.27, 0.29) * (0.45 + 0.55 * smoothstep(tube, 0.0, d)) + mix(shade(0.5 + 0.5 * v_uv.y), hot.rgb, 0.2) * rig.x * (0.02 + 0.10 * beat.y) * (0.4 + 0.6 * smoothstep(tube, 0.0, d)) + hot.rgb * rig.y * 0.2;
-    o = u_only > 0.0 ? vec4(0.0) : vec4(steel * cover, cover);
+    o = (u_only > 0.0 ? vec4(0.0) : vec4(steel * cover, cover)) * u_pulse.w;
     return;
   }
   float px = v_is.w, there = 1.0 - smoothstep(0.35, 0.65, show.y);
@@ -295,11 +338,12 @@ void main() {
     float round_ = 0.22 - length(corner) - max(-min(edge.x, edge.y), 0.0), level = told(v_is.z, ring * 2.0).r;
     cover = clamp(round_ / px + 0.5, 0.0, 1.0);
     if (min(edge.x, edge.y) > 0.22) round_ = min(edge.x, edge.y);
-    vec3 full = blade(ring, v_is.z, side), tone = shade(fract(0.75 * ring / ${RINGS - 1}.0 + 0.35 * v_is.z + 0.02 * beat.x));
-    light = (1.1 * full * smoothstep(0.06, 0.16, round_) * (0.55 + 0.45 * smoothstep(0.0, 0.6, round_)) + (tone * (0.10 + 1.5 * level) + 0.6 * full) * line(round_ - max(0.045, px), max(0.035, 0.8 * px))) * on * (1.0 - 0.8 * sin(3.1416 * u_shape.z));
+    vec3 full = blade(ring, v_is.z, side); full /= 1.0 + 0.40 * max(full.r, max(full.g, full.b));  // (they fill half the picture: no beat of theirs may be a flash)
+    vec3 tone = shade(fract(0.75 * ring / ${RINGS - 1}.0 + 0.35 * v_is.z + 0.02 * beat.x));
+    light = (1.1 * full * smoothstep(0.06, 0.16, round_) * (0.55 + 0.45 * smoothstep(0.0, 0.6, round_)) + (tone * (0.10 + 1.5 * level) + 0.6 * full) * line(round_ - max(0.045, px), max(0.035, 0.8 * px))) * on * (1.0 - 0.25 * sin(3.1416 * u_shape.z));
   } else if (v_is.x < 1.5) {
     light = film(v_uv, v_is.y) * on * 0.8 * smoothstep(0.0, 0.1, min(edge.x, edge.y) - 0.1);
-    light += mix(shade(0.3), hot.rgb, 0.6 * beat.w) * (0.8 + 3.0 * beat.w) * on * line(min(edge.x, edge.y) - 0.05, 0.05 + 0.07 * beat.w);
+    light += mix(shade(0.3), hot.rgb, 0.6 * beat.w) * (0.8 + 2.2 * u_pulse.x + 1.5 * beat.w) * on * line(min(edge.x, edge.y) - 0.05, 0.05 + 0.09 * u_pulse.x);
   } else if (v_is.x < 2.5) body = below.rgb * 0.22 + show.z * vec3(0.030, 0.031, 0.034) + (u_only > 0.0 ? vec3(0.0) : textureLod(u_air, uv, 5.0).rgb * 0.12 * (0.3 + 0.7 * step(0.45, fract(v_uv.y * v_is.z * 0.5 + 0.5))));
   else if (v_is.x < 3.5) {
     float group = mod(v_is.y, u_strobe.y), lit = max(u_strobe.w, group == u_strobe.x ? u_strobe.z : 0.0);
@@ -315,9 +359,10 @@ void main() {
   }
   if (v_is.x > 6.5) {
     vec2 at = v_uv * v_half;
-    float dome = 21.0 - length(at);
-    cover *= clamp(dome / px + 0.5, 0.0, 1.0) * clamp((at.y + 9.2) / px + 0.5, 0.0, 1.0);
-    light = wall(at) * on * 0.6 * smoothstep(0.0, 0.25, dome) + shade(0.5 + 0.5 * v_uv.x) * line(dome - 0.12, 0.10) * on * (1.2 + 3.0 * beat.y);
+    vec2 aside = vec2(abs(at.x), at.y); float gate = v_half.x < 15.0 ? 0.0 : dot(vec2(v_half.x, -v_half.y) - aside, normalize(vec2(2.0 * v_half.y, v_half.x)));
+    float dome = u_pulse.z > 0.5 && u_pulse.z < 1.5 ? min(gate, at.y + v_half.y) : v_half.x - length(at);
+    cover *= clamp(dome / px + 0.5, 0.0, 1.0) * (u_pulse.z < 0.5 ? clamp((at.y + 9.2) / px + 0.5, 0.0, 1.0) : 1.0);
+    light = wall(at * 21.0 / v_half.x) * on * 0.6 * u_film.w * smoothstep(0.0, 0.25, dome) + shade(0.5 + 0.5 * v_uv.x) * line(dome - 0.12, 0.10) * on * (1.2 + 3.0 * beat.y);
     body = below.rgb * 0.4 + show.z * vec3(0.035, 0.037, 0.042);
   }
   if (v_is.x < 1.5 || v_is.x > 6.5) {
@@ -328,6 +373,7 @@ void main() {
   light = min(light, v_is.x > 2.5 && v_is.x < 3.5 ? 12.0 : 5.0) * (v_is.x < 0.5 ? 0.35 + 0.65 * there : there);
   if (v_is.x > 0.5 && v_is.x < 1.5 || v_is.x > 6.5) there *= mix(mix(v_is.x > 6.5 ? 0.42 : 0.30, 0.92, show.z), 1.0, smoothstep(0.0, 0.45, dot(light, vec3(0.3, 0.55, 0.15))));
   o = u_only > 0.0 ? vec4(light * cover * u_only, 0.0) : vec4((body * there + light) * cover, cover * there);
+  o *= u_pulse.w;
 }`;
 
 // ---- the lamps' beams through the haze, brighter where pointing at you
@@ -456,8 +502,9 @@ vec4 on(float row, float count, float s, out float echo) {
 }
 vec3 flat_(vec4 p, vec4 middle, out float w) {
   w = p.w;
-  vec3 at = p.xyz / max(u_form.z - p.w, 0.02), out_ = middle.xyz / max(u_form.z - middle.w, 0.05);
-  return u_place.xyz + u_place.w * (at + out_ * u_form.w);
+  vec3 at = p.xyz / max(u_form.z - p.w, 0.02), out_ = middle.xyz / max(u_form.z - middle.w, 0.05); at += out_ * u_form.w;
+  float r = length(at) / 1.9; r *= r;                             // (never more than 1.9 times its size, however near a corner comes)
+  return u_place.xyz + u_place.w * at / sqrt(sqrt(1.0 + r * r));
 }
 void main() {
   float ea, eb, own = hash(vec2(a_place.x, 3.0)), go = smoothstep(own * 0.6, own * 0.6 + 0.4, u_form.x), wa, wb;
@@ -489,7 +536,7 @@ void main() {
 const FORMS = 6;
 const SWARM = `${HEAD}${SOUND}
 uniform vec4 u_form, u_place;
-uniform vec2 u_much;
+uniform vec3 u_much;            // (how bright, how far apart, 1: half of them to the other side)
 in vec4 a_seed;
 out vec3 v_light;
 vec3 form(float kind, float n, vec3 r, float level, float t) {
@@ -527,6 +574,7 @@ void main() {
   if (go > 0.0) { vec3 q = form(u_form.y, n, a_seed.xyz, level, u_form.w), m = q - p; p = mix(p, q, go) + 0.35 * sin(3.1416 * go) * vec3(sin(own * 40.0), cos(own * 31.0), sin(own * 23.0)); }
   p *= 1.0 + u_much.y * (0.4 + own);
   vec3 at = u_place.xyz + p * u_place.w;
+  if (u_much.z > 0.5 && fract(own * 91.7) < 0.5) at.x = -at.x;
   at.y = max(at.y, 0.4 + 2.5 * own);
   vec4 P = view * vec4(at, 1.0);
   float far = max(P.w, 0.1), metres = 0.035 + 0.03 * own + 0.06 * level, px = metres * size.y / (up.w * far), least = 1.5 * ahead.w, twinkle = 0.65 + 0.35 * sin(eye.w * (1.0 + 2.0 * own) + own * 70.0);
@@ -542,7 +590,7 @@ void main() { vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p); o = vec4(
 // ---- the crowd: skins of rings around the bones of each dance, lit by the stage, the wandering lamps (pool) and the
 // haze
 const SKIN = 0, TOP = 1, LEGS = 2, SHOES = 3, FACE = 4, HAIR = 5, HAT = 6, SLEEVE = 7, SHIN = 8, BAND = 9, STICK = 10;
-const GLOW = 11, CLOTH = 12, CORD = 13, TRAIL = 14;
+const GLOW = 11, CLOTH = 12, CORD = 13, TRAIL = 14, WORN = 20;  // (from WORN on: what they wear, gear.js)
 // each dancer's joints in this frame, between two dances, worked out once into a small sheet (a row per dancer, then a
 // toy's recent positions). Per vertex this was the costliest part of the picture and too much for some drivers
 const LAGS = 15, LAG = 0.05, POINTS = JOINTS + 2 * LAGS, FINE = 8192;  // (LAG: beats. FINE: sheet steps per metre)
@@ -616,13 +664,13 @@ vec3 trailed(float j, float ago) {
 }
 void main() {
   float s = a_who.w, kind = a_off.z, own = fract(s * 41.3);
-  bool gone = kind == ${HAIR}.0 && own > 0.4 || kind == ${HAT}.0 && own < 0.8 || kind == ${STICK}.0 && (fract(s * 23.9) > 0.16 || a_move.z > 0.02) || kind == ${BAND}.0 && fract(s * 23.9) > 0.6;
-  bool toy = kind > ${STICK}.5, trail = kind == ${TRAIL}.0;
+  bool gone = kind == ${HAIR}.0 && own > 0.4 || kind == ${HAT}.0 && own < 0.8 || kind == ${STICK}.0 && (fract(s * 23.9) > 0.022 || a_move.z > 0.02) || kind == ${BAND}.0 && fract(s * 23.9) > 0.34;
+  bool toy = kind > ${STICK}.5 && kind < ${WORN}.0, worn = kind >= ${WORN}.0, trail = kind == ${TRAIL}.0;
   if (gone || a_turn.y < -1.0 || toy && a_move.z < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float ago = trail ? a_bone.z : 0.0;
   vec3 p = trail ? trailed(a_bone.x, ago) : joint(a_bone.x), q = trail ? trailed(a_bone.y, ago + ${LAG}) : joint(a_bone.y), along = normalize(q - p + 1e-5);
   bool leg = a_bone.x > 8.5 && !toy;
-  bool back = a_bone.x < 0.5, head = kind >= ${FACE}.0 && kind <= ${HAT}.0;
+  bool back = a_bone.x < 0.5, head = kind >= ${FACE}.0 && kind <= ${HAT}.0 || worn && !back;
   vec3 hip = leg || back || head ? joint(12.0) - joint(9.0) : vec3(0.0), chest = leg ? vec3(0.0) : (toy ? joint(19.0) - joint(17.0) : joint(6.0) - joint(3.0)) + 1e-5;  // (never a choice inside joint(): it crashed Direct3D's compiler, and the browser took the whole drawing away)
   vec3 aside = leg ? hip : back ? mix(hip * 2.0, chest, clamp(a_bone.z, 0.0, 1.0)) : head ? chest + hip * 3.0 : chest;
   if (abs(dot(normalize(aside), along)) > 0.95) aside = abs(along.z) > 0.8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.3, 1.0);
@@ -650,40 +698,48 @@ flat in vec3 v_is;
 uniform vec4 u_sun, u_day;
 uniform sampler2D u_fall;
 out vec4 o;
-vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+vec3 pure(vec3 t) { return t / max(max(t.r, max(t.g, t.b)), 0.02); }
+vec3 dyed(float k) { vec3 t = pure(shade(k)); return mix(vec3(dot(t, vec3(0.3, 0.55, 0.15))), t, 0.62) * 0.42; }
+vec3 made(float cloth) {        // (gear.js, CLOTHS)
+  return cloth < 2.5 ? pure(shade(cloth * 0.5)) * 0.50 : cloth < 3.5 ? pure(hot.rgb) * 0.62 : cloth < 4.5 ? vec3(0.62) : cloth < 5.5 ? vec3(0.025) : cloth < 6.5 ? vec3(0.72, 0.50, 0.05) : cloth < 7.5 ? vec3(0.65, 0.22, 0.36) : cloth < 8.5 ? vec3(0.11, 0.06, 0.03) : vec3(0.40);
+}
 void main() {
   if (v_is.z > 3.0 && v_at.y < 5.35) discard;
   float s = v_is.y, r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1);
   vec3 skin = mix(vec3(0.62, 0.36, 0.23), vec3(0.13, 0.06, 0.035), r1 * r1), hair = mix(vec3(0.02, 0.013, 0.01), vec3(0.32, 0.17, 0.06), step(0.72, r2) * r3), albedo = skin;
-  vec3 top_ = r3 < 0.24 ? vec3(0.62) : r3 < 0.42 ? vec3(0.03) : mix(hue(r4), vec3(0.6), 0.22) * 0.55, legs = r4 < 0.4 ? vec3(0.055, 0.08, 0.16) : r4 < 0.7 ? vec3(0.04) : mix(vec3(0.45, 0.40, 0.32), hue(r2) * 0.4, 0.35);
+  // most wear plain things, the rest the show's own colours, washed out: nothing in the crowd fights the lights
+  vec3 plain = r4 < 0.30 ? vec3(0.50, 0.49, 0.47) : r4 < 0.62 ? vec3(0.028, 0.028, 0.034) : r4 < 0.80 ? vec3(0.20, 0.20, 0.21) : vec3(0.36, 0.29, 0.21), top_ = r3 < 0.62 ? plain : dyed(r4), legs = r4 < 0.45 ? vec3(0.050, 0.068, 0.115) : r4 < 0.8 ? vec3(0.036) : vec3(0.30, 0.27, 0.22);
   float kind = v_is.x;
   if (kind == ${TOP}.0) albedo = top_ * (r2 > 0.7 && fract(v_own.z * 3.5) > 0.5 ? 0.35 : 1.0);
   else if (kind == ${LEGS}.0) albedo = legs;
   else if (kind == ${SHOES}.0) albedo = r1 > 0.5 ? vec3(0.6) : vec3(0.05);
   else if (kind == ${FACE}.0) albedo = v_own.x > 0.30 && v_own.y < 0.62 ? skin : hair;
   else if (kind == ${HAIR}.0) albedo = hair;
-  else if (kind == ${HAT}.0) albedo = hue(r1) * 0.5;
+  else if (kind == ${HAT}.0) albedo = r1 < 0.5 ? plain : dyed(r1);
   else if (kind == ${SLEEVE}.0) albedo = r2 < 0.35 ? top_ : skin;
   else if (kind == ${SHIN}.0) albedo = r2 < 0.45 ? skin : legs;
+  else if (kind >= ${WORN}.0) albedo = made(floor(fract(kind) * 16.0 + 0.5));
   vec3 n = normalize(v_norm), look = eye.xyz - v_at, stage_ = normalize(vec3(-v_at.x * 0.6, 11.0, -${STAGE}.0 - v_at.z));
   float far = length(look), near = clamp(1.0 - (v_at.z + ${STAGE}.0) / 60.0, 0.15, 1.0), low = smoothstep(0.0, 1.1, v_at.y - v_is.z);
   look /= far;
   float back = max(dot(n, stage_) * 0.85 + 0.15, 0.0), rim = pow(1.0 - max(dot(n, look), 0.0), 3.0) * smoothstep(-0.3, 0.5, dot(n, stage_) + 0.4 * n.y);
   vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
-  vec3 light = wash * near * back * 1.5 + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
+  vec3 light = wash * near * back * 1.5 + (mix(a.rgb, b.rgb, 0.5) * 0.10 + hot.rgb * 0.045) * rig.x * (0.4 + 0.6 * max(dot(n, look), 0.0)) + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
   light += open_ * (1.7 + 0.9 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + mix(a.rgb, b.rgb, 0.5) * 0.14 * rig.x * max(dot(n, look), 0.0);
   vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * (wash * near + sun_ * 1.6) * rim * 1.1;
   if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
   if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
-  if (kind > ${STICK}.5) {
-    vec3 tone = pow(mix(hue(r3 + 0.13 * floor(v_own.z * 3.0)), vec3(1.0), 0.08), vec3(1.6)), one = pow(mix(hue(r3), vec3(1.0), 0.10), vec3(1.6));
+  if (kind >= ${WORN + 1}.0) c = albedo * (1.5 + 1.8 * beat.y) + c * 0.4;
+  else if (kind > ${STICK}.5 && kind < ${WORN}.0) {
+    vec3 tone = pure(shade(fract(r3 + 0.33 * floor(v_own.z * 3.0)))), one = mix(pure(shade(r3)), pure(hot.rgb), 0.12);
     if (kind == ${GLOW}.0) c = one * (2.4 + 1.6 * beat.y) + 0.35;
     else if (kind == ${TRAIL}.0) c = one * 1.9 * pow(max(1.0 - v_own.z / 0.62, 0.0), 1.4) + wash * near * 0.25;
     else if (kind == ${CLOTH}.0) c = tone * (0.75 + 0.5 * beat.y) * (0.6 + 0.4 * abs(n.y)) * (fract(v_own.z * 6.0) < 0.22 ? 0.25 : 1.0) + tone * light;
     else c = vec3(0.35) * light + 0.05 * one;
   }
   c = mix(c, (below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.015 * rig.x), 1.0 - exp(-far * 0.010));
+  if (show.w > 0.01) c = mix(c, (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.07 + beat.x * 0.1)) * (0.10 + 0.14 * beat.y + 0.12 * sound.x) * rig.x * near + above.rgb * 0.7), clamp(show.w * 0.85 * exp(-max(v_at.y - v_is.z, 0.0) * 1.7) * (1.0 - exp(-far * 0.035)) * smoothstep(20.0 + 60.0 * show.w, 10.0, v_at.z + ${STAGE}.0), 0.0, 0.9));
   o = vec4(c, 1.0);
 }`;
 // the dark each leaves on the floor
@@ -716,15 +772,26 @@ const skin = (sides, plain) => {
   let n = 0;
   const loft = (from, to, kind, all) => {
     const rings = plain && all.length > 4 ? all.filter((_, i) => i === 0 || i === all.length - 1 || i % 2 === (all.length > 6 ? 0 : 1)) : all;
-    rings.forEach(([t, past, wide, deep, ahead = 0], r) => {
+    rings.forEach(([t, past, wide, deep, ahead = 0, aside = 0], r) => {
       const [, p0, w0] = rings[Math.max(r - 1, 0)], [, p1, w1] = rings[Math.min(r + 1, rings.length - 1)], along = (rings[Math.min(r + 1, rings.length - 1)][0] - rings[Math.max(r - 1, 0)][0]) * 0.4 + p1 - p0;
       const slope = r === 0 ? -1 : r === rings.length - 1 ? 1 : clamp((w0 - w1) / Math.max(Math.hypot(along, w0 - w1), 1e-3), -1, 1), flat_ = Math.sqrt(1 - slope * slope * 0.98);
-      for (let k = 0; k < sides; k++) { const a = (k / sides) * TAU, c = Math.cos(a), s = Math.sin(a); list.push(from, to, t, past, c * wide, s * deep + ahead, kind, c * flat_, s * flat_, slope); }
+      for (let k = 0; k < sides; k++) { const a = (k / sides) * TAU, c = Math.cos(a), s = Math.sin(a); list.push(from, to, t, past, c * wide + aside, s * deep + ahead, kind, c * flat_, s * flat_, slope); }
       if (r) for (let k = 0; k < sides; k++) { const a = n + (r - 1) * sides + k, b = n + (r - 1) * sides + ((k + 1) % sides); index.push(a, b, a + sides, b, b + sides, a + sides); }
     });
     n += rings.length * sides;
   };
-  return { loft, done: () => ({ list: new Float32Array(list), index: new Uint16Array(index) }) };
+  // a sheet on the back: rows of points [along the back, to the side, behind it]
+  const spread_ = (kind, rows) => {
+    const wide = rows[0].length;
+    rows.forEach((row, r) => row.forEach(([t, x, behind], k) => {
+      list.push(0, 1, t, 0, x, -behind, kind, 0.25 * Math.sign(x), -0.95, 0.1);
+      if (r && k) { const p = n + r * wide + k; index.push(p - wide - 1, p - wide, p - 1, p - wide, p, p - 1); }
+    }));
+    n += rows.length * wide;
+  };
+  const wings = (light_, rim) => { for (const s of [-1, 1]) for (const [kind, big, behind] of [[rim, 1, 0.17], [light_, 0.80, 0.19]]) for (const [low, high, out] of [[0.75, 1.65, 0.62], [-0.05, 0.72, 0.42]]) spread_(kind, [0, 0.25, 0.5, 0.75, 1].map((f) => { const w = out * big * Math.sin(Math.PI * (0.16 + 0.72 * f)) ** 0.8, y = mix(low, high, 0.5 + (f - 0.5) * big); return [[y * 0.75 + 0.18, 0.02 * s, behind], [y, s * w * 0.6, behind + 0.05], [y + 0.08 * (f - 0.5), s * w, behind + 0.12]]; })); };
+  const cape = (kind) => spread_(kind, [0, 0.25, 0.5, 0.75, 1].map((f) => [-1, -0.5, 0, 0.5, 1].map((k) => [mix(0.98, -0.75, f), k * mix(0.17, 0.36, f), 0.13 + 0.16 * f + 0.03 * Math.cos(k * 7) * f])));
+  return { loft, wings, cape, done: () => ({ list: new Float32Array(list), index: new Uint16Array(index) }) };
 };
 const body = (sides, plain) => {
   const { loft, done } = skin(sides, plain);
@@ -811,8 +878,8 @@ void main() {
   vec3 at = jet.xyz + vec3((a_seed.z - 0.5) * r * 1.4 + u_jet.w * age, rise, (a_seed.w - 0.5) * r);
   float turn = a_seed.z * 6.28 + age * (a_seed.w - 0.5) * 3.0;
   vec2 e = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q * r;
-  vec3 fire = mix(vec3(1.0, 0.42, 0.09), vec3(0.75, 0.07, 0.006), smoothstep(0.0, 0.55, k)), cold = mix(vec3(0.7), shade(a_seed.w), 0.75) * exp(-rise * 0.16);
-  v_light = mix(cold * 0.45, fire * 1.7, u_jet.x) * u_jet.y * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.05, k);
+  vec3 fire = mix(mix(vec3(1.0, 0.42, 0.09), vec3(0.75, 0.07, 0.006), smoothstep(0.0, 0.55, k)), a.rgb * 1.2, 0.22), cold = mix(vec3(0.7), shade(a_seed.w), 0.75) * exp(-rise * 0.16);
+  v_light = mix(cold * 0.95, fire * 1.7, u_jet.x) * u_jet.y * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.05, k);
   v_uv = q;
   gl_Position = view * vec4(at + right.xyz * e.x + up.xyz * e.y, 1.0);
 }`;
@@ -828,23 +895,19 @@ void main() {
 }`;
 const SPARK = `${HEAD}${RIBBON}
 uniform vec4 u_spots[${SPOTS}], u_tints[${SPOTS}];
-uniform float u_shells;
 in vec2 a_corner;
 in vec4 a_seed;                 // (three random numbers, and its spot)
 flat out vec3 v_light;
 vec3 there(vec4 spot, float big, float age) {
-  float turn = a_seed.x * 6.2832, high = a_seed.y * 2.0 - 1.0;
-  if (u_shells > 0.5) return spot.xyz + vec3(cos(turn) * sqrt(1.0 - high * high), high, sin(turn) * sqrt(1.0 - high * high)) * big * (0.86 + 0.14 * a_seed.z) * (1.0 - exp(-2.4 * age)) - vec3(0.0, 1.1 * age * age, 0.0);
-  float out_ = 1.9 * a_seed.y;
-  return spot.xyz + vec3(cos(turn) * out_, big * (0.7 + 0.3 * a_seed.z), sin(turn) * out_) * age - vec3(0.0, 4.9 * age * age, 0.0);
+  float turn = a_seed.x * 6.2832, out_ = 1.5 * a_seed.y;
+  return spot.xyz + vec3(cos(turn) * out_, big * (0.55 + 0.45 * a_seed.z), sin(turn) * out_) * age - vec3(0.0, 4.9 * age * age, 0.0);
 }
 void main() {
   vec4 spot = u_spots[int(a_seed.w)], tint = u_tints[int(a_seed.w)];
-  float life = u_shells > 0.5 ? 2.6 : 0.95 + 0.5 * a_seed.z, age = u_shells > 0.5 ? spot.w - 0.05 * a_seed.z : fract(eye.w / life + a_seed.x * 7.1 + a_seed.z) * life, k = age / life;
-  if (age < 0.0 || k > 1.0 || dot(tint.rgb, vec3(1.0)) < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  float back = u_shells > 0.5 ? 0.05 + 0.10 * k : 0.035, crackle = u_shells > 0.5 ? mix(1.0, 0.3 + 1.4 * step(0.5, fract(a_seed.z * 31.0 + eye.w * 7.0)), smoothstep(0.45, 0.7, k)) : 1.0;
-  gl_Position = ribbon(there(spot, tint.w, max(age - back, 0.0)), there(spot, tint.w, age), a_corner, u_shells > 0.5 ? 0.32 : 0.05, 1.3 * ahead.w);
-  v_light = mix(tint.rgb, hot.rgb, 0.8 * exp(-k * 9.0)) * pow(1.0 - k, 1.4) * crackle * 4.5 * (0.4 + 0.6 * a_corner.x);
+  float life = 0.95 + 0.5 * a_seed.z, age = fract(eye.w / life + a_seed.x * 7.1 + a_seed.z) * life, k = age / life;
+  if (dot(tint.rgb, vec3(1.0)) < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  gl_Position = ribbon(there(spot, tint.w, max(age - 0.035, 0.0)), there(spot, tint.w, age), a_corner, 0.06, 1.4 * ahead.w);
+  v_light = mix(tint.rgb, hot.rgb, 0.5 * exp(-k * 12.0)) * pow(1.0 - k, 1.1) * 3.2 * (0.4 + 0.6 * a_corner.x);
 }`;
 const PAPER = `${HEAD}
 uniform float u_age;
@@ -853,19 +916,19 @@ in vec4 a_seed;
 out vec2 v_uv;
 flat out vec4 v_light;
 void main() {
-  float fall = 1.5 + 1.1 * a_seed.w, top = 10.0 + 15.0 * a_seed.y, own = fract(a_seed.x * 31.7 + a_seed.z * 17.3), age = u_age - 0.25 * own;
+  float fall = 1.5 + 1.1 * a_seed.w, top = 12.0 + 17.0 * a_seed.y, own = fract(a_seed.x * 31.7 + a_seed.z * 17.3), age = u_age - 0.25 * own;
   if (u_age < 0.0) {
     float k = fract(a_seed.w + eye.w * (0.010 + 0.006 * own));
     vec3 at = vec3((a_seed.x * 2.0 - 1.0) * 46.0 + 1.5 * sin(eye.w * 0.2 + own * 30.0), 0.5 + 40.0 * k, -14.0 - 50.0 * a_seed.z);
     vec4 P = view * vec4(at, 1.0);
     P.xy += vec2(a_corner.x * 2.0 - 1.0, a_corner.y) * vec2(size.y / size.x, 1.0) / up.w * 1.1;
     v_uv = vec2(a_corner.x * 2.0 - 1.0, a_corner.y);
-    v_light = vec4(mix(vec3(1.0, 0.62, 0.28), a.rgb, 0.35) * -u_age * (0.75 + 0.25 * sin(eye.w * (1.5 + own) + own * 60.0)) * smoothstep(0.0, 0.05, k) * smoothstep(1.0, 0.7, k), 0.0);
+    v_light = vec4(mix(vec3(1.0, 0.62, 0.28), a.rgb * 1.5, 0.55) * -u_age * (0.75 + 0.25 * sin(eye.w * (1.5 + own) + own * 60.0)) * smoothstep(0.0, 0.05, k) * smoothstep(1.0, 0.7, k), 0.0);
     gl_Position = P;
     return;
   }
   float side = a_seed.x < 0.5 ? -1.0 : 1.0, shot = 1.0 - exp(-2.6 * max(age, 0.0)), falling = max(age - 0.9, 0.0);
-  vec3 from = vec3(side * 15.0, 3.0, -${STAGE - 7}.0), to = vec3((a_seed.x * 2.0 - 1.0) * 30.0, top, mix(-${STAGE - 8}.0, 3.0, a_seed.z));
+  vec3 from = vec3(side * 15.0, 3.0, -${STAGE - 7}.0), to = vec3(side * (5.0 + 31.0 * sqrt(fract(a_seed.x * 2.0))), top, mix(-${STAGE - 8}.0, -6.0, a_seed.z));  // (over the crowd to both sides, the middle stays free)
   vec3 at = mix(from, to, shot) + vec3(sin(age * (1.1 + own) + own * 40.0) * 0.7, -falling * fall, cos(age * (0.9 + own) + own * 20.0) * 0.6);
   vec4 P = view * vec4(at, 1.0);
   if (age < 0.0 || at.y < 0.2 || P.w < 0.8) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -921,16 +984,18 @@ const FILM = `#version 300 es
 precision highp float;
 uniform sampler2D u_src, u_bloom;
 uniform vec2 u_sheet;
-uniform vec3 u_look;
+uniform vec3 u_look, u_grade;   // (grade: contrast, colour, how much its edges darken)
 out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy / u_sheet;
   vec3 c = (textureLod(u_src, uv, 0.0).rgb + textureLod(u_bloom, uv, 0.0).rgb * u_look.y) * u_look.x;
-  c *= 1.0 - 0.45 * dot(uv - 0.5, uv - 0.5);
+  c *= 1.0 - u_grade.z * dot(uv - 0.5, uv - 0.5);
   float most = max(c.r, max(c.g, c.b));
   c = mix(c, vec3(most), 0.45 * smoothstep(2.5, 12.0, most));
   c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   c = mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  c = clamp(mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, u_grade.y), 0.0, 1.0);
+  c = mix(c, c * c * (3.0 - 2.0 * c), u_grade.x);
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + u_look.z, vec2(0.06711056, 0.00583715))));
   o = vec4(c + (n - 0.5) / 255.0, 1.0);
 }`;
@@ -976,17 +1041,21 @@ const sixhundred = () => {
 
 // ---- the show by the song's kinds and moods: effects, sharpness, crowd, figures and screens. Songs between two kinds
 // get a show between them
-const SHAPE = { arches: 0, tunnel: 1, walls: 2, ceiling: 3, wings: 4, galaxy: 5 };
 export const SHOWS = {
-  hard: { lamps: 1, lasers: 0.45, strobes: 1, flames: 1, smoke: 0.6, sparks: 0.3, paper: 0, shells: 0.2, sheets: 0.3, aurora: 0.15, water: 0, jump: 0.34, hands: 0.55, sharp: 1, pale: 0.35, quick: 1.35, figures: ["tesseract", "cross", "octaplex"], blades: [2, 0, 2, 1], films: [2, 0, 1], shapes: [SHAPE.arches, SHAPE.walls, SHAPE.tunnel, SHAPE.wings] },
-  rave: { lamps: 1, lasers: 1, strobes: 0.7, flames: 0, smoke: 0.7, sparks: 0.6, paper: 1, shells: 1, sheets: 1, aurora: 0.7, water: 0, jump: 0.32, hands: 0.85, sharp: 0.6, pale: 0, quick: 1.1, figures: ["dodecaplex", "hopf", "tetraplex"], blades: [0, 3, 1, 0], films: [3, 0, 4], shapes: [SHAPE.arches, SHAPE.wings, SHAPE.ceiling, SHAPE.galaxy, SHAPE.tunnel] },
-  techno: { lamps: 0.85, lasers: 0.55, strobes: 0.6, flames: 0, smoke: 0.35, sparks: 0, paper: 0, shells: 0, sheets: 0.6, aurora: 0.15, water: 0, jump: 0.15, hands: 0.3, sharp: 0.8, pale: 0.4, quick: 0.9, figures: ["octaplex", "tesseract", "torus"], blades: [2, 1, 0, 2], films: [2, 1, 3], shapes: [SHAPE.walls, SHAPE.ceiling, SHAPE.tunnel, SHAPE.arches] },
-  psy: { lamps: 0.8, lasers: 0.9, strobes: 0.4, flames: 0.3, smoke: 0.4, sparks: 0.3, paper: 0.3, shells: 0.2, sheets: 0.8, aurora: 0.6, water: 0, jump: 0.24, hands: 0.55, sharp: 0.4, pale: 0, quick: 1.15, figures: ["torus", "tetraplex", "hopf"], blades: [1, 3, 1, 0], films: [4, 3, 0], shapes: [SHAPE.galaxy, SHAPE.tunnel, SHAPE.arches, SHAPE.wings] },
-  dance: { lamps: 0.95, lasers: 0.45, strobes: 0.4, flames: 0.1, smoke: 0.6, sparks: 0.7, paper: 1, shells: 0.5, sheets: 0.45, aurora: 0.45, water: 0, jump: 0.24, hands: 0.7, sharp: 0.45, pale: 0, quick: 1, figures: ["hopf", "octaplex", "dodecaplex"], blades: [0, 3, 0, 1], films: [0, 4, 3], shapes: [SHAPE.arches, SHAPE.ceiling, SHAPE.wings, SHAPE.galaxy] },
-  bass: { lamps: 0.95, lasers: 0.6, strobes: 0.7, flames: 0.7, smoke: 1, sparks: 0.3, paper: 0.2, shells: 0.2, sheets: 0.4, aurora: 0.2, water: 0, jump: 0.3, hands: 0.55, sharp: 0.9, pale: 0.15, quick: 1, figures: ["octaplex", "torus", "tesseract"], blades: [0, 2, 1, 0], films: [1, 3, 0], shapes: [SHAPE.wings, SHAPE.arches, SHAPE.walls, SHAPE.tunnel] },
-  rock: { lamps: 1, lasers: 0.1, strobes: 0.5, flames: 0.8, smoke: 0.4, sparks: 0.8, paper: 0.3, shells: 0.3, sheets: 0, aurora: 0.3, water: 0, jump: 0.2, hands: 0.6, sharp: 0.6, pale: 0.25, quick: 0.9, figures: ["cross", "tesseract", "octaplex"], blades: [0, 1, 3, 0], films: [1, 0, 2], shapes: [SHAPE.arches, SHAPE.walls, SHAPE.wings] },
-  calm: { lamps: 0.4, lasers: 0, strobes: 0, flames: 0, smoke: 0, sparks: 0, paper: 0, shells: 0, sheets: 0.12, aurora: 1.1, water: 1, jump: 0, hands: 0.3, sharp: 0, pale: 0, quick: 0.45, figures: ["hopf", "dodecaplex", "torus"], blades: [3, 3, 3, 3], films: [4, 1, 4], shapes: [SHAPE.galaxy, SHAPE.arches, SHAPE.ceiling] },
+  hard: { lamps: 1, lasers: 0.45, strobes: 1, flames: 1, smoke: 0.6, sparks: 0.4, paper: 0, shells: 0.35, sheets: 0.3, aurora: 0.15, water: 0, jump: 0.34, hands: 0.55, sharp: 1, pale: 0.35, quick: 1.35, figures: ["tesseract", "cross", "octaplex"], blades: [2, 5, 4, 0, 1], films: [2, 5, 0, 1] },
+  rave: { lamps: 1, lasers: 1, strobes: 0.7, flames: 0, smoke: 0.7, sparks: 0.6, paper: 1, shells: 1, sheets: 1, aurora: 0.7, water: 0, jump: 0.32, hands: 0.85, sharp: 0.6, pale: 0, quick: 1.1, figures: ["dodecaplex", "hopf", "tetraplex"], blades: [4, 0, 6, 3, 1], films: [5, 6, 3, 0] },
+  techno: { lamps: 0.85, lasers: 0.55, strobes: 0.6, flames: 0, smoke: 0.7, sparks: 0.35, paper: 0, shells: 0.15, sheets: 0.6, aurora: 0.15, water: 0, jump: 0.15, hands: 0.3, sharp: 0.8, pale: 0.4, quick: 0.9, figures: ["octaplex", "tesseract", "torus"], blades: [5, 6, 2, 1], films: [5, 1, 2, 3] },
+  psy: { lamps: 0.8, lasers: 0.9, strobes: 0.4, flames: 0.3, smoke: 0.4, sparks: 0.3, paper: 0.3, shells: 0.2, sheets: 0.8, aurora: 0.6, water: 0, jump: 0.24, hands: 0.55, sharp: 0.4, pale: 0, quick: 1.15, figures: ["torus", "tetraplex", "hopf"], blades: [1, 4, 3, 6], films: [4, 5, 3, 6] },
+  dance: { lamps: 0.95, lasers: 0.45, strobes: 0.4, flames: 0.1, smoke: 0.6, sparks: 0.7, paper: 1, shells: 0.5, sheets: 0.45, aurora: 0.45, water: 0, jump: 0.24, hands: 0.7, sharp: 0.45, pale: 0, quick: 1, figures: ["hopf", "octaplex", "dodecaplex"], blades: [4, 0, 5, 3, 1], films: [6, 0, 5, 4] },
+  bass: { lamps: 0.95, lasers: 0.6, strobes: 0.7, flames: 0.7, smoke: 1, sparks: 0.3, paper: 0.2, shells: 0.2, sheets: 0.4, aurora: 0.2, water: 0, jump: 0.3, hands: 0.55, sharp: 0.9, pale: 0.15, quick: 1, figures: ["octaplex", "torus", "tesseract"], blades: [4, 2, 0, 5, 1], films: [5, 1, 6, 0] },
+  rock: { lamps: 1, lasers: 0.1, strobes: 0.5, flames: 0.8, smoke: 0.4, sparks: 0.8, paper: 0.3, shells: 0.3, sheets: 0, aurora: 0.3, water: 0, jump: 0.2, hands: 0.6, sharp: 0.6, pale: 0.25, quick: 0.9, figures: ["cross", "tesseract", "octaplex"], blades: [0, 6, 1, 5], films: [1, 0, 2, 6] },
+  calm: { lamps: 0.4, lasers: 0, strobes: 0, flames: 0, smoke: 0, sparks: 0, paper: 0, shells: 0, sheets: 0.12, aurora: 1.1, water: 1, jump: 0, hands: 0.3, sharp: 0, pale: 0, quick: 0.45, figures: ["hopf", "dodecaplex", "torus"], blades: [3, 3, 6], films: [4, 1, 4] },
 };
+// what Style makes of each part of a show: calm, lively, intense (now.temper lies between them for a song's own)
+const STYLED = { lamps: [0.75, 1, 1.1], lasers: [0.10, 1, 1.3], strobes: [0, 1, 1.4], flames: [0, 0.9, 1.6], smoke: [0.5, 1, 1.3], sparks: [0.6, 1.2, 1.1], paper: [0.3, 1.5, 0.9], shells: [0.7, 1.2, 1.3], sheets: [1.8, 1, 0.8], aurora: [1.4, 1, 0.7], jump: [0.3, 1, 1.3], sharp: [0.3, 1, 1.4], pale: [0.4, 0.8, 1.6], quick: [0.7, 1, 1.18], water: [1.2, 1, 0.5] };
+// (what the blades and films show and from where you look, if the style asks for its own)
+const STYLE_CUES = [{ blades: [3, 2, 3], films: [3, 0, 4], views: [0, 2, 4, 5, 6], aims: 0 }, null, { blades: [5, 6, 4, 0, 1], films: [5, 2, 1, 5], views: [3, 7, 8, 9, 1, 0] }];
+const styled = (knob, w) => { const [a, b, c] = STYLED[knob] || [1, 1, 1]; return w < 0.5 ? mix(a, b, 2 * w) : mix(b, c, 2 * w - 1); };
 // ---- the dancers: dances of eight beats, posed once into a sheet the shader reads. Hands are measured from the
 // shoulders' middle, feet from the floor under the hips, both [out to its side, up, forward]. x y z: hips off their
 // spot. turn, twist: body, and chest against hips. lean, side. hlAt, hrAt: a hand from the floor, for held things.
@@ -1126,6 +1195,8 @@ export const DANCES = {
   hoopwaist: (b) => { const a = TAU * b, c = on([0, 1.02, 0], 0.28, a, X, Z); return { x: -0.05 * Math.cos(a), z: -0.05 * Math.sin(a), y: -0.03, fl: [0.14, 0, 0.08], fr: [0.14, 0, -0.08], hl: [0.24, 0.42 + 0.08 * wave(b, 4), 0.06], hr: [0.24, 0.42 - 0.08 * wave(b, 4), 0.06], toy: [c, [c[0] + 0.02 * Math.cos(a), c[1] + 0.1, c[2] + 0.02 * Math.sin(a)], on(c, 0.4, 0, X, Z), c] }; },
   hooparm: (b) => { const h = [0.50, 1.46 + 0.05 * wave(b, 4), 0.26], a = -TAU * b, c = on(h, 0.42, a); return { ...tread(b, 0.10), side: -0.06, hlAt: [-0.56, 1.26, 0.12], hrAt: h, toy: [c, [c[0], c[1], c[2] + 0.1], on(c, 0.4, 0), c] }; },
   hoophigh: (b) => { const h = [0.10, 1.90, 0.08], a = TAU * b, c = on(h, 0.42, a, X, Z); return { ...tread(b, 0.14, (at) => 0.5 * wave(at, 8)), nod: -0.25, hlAt: [-0.54, 1.22, 0.14], hrAt: h, toy: [c, [c[0], c[1] + 0.1, c[2]], on(c, 0.4, 0, X, Z), c] }; },
+  sign: (b) => { const h = [-0.13, 0.56 + 0.05 * half(wave(b, 2)), 0.12]; return { x: 0.09 * wave(b, 4), y: -0.02 + sink(b, 0.06), side: 0.10 * wave(b, 4), nod: -0.15 + 0.12 * land(b), hl: h, hr: h }; },
+  sit: (b) => ({ y: 0.03 * wave(b, 2), loose: true, lean: -0.10, side: 0.14 * wave(b, 4), twist: 0.35 * wave(b, 8), fl: [0.17, 0.74, 0.62], fr: [0.17, 0.74, 0.62], hl: [0.30 - 0.12 * wave(b, 4), 0.50, 0.06], hr: [0.24 + 0.14 * wave(b, 4), 0.52, 0.08] }),
   mix: (b) => ({ x: 0.05 * wave(b, 4), y: -0.02 + sink(b, 0.04), lean: 0.16, twist: 0.15 * wave(b, 8), nod: 0.3 * land(b), hl: [0.16 + 0.06 * wave(b, 8), -0.20, 0.36], hr: b % 8 < 5 ? [0.16, -0.20, 0.36] : toward(ease((b % 8) - 5) * ease(8 - (b % 8)), [0.16, -0.20, 0.36], [0.22, 0.58 + 0.05 * land(b), 0.05]) }),
 };
 // where a dance says nothing of neck and back: a nod and a knee bend on the beat, a sway over the bar
@@ -1139,7 +1210,7 @@ const STEPS = {
   dance: ["disco", "twist", "charleston", "grapevine", "clap", "sprinkler", "heeltoe", "floss", "shimmy", "vogue", "jack", "star", "spin", "pogo", "hopper", "running", "point", "glide", "hype"],
   build: ["charge", "charge", "wave", "horns", "clap", "hype"], crouch: ["crouch"], drop: ["pogo", "pogo", "pogo", "pump", "pump", "leap", "star", "fist"],
   wild: ["flip", "whip", "windmill", "leap", "star", "hakken", "jumpstyle", "headbang", "kicks", "fist", "pump", "stomp", "skank", "spin"], solo: ["headspin", "flip", "spin", "robot", "vogue", "windmill", "kicks", "charleston", "glide", "whip"], crew: ["shuffle", "running", "charleston", "jumpstyle", "slide", "twist", "windmill", "grapevine", "kicks", "floss", "hakken", "skank"],
-  pit: ["mosh", "mosh", "slam", "mosh", "windmill", "slam"], rim: ["shove", "shove", "fist", "hype", "cheer", "pump", "pogo"],
+  held: ["sign", "sit"], pit: ["mosh", "mosh", "slam", "mosh", "windmill", "slam"], rim: ["shove", "shove", "fist", "hype", "cheer", "pump", "pogo"],
 };
 // goa toys: how many have which
 const TOYS = { stick: [0.26, ["sticktock", "sticktock", "stickwheel", "stickflat", "stickthrow"]], star: [0.24, ["starhigh", "starpass", "starthrow", "starturn"]], poi: [0.18, ["poiweave", "poiweave", "poibutterfly", "poiflower", "poihalo"]], wand: [0.12, ["wandfloat", "wandwheel", "wandturn"]], staff: [0.10, ["staffwheel", "staffhalo", "staffeight"]], hoop: [0.10, ["hoopwaist", "hoopwaist", "hooparm", "hoophigh"]] };
@@ -1197,7 +1268,7 @@ const carried = (at, step, push, free) => {
   });
 };
 const LEG = 0.846;  // (as long as it gets without locking the knee)
-const HANDS = { clap: 34, cheer: 34, robot: 40, vogue: 36, five: 0, swing: 0, arms: 0, armsway: 0, bear: 0, ride: 0, carry: 0, surf: 0, flip: 0, headspin: 0, spin: 26 };
+const HANDS = { sign: 0, sit: 0, clap: 34, cheer: 34, robot: 40, vogue: 36, five: 0, swing: 0, arms: 0, armsway: 0, bear: 0, ride: 0, carry: 0, surf: 0, flip: 0, headspin: 0, spin: 26 };
 export const bake = (name, beat) => {
   took = beat;
   const at = Array.from({ length: FRAMES }, (_, f) => DANCES[name]((f / FRAMES) * COUNT)), step = (COUNT * beat) / FRAMES, stiff = HANDS[name] ?? 18;
@@ -1233,42 +1304,6 @@ export function suits(kinds, m) {
   };
 }
 
-const lamps = () => {
-  const list = [], add = (group, u, x, y, z) => list.push({ group, u, x, y, z });
-  for (let i = 0; i < 16; i++) { const u = (i / 15) * 2 - 1, t = Math.PI / 2 - u * 1.22; add(0, u, 20.6 * Math.cos(t), 13 + 20.6 * Math.sin(t), -STAGE + 10); }
-  for (let i = 0; i < 14; i++) { const u = (i / 13) * 2 - 1; add(1, u, 21 * u, 3.6, -STAGE + 7); }
-  for (let i = 0; i < 10; i++) add(2, (i % 5) / 2 - 1, i < 5 ? -41 : 41, 6 + (i % 5) * 3.8, -STAGE + 9);
-  for (let i = 0; i < 8; i++) add(3, (i % 4) / 1.5 - 1, i < 4 ? -24 : 24, 15.5 - (i % 4) * 1.1, -21);
-  return list;
-};
-const PROJECTORS = [[-19, 3.8], [19, 3.8], [-8, 3.8], [8, 3.8], [-13, 28], [13, 28]];
-const stage = () => {
-  const list = [], add = (kind, id, at, u, v, place = 0) => list.push(...at, kind, ...u, id, ...v, place);
-  for (let i = 0; i < 25; i++) {
-    const t = Math.PI / 2 - ((i / 24) * 2 - 1) * 1.62, c = Math.cos(t), s = Math.sin(t), long = i % 2 ? 1.1 : 2.4;
-    add(TUBE, i + 1, [(22.2 + long) * c, 13 + (22.2 + long) * s, -STAGE - 2.4], [long * c, long * s, 0], [-0.08 * s, 0.08 * c, 0], i % 2);
-  }
-  add(WALL, 0, [0, 13, -STAGE - 2.5], [21, 0, 0], [0, 21, 0]);
-  for (const side of [-1, 1]) { add(TRUSS, side, [side * 25.6, 17, -STAGE + 8], [0.55, 0, 0], [0, 17, 0]); add(TRUSS, side, [side * 40.6, 13, -STAGE + 8.5], [0.45, 0, 0], [0, 13, 0]); }
-  add(TRUSS, 0, [0, 34, -STAGE + 8], [0, 0.55, 0], [26, 0, 0]);
-  for (let ring = 0; ring < RINGS; ring++) for (let i = 0; i < BLADES; i++) {
-    const half = BLADES / 2, left = i < half, j = i % half, place = (j + 0.5) / half, t = -0.42 + place * (Math.PI / 2 + 0.42), c = (left ? -1 : 1) * Math.cos(t), s = Math.sin(t);
-    const r = 7.4 + ring * 1.95, wide = (r * (Math.PI / 2 + 0.42)) / half / 2 * 0.8;
-    add(BLADE, ring * 64 + i, [r * c, 13 + r * s, -STAGE + ring * 1.4], [-s * wide, c * wide, 0], [0.84 * c, 0.84 * s, 0], place);
-  }
-  for (const side of [-1, 1]) {
-    add(SCREEN, side, [side * 31.6, 11.8, -STAGE + 9], [6.6, 0, side * 2.6], [0, 5.0, 0]);
-    for (let k = 0; k < 7; k++) add(DARK, k, [side * 22.6, 23 - k * 1.35, -STAGE + 9.5 + 0.02 * k * k], [0.95, 0, 0], [0, 0.6, 0], 3);
-    add(TUBE, side, [side * 41.9, 13, -STAGE + 9], [0, 11, 0], [0.09, 0, 0], 0.5);
-  }
-  add(DARK, 0, [0, 1.9, -STAGE + 7.9], [25, 0, 0], [0, 1.9, 0]);
-  add(FRONT, 0, [0, 2.0, -STAGE + 8], [24.4, 0, 0], [0, 1.25, 0]);
-  add(FRONT, 1, [0, 4.35, -STAGE + 7], [3.1, 0, 0], [0, 0.95, 0]);
-  for (let i = 0; i < 12; i++) { const u = (i / 11) * 2 - 1; add(STROBE, i, [u * 20.5, 3.75, -STAGE + 7.5], [0.85, 0, 0], [0, 0.17, 0]); }
-  for (let i = 0; i < 12; i++) { const t = Math.PI / 2 - ((i / 11) * 2 - 1) * 1.3, c = Math.cos(t), s = Math.sin(t); add(STROBE, i + 2, [21.7 * c, 13 + 21.7 * s, -STAGE + 10], [-0.9 * s, 0.9 * c, 0], [0.17 * c, 0.17 * s, 0]); }
-  for (const side of [-1, 1]) { add(TRUSS, side, [side * 24, 8, -21.2], [0.32, 0, 0], [0, 8, 0]); }
-  return new Float32Array(list);
-};
 // where you may float and look: always above the heads. Glides between them in some twelve seconds: the beat moves the
 // lights, not your head
 const VIEWS = [[0, 8.4, 16, 0, 16.5], [-12, 7, 13, 3, 16.5], [8, 12, 18, 0, 15.5], [9, 5.2, -1, -2, 17], [18, 8.5, 12, -4, 16.5], [-4, 15, 17, 0, 14.5], [-19, 9, 14, 4, 17], [2, 5, 6, 0, 17], [-5, 4.4, -3, 3, 11.5], [8, 5.2, -6, -2, 11]];
@@ -1294,12 +1329,12 @@ const CUES = {
   high: { aims: [AIM.wave, AIM.roll, AIM.cross, AIM.crowd, AIM.fan, AIM.split], gates: [GATE.pump, GATE.run, GATE.odds, GATE.sides, GATE.out, GATE.chance], lasers: [0, 1, 2, 4, 1] },
 };
 
-function festival(kit, LAND, SHADES) {
+function festival(kit, LAND, SHADES, GEAR, MADE) {
   const { gl, heard, now } = kit;
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];
   for (const block of blocks) { gl.bindBuffer(gl.UNIFORM_BUFFER, block); gl.bufferData(gl.UNIFORM_BUFFER, frame.byteLength, gl.DYNAMIC_DRAW); }
-  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14, u_pose: 15, u_fall: 17 };
+  const UNITS = { u_was: 5, u_smoke: 6, u_sound: 7, u_wave: 8, u_cells: 9, u_air: 10, u_src: 11, u_mirror: 12, u_dance: 13, u_bloom: 14, u_pose: 15, u_fall: 17, u_signs: 29 };
   const program = (vertex, light) => {
     const prog = kit.program(vertex, light), at = gl.getUniformBlockIndex(prog.p, "Frame");
     if (at !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog.p, at, 0);
@@ -1327,7 +1362,7 @@ function festival(kit, LAND, SHADES) {
     return { ...prog, vao, data, buffer: buffers[1], corners: 6 * n, count: data.length / size };
   };
   // the crowd: two bodies (a plain one far away) and per-frame data for each
-  const EACH = 11, people = () => {
+  const EACH = 11, SAIL = 1.93, people = () => {
     const who = crowd(), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
     for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
@@ -1355,13 +1390,29 @@ function festival(kit, LAND, SHADES) {
       return { vao, indices: skin.n, count: n };
     };
     // who has a toy: more of those near you, each with room around
-    const holders = [], played = [], kinds_ = Object.keys(TOYS), has = new Map();
+    const kinds_ = Object.keys(TOYS), has = new Map();
     for (let i = 1; i < count; i++) if (chance() < (who[4 * i + 1] > -26 ? 0.26 : 0.12)) { let k = 0; for (let c = chance() * Object.values(TOYS).reduce((sum, [part]) => sum + part, 0); k < kinds_.length - 1 && (c -= TOYS[kinds_[k]][0]) > 0;) k += 1; has.set(i, k); }
-    const theirPlaces = gl.createBuffer(), theirMoves = gl.createBuffer(), toyMoves = new Float32Array(EACH * has.size);
-    kinds_.forEach((name, k) => { const first = holders.length; for (const [i, kind] of has) if (kind === k) holders.push(i); played.push([name, first, holders.length - first]); });
-    gl.bindBuffer(gl.ARRAY_BUFFER, theirPlaces); gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(holders.flatMap((i) => [...who.subarray(4 * i, 4 * i + 4)])), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, theirMoves); gl.bufferData(gl.ARRAY_BUFFER, toyMoves, gl.DYNAMIC_DRAW);
-    const props = { holders, has, moving: toyMoves, live: theirMoves, groups: played.map(([name, first, n]) => group(made(toys[name]()), first, n, theirPlaces, theirMoves)) };
+    // whatever some of them wear or hold: [what, its skin, who]
+    const carriers = (things) => {
+      const places_ = gl.createBuffer(), moves = gl.createBuffer(), all_ = things.flatMap(([, , list]) => list), data = new Float32Array(EACH * all_.length);
+      gl.bindBuffer(gl.ARRAY_BUFFER, places_); gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(all_.flatMap((i) => [...who.subarray(4 * i, 4 * i + 4)])), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, moves); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      let first = 0;
+      return { holders: all_, moving: data, live: moves, places: places_, groups: things.map(([, shape, list]) => { const g = shape && list.length ? group(made(shape), first, list.length, places_, moves) : { count: 0 }; first += list.length; return g; }) };
+    };
+    const props = { ...carriers(kinds_.map((name, k) => [name, toys[name](), [...has].filter(([, kind]) => kind === k).map(([i]) => i)])), has };
+    // four hold up a sign, near enough to be read. The rest may wear something (gear.js, WEAR: how many of a hundred)
+    const taken = new Set([0, ...has.keys()]), signers = [[2.5, -11], [-10, -5], [10, -6], [-5, -18]].map(([x, z]) => { let best = 1; for (let i = 1; i < count; i++) if (!taken.has(i) && Math.hypot(who[4 * i] - x, who[4 * i + 1] - z) < Math.hypot(who[4 * best] - x, who[4 * best + 1] - z)) best = i; taken.add(best); return best; });
+    const bare = (i) => { const own = frac(who[4 * i + 3] * 41.3); return own > 0.4 && own < 0.8; }, order_ = Array.from({ length: count - 1 }, (_, i) => i + 1).map((i) => [chance(), i]).sort((p, q) => p[0] - q[0]).map(([, i]) => i);
+    const wear = carriers(Object.entries(GEAR.WEAR).map(([name, [share, make]]) => {
+      const { loft, wings, cape, done } = skin(8), list = [];
+      make(loft, { wings, cape });
+      for (const i of order_) { if (list.length >= share * count / 100) break; if (!taken.has(i) && (["lei", "necklace", "wings", "cape"].includes(name) || bare(i))) { list.push(i); taken.add(i); } }
+      return [name, done(), list];
+    }));
+    const signs = carriers([["sign", null, signers]]), boards = gl.createVertexArray(), sign = store.D.sign.p;
+    gl.bindVertexArray(boards); theirs(sign, 0, signs.places, signs.live); gl.bindVertexArray(null);
+    Object.assign(signs, { vao: boards, signers });
     const corner = gl.createBuffer(), flat = (p) => {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
@@ -1371,7 +1422,7 @@ function festival(kit, LAND, SHADES) {
       return vao;
     };
     gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW);
-    return { crowd: { ...prog, who, moving, live, count, props, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
+    return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
   };
   const texture = (unit_, kind, make, filter, wrap) => {
     const t = gl.createTexture();
@@ -1402,9 +1453,11 @@ function festival(kit, LAND, SHADES) {
   const HUNG = [["a_from", 4], ["a_way", 4], ["a_light", 4]], beams = new Float32Array(12 * LAMPS), lines = new Float32Array(12 * LASERS), fans = new Float32Array(16 * SHEETS);
   const places = new Float32Array(2 * EDGES * PIECES);
   for (let k = 0; k < PIECES; k++) for (let e = 0; e < EDGES; e++) places.set([e, k], 2 * (k * EDGES + e));  // (all first pieces then all second ones, so fewer still make a first part)
+  const store = GEAR.store(kit, program, MADE), built = {}, stage = (name) => (built[name] ??= GEAR.STAGES[name](STAGE)), STAGES = Object.keys(GEAR.STAGES);
+  let standing = "", S = stage(STAGES[0]), curtain = 0;  // (the stage that stands, and how far its lights are up)
   const D = {
     haze: program(FULL, HAZE), copy: program(FULL, COPY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
-    panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], stage()),
+    panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], S.panels, true),
     beam: mesh(BEAM, BEAM_LIGHT, 10, HUNG, beams, true), lens: mesh(LENS, LENS_LIGHT, 1, HUNG, beams, true),
     laser: mesh(LASER, LASER_LIGHT, 1, HUNG, lines, true), sheet: mesh(SHEET, SHEET_LIGHT, 12, [["a_from", 4], ["a_one", 4], ["a_two", 4], ["a_light", 4]], fans, true),
     edge: mesh(EDGE, EDGE_LIGHT, 1, [["a_place", 2]], places), ...people(),
@@ -1464,14 +1517,19 @@ function festival(kit, LAND, SHADES) {
   };
   const most = Math.min(4, gl.getParameter(gl.MAX_SAMPLES), ...(gl.getInternalformatParameter(gl.RENDERBUFFER, kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) || [4]).slice(0, 1));
 
-  const LAMP = lamps(), rows = new Float32Array(4 * WIDTH), show = Object.fromEntries(KNOBS.map((k) => [k, 0]));
+  const rows = new Float32Array(4 * WIDTH), show = Object.fromEntries(KNOBS.map((k) => [k, 0]));
   const way = new Float32Array(3 * LAMPS), speed = new Float32Array(3 * LAMPS), lit = new Float32Array(LAMPS), power = new Float32Array(4), laserLit = new Float32Array(LASERS);
   const tones = ["a", "b", "c", "hot", "lead"].map(() => new Float32Array(3)), from = new Float32Array(4 * GLOWS), glow = new Float32Array(4 * GLOWS);
-  const jets = [new Float32Array(4 * JETS).fill(-1), new Float32Array(4 * JETS).fill(-1)], spots = new Float32Array(4 * SPOTS).fill(-1), tints = new Float32Array(4 * SPOTS), shells = new Float32Array(4 * SPOTS).fill(99), shellTints = new Float32Array(4 * SPOTS);
+  const jets = [new Float32Array(4 * JETS).fill(-1), new Float32Array(4 * JETS).fill(-1)], spots = new Float32Array(4 * SPOTS).fill(-1), tints = new Float32Array(4 * SPOTS), plain = { ...show };
   const turns = new Float32Array(16 * ECHOES), past = new Float32Array(16 * 64), planes = new Float32Array(6), eye = [0, 7, 8], look = [0, 15, -STAGE], view = new Float32Array(16), proj = new Float32Array(16), cam = new Float32Array(16);
-  for (let i = 0; i < JETS; i++) for (const set of jets) set.set([(i / (JETS - 1) - 0.5) * 38, 3.2, -STAGE + 8], 4 * i);
+  const raise = (name) => {
+    standing = name; S = stage(name);
+    gl.bindBuffer(gl.ARRAY_BUFFER, D.panel.buffer); gl.bufferData(gl.ARRAY_BUFFER, S.panels, gl.STATIC_DRAW); D.panel.count = S.panels.length / 12;
+    for (let i = 0; i < JETS; i++) for (const set of jets) set.set([...S.jets[i], -1], 4 * i);
+    shapeA = shapeB = S.shapes[now.seed % S.shapes.length]; reshape = 0; stood_ = 0;
+  };
   let head = 0, scroll = 0, time = 0, pos = 0, pace = 2, held = 0, bar = 0, section = 0, part = -1, song = null, cue = "", play = { aim: 0, gate: 7, laser: 3, paint: 0, blades: 0, film: 0, wall: 0, view: 0 }, sweep = 0, turnAt = 0, pastAt = 0, pastRow = 0;
-  let kick = 0, snare = 0, hat = 0, flash = 0, flashed = 9, midWas = 0, midLately = 0, sinceSnare = 9, sinceDrop = 99, step = 0, strobe = 0, open = 0.6, inside = 0, black = 0, burst = 0, paperAge = 99, shellNext = 0, shellAt = 0;
+  let kick = 0, snare = 0, hat = 0, flash = 0, flashed = 9, midWas = 0, midLately = 0, sinceSnare = 9, sinceDrop = 99, step = 0, strobe = 0, open = 0.6, inside = 0, black = 0, burst = 0, paperAge = 99, jolt = 0, jolted = 0, turnedBy = 0, lastTick = 0, fog = 0, spray = 0, wildness = 0.5, stood_ = 0;
   let kindA = 0, kindB = 0, morph = 0, peaks = 0.1, drawnIn = 0, close = 0, viewed = 99, lead = "dance", seen = false, blinked = 9, roll = 0, building = 0, sinceBeat = 0, lull = 0, time_ = 0;
   const vec = (name, x, y, z, w) => { const o = slot[name]; frame[o] = x; frame[o + 1] = y; frame[o + 2] = z; frame[o + 3] = w; };
   const spring = (i, to, dt, took) => {  // critically damped like a lamp's motors: no overshoot
@@ -1480,14 +1538,36 @@ function festival(kit, LAND, SHADES) {
     way[i] = to + (off + t) * e;
   };
 
+  // the effects: one main one at a time, a second only with a hard drop. Then they rest
+  const fx = { main: "", second: "", from: 0, until: 0, done: 0, rest: 24, gala: 0 }, rockets = [];
+  let leads = "figure";
+  const effect = (seed, not = "") => {
+    const list = ["flames", "smoke", "sparks", "paper"].filter((k) => k !== not && show[k] > 0.22), all_ = list.reduce((sum, k) => sum + show[k], 0);
+    let at = (pick(seed * 7 + 3, 1000) / 1000) * all_;
+    return list.find((k) => (at -= show[k]) <= 0) || "";
+  };
+  const begin = (seed, n, beats) => { const main = effect(seed); Object.assign(fx, { main, second: "", from: n, until: n + beats, done: -1 }); };
+  const launch = (kind, x, y, beats, size) => { const a = beats ? pick(rockets.length + Math.round(pos), 3) : 0, tint = (k) => Array.from(tones[k], (v) => 1.25 * v + 0.02); rockets.push({ kind: GEAR.SHELL[kind], x, y, z: -STAGE - 30 - 22 * chance(), climb: Math.max(beats * now.beat.period, 0.01), age: -beats * now.beat.period, size, own: chance(), one: tint(a), two: tint((a + 1 + pick(now.seed, 2)) % 3) }); };
+  // the signs' boards, written anew for each song
+  const boards = gl.createTexture();
+  const signed = () => {
+    const pages = [boards, GEAR.signs(now.song?.artist, now.seed, ["a", "b", "c"].map((k) => now.palette[k]), (now.kinds.calm || 0) > 0.5)];
+    gl.activeTexture(gl.TEXTURE29); gl.bindTexture(gl.TEXTURE_2D, pages[0]);
+    for (const key of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) gl.pixelStorei(key, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pages[1]); gl.generateMipmap(gl.TEXTURE_2D);
+    for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+  };
+  const star = { figure: 1, wall: 1, swarm: 0.3, lasers: 1 }, BACK = { figure: 0.62, wall: 0.55, swarm: 0.20, lasers: 0.32 };
+
   // the song's show and the operator's next cue, one per phrase of eight bars, chosen by song and place
   const operate = (dt, f) => {
     const { beat } = now, sure = beat.lock > 0.5, t = now.traits, still = f.still < 1;
     const wants = suits(now.kinds, t);
+    wildness = follow(wildness, clamp(now.temper.speed - 0.5), dt, 0.6);
     let sum = 0, top = "dance";
     for (const k in wants) { wants[k] *= wants[k]; sum += wants[k]; if (wants[k] > wants[top]) top = k; }
     if (!seen || wants[top] > 1.3 * wants[lead]) lead = top;
-    for (const knob of KNOBS) { let to = 0; for (const k in wants) to += (wants[k] / sum) * SHOWS[k][knob]; show[knob] = seen ? follow(show[knob], to, dt, 1.5) : to; }
+    for (const knob of KNOBS) { let to = 0; for (const k in wants) to += (wants[k] / sum) * SHOWS[k][knob]; plain[knob] = seen ? follow(plain[knob], to, dt, 1.5) : to; show[knob] = plain[knob] * styled(knob, wildness); }
     // the beats: the clock's while it is sure, else at its last pace
     const was = pos;
     if (sure) held = 1 / beat.period;
@@ -1496,13 +1576,13 @@ function festival(kit, LAND, SHADES) {
     if (sure) { const first = beat.pos - beat.inBar - beat.phase, on = beat.pos - first, off = on - (pos % beat.bar); pos += (off - beat.bar * Math.round(off / beat.bar)) * (1 - Math.exp(-dt / 0.15)); }
     const passed = clamp(pos - was, 0, 0.5), newBar = Math.floor(pos / 4) !== Math.floor(was / 4);
     if (newBar) bar += 1;
-    if (song !== now.song) { song = now.song; held = sure ? held : 0; bar = 0; section = 0; part = now.part; cue = ""; sinceDrop = 99; paperAge = 99; kindA = kindB = names.indexOf(SHOWS[lead].figures[now.seed % 3]); morph = 0; seen = false; }
+    if (song !== now.song) { song = now.song; held = sure ? held : 0; bar = 0; section = 0; part = now.part; cue = ""; sinceDrop = 99; paperAge = 99; Object.assign(fx, { main: "", second: "", until: 0, rest: 24, gala: 0 }); rockets.length = 0; signed(); kindA = kindB = names.indexOf(SHOWS[lead].figures[now.seed % 3]); morph = 0; seen = false; }
     if (now.part !== part) { part = now.part; section += 1; bar = 0; }
     if (now.dropped) { section += 1; bar = 0; }
     const I = now.intensity, T = building, phrase = Math.floor(bar / 8), mood = now.hush > 0.5 || I < 0.34 ? "low" : I < 0.72 && sinceDrop > 32 ? "mid" : "high";
-    const wanted = `${section}.${phrase}.${mood}`;
+    const manner = wildness < 0.15 ? 0 : wildness > 0.85 ? 2 : 1, wanted = `${section}.${phrase}.${manner}.${mood}`;
     if (wanted !== cue) {
-      const seed = now.seed * 31 + section * 101 + phrase * 7, set = CUES[mood], shown = SHOWS[lead], fresh = cue.slice(0, cue.lastIndexOf(".")) !== wanted.slice(0, wanted.lastIndexOf("."));
+      const seed = now.seed * 31 + section * 101 + phrase * 7, set = CUES[manner === 0 ? "low" : mood], shown = { ...SHOWS[lead], ...STYLE_CUES[manner] }, may_ = shown.views || VIEWS.map((_, i) => i), fresh = cue.slice(0, cue.lastIndexOf(".")) !== wanted.slice(0, wanted.lastIndexOf("."));
       cue = wanted;
       play.aim = set.aims[pick(seed + 1, set.aims.length)]; play.gate = set.gates[pick(seed + 2, set.gates.length)];
       play.laser = set.lasers[pick(seed + 3, set.lasers.length)]; play.paint = pick(seed + 4, 5);
@@ -1510,19 +1590,22 @@ function festival(kit, LAND, SHADES) {
         const nth = opened++;
         play.blades = shown.blades[pick(seed + 5, shown.blades.length)]; play.film = shown.films[(now.seed + nth) % shown.films.length];
         play.wall = pick(seed + 9, 4);
-        const next = pick(seed + 8, VIEWS.length), swarmed = pick(seed + 10, FORMS);
-        if (next !== play.view && (viewed > 20 || !seen)) { play.view = next; viewed = 0; }  // (a flight is long: never another right after it)
+        const next = may_[pick(seed + 8, may_.length)], swarmed = pick(seed + 10, FORMS);
+        if (next !== play.view && (viewed > 20 || !seen || !may_.includes(play.view))) { play.view = next; viewed = 0; }  // (a flight is long: never another right after it)
         if (swarmed !== swarmB && gather === 0) { swarmA = swarmB; swarmB = swarmed; gather = 0.001; }
+        // one of them leads for a while, the others step back
+        const may = ["figure", "wall", "swarm", ...(show.lasers > 0.3 ? ["lasers", "lasers"] : ["figure"])].filter((x) => x !== leads);
+        leads = may[pick(seed + 11, may.length)];
         const figure = names.indexOf(shown.figures[(now.seed + nth) % shown.figures.length]);
-        const formed = shown.shapes[((now.seed >>> 3) + nth) % shown.shapes.length];
-        if (formed !== shapeB && reshape === 0) { shapeA = shapeB; shapeB = formed; reshape = 0.001; }
+        const formed = S.shapes[((now.seed >>> 3) + nth) % S.shapes.length];
+        if (formed !== shapeB && reshape === 0 && stood_ > 40) { stood_ = 0; shapeA = shapeB; shapeB = formed; reshape = 0.001; }
         if (figure !== kindB && (morph <= 0 || morph >= 1)) { kindA = kindB; kindB = figure; morph = 0.001; }
       }
       if (!seen) kindA = kindB, morph = 0;
       seen = true;
     }
     if (gather > 0) { gather += (dt * pace) / (sinceDrop < 4 ? 4 : 10); if (gather >= 1) { swarmA = swarmB; gather = 0; } }
-    if (reshape > 0) { reshape += (dt * pace) / (sinceDrop < 4 ? 2 : 7); if (reshape >= 1) { shapeA = shapeB; reshape = 0; } }
+    if (reshape > 0) { reshape += (dt * pace) / 14; if (reshape >= 1) { shapeA = shapeB; reshape = 0; } }
     sinceDrop = now.dropped ? 0 : sinceDrop + passed;
     // hits land at once and fade. Kick and big flashes keep FLASH_GAP
     flashed += dt; blinked += dt; sinceSnare += dt;
@@ -1550,35 +1633,53 @@ function festival(kit, LAND, SHADES) {
     peaks = Math.max(peaks * Math.exp(-dt / 3), heard.peak);
     const dark = T > 0.45 && ((left > 0 && left < 1.02 * beat.period) || heard.peak < 0.3 * peaks) ? 1 : 0;
     black = follow(black, dark, dt, 0.05, 0.02);
-    // the drop: all of it at once, as big as it is heard
+    // the figure and the screens jolt with every beat, in a build faster and faster
+    const n = Math.floor(pos), tick = !f.clock.paused && (n > lastTick || n < lastTick - 1), beats_ = sure ? tick : kicked(heard, now);
+    if (tick || n < lastTick - 1) lastTick = n;
+    stood_ += dt;
+    if ((beats_ || ran) && heard.loud > 0.02 && !still) { const hard = (ran ? 0.45 + 0.55 * T : clamp(0.35 + 0.8 * heard.low)) * (I < 0.3 ? 0.5 : 1); jolt = Math.max(jolt, hard * clamp(now.temper.hits, 0.3, 1.25)); jolted += (ran ? 0.16 : 0.34) * jolt * (snareFlip & 1 ? -1 : 1); }
+    jolt *= Math.exp(-dt / 0.11);
+    // the drop: the lights all at once, as big as it is heard, and one effect that stays for some bars
     if (now.dropped) {
-      const d = 0.6 + 0.4 * now.drop;
-      building = 0; burst = d; kick = 1; blinked = 0;
+      const d = 0.6 + 0.4 * now.drop, hard = now.drop > HARD;
+      building = 0; burst = d; kick = 1; blinked = 0; jolt = 1.2;
       if (!still) { flash = Math.max(flash, d * FLASH_MOST * clamp(0.4 + 0.6 * now.temper.hits)); flashed = 0; }
       for (let i = 0; i < LAMPS; i++) lit[i] = 1;
-      if (show.smoke > 0.25) for (let i = 0; i < JETS; i++) jets[0][4 * i + 3] = 0;
-      if (show.flames > 0.25) for (let i = 0; i < JETS; i++) jets[1][4 * i + 3] = -0.05 * Math.abs(i - 3.5);
-      if (show.paper > 0.25) paperAge = 0;
-      shellNext = 0;
-    } else if (!still && flashed > FLASH_GAP && (blinked < 0.04 || blinked >= FLASH_GAP) && hit && I > 0.75 && sinceDrop < 32 && show.strobes > 0.45 && Math.floor(pos) % 4 === 3) { flash = Math.max(flash, 0.3 * show.strobes * clamp(now.temper.hits)); flashed = blinked = 0; }
+      begin(now.seed + section, n, hard ? 32 : 16);
+      if (hard) { fx.second = effect(now.seed + section + 5, fx.main); if (show.shells > 0.25 && !still) { fx.gala = n + 16; for (const x of [-1, 1]) for (const k of [0, 1]) launch(k ? "mine" : "peony", x * (34 + 16 * k), k ? 3 : 52, 0, k ? 22 : 19); } }
+    } else if (!still && flashed > FLASH_GAP && (blinked < 0.04 || blinked >= FLASH_GAP) && hit && I > 0.75 && sinceDrop < 32 && show.strobes > 0.45 && n % 4 === 3) { flash = Math.max(flash, 0.3 * show.strobes * clamp(now.temper.hits)); flashed = blinked = 0; }
     flash *= Math.exp(-dt / 0.11);
     burst *= Math.exp(-dt / 0.55);
-    // jets in the peak: smoke every fourth bar, flames on a bar's first beat
-    if (newBar && I > 0.7 && !still) {
-      if (show.smoke > 0.4 && bar % 4 === 0 && sinceDrop > 4) for (let i = bar % 8 ? 0 : 1; i < JETS; i += 2) jets[0][4 * i + 3] = 0;
-      if (show.flames > 0.4) { const i = pick(now.seed + bar, 4); jets[1][4 * i + 3] = 0; jets[1][4 * (7 - i) + 3] = 0; }
-    }
+    // between drops they rest for long, then one of them has four bars of the peak
+    if (tick && fx.rest > 0) fx.rest -= 1;
+    if (newBar && bar % 8 === 0 && I > 0.72 && fx.rest <= 0 && !fx.main && !still && T < 0.2) begin(now.seed + bar + section * 7, n, 16);
+    if (fx.main && (n >= fx.until || n < fx.from || building > 0.3 || I < 0.35)) Object.assign(fx, { main: "", second: "", rest: 48 - Math.round(24 * wildness) });
+    if (n - fx.from > fx.done && !still) { fx.done = n - fx.from; for (const name of [fx.main, fx.second]) {
+      const b = fx.done, jet = (k, i) => { jets[k][4 * i + 3] = 0; };
+      if (name === "flames") { const at = b % 8; if (at === 0) for (let i = 0; i < JETS; i++) jet(1, i); else if (at > 1 && at < 7) { const i = [0, 2, 1, 3][at & 3]; jet(1, i); jet(1, 7 - i); } }  // (a jet needs a second to burn out)
+      if (name === "smoke" && b % 4 === 0) for (let i = 0; i < JETS; i++) if (b % 32 === 0 || (i + (b >> 2)) % 2 === 0) jet(0, i);
+      if (name === "paper" && b % 32 === 0) paperAge = 0;
+    } }
     for (let i = 0; i < JETS; i++) for (const set of jets) if (set[4 * i + 3] > -1 && set[4 * i + 3] < 50) set[4 * i + 3] += dt;
     paperAge += dt;
-    // fireworks behind the stage: a volley after a drop, and all through New Year's Eve
-    shellNext -= dt;
-    const volley = (sinceDrop < 24 && show.shells * (0.4 + 0.6 * now.drop) > 0.3 && I > 0.5) || now.fireworks;
-    for (let i = 0; i < SPOTS; i++) shells[4 * i + 3] += dt;
-    if (volley && shellNext <= 0 && !still) {
-      const i = shellAt++ % SPOTS, tone = tones[i % 3];
-      shells.set([(chance() * 2 - 1) * 60, 44 + 20 * chance(), -STAGE - 34 - 14 * chance(), 0], 4 * i);
-      shellTints.set([tone[0] * 1.2, tone[1] * 1.2, tone[2] * 1.2, 13 + 10 * chance()], 4 * i);
-      shellNext = sinceDrop < 2 ? 0.16 : pace > 0 ? 1 / pace : 0.5;
+    // fountains of sparks: with a drop, and growing towards one
+    spray = follow(spray, still ? 0 : fx.main === "sparks" || fx.second === "sparks" ? 0.75 + 0.45 * kick : show.sparks > 0.3 && T > 0.45 ? 0.55 * T : 0, dt, 0.05, 0.18) * (1 - black);
+    // the fog machines: in breaks, through a build, and for eight bars now and then. A drop's lights cut through it
+    const foggy = still ? 0.25 : Math.max(mood === "low" ? 0.85 : 0, T > 0.15 ? 1 : 0, bar % 32 > 23 ? 0.75 : 0, sinceDrop < 12 ? 0.8 : 0, 0.22 + 0.25 * (1 - wildness)) * (1 - 0.6 * scene_.bright);
+    fog = follow(fog, foggy, dt, 2.2, 5);
+    // fireworks: a rocket climbs for whole beats and bursts as one falls. After a hard drop, at the song's end, and all
+    // through New Year's Eve
+    const length = f.clock.length || 0, last = length > 90 ? length - (f.clock.time || 0) : 99, gala = now.fireworks || last < 16 || n < fx.gala;
+    for (const r of rockets) r.age += f.clock.paused ? 0 : dt;
+    while (rockets.length && rockets[0].age > 5) rockets.shift();
+    if (tick && gala && !still && rockets.length < 14) {
+      const ends = last < 16, soft = show.jump < 0.12, every = soft ? 4 : beat.period < FLASH_GAP ? 2 : ends && last < 6 ? 1 : 2, up = Math.max(Math.round(1.7 / beat.period), 2), side = (n / every) & 1 ? 1 : -1;
+      if (n % every === 0 && (!ends || last > up * beat.period - 0.5)) {
+        const r = pick(now.seed + n, 7), kind = soft ? ["willow", "chrysanthemum", "palm"][r % 3] : ["peony", "chrysanthemum", "willow", "ring", "palm", "double", "peony"][r], far = 26 + 34 * chance(), high = 46 + 22 * chance(), big = (soft ? 17 : 19) + 8 * chance();
+        launch(kind, side * far, high, up, big);
+        if (!soft && (ends || n % 8 === 0)) launch(kind, -side * far, high, up, big);
+        if (ends && last < 8 && n % 4 === 0) launch("willow", 0, 74, up, 30);
+      }
     }
     // into the figure in a break, out as a build grows. A long break returns to the stage in between, a paused song is
     // none
@@ -1591,12 +1692,13 @@ function festival(kit, LAND, SHADES) {
     sweep += (passed * TAU / 16) * (1 + 1.5 * T) * now.temper.speed;
     turnAt += dt * (1 - 0.6 * inside) * (0.2 + 0.5 * heard.mid + 1.4 * T) * show.quick * f.still;
     open = follow(open, (0.45 + 0.35 * Math.sin(sweep * 0.5) + 0.35 * heard.low + 0.5 * burst) * (1 - 0.75 * T), dt, 0.3);
+    for (const k in star) star[k] = follow(star[k], k === leads || (sinceDrop < 16 && k !== "swarm") ? 1 : BACK[k], dt, 1.2);
     return { I, T, mood, still, passed };
   };
 
   const light = (dt, f, s) => {
-    const { I, T, still } = s, n = Math.floor(pos), master = (1 - black) * (1 - 0.8 * inside) * (1 - 0.35 * T * T), rising = T > 0.35, after = sinceDrop < 8, glare = now.temper.glow;
-    const aim = rising ? AIM.meet : after ? (sinceDrop < 4 ? AIM.wave : AIM.roll) : play.aim, gate = still ? GATE.hold : rising ? GATE.run : after ? GATE.pump : now.beat.lock > 0.5 ? play.gate : sinceBeat < 1 ? GATE.pump : GATE.breathe;
+    const { I, T, still } = s, LAMP = S.lamps, twice = wildness > 0.85 && now.beat.period > 2 * FLASH_GAP ? 2 : 1, n = Math.floor(pos * twice), master = (1 - black) * curtain * (1 - 0.8 * inside) * (1 - 0.35 * T * T), rising = T > 0.35, after = sinceDrop < 8, glare = now.temper.glow;
+    const aim = rising ? AIM.meet : after ? (sinceDrop < 4 ? AIM.wave : AIM.roll) : play.aim, gate = still ? GATE.hold : wildness < 0.15 ? (after ? GATE.out : GATE.breathe) : rising ? GATE.run : after ? GATE.pump : now.beat.lock > 0.5 ? play.gate : sinceBeat < 1 ? GATE.pump : GATE.breathe;
     const wants = [clamp((I - 0.25) * 3), clamp(0.25 + 1.2 * I), clamp((I - 0.45) * 3.5), clamp(0.3 + 1.1 * I)], runs = rising ? 2 ** (1 + Math.floor(T * 2.4)) : 2;
     for (let g = 0; g < 4; g++) power[g] = follow(power[g], Math.max(wants[g], after ? 1 : 0, rising ? T * (g < 2 ? 1 : 0.6) : 0) * show.lamps, dt, 0.25, 1.2);
     const glide = (rising ? 0.5 : after ? 0.28 : 0.55) / show.quick * Math.sqrt(now.temper.lag);
@@ -1617,7 +1719,7 @@ function festival(kit, LAND, SHADES) {
       const d = Math.hypot(x, y, z) || 1, k = 3 * i;
       spring(k, x / d, dt, glide); spring(k + 1, y / d, dt, glide); spring(k + 2, z / d, dt, glide);
       let on = 1;
-      const low = 0.26, late = (delay) => { const p = frac(pos - delay); return low + (1 - low) * Math.exp(-3.2 * p); };
+      const low = 0.26, late = (delay) => { const p = frac(pos * twice - delay); return low + (1 - low) * Math.exp(-3.2 * p); };
       if (gate === GATE.pump) on = Math.max(low, kick);
       else if (gate === GATE.odds) on = (i + n) & 1 ? late(0) : low;
       else if (gate === GATE.run) { const p = 0.5 + 0.5 * Math.cos(TAU * (i / 8 - 0.5 * pos)); on = mix(low, 1, rising ? 0.45 + 0.55 * p : p * p); }
@@ -1639,9 +1741,9 @@ function festival(kit, LAND, SHADES) {
       beams[o + 4] = dx; beams[o + 5] = dy; beams[o + 6] = dz; beams[o + 7] = group === 3 ? 0.085 / 1.7 : 0.020 + 0.05 * show.water;
       beams[o + 8] = tone[0] * much; beams[o + 9] = tone[1] * much; beams[o + 10] = tone[2] * much; beams[o + 11] = dy < -0.01 ? Math.min(60, L.y / -dy) : 62;
     }
-    const most = show.lasers * (after ? 1 : rising ? 0.35 + 0.65 * T : clamp((I - 0.3) * 2.2)) * master * (1 - 0.3 * now.hush), tick = rising ? Math.floor(pos * runs) : hats, kindL = rising ? 1 : play.laser;
+    const most = show.lasers * (after ? 1 : rising ? 0.35 + 0.65 * T : clamp((I - 0.3) * 2.2)) * master * (1 - 0.3 * now.hush) * star.lasers, tick = rising ? Math.floor(pos * runs) : hats, kindL = rising ? 1 : play.laser;
     for (let i = 0; i < LASERS; i++) {
-      const p = Math.floor(i / 12), j = i % 12, u = j / 5.5 - 1, [px, py] = PROJECTORS[p], side = Math.sign(px), o = 12 * i, high = py > 10;
+      const p = Math.floor(i / 12), j = i % 12, u = j / 5.5 - 1, [px, py] = S.projectors[p], side = Math.sign(px), o = 12 * i, high = py > 10;
       let x = 0, y = 0.2, z = 1, on = 1;
       if (kindL === 0) { x = u * (0.35 + 0.65 * open) - side * 0.22; y = (high ? -0.30 : 0.17) + 0.09 * Math.sin(sweep * 2 + p); on = 0.5 + 0.5 * ((j + tick) & 1); }
       else if (kindL === 1) { const a = turnAt * 1.6 * side + (j / 12) * TAU, r = (0.13 + 0.16 * open + 0.10 * kick) * (1 - 0.55 * T); x = -side * 0.12 + r * Math.cos(a) * 1.5; y = (high ? -0.22 : 0.30) + r * Math.sin(a); }
@@ -1655,9 +1757,9 @@ function festival(kit, LAND, SHADES) {
       lines[o + 4] = x / d; lines[o + 5] = y / d; lines[o + 6] = z / d; lines[o + 7] = 0;
       lines[o + 8] = tone[0] * much; lines[o + 9] = tone[1] * much; lines[o + 10] = tone[2] * much; lines[o + 11] = y < 0 ? Math.min(110, (py / -y) * d) : 110;
     }
-    const calmly = clamp(now.hush * 1.3) * (1 - T), wide = show.sheets * (1 - black) * Math.max(calmly * 0.9, rising ? 0.25 * (1 - T) : 0, play.laser === 0 && s.mood !== "low" ? 0.5 : 0, after ? 0.6 : 0) * f.still;
+    const calmly = clamp(now.hush * 1.3) * (1 - T), wide = show.sheets * (1 - black) * curtain * Math.max(calmly * 0.9, rising ? 0.25 * (1 - T) : 0, play.laser === 0 && s.mood !== "low" ? 0.5 : 0, after ? 0.6 : 0) * f.still;
     for (let p = 0; p < SHEETS; p++) {
-      const [px, py] = PROJECTORS[p], side = Math.sign(px), high = py > 10, o = 16 * p, tilt = (high ? -0.26 : 0.10) + 0.085 * Math.sin(sweep + p * 1.7), mid = -side * (0.3 + 0.25 * Math.sin(sweep * 0.7 + p)), half = 0.3 + 0.35 * open, tone = tones[(p >> 1) % 3];
+      const [px, py] = S.projectors[p], side = Math.sign(px), high = py > 10, o = 16 * p, tilt = (high ? -0.26 : 0.10) + 0.085 * Math.sin(sweep + p * 1.7), mid = -side * (0.3 + 0.25 * Math.sin(sweep * 0.7 + p)), half = 0.3 + 0.35 * open, tone = tones[(p >> 1) % 3];
       const on = wide * (p < 2 ? 1 : p < 4 ? clamp(2 * I - 0.4) : clamp(calmly * 1.5)) * 0.34 * (0.7 + 0.5 * heard.mid + 0.4 * kick);
       fans[o] = px; fans[o + 1] = py; fans[o + 2] = -STAGE + 8; fans[o + 3] = p;
       fans[o + 4] = Math.sin(mid - half); fans[o + 5] = tilt; fans[o + 6] = Math.cos(mid - half); fans[o + 7] = 68;
@@ -1676,11 +1778,11 @@ function festival(kit, LAND, SHADES) {
     const { I, T, still } = s, [x, y, z, ax, ay] = VIEWS[still ? 0 : play.view], aspect = f.W / f.H, tall = Math.max(1 / aspect - 0.75, 0), shore = show.water;
     viewed += dt * Math.min(f.turn, 1);
     close = follow(close, 0.6 * I + 1.2 * T, dt, 2);
-    wanted.set([x, mix(y, 4.2 + 0.2 * y, shore), mix(z, 1.5 + 0.2 * z, shore) - 1.8 * close, ax, mix(ay, 0.62 * ay, shore) + 2 * inside + 2.5 * tall]);
+    wanted.set([x, mix(y, 4.2 + 0.2 * y, shore), mix(z, 1.5 + 0.2 * z, shore) - 1.8 * close + mix(4, -3, wildness), ax, mix(ay, 0.62 * ay, shore) + 2 * inside + 2.5 * tall + (rockets.length > 2 ? 3 : 0)]);
     for (let k = 0; k < 3; k++) for (let i = 0; i < 5; i++) steps[k][i] = arrived ? follow(steps[k][i], k ? steps[k - 1][i] : wanted[i], dt, 2.6) : wanted[i];
     arrived = true;
     roaming = follow(roaming, still ? 0 : f.turn * (f.clock.paused ? 0.3 : 1), dt, 2);
-    roam += dt * roaming;
+    roam += dt * roaming * mix(0.65, 1.3, wildness);
     const at = steps[2], much = Math.min(roaming, 1);
     eye[0] = at[0] + much * (3.2 * Math.sin(roam * 0.121) + 0.6 * Math.sin(roam * 0.257 + 2)); eye[1] = at[1] + much * (0.8 * Math.sin(roam * 0.143 + 1) + 0.15 * Math.sin(roam * 0.31)); eye[2] = at[2] + much * 1.7 * Math.sin(roam * 0.097 + 3);
     look[0] = at[3] + much * 1.6 * Math.sin(roam * 0.089 + 1); look[1] = at[4] + much * 0.5 * Math.sin(roam * 0.083);
@@ -1698,18 +1800,19 @@ function festival(kit, LAND, SHADES) {
 
   // the crowd: each dances eight beats of one thing then another, all answer a build and a drop. Some join for a while
   // (BANDS), a hard drop may open a pit, in goa some play with toys
+  const { signs, wear } = D.crowd;
   const dancers = Array.from({ length: D.crowd.count }, (_, i) => {
     const z = D.crowd.who[4 * i + 1], toy = D.crowd.props.has.get(i), face = i ? (chance() < 0.16 ? chance() * TAU : Math.PI + (chance() - 0.5) * 1.3) : 0;
     return { from: 0, to: 0, on: 1, rate: [1, 1], shift_: [0, 0], walked: 0, walks: false, next: 0, face, at: face, late: (chance() - 0.5) * 0.10, own: chance() * 60, shift: Math.floor(chance() * 16), room: null, home: { x: 0, z: 0 }, hand: i && toy === undefined && chance() < 0.5 ? -1 : 1,
       wild: i > 0 && (z < -33.5 || (z > -11 && chance() < 0.45) || chance() < 0.06), toy: toy === undefined ? null : Object.values(TOYS)[toy][1].map((name) => dances.indexOf(name)), out: 0,
-      x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1 };
+      x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1, sign: signs.signers.includes(i) };
   });
   const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), known = (name) => dances.indexOf(name), MIX = known("mix"), WALK = known("walk"), DASH = known("dash"), STAGGER = known("stagger"), GAIT = { [WALK]: GAITS.walk, [DASH]: GAITS.dash, [STAGGER]: GAITS.stagger }, SWING = known("swing"), LONG = ["flip", "spin", "headspin"].map(known);
   const { who, moving, props } = D.crowd, any = (list) => list[Math.floor(chance() * list.length)], turnBy = (from_, to) => { const d = (to - from_) / TAU; return (d - Math.round(d)) * TAU; };
-  let danced = 0, danceTo = null, bars = 0, stepping = 2, step_s = 0, fold = 1, called = "", meant = "", meantAt = 0, squat = false, bands = [], nextBand = 0, playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
+  let danced = 0, danceTo = null, bars = 0, stepping = 2, step_s = 0, fold = 1, called = "", meant = "", meantAt = 0, squat = false, bands = [], nextBand = 0, nextSail = 40 + 90 * Math.random(), playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
   const px = (i) => who[4 * i] + dancers[i].x, pz = (i) => who[4 * i + 1] + dancers[i].z;
   const seen_ = (i, room = 0) => { const x = px(i), z = pz(i), away = view[3] * x + view[7] * 1.2 + view[11] * z + view[15]; return away > 1 && Math.abs(view[0] * x + view[4] * 1.2 + view[8] * z + view[12]) < away + 2.5 - room; };
-  const free = (i) => i > 0 && !dancers[i].band && !(dancers[i].toy && playing > 0) && moving[EACH * i + 5] > -1;
+  const free = (i) => i > 0 && !dancers[i].band && !dancers[i].sign && !(dancers[i].toy && playing > 0) && moving[EACH * i + 5] > -1;
   const nearest = (x, z, reach, n) => { const list = []; for (let i = 1; i < dancers.length; i++) { const d = Math.hypot(px(i) - x, pz(i) - z); if (d < reach && free(i)) list.push([d, i]); } return list.sort((p, q) => p[0] - q[0]).slice(0, n).map(([, i]) => i); };
   // dancing together: how many, how far off they come from, how long. A role: where (from the middle), facing, dance,
   // height
@@ -1721,18 +1824,22 @@ function festival(kit, LAND, SHADES) {
     arms: { most: 5, least: 3, reach: 3.6, beats: 24, role: (k, n) => ({ x: 0.66 * (k - (n - 1) / 2), z: 0, face: Math.PI, dance: called === "low" ? "armsway" : "arms", hand: 1, same: true, sorted: true }) },
     ride: { most: 2, least: 2, reach: 3.0, beats: 48, role: (k) => ({ x: 0, z: k ? 0.10 : 0, face: Math.PI, dance: k ? "ride" : "bear", hand: 1, high: k ? 0.65 : 0, same: true }) },
     surf: { most: 7, least: 5, reach: 5.2, beats: 32, role: (k, n, beat, age) => { const z = 2.4 - Math.min(age * 0.10, 2.6); return k ? { x: (k % 2 ? -1 : 1) * 0.42, z: 2.1 - 1.15 * Math.floor((k - 1) / 2), face: Math.PI, dance: "carry" } : { x: 0, z, face: 0, dance: "surf", hand: 1, high: 1.12 }; } },
+    // (someone in a blown-up boat or on a unicorn, over the others' hands)
+    sail: { most: 7, least: 7, reach: 7.5, beats: 56, role: (k, n, beat, age, sails) => (k ? { x: (k % 2 ? -1 : 1) * 0.52, z: 1.05 - 1.05 * Math.floor((k - 1) / 2), face: Math.PI, dance: "carry" } : { x: 0, z: 0.25, face: Math.PI, dance: sails === "unicorn" ? "ride" : "sit", hand: 1, high: sails === "unicorn" ? SAIL + 0.02 : SAIL - 0.42 }) },
   };
   const together = (call) => {
     if (danced < nextBand) return;
     nextBand = danced + 1;
     const lively = call !== "low" && call !== "build", most = Math.round((lively ? 16 : 7) * mix(0.5, 1, fine));
-    if (bands.length >= most || pit) return;
+    const sails = lively && danced > nextSail && show.water < 0.4 && fine > 0.45;
+    if ((bands.length >= most && !sails) || pit) return;
     const i = 1 + Math.floor(chance() * (dancers.length - 1));
-    if (!free(i) || !seen_(i, 3) || pz(i) < -34 || eye[2] - pz(i) > 34) return;
-    const name = !lively ? any(["arms", "arms", "ride"]) : any(["five", "five", "swing", "ring", "crew", "crew", "arms", "arms", "ride", ...(rough > 0.4 && call !== "mid" ? ["surf", "surf"] : [])]), kind = BANDS[name];
+    if (!free(i) || !seen_(i, 3) || (sails && Math.abs(px(i)) > 12) || pz(i) < (sails ? -20 : -34) || eye[2] - pz(i) > (sails ? 24 : 34)) return;
+    const name = sails ? "sail" : !lively ? any(["arms", "arms", "ride"]) : any(["five", "five", "swing", "ring", "crew", "crew", "arms", "arms", "ride", ...(rough > 0.4 && call !== "mid" ? ["surf", "surf"] : [])]), kind = BANDS[name];
     const list = nearest(px(i), pz(i), kind.reach, kind.most);
     if (list.length < (kind.least || 2)) return;
-    const band = { kind, list, x: list.reduce((sum, m) => sum + px(m), 0) / list.length, z: list.reduce((sum, m) => sum + pz(m), 0) / list.length, from: danced, until: danced + kind.beats, turn: name === "five" || name === "swing" ? Math.atan2(px(list[1]) - px(list[0]), pz(list[1]) - pz(list[0])) : 0, step: -1, next: 0 };
+    if (sails) nextSail = danced + 260 + 200 * chance();
+    const band = { kind, list, x: list.reduce((sum, m) => sum + px(m), 0) / list.length, z: list.reduce((sum, m) => sum + pz(m), 0) / list.length, from: danced, until: danced + kind.beats, turn: name === "five" || name === "swing" ? Math.atan2(px(list[1]) - px(list[0]), pz(list[1]) - pz(list[0])) : 0, step: -1, next: 0, sails: sails ? (chance() < 0.5 ? "unicorn" : "dinghy") : "" };
     if (name === "arms") list.sort((p, q) => px(p) - px(q));
     list.forEach((m, k) => { Object.assign(dancers[m], { band, role: k, next: danced }); });
     bands.push(band);
@@ -1786,7 +1893,7 @@ function festival(kit, LAND, SHADES) {
   };
   const beat_ = (p, k, late) => { const at = p.rate[k] ? (danced + late + p.shift_[k]) * p.rate[k] : p.walked; return ((at % COUNT) + COUNT) % COUNT; };
   const dance = (dt, f, s) => {
-    const { I, T, still, mood } = s, paused = f.clock.paused, asked_ = held || pace;
+    const { I, T, still } = s, mood = wildness < 0.15 && s.mood === "high" ? "mid" : s.mood, paused = f.clock.paused, asked_ = held || pace;
     // their own clock: it runs evenly and only leans towards the beat, so nobody jumps when the ear changes its mind
     // about bar or tempo. `bars`: from it to the bar
     if (danceTo !== song) { danceTo = song; step_s = 0; }
@@ -1797,7 +1904,7 @@ function festival(kit, LAND, SHADES) {
     danced += beats + (paused ? 0 : clamp((off - Math.round(off)) * (1 - Math.exp(-dt / 0.2)), -0.35 * beats, 0.35 * beats));
     if (!paused) bars = ((Math.round(off) % 16) + 16) % 16;
     if (held && ready >= dances.length && Math.abs(step_s * taught - 1) > 0.05) { taught = 1 / step_s; ready = 0; }
-    const heard_ = paused || still ? "low" : now.dropped || (sinceDrop < 7 && show.jump > 0.1) ? "drop" : T > (called === "build" ? 0.2 : 0.35) ? "build" : I < (called === "low" ? 0.34 : 0.28) || now.hush > (called === "low" ? 0.42 : 0.55) || show.water > 0.5 ? "low" : mood === "mid" ? "mid" : "high";
+    const heard_ = paused || still ? "low" : wildness < 0.15 ? (I < 0.5 || now.hush > 0.4 ? "low" : "mid") : now.dropped || (sinceDrop < 7 && show.jump > 0.1) ? "drop" : T > (called === "build" ? 0.2 : 0.35) ? "build" : I < (called === "low" ? 0.34 : 0.28) || now.hush > (called === "low" ? 0.42 : 0.55) || show.water > 0.5 ? "low" : mood === "mid" ? "mid" : "high";
     if (heard_ !== meant) { meant = heard_; meantAt = danced; }
     const call = !called || heard_ === "drop" || heard_ === "build" || paused || still || Math.abs(danced - meantAt) > 4 ? heard_ : called;  // (one loud bar in a quiet part changes nobody's mind)
     const rush = call !== called && (call === "drop" || called === "low" || call === "low"), turnOff = show.water > 0.45, own = numbered[lead] && show.jump > 0.1 ? numbered[lead] : null, barred = danced + bars;
@@ -1824,7 +1931,7 @@ function festival(kit, LAND, SHADES) {
       let step_ = -1, aim = p.face + (i ? 0.35 * Math.sin(roam * 0.23 + p.own) + 0.15 * Math.sin(roam * 0.51 + p.own * 2) : 0), hand = p.hand, high = 0, late = p.late, quickly = false;
       const toyful = p.toy && playing > 0.5 && !band;
       if (rush) p.next = Math.min(p.next, danced + (call === "drop" ? 0 : call === "low" ? 1 + 13 * chance() : 1 + 7 * chance()));
-      const over = danced >= p.next || p.next - danced > 24, own_ = p.wild && call !== "low" && call !== "build";
+      const over = danced >= p.next || p.next - danced > 24, own_ = (p.wild || (wildness > 0.85 && i % 3 === 0 && i > 0)) && call !== "low" && call !== "build";
       const long = (own_ ? 8 : 16) * (stepping < 1.7 ? 0.5 : 1);  // (they stay with a dance for four seconds or more, and no two rows change together)
       if (over) p.next = (Math.floor((barred - p.shift) / long) + 1) * long + p.shift - bars;
       if (band && band === pit) {
@@ -1838,7 +1945,7 @@ function festival(kit, LAND, SHADES) {
         if (p.room && (danced > p.room.until || p.room.until - danced > 60)) p.room = null;
         let { x: gx, z: gz } = p.room || p.home;
         if (band) {
-          const { kind, list } = band, role = kind.role(p.role, list.length, (danced - band.from) * rates[SWING], danced - band.from), c = Math.cos(band.turn), d = Math.sin(band.turn);
+          const { kind, list } = band, role = kind.role(p.role, list.length, (danced - band.from) * rates[SWING], danced - band.from, band.sails), c = Math.cos(band.turn), d = Math.sin(band.turn);
           gx = band.x + c * role.x + d * role.z - who[4 * i]; gz = band.z - d * role.x + c * role.z - who[4 * i + 1];
           aim = role.face + band.turn; hand = role.hand || hand; high = role.high || 0; if (role.same) late = 0;
           step_ = role.list === "crew" ? band.step : role.list ? band.solo : known(role.dance);
@@ -1859,8 +1966,10 @@ function festival(kit, LAND, SHADES) {
         p.x += p.vx * dt; p.z += p.vz * dt;
         if (walks) { step_ = WALK; quickly = true; p.walks = true; }
         else if (p.walks) { p.walks = false; if (step_ < 0) step_ = any(numbered[call] || numbered.mid); }
-        if (high && p.high < 0.02) for (const m of band.list) if (m !== i && dancers[m].walks) high = 0;  // (nobody climbs up before the others are there)
+        if (band?.sails) { if (!band.up && (danced - band.from > 14 || (danced - band.from > 2 && band.list.every((m) => m === i || !dancers[m].walks)))) { band.up = danced; band.until = danced + 52; } if (!(danced > band.up + 3)) high = 0; }
+        else if (high && p.high < 0.02) for (const m of band.list) if (m !== i && dancers[m].walks) high = 0;  // (nobody climbs up before the others are there)
       }
+      if (p.sign) step_ = known("sign");
       if (step_ >= 0) { p.want = (step_ < known_ ? step_ : Math.floor(chance() * 8)) + (hand < 0 ? dances.length : 0); if (own_ && over && LONG.includes(step_)) p.next += 4; }
       if (p.want >= 0 && p.on >= 1 && p.want !== p.to) {
         p.from = p.to; p.to = p.want; p.on = 0;
@@ -1879,7 +1988,7 @@ function festival(kit, LAND, SHADES) {
       moving[o + 4] = p.at; moving[o + 5] = unseen || (turnOff && who[4 * i + 1] < -7 - 4 * who[4 * i + 3]) ? -99 : i ? p.high : 4.1;  // (no one stands in the water)
       moving[o + 6] = p.x; moving[o + 7] = p.z; moving[o + 8] = p.out;
     }
-    if (playing > 0) props.holders.forEach((i, k) => props.moving.set(moving.subarray(EACH * i, EACH * (i + 1)), EACH * k));
+    for (const some of [...(playing > 0 ? [props] : []), wear, signs]) some.holders.forEach((i, k) => some.moving.set(moving.subarray(EACH * i, EACH * (i + 1)), EACH * k));
   };
 
   const form = new Float32Array(4), place = new Float32Array(4), drawn = new Float32Array(4), kinds = new Float32Array(4);
@@ -1890,6 +1999,7 @@ function festival(kit, LAND, SHADES) {
     planes[2] += dt * twist * quick * (0.05 + 0.40 * heard.lead);
     planes[3] += dt * twist * quick * 0.06 * (1 + 3 * T);
     planes[4] += dt * f.turn * calmer * quick * (0.10 + 0.25 * heard.mid + 0.4 * T);
+    { const to = (jolted - turnedBy) * (1 - Math.exp(-dt / 0.045)); turnedBy += to; planes[0] += to * f.spiral; planes[3] += 0.5 * to * f.spiral; }  // (a step on every beat)
     if (morph > 0 && morph < 1) { morph = Math.min(morph + (dt * pace) / 6, 1); if (morph >= 1) { kindA = kindB; morph = 0; } }
     turned(turnNow, planes);
     pastRow += dt * 40;
@@ -1897,11 +2007,11 @@ function festival(kit, LAND, SHADES) {
     turns.set(turnNow, 0);
     const gap = 1 + Math.round(2 * show.sharp + 2 * burst);
     for (let j = 1; j < ECHOES; j++) turns.set(past.subarray(16 * ((pastAt - j * gap + 640) % 64), 16 * ((pastAt - j * gap + 640) % 64) + 16), 16 * j);
-    const d = ease(inside), size = 5.6 * (1 + 0.05 * kick * (1 - T) * now.temper.swing + 0.06 * heard.low) * (1 - 0.62 * ease(T)) * (1 + 0.35 * now.drop + 1.5 * burst * burst);
-    frameAt[0] = mix(0, eye[0] + 0.25 * (look[0] - eye[0]), d); frameAt[1] = mix(13, eye[1] + 6.5, d); frameAt[2] = mix(-STAGE + 1, eye[2] - 14, d); frameAt[3] = mix(size, 7.5, d);
+    const d = ease(inside), [hx, hy, hz, big] = S.figure, size = big * (1 + 0.17 * jolt * (1 - 0.4 * T) + 0.05 * heard.low) * (1 - 0.34 * ease(T)) * (1 + 0.10 * now.drop + 0.22 * burst), far = Math.hypot(look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]) || 1, ahead_ = [0, 1, 2].map((i) => eye[i] + (24 * (look[i] - eye[i])) / far);
+    frameAt[0] = mix(hx, ahead_[0], d); frameAt[1] = mix(hy, Math.max(ahead_[1], 9), d); frameAt[2] = mix(hz, ahead_[2], d); frameAt[3] = mix(size, 4.1 * (1 + 0.08 * jolt), d);  // (in a break it comes near, but never over the whole picture)
     place.set(frameAt);
-    form[0] = morph; form[1] = clamp(1.1 - 1.2 * show.sharp * (0.5 + 0.5 * Math.sin(sweep)) + d); form[2] = mix(1.30 - 0.10 * heard.low - 0.15 * burst + 0.3 * T, 1.10, d); form[3] = 2.4 * burst * burst + 0.05 * snare * (1 - T);
-    drawn[0] = (0.75 + 0.45 * I + 0.25 * kick * (1 - T)) * (1 - black) * now.temper.glow; drawn[1] = mix(1.6, 0.55, Math.sqrt(clamp(counts[kindB] / 700))) * (1 + 0.4 * kick * (1 - T)); drawn[2] = clamp(0.35 + 0.5 * I + burst); drawn[3] = clamp(0.15 * snare * (1 - T) + 0.55 * T + 0.6 * burst);
+    form[0] = morph; form[1] = clamp(1.1 - 1.2 * show.sharp * (0.5 + 0.5 * Math.sin(sweep)) + d); form[2] = mix(1.36 - 0.08 * heard.low - 0.06 * burst + 0.3 * T, 1.26, d); form[3] = 0.6 * burst * burst + 0.12 * jolt * (1 - T);
+    drawn[0] = (0.75 + 0.45 * I + 0.35 * jolt) * (1 - black) * mix(star.figure, 1, d) * now.temper.glow; drawn[1] = mix(1.6, 0.55, Math.sqrt(clamp(counts[kindB] / 700))) * (1 + 0.4 * kick * (1 - T)); drawn[2] = clamp(0.35 + 0.5 * I + burst); drawn[3] = clamp(0.15 * snare * (1 - T) + 0.55 * T + 0.6 * burst);
     kinds[0] = kindA; kinds[1] = counts[kindA]; kinds[2] = kindB; kinds[3] = counts[kindB];
   };
   const turnNow = new Float32Array(16);
@@ -1935,13 +2045,30 @@ function festival(kit, LAND, SHADES) {
       const t = tones[k], much = Math.min(1, (0.45 - 0.17 * pale) / Math.max(bright(t), 1e-3));
       for (let i = 0; i < 3; i++) t[i] *= much;
     }
+    // colours that lie close together get company that suits them: the second a step towards blue and deeper, the third
+    // pale. So one hue still has depth, and stays what the show is about
+    const hue = (t) => Math.atan2(1.732 * (t[1] - t[2]), 2 * t[0] - t[1] - t[2]), away = (k) => Math.abs(Math.atan2(Math.sin(hue(tones[k]) - hue(tones[0])), Math.cos(hue(tones[k]) - hue(tones[0])))), alike = clamp((0.85 - Math.max(away(1), away(2))) / 0.45);
+    if (alike > 0) {
+      const h = hue(tones[0]), way_ = Math.max(0.55 - away(1), 0) * alike * (Math.sin(hue(tones[1]) - h || Math.sin(4.19 - h)) >= 0 ? 1 : -1), t = [...tones[1]], grey = (t[0] + t[1] + t[2]) / 3, c = Math.cos(way_), s = Math.sin(way_) / 1.732;
+      for (let i = 0; i < 3; i++) tones[1][i] = Math.max(grey + (t[i] - grey) * c + (t[(i + 2) % 3] - t[(i + 1) % 3]) * s, 0) * (1 - 0.18 * alike);
+      for (let i = 0; i < 3; i++) tones[2][i] = mix(tones[2][i], 0.62 * tones[3][i] * mix(1, tones[0][i] / Math.max(...tones[0]), 0.45), 0.42 * alike);
+    }
+    // calm is pastel and warm, intense deep
+    const soft = clamp(1 - 2.6 * wildness), deep_ = clamp(2 * wildness - 1);
+    for (let k = 0; k < 3; k++) { const t = tones[k], m = Math.max(...t); for (let i = 0; i < 3; i++) t[i] = Math.max(mix(t[i], m * [1, 0.90, 0.80][i], 0.30 * soft) - 0.10 * deep_ * (m - t[i]), 0); }
     const night = 1 - 0.65 * black, light_ = (x) => Math.max(x, 0) ** 2.2;  // (from here on it is light, not the screen's numbers)
     ["a", "b", "c", "hot", "lead"].forEach((name, k) => {
       const t = tones[k].map(light_), grey = bright(t), pure = k === 3 ? 1 : 1.5;
       for (let i = 0; i < 3; i++) tones[k][i] = Math.max(grey + pure * (t[i] - grey), 0) * (k < 3 ? 1.35 : 1);
+      // (no light is quite pure, and a deep one is no brighter than it looks: else red burns out into one flat red)
+      const top = Math.max(...tones[k]);
+      if (k !== 3) for (let i = 0; i < 3; i++) tones[k][i] = Math.max(tones[k][i], 0.045 * top) * Math.min(1, mix(1, 0.78 / Math.max(top, 0.01), clamp(1 - 2.2 * bright(tones[k]) / Math.max(top, 0.01))));
       vec(name, tones[k][0], tones[k][1], tones[k][2], 1);
     });
-    for (const name of ["below", "above"]) vec(name, ...[0, 1, 2].map((i) => light_(p[name][i]) * night), 1);
+    for (const name of ["below", "above"]) {  // (the night around a warm show leans to blue)
+      const t = p[name].map(light_), much = bright(t), warm = 0.6 * clamp((t[0] - t[2]) / Math.max(t[0], 1e-5));
+      vec(name, ...[0.75, 0.95, 1.9].map((cool, i) => mix(t[i], much * cool, warm) * night), 1);
+    }
   };
 
   const use = (d) => { gl.useProgram(d.p); if (d.vao) gl.bindVertexArray(d.vao); return d.at; };
@@ -1960,26 +2087,22 @@ function festival(kit, LAND, SHADES) {
   };
   const panels = (only) => {
     const u = use(D.panel);
-    gl.uniform4f(u.u_film, play.blades, play.film, play.wall, show.sharp);
+    gl.uniform4f(u.u_film, play.blades, play.film, play.wall, star.wall); gl.uniform4f(u.u_pulse, jolt, building, S.wall, ease(curtain));
     gl.uniform4f(u.u_strobe, step % 4, 4, strobe * show.strobes * (1 - black) * clamp(now.temper.hits), flash * 0.8);
     gl.uniform1f(u.u_only, only);
     gl.uniform3f(u.u_shape, shapeA, shapeB, reshape);
     put(D.panel);
   };
   const sky = () => { scene_.set(use(scene_.D.sky)); full(); };
-  const lanterns = () => { if (show.water > 0.3) { gl.uniform1f(use(D.paper).u_age, -show.water); put(D.paper, 110); } };
-  const sparks = (W, H, at, light_, kind) => {
-    const u = use(D.spark);
-    gl.uniform2f(u.u_sheet, W, H); gl.uniform1f(u.u_shells, kind); gl.uniform4fv(u.u_spots, at); gl.uniform4fv(u.u_tints, light_);
-    put(D.spark);
-  };
+  const lanterns = () => { const calm = clamp(1 - 4 * wildness) * (1 - scene_.bright) * 0.8, much = Math.max(show.water, calm); if (much > 0.3) { gl.uniform1f(use(D.paper).u_age, -much); put(D.paper, show.water > 0.3 ? 110 : 60); } };
 
   const read = (unit_, t) => { gl.activeTexture(gl.TEXTURE0 + unit_); gl.bindTexture(gl.TEXTURE_2D, t); };
   const swarm = (much) => {
     const u = use(D.swarm), { I, T } = shown;
     gl.uniform4f(u.u_form, swarmA, swarmB, gather, turnAt * 0.55);
-    gl.uniform4f(u.u_place, mix(0, frameAt[0], ease(inside)), mix(22, frameAt[1], ease(inside)), mix(-STAGE + 24, frameAt[2] - 4, ease(inside)), mix(9, 13, ease(inside)) * (1 - 0.35 * ease(T)));
-    gl.uniform2f(u.u_much, much * (0.7 + 0.9 * I + 0.8 * inside) * (1 - black) * now.temper.glow, 0.55 * burst);
+    const { at, size, split } = S.swarm;
+    gl.uniform4f(u.u_place, ...at, size * (1 - 0.25 * ease(T)) * (1 + 0.05 * jolt));
+    gl.uniform3f(u.u_much, much * star.swarm * (0.7 + 0.9 * I) * (1 - black) * curtain * now.temper.glow, 0.30 * burst, split);
     gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * (light_ ? 0.4 : mix(0.5, 1, fine))));
   };
   // the chosen place, else one that suits the song: the same each time, never the last one again
@@ -1989,6 +2112,30 @@ function festival(kit, LAND, SHADES) {
     if (homeOf !== now.song || !home) { const all = LAND.SUITS[lead], first = all[now.seed % all.length]; home = first === scene_.name && homeOf ? all[(now.seed + 1) % all.length] : first; homeOf = now.song; }
     return home;
   };
+  const which = (f) => (f.stage in GEAR.STAGES ? f.stage : STAGES[(now.seed >>> 2) % STAGES.length]);
+  // what stands or moves around, by place: a rover on its round, a ship and two that fly past
+  const matrix = new Float32Array(16);
+  let driven = 0, flight = 99, nextFlight = 6;
+  const around = (dt, set) => {
+    const { things } = scene_.place, there = scene_.shown;
+    if (!things || there <= 0.01 || !scene_.name) return;
+    store.solids(set, 1, 0, there);
+    if (things === "moon") {
+      store.draw(store.mesh("moonbase", GEAR.moonbase));
+      const at = (a) => [70 * Math.cos(a) + 6 * Math.sin(3 * a), -76 + 23 * Math.sin(a)], a = driven, [x, z] = at(a), [x2, z2] = at(a + 0.02);
+      driven += (dt * 2.4) / 52;
+      store.draw(store.mesh("rover", GEAR.rover), GEAR.stood(matrix, [x, 0.05 * Math.sin(a * 90), z], Math.atan2(x2 - x, z2 - z), 1.35, 0.02 * Math.sin(a * 70), 0.03 * Math.sin(a * 53)));
+    } else {
+      store.draw(store.mesh("ship", GEAR.ship));
+      nextFlight -= dt; flight += dt;
+      if ((nextFlight < 0 || (now.dropped && now.drop > 0.5)) && flight > 7) { flight = 0; nextFlight = 26 + 30 * chance(); flown = chance() < 0.5 ? -1 : 1; }
+      if (flight < 7) for (const k of [0, 1]) {  // (from behind you over the stage and away, banking)
+        const t = flight / 3.2 - 0.14 * k, at = (t_) => [flown * (mix(-70, 60, t_) + 9 * k), 27 + 5 * k + 26 * (t_ - 0.45) ** 2, 34 - 120 * t_ + 8 * k], p = at(t), q = at(t + 0.02), d = q.map((v, i) => v - p[i]);
+        store.draw(store.mesh("fighter", GEAR.fighter), GEAR.stood(matrix, p, Math.atan2(d[0], d[2]), 1.5, -Math.atan2(d[1], Math.hypot(d[0], d[2])), flown * -0.75 * Math.sin(Math.PI * clamp(t))));
+      }
+    }
+  };
+  let flown = 1;
   let shown = { I: 0, T: 0 }, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
   return {
     get busy() { return scene_.busy; },
@@ -1997,6 +2144,9 @@ function festival(kit, LAND, SHADES) {
       const { W, H } = f, dt = Math.min(f.real, 0.05);
       fine = f.fine ?? 1; light_ = !!f.light;
       time += dt * (f.clock.paused ? 0.3 : 1) * (0.4 + 0.6 * f.still);
+      // another stage comes behind a dark moment
+      const next = which(f);
+      if (next !== standing) { curtain = standing ? Math.max(curtain - dt / 0.6, 0) : 0; if (curtain <= 0) raise(next); } else curtain = Math.min(curtain + dt / 1.4, 1);
       const s = operate(dt, f), { I, T } = s;
       shown = s;
       if (snare > 0.3 && sinceSnare === 0 && Math.floor(pos) % 4 === 3) snareFlip += 1;
@@ -2007,12 +2157,12 @@ function festival(kit, LAND, SHADES) {
       shape(dt, f, s);
       light(dt, f, s);
       hear(dt);
-      const lights = (1 - black) * (1 - 0.62 * T * T) * (1 - 0.9 * ease(inside * 1.25)) * (0.4 + 0.6 * clamp(I * 1.6 + kick * 0.3)) * now.temper.glow * (1 - 0.45 * scene_.bright);
+      const lights = (1 - black) * curtain * (1 - 0.62 * T * T) * (1 - 0.9 * ease(inside * 1.25)) * (0.4 + 0.6 * clamp(I * 1.6 + kick * 0.3)) * now.temper.glow * (1 - 0.45 * scene_.bright);
       vec("size", W, H, f.still, head);
       vec("beat", ((pos % 256) + 256) % 256, kick * f.still, snare * f.still, hat * f.still);
       vec("sound", heard.low, heard.mid, heard.high, heard.loud);
       vec("mood", I, T, now.drop, now.hush);
-      vec("show", inside, show.water, scene_.bright, 0);  // (the third: how bright the day is)
+      vec("show", inside, show.water, scene_.bright, light_ ? 0 : fog);  // (the third: how bright the day is, the fourth: the machines' fog)
       vec("rig", lights, flash, sides[0], sides[1]);
       const across = Math.ceil(W / (fine > 0.8 ? 2 : 3)), up = Math.ceil(H / (fine > 0.8 ? 2 : 3)), small = [Math.ceil(W / 4), Math.ceil(H / 4)], under = [Math.ceil(W / 3), Math.ceil(H / 3)];
       // the same from below the floor: the world upside down, as the floor mirrors it
@@ -2061,9 +2211,9 @@ function festival(kit, LAND, SHADES) {
       gl.blendFunc(gl.ONE, gl.ONE);
       use(D.beam); feed(D.beam, beams); put(D.beam);
       use(D.sheet); feed(D.sheet, fans); put(D.sheet);
-      for (let k = 0; k < 2; k++) if ((k ? show.flames : show.smoke) > 0.2) {
+      for (let k = 0; k < 2; k++) if (jets[k].some((v, i) => i % 4 === 3 && v > -1 && v < 3)) {
         u = use(D.puff);
-        gl.uniform4fv(u.u_jets, jets[k]); gl.uniform4f(u.u_jet, k, k ? show.flames : 0.4 + 0.4 * show.smoke, k ? 9 : 15, 0.4);
+        gl.uniform4fv(u.u_jets, jets[k]); gl.uniform4f(u.u_jet, k, k ? 0.9 : 0.8, k ? 9 : 15, 0.4);
         put(D.puff);
       }
       read(10, air.texture);
@@ -2075,6 +2225,7 @@ function festival(kit, LAND, SHADES) {
       sky();
       gl.enable(gl.BLEND);
       if (inside < 0.97) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); panels(0); gl.blendFunc(gl.ONE, gl.ONE); }
+      if (rockets.length) store.fireworks(rockets, mirror.w, mirror.h, 0.35);
       figure(mirror.w, mirror.h, 1, 0.8, PIECES / 2);
       use(D.beam); put(D.beam);
       if (!light_) swarm(0.8);
@@ -2088,11 +2239,18 @@ function festival(kit, LAND, SHADES) {
       gl.disable(gl.BLEND);
       sky();
       gl.enable(gl.BLEND);
-      if (sinceDrop < 40 || now.fireworks) sparks(W, H, shells, shellTints, 1);
+      if (rockets.length) store.fireworks(rockets, W, H, light_ ? 0.4 : mix(0.6, 1, fine));
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       scene_.set(use(D.shadow));
       put(D.shadow);
+      // what is solid comes first, with its depth: the stage's lights stand before and behind it
+      gl.enable(gl.DEPTH_TEST);
+      around(dt, scene_.set);
+      const mass = curtain > 0.01 && inside < 0.97 && S.solids && store.mesh(`stage ${standing}`, () => S.solids);
+      if (mass) { store.solids(scene_.set, 1, 1, ease(curtain) * (1 - ease((inside - 0.35) / 0.3)), 1); store.draw(mass); }
+      gl.depthMask(false);
       if (inside < 0.97) panels(0);
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
       gl.blendFunc(gl.ONE, gl.ONE);
       read(11, air.texture);
       u = use(D.copy);
@@ -2103,18 +2261,28 @@ function festival(kit, LAND, SHADES) {
       lanterns();
       use(D.laser); feed(D.laser, lines); gl.uniform2f(D.laser.at.u_sheet, W, H); put(D.laser);
       use(D.lens); feed(D.lens, beams); put(D.lens);
-      const fountains = show.sparks * (1 - black) * f.still * clamp(Math.exp(-sinceDrop / 6) * 1.6 + (s.mood === "high" && bar % 8 >= 6 ? 0.8 : 0));
-      if (fountains > 0.05) {
-        for (let i = 0; i < SPOTS; i++) { spots.set([((i / (SPOTS - 1)) * 2 - 1) * 20, 3.4, -STAGE + 8, 0], 4 * i); tints[4 * i] = 1.0 * fountains; tints[4 * i + 1] = 0.55 * fountains; tints[4 * i + 2] = 0.20 * fountains; tints[4 * i + 3] = 9 + 5 * fountains; }
-        sparks(W, H, spots, tints, 0);
+      if (spray > 0.05) {
+        for (let i = 0; i < SPOTS; i++) { const [x, y, z] = S.jets[i % JETS], on = i < JETS ? spray : 0; spots.set([x, y, z, 0], 4 * i); for (let k = 0; k < 3; k++) tints[4 * i + k] = on * mix([1.0, 0.52, 0.17][k], 1.4 * tones[3][k], 0.15); tints[4 * i + 3] = 6 + 9 * spray; }
+        u = use(D.spark);
+        gl.uniform2f(u.u_sheet, W, H); gl.uniform4fv(u.u_spots, spots); gl.uniform4fv(u.u_tints, tints);
+        put(D.spark);
       }
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
+      gl.clear(gl.DEPTH_BUFFER_BIT);  // (the crowd is before all of that)
+      for (const band of bands) if (band.up) {
+        const big = ease((danced - band.up) / 4) * ease((band.until - danced) / 3), beat_ = Math.sin(Math.PI * danced);
+        if (big > 0.02) { store.solids(scene_.set, 1); store.draw(store.mesh(band.sails, GEAR[band.sails]), GEAR.stood(matrix, [band.x, mix(1.2, SAIL, big) + 0.05 * beat_, band.z], 0, big, 0.05 * beat_, 0.07 * Math.sin(Math.PI * danced * 0.5))); }
+      }
       u = use(D.crowd);
       scene_.set(u);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
       D.crowd.groups.forEach(each);
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
+      gl.bindBuffer(gl.ARRAY_BUFFER, wear.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wear.moving);
+      if (!light_) wear.groups.forEach(each);
+      gl.bindBuffer(gl.ARRAY_BUFFER, signs.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, signs.moving);
+      gl.useProgram(store.D.sign.p); scene_.set(store.D.sign.at); gl.bindVertexArray(signs.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, signs.holders.length);
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -2151,7 +2319,7 @@ function festival(kit, LAND, SHADES) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, W, H);
       u = use(D.film);
-      gl.uniform2f(u.u_sheet, W, H); gl.uniform3f(u.u_look, 1.0 * now.temper.glow ** 0.5, 0.05, 17 * (frames % 8));
+      gl.uniform2f(u.u_sheet, W, H); gl.uniform3f(u.u_look, 0.92 * now.temper.glow ** 0.5, 0.05, 17 * (frames % 8)); gl.uniform3f(u.u_grade, mix(0, 0.20, wildness), mix(0.88, 1.10, wildness), mix(0.35, 0.80, wildness));
       full();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -2181,9 +2349,9 @@ const smoke = () => {
 };
 
 // the theme with its places and programs, for visualizer.js to build before it opens
-export const dressed = (places) => {
-  const shades = places.dressed(HEAD, SOUND, POOLED, STAGE);
-  return { THEMES: { festival: (kit) => festival(kit, places, shades) }, SHADERS: [...SHADERS, ...Object.values(shades)] };
+export const dressed = (places, gear) => {
+  const shades = places.dressed(HEAD, SOUND, POOLED, STAGE), made = gear.dressed(HEAD, SOUND, POOLED, RIBBON, STAGE, { fine: FINE });
+  return { THEMES: { festival: (kit) => festival(kit, places, shades, gear, made) }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made)] };
 };
 const SHADERS = [
   [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
