@@ -178,6 +178,19 @@ def match(query: str, artist: str, title: str = "") -> float:
     return max(0.0, 0.8 * held + 0.2 * share - UNASKED * unasked)
 
 
+def song_match(query: str, artists: list[str], title: str) -> float:
+    """As match, but a search for the artist alone or the title alone is not judged by how long the other is, and one
+    for the first artist not by the guests."""
+    names = ", ".join(artists)
+    return max(match(query, *asked) for asked in ((names, title), (names,), (artists[0],), ("", title)))
+
+
+def known(songs: int, followed: bool, playlists: int) -> float:
+    """What orders library songs that match alike: how many songs of the artist there are, following them, and how many
+    playlists have the song. Below 0.08, the least a half-typed word costs."""
+    return 0.012 * min(math.log10(1 + songs), 3) + 0.018 * followed + 0.008 * min(playlists, 3)
+
+
 def rank(results: list[Result], query: str, library: set[str], followed: set[str]) -> list[Result]:
     """By name match, then places, popularity, in library, followed."""
     for r in results:

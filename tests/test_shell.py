@@ -91,7 +91,10 @@ def test_quick_search_finds_the_library(settings, login) -> None:
     artists = rows(client.get("/search/quick", params={"q": "artist"}).text)
     assert artists[:2] == [("/artists/named?name=Artist+A", "Artist A"), ("/artists/named?name=Artist+B", "Artist B")]
     assert ("spotify:s2", "Second Song (Original Mix)") in artists and "Artist C" not in str(artists)  # (no file)
-    assert "Nothing in your library for “gone”" in client.get("/search/quick", params={"q": "gone"}).text
+    gone = client.get("/search/quick", params={"q": "gone"}).text  # (on a playlist, without a file)
+    assert rows(gone)[0] == ("/song?key=spotify%3As3", "Gone Song") and "q-missing" in gone
+    assert "Missing" in client.get("/search", params={"q": "gone song"}).text
+    assert "Nothing in your library for “nowhere”" in client.get("/search/quick", params={"q": "nowhere"}).text
     con = db.connect(settings.db_path)
     try:
         con.execute("INSERT INTO artist_settings (artist, name) VALUES ('123', 'Artist A')")
@@ -135,6 +138,56 @@ def test_quick_search_finds_every_library_file(settings, login) -> None:
     boss.post("/account/view", data={"view": "everyone"})
     assert ("/lists/spotify:likes:1", "Liked Songs") in rows(boss.get("/search/quick", params={"q": "liked"}).text)
     assert "Second Song" in boss.get("/search/quick", params={"q": "second"}).text
+
+
+def _file(con, artist: str, title: str, lists: tuple[str, ...]) -> str:
+    """A song with a file, on these lists."""
+    path, key = f"{artist}/{artist} - {title}.flac", f"spotify:{artist}-{title}"
+    about = "(path, size, mtime, duration, kbps, quality)"
+    con.execute(f"INSERT INTO files {about} VALUES (?, 1, 1, 200, 900, 'lossless')", (path,))
+    row = (key, "spotify", artist, title, 200, path)
+    con.execute("INSERT INTO songs (key, service, artist, title, length, file) VALUES (?, ?, ?, ?, ?, ?)", row)
+    for lst in lists:
+        place = "SELECT ?, ?, 1 + coalesce(max(position), 0) FROM list_songs WHERE list_key = ?"
+        con.execute(f"INSERT INTO list_songs (list_key, song_key, position) {place}", (lst, key, lst))
+    return key
+
+
+def test_a_search_for_an_artist_shows_the_songs_that_matter(settings, login) -> None:
+    """The title's length says nothing there: first the artist with more songs, then what is on more playlists. The
+    list ends with a row that leads to all songs."""
+    con = db.connect(settings.db_path)
+    try:
+        for n in range(11):
+            _file(con, "Harbour Lights", f"No {n}", ("spotify:likes:1",))
+        best = _file(con, "Harbour Lights", "A Much Longer Name", ("spotify:likes:1", "spotify:playlist:AAA111"))
+        _file(con, "Harbour Crew", "Go", ("spotify:likes:1",))
+        con.commit()
+    finally:
+        con.close()
+    client = login(create_app(settings))
+    html = client.get("/search/quick", params={"q": "harbou"}).text
+    found = rows(html)
+    assert [title for _, title in found[:3]] == ["Harbour Lights", "Harbour Crew", "A Much Longer Name"]
+    assert found[2][0] == best and "Go" not in dict(map(reversed, found))
+    assert '<span class="quick-title">All 13 songs</span>' in html and "q=harbou&amp;only=songs" in html
+    everything = client.get("/search", params={"q": "harbou", "only": "songs"}).text
+    assert everything.count('class="discover-item in-library"') == 13
+
+
+def test_quick_search_forgives_typos_and_spaces(settings, login) -> None:
+    """Only where nothing matches as typed."""
+    con = db.connect(settings.db_path)
+    try:
+        key = _file(con, "Ä/Ö", "Night Drive Home", ("spotify:likes:1",))
+        con.commit()
+    finally:
+        con.close()
+    client = login(create_app(settings))
+    spelled = ["night drive", "home nigh", "NIGHT-DRIVE!", "a/o night", "ao", "nightdrive", "nigth drive", "drvie home"]
+    for query in spelled:
+        assert key in dict(rows(client.get("/search/quick", params={"q": query}).text)), query
+    assert "Nothing in your library" in client.get("/search/quick", params={"q": "nightmare"}).text
 
 
 def test_typo_bounds_change_no_match() -> None:

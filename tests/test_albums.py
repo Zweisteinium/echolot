@@ -118,6 +118,7 @@ def test_the_albums_tab_and_an_albums_page(client: TestClient, settings: Setting
     queue = other.get("/player/queue", params={"list": f"album:{album['id']}"}).json()["songs"]
     assert len(queue) == 2 and all(s["key"].startswith("file:") for s in queue)
     assert all(stats.playable(con, s["key"], 99) for s in queue)
+    assert f"/albums/{album['id']}" in other.get("/search/quick?q=harb").text
     con.close()
 
 

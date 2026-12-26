@@ -55,6 +55,7 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - Lyrics can be switched off in the server settings, under Files.
 - The lossy check no longer repeats what was checked when a file arrived.
 - Search takes the link of a Deezer song too.
+- Search forgives typos, shows songs from your playlists first and leads to every song it finds.
 - A song from Search simply comes into your library. It needs no playlist and no like any more.
 - Echolot backs up its database once a day.
 - The quick start uses Sockseek 3.1 for Soulseek.
@@ -70,6 +71,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - A job goes on after a restart instead of starting over, and says so when a service failed.
 - Error pages look like the rest of Echolot, and a closed player stays closed.
 - YouTube logins that would end within hours are refused with the reason.
+- A double click plays a song on every page.
+- No shortcut fires while the search is open.
 
 ### Updating
 

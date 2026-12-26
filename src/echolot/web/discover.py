@@ -3,6 +3,8 @@
 Answers are cached CACHE_SECONDS, as Apple Music allows about 20 searches a minute. A failed source rests REST s
 (Apple answers 403 when asked too often, and players search on every keystroke)."""
 
+import bisect
+import difflib
 import json
 import re
 import sqlite3
@@ -145,7 +147,9 @@ def discover_page(request: Request, con: DB, q: Annotated[str, Query()] = "", on
 
 
 RANKED = 500  # songs ranked by how well they match, the shortest names first: "love" may be in thousands
-QUICK = {"artists": 3, "songs": 6, "albums": 2, "playlists": 3}  # rows of each in the search field
+QUICK = {"artists": 3, "playlists": 3, "songs": 9, "albums": 2}  # rows of each in the search field
+SONGS = 5  # of them at least, as artists and playlists take from their rows: "All songs" stays in view
+JOINED = 5  # bytes from which a search counts as written together ("nightdrive", two Chinese characters)
 
 
 @router.get("/search/quick", response_class=HTMLResponse)
@@ -158,39 +162,85 @@ def quick_search(request: Request, con: DB, q: str = "") -> HTMLResponse:
     return page(request, "_quick.html", q=q, found=quick(con, q, uid))
 
 
-def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, list[dict[str, Any]]]:
+def quick(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, Any]:
+    """groups: (what, its rows), the kind with the best match first. songs: how many match, whole: Search shows all."""
     found = in_library(con, query, uid)
-    if found:
-        found["songs"] = [s | {"cover": in_file(s, "row")} for s in found["songs"][: QUICK["songs"]]]
-        found["albums"] = [a | {"cover": of_album(a, "row")} for a in found["albums"][: QUICK["albums"]]]
-    return {name: rows[: QUICK[name]] for name, rows in found.items()}
+    if not found:
+        return {}
+    found |= {what: found[what][:most] for what, most in QUICK.items()}
+    most = max(QUICK["songs"] - len(found["artists"]) - len(found["playlists"]), SONGS)
+    songs = [s | {"cover": in_file(s, "row")} for s in found["songs"][:most]]
+    found["songs"] = songs + found["missing"][: most - len(songs)]
+    found["albums"] = [a | {"cover": of_album(a, "row")} for a in found["albums"]]
+    groups = [(what, found[what]) for what in QUICK if found[what]]
+    groups.sort(key=lambda g: -round(_fit(query, g[1][0]), 1))
+    count = found["count"]
+    return {"groups": groups, "songs": count, "shown": len(found["songs"]), "whole": count <= FOUND["songs"]}
 
 
-def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, list[dict[str, Any]]]:
-    """Library artists, songs and playlists whose names have a word starting with each query word (an artist's also
-    joined: "memphisl"), best first."""
+def _fit(query: str, x: dict[str, Any]) -> float:
+    """How well the search names a song or album (with an artist), or an artist or playlist."""
+    if "artist" not in x:
+        return discover.match(query, x["name"] if "name" in x else x["title"])
+    return discover.song_match(query, x["by"] if "by" in x else [x["artist"]], x["title"])
+
+
+def in_library(con: sqlite3.Connection, query: str, uid: int | None) -> dict[str, Any]:
+    """Library artists, songs, albums and playlists whose names have a word starting with each query word, best first.
+    Without any, those with the query written together or apart, else with the words most like it (a typo).
+    missing: the user's songs without a file."""
     index, words, joined = cache.get(con, stats.quick_index, uid), rules.words(query).split(), rules.artist_key(query)
     if not words:
         return {}
+    kinds = {k: index[k] for k in ("artists", "songs", "missing", "playlists")}
+    kinds["albums"] = cache.get(con, stats.albums_to_find, uid)
 
-    def named(item: dict[str, Any]) -> bool:
-        return all(f" {w}" in item["words"] for w in words)
+    found = {kind: _holding(rows, [[f" {w}"] for w in words]) for kind, rows in kinds.items()}
+    keys = {a["key"] for a in found["artists"]}  # an artist's name also written together: "memphisl"
+    found["artists"] += [a for a in index["artists"] if a["key"].startswith(joined) and a["key"] not in keys]
+    if not any(found.values()) and len(joined.encode()) >= JOINED:
+        found = {kind: [x for x in rows if joined in x["words"].replace(" ", "")] for kind, rows in kinds.items()}
+    if not any(found.values()):
+        alike = [_alike(w, index["vocabulary"]) for w in words]
+        found = {kind: _holding(rows, alike) for kind, rows in kinds.items()}
+    return _ranked(query, found)
 
+
+def _holding(rows: list[dict[str, Any]], asked: list[list[str]]) -> list[dict[str, Any]]:
+    """Those whose words hold one of each."""
+    for near in asked:  # (word by word: the first leaves few)
+        if len(near) == 1:
+            rows = [x for x in rows if near[0] in x["words"]]
+        else:
+            rows = [x for x in rows if any(w in x["words"] for w in near)]
+    return rows
+
+
+def _alike(typed: str, vocabulary: list[str]) -> list[str]:
+    """What finds the words it starts, else those most like it."""
+    at = bisect.bisect_left(vocabulary, typed)
+    if len(typed) < 4 or any(w.startswith(typed) for w in vocabulary[at : at + 1]):
+        return [f" {typed}"]
+    return [f" {w} " for w in difflib.get_close_matches(typed, vocabulary, cutoff=discover.TYPO)]
+
+
+def _ranked(query: str, found: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     def order(s: dict[str, Any]) -> tuple:  # the user's own first where names match alike
         others = s["key"].startswith(stats.FILE)
-        return -discover.match(query, s["names"], s["title"]), others, s["names"].casefold(), s["title"]
+        return -_fit(query, s) - s["known"], others, s["title"], s["names"]
 
-    songs = sorted((s for s in index["songs"] if named(s)), key=lambda s: len(s["words"]))
+    songs = sorted(found["songs"], key=lambda s: len(s["words"]))
     songs = sorted(songs[:RANKED], key=order) + songs[RANKED:]
-    artists = [a | {"fans": a["here"]} for a in index["artists"] if named(a) or a["key"].startswith(joined)]
+    artists = [a | {"fans": a["here"]} for a in found["artists"]]
     keys = {a["key"] for a in artists}  # not "X, Y" (an upload's names) where X is found too
     artists = [a for a in artists if _lead(a["name"]) == a["key"] or _lead(a["name"]) not in keys]
     library, following = {a["key"] for a in artists if a["songs"]}, {a["id"] for a in artists if a["following"]}
     artists = discover.rank_artists(artists, query, library, following)  # their songs here count as fans do
-    playlists = sorted((p for p in index["playlists"] if named(p)), key=lambda p: -discover.match(query, p["title"]))
-    albums = [a for a in cache.get(con, stats.albums, uid) if a["album"] and named(a)]
-    albums.sort(key=lambda a: (-discover.match(query, a["artist"], a["title"]), -a["have"]))
-    return {"artists": artists, "albums": albums, "songs": songs, "playlists": playlists}
+    playlists = sorted(found["playlists"], key=lambda p: -_fit(query, p))
+    albums = sorted(found["albums"], key=lambda a: (-_fit(query, a), -a["have"]))
+    missing = sorted(found["missing"], key=order)
+    out = {"artists": artists, "albums": albums, "songs": songs, "playlists": playlists, "missing": missing}
+    return out | {"count": len(songs) + len(missing)}
 
 
 def _lead(name: str) -> str:
@@ -216,7 +266,7 @@ NAMES = {"deezer": "Deezer", "apple": "Apple Music", "soundcloud": "SoundCloud"}
 ONLY = {"all": "All", "songs": "Songs", "artists": "Artists", "albums": "Albums", "playlists": "Playlists"}
 STEPS = (0.0, FIRST, WAIT)  # s each answer waits (STEPS): library, quick sources, all
 STRONG = 0.75  # discover.match of a clear match ("Toby Fox" for "tobu" is not)
-FOUND = {"artists": 24, "albums": 24, "songs": 50, "playlists": 48}
+FOUND = {"artists": 24, "albums": 24, "songs": 200, "playlists": 48}
 ALL = {"artists": 5, "albums": 5, "songs": 10, "playlists": 6}  # shown of each with All (songs: the library's)
 
 
@@ -235,7 +285,7 @@ def _answer(
             return out
         q = " ".join(link["song"])
     uid = stats.scope(request.state.user)
-    mine = in_library(con, q, uid) or {"artists": [], "albums": [], "songs": [], "playlists": []}
+    mine = in_library(con, q, uid) or {"artists": [], "albums": [], "songs": [], "playlists": [], "missing": []}
     if only in ("all", "artists") and "link" not in out:
         out["artists"], artists_coming = _artists(con, q, mine["artists"], step)
         out["coming"] += ["Deezer"] if artists_coming else []
@@ -247,14 +297,16 @@ def _answer(
         found = mine["playlists"][: FOUND["playlists"]]
         out["playlists"] = [tiles.get(p["key"]) or p | {"cover": thumb(p["cover_url"], "tile")} for p in found]
     if only in ("all", "songs"):
-        songs = _songs(request, con, q, mine["songs"][: FOUND["songs"]], states, step)
+        songs = _songs(request, con, q, mine["songs"][: FOUND["songs"]], mine["missing"], states, step)
         out |= songs | {"coming": list(dict.fromkeys(songs["coming"] + out["coming"]))}
     return out
 
 
-def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states: dict, step: int) -> dict[str, Any]:
-    """The library's songs first, then the catalogues', clear matches before loose ones. A catalogue song the library
-    has is the library's row."""
+def _songs(
+    request: Request, con: DB, q: str, own: list[dict[str, Any]], missing: list[dict[str, Any]], states: dict, step: int
+) -> dict[str, Any]:
+    """The library's songs first, then the user's without a file, then the catalogues', clear matches before loose
+    ones. A catalogue song the library has is the library's row."""
     got = search(request, con, q, wait=STEPS[step], quick=step < len(STEPS) - 1)
     user, library = request.state.user, library_artists(con)
     keys = followed_artists(con, user.id)[1]
@@ -290,7 +342,9 @@ def _songs(request: Request, con: DB, q: str, own: list[dict[str, Any]], states:
         mine[path]["song"] = files.get(path)
     wishes.forget_old(con)
     con.commit()
-    rows = [*mine.values(), *theirs]
+    offered = {(rules.artist_key(r["artist"]), rules.title_key(r["title"])) for r in theirs}
+    lost = [s for s in missing if (rules.artist_key(s["artist"]), rules.title_key(s["title"])) not in offered]
+    rows = [*mine.values(), *(_lost_row(s, q) for s in lost), *theirs]
     rows = [r for r in rows if r["strong"]] + [r for r in rows if not r["strong"]]
     coming = [NAMES[n] for n in got.coming]
     return {"songs": rows, "failed": got.failed, "coming": coming, "seconds": got.seconds}
@@ -306,9 +360,20 @@ def _row(r: discover.Result, q: str) -> dict[str, Any]:
 
 def _own_row(s: dict[str, Any], q: str) -> dict[str, Any]:
     row = {"title": s["title"], "artist": s["names"], "album": "", "year": "", "seconds": s["length"]}
-    row |= {"cover": in_file(s, "row"), "sources": [], "strong": discover.match(q, s["names"], s["title"]) >= STRONG}
+    row |= {"cover": in_file(s, "row"), "sources": [], "strong": _fit(q, s) >= STRONG}
     have = {"path": s["file"], "quality": s["quality"], "kbps": s["kbps"]}
     return row | {"play": None, "song": s["key"], "have": have, "id": None, "state": None, "credits": None}
+
+
+def _lost_row(s: dict[str, Any], q: str) -> dict[str, Any]:
+    state = {
+        "id": s["key"],
+        "phase": "missing",
+        "badge": "Missing",
+        "text": "On your playlists, without a file",
+        "pace": "",
+    }
+    return _own_row(s, q) | {"cover": "", "song": None, "have": None, "state": state}
 
 
 def _artists(con: DB, q: str, own: list[dict[str, Any]], step: int) -> tuple[list[dict[str, Any]], bool]:

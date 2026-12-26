@@ -1,34 +1,44 @@
 {% from "_icons.html" import icon, play_marks %}{% from "_macros.html" import quality %}
 {# static/quick.js, web/discover.quick #}
 {% if q|length >= 2 %}
-{% set count = (found.artists or [])|length + (found.songs or [])|length + (found.albums or [])|length + (found.playlists or [])|length %}
-{% if count %}
-<div role="group" aria-label="In your library" data-count="{{ count }}">
+{% if found.groups %}
+<div role="group" aria-label="In your library" data-count="{{ found.groups|map('last')|map('length')|sum }}">
 <p class="quick-label" aria-hidden="true">In your library</p>
-{% for a in found.artists %}
+{% for what, rows in found.groups %}
+{% if what == 'artists' %}{% for a in rows %}
 <a class="quick-row" role="option" id="quick-artist-{{ loop.index }}" aria-selected="false" href="{{ '/artists/' ~ a.id if a.id else a.name|artist_url }}">
   <span class="quick-pic round discover-cover">{{ icon('artist', 20) }}{% if a.picture %}<img src="{{ a.picture|thumb('row') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
   <span class="quick-text"><span class="quick-title">{{ a.name }}</span><span class="quick-sub">Artist{% if a.songs %} · {{ a.songs|num }} song{{ 's' if a.songs != 1 }}{% endif %}{% if a.following %} · following{% endif %}</span></span>
 </a>
-{% endfor %}
-{% for s in found.songs %}
+{% endfor %}{% elif what == 'songs' %}{% for s in rows %}{% if s.file %}
 <div class="quick-row" role="option" id="quick-song-{{ loop.index }}" aria-selected="false" data-player-song="{{ s.key }}" data-menu-song="{{ s.key }}" data-title="{{ s.title }}" data-artist="{{ s.artist }}" title="Play it">
   <span class="quick-pic discover-cover">{{ icon('songs', 20) }}<img src="{{ s.cover }}" alt="" loading="lazy"><span class="quick-play">{{ play_marks(16) }}</span></span>
   <span class="quick-text"><span class="quick-title">{{ s.title }}</span><span class="quick-sub">Song · {{ s.names }}</span></span>
   <span class="end">{{ quality(s.quality, s.kbps) }}</span>
 </div>
-{% endfor %}
-{% for a in found.albums %}
+{% else %}
+<a class="quick-row" role="option" id="quick-song-{{ loop.index }}" aria-selected="false" href="/song?{{ {'key': s.key}|urlencode }}">
+  <span class="quick-pic discover-cover">{{ icon('songs', 20) }}</span>
+  <span class="quick-text"><span class="quick-title">{{ s.title }}</span><span class="quick-sub">Song · {{ s.names }}</span></span>
+  <span class="end">{{ quality('missing') }}</span>
+</a>
+{% endif %}{% endfor %}
+{% if found.songs > found.shown %}
+<a class="quick-row quick-more" role="option" id="quick-songs" aria-selected="false" href="/search?{{ {'q': q, 'only': 'songs'}|urlencode }}">
+  <span class="quick-pic">{{ icon('songs', 18) }}</span><span class="quick-text"><span class="quick-title">{{ 'All ' ~ found.songs|num if found.whole else 'More' }} songs</span></span>
+</a>
+{% endif %}
+{% elif what == 'albums' %}{% for a in rows %}
 <a class="quick-row" role="option" id="quick-album-{{ loop.index }}" aria-selected="false" href="/albums/{{ a.id }}">
   <span class="quick-pic discover-cover">{{ icon('album', 20) }}<img src="{{ a.cover }}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>
   <span class="quick-text"><span class="quick-title">{{ a.title }}</span><span class="quick-sub">Album · {{ a.artist }} · {{ a.have|num }} song{{ 's' if a.have != 1 }}</span></span>
 </a>
-{% endfor %}
-{% for p in found.playlists %}
+{% endfor %}{% else %}{% for p in rows %}
 <a class="quick-row" role="option" id="quick-list-{{ loop.index }}" aria-selected="false" href="/lists/{{ p.key }}">
   <span class="quick-pic discover-cover">{{ icon('playlist', 20) }}{% if p.cover_url %}<img src="{{ p.cover_url|thumb('row') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
   <span class="quick-text"><span class="quick-title">{{ p.title }}</span><span class="quick-sub">Playlist · {{ p.grp|source }} · {{ p.songs|num }} song{{ 's' if p.songs != 1 }}</span></span>
 </a>
+{% endfor %}{% endif %}
 {% endfor %}
 </div>
 {% else %}

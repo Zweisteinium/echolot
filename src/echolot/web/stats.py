@@ -20,6 +20,7 @@ from echolot.library import (
     audio,
     catalog,
     combined,
+    discover,
     facts,
     identity,
     origin,
@@ -121,10 +122,11 @@ def find(con: Connection, query: str, uid: int | None = None, limit: int = 8) ->
     return out
 
 
-def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any]]]:
-    """The search's index: every library song (the user's by its own key, others by FILE key), their and followed
-    artists (songs: the user's, here: all), and the user's lists, with folded words. In memory: matching takes 6 ms of
-    12,700 songs and 43 ms of 100,000 (2026-12), SQLite's FTS5 1 and 4 ms, but ranking what matched takes longer."""
+def quick_index(con: Connection, uid: int | None) -> dict[str, list[Any]]:
+    """The search's index: every library song (the user's by its own key, others by FILE key), the user's songs without
+    a file, their and followed artists (songs: the user's, here: all), and the user's lists, with folded words.
+    In memory: matching takes 6 ms of 12,700 songs and 43 ms of 100,000 (2026-12), SQLite's FTS5 1 and 4 ms, but
+    ranking what matched takes longer."""
     mine, args = _mine(con, uid)
     sql = (
         "SELECT s.key, s.artist, s.artists, s.artist_alias, s.title, s.length, s.file, f.size, f.mtime, f.quality, "
@@ -138,11 +140,8 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         if r["file"] in seen:
             continue
         seen.add(r["file"])
-        names = json.loads(r["artists"] or "[]") or [r["artist"]]
-        named = " ".join([*names, r["artist_alias"] or "", r["title"]])
-        song = {k: r[k] for k in ("key", "artist", "title", "length", "file", "size", "mtime", "quality", "kbps")}
-        songs.append(song | {"names": ", ".join(names), "words": rules.words(named)})
-        for name in dict.fromkeys(names):
+        songs.append(song := _to_find(r))
+        for name in dict.fromkeys(song["by"]):
             spellings[rules.artist_key(name)][name] += 1
             here[rules.artist_key(name)] += 1
             counts[rules.artist_key(name)] += r["file"] not in others
@@ -157,6 +156,12 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
         picture = pictures.get(aid, "") if aid else faces.get(key, {}).get("picture", "")
         a = {"key": key, "name": name, "songs": counts[key], "here": here[key], "id": aid, "picture": picture}
         found.append(a | {"following": aid in mine_ids, "words": rules.words(name)})
+    picked, following = _picked(con, uid), {a["key"] for a in found if a["following"]}
+    for s in songs:
+        keys = {rules.artist_key(name) for name in s["by"]}
+        s["known"] = discover.known(max(here[k] for k in keys), bool(keys & following), picked.get(s["file"], 0))
+    sql = "SELECT s.*, NULL AS size, NULL AS mtime, '' AS quality, NULL AS kbps FROM wanted s WHERE s.file IS NULL"
+    missing = [_to_find(r) | {"known": 0.0} for r in con.execute(f"{sql} AND {mine} ORDER BY s.key", args)]
     where, user = (f" AND l.key IN ({_FOLLOWS})", (uid,)) if uid is not None else ("", ())
     lists = con.execute(
         f"SELECT l.key, l.title, {GROUP} AS grp, l.cover_url, count(ls.song_key) AS songs FROM lists l "
@@ -167,7 +172,29 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[dict[str, An
     for r in combined.of(con, uid):
         about = {"key": r["key"], "title": r["title"], "grp": "echolot", "cover_url": None}
         playlists.append(about | {"songs": len(cache.get(con, list_songs, r["key"])), "words": rules.words(r["title"])})
-    return {"songs": songs, "artists": found, "playlists": playlists}
+    texts = (x["words"] for x in (*songs, *missing, *found, *playlists))
+    vocabulary = sorted({w for text in texts for w in text.split()})
+    return {"songs": songs, "missing": missing, "artists": found, "playlists": playlists, "vocabulary": vocabulary}
+
+
+def _to_find(r: Row | dict[str, Any]) -> dict[str, Any]:
+    """A song of quick_index. Its words have each artist's name in one word too ("acdc" for AC/DC)."""
+    names = json.loads(r["artists"] or "[]") or [r["artist"]]
+    named = rules.words(" ".join([*names, r["artist_alias"] or "", r["title"]]))
+    joined = [k for name in names if (k := rules.artist_key(name)) and f" {k} " not in named]
+    song = {k: r[k] for k in ("key", "artist", "title", "length", "file", "size", "mtime", "quality", "kbps")}
+    return song | {"by": names, "names": ", ".join(names), "words": named + "".join(f"{k} " for k in joined)}
+
+
+def _picked(con: Connection, uid: int | None) -> dict[str, int]:
+    """File -> how many of the user's playlists have it."""
+    theirs, args = _their_lists(uid)
+    sql = (
+        "SELECT s.file, count(DISTINCT ls.list_key) FROM list_songs ls JOIN songs s ON s.key = ls.song_key "
+        f"JOIN lists l ON l.key = ls.list_key WHERE s.file IS NOT NULL AND l.service NOT IN (?, 'discover'){theirs} "
+        "GROUP BY s.file"
+    )
+    return dict(con.execute(sql, (followed.SERVICE, *args)).fetchall())
 
 
 def _followed(con: Connection, uid: int | None = None) -> dict[str, str]:
@@ -1306,9 +1333,22 @@ def album_of(con: Connection, uid: int | None, key: str) -> dict[str, Any] | Non
     """The user's songs of it, else everyone's."""
     for scope_ in dict.fromkeys((uid, None)):
         if found := next((a for a in cache.get(con, albums, scope_) if a["id"] == key), None):
-            theirs = [s if s["key"].startswith(FILE) else s | {"key": FILE + s["file"]} for s in found["songs"]]
-            return found if scope_ == uid else found | {"songs": theirs}
+            return found if scope_ == uid else _by_file(found)
     return None
+
+
+def _by_file(album: dict[str, Any]) -> dict[str, Any]:
+    """An album whose songs everyone may play."""
+    songs = [s if s["key"].startswith(FILE) else s | {"key": FILE + s["file"]} for s in album["songs"]]
+    return album | {"songs": songs}
+
+
+def albums_to_find(con: Connection, uid: int | None) -> list[dict[str, Any]]:
+    """The user's albums, then the rest of the library's, no singles."""
+    mine = cache.get(con, albums, uid)
+    known = {a["id"] for a in mine}
+    others = [] if uid is None else [_by_file(a) for a in cache.get(con, albums, None) if a["id"] not in known]
+    return [a for a in (*mine, *others) if a["album"]]
 
 
 def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:

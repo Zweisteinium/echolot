@@ -2245,12 +2245,8 @@ html.quick-open .quick-backdrop { opacity: 1; }
 .quick-field input::-webkit-search-cancel-button, .quick-field input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
 .quick-icon { flex: none; line-height: 0; color: var(--accent); }
 .quick-close { flex: none; }
-.quick-pop { max-height: min(38rem, calc(100vh - min(8vh, 4.5rem) - 14rem)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 3rem;
+.quick-pop { max-height: min(38rem, calc(100vh - min(8vh, 4.5rem) - 11.75rem)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 3rem;
   padding: 0.3rem 0.5rem; border-top: 1px solid var(--border); }
-.quick-foot { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0; padding: 0.55rem 1.15rem; border-top: 1px solid var(--border);
-  font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
-.quick-foot kbd + kbd { margin-left: 0.15rem; }
-@media (hover: none) { .quick-foot { display: none; } }
 .quick-label { margin: 0.4rem 0.6rem 0.3rem; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); text-wrap: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
 .quick-row { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 3.25rem;
@@ -2267,8 +2263,9 @@ html.quick-open .quick-backdrop { opacity: 1; }
 .quick-row.now .quick-title { color: var(--accent); }
 .quick-all { position: sticky; bottom: -0.3rem; grid-template-columns: 2.5rem minmax(0, 1fr); min-height: var(--h-lg); margin-top: 0.2rem;
   color: var(--accent); background: var(--raised); box-shadow: 0 -1px 0 var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
-.quick-all .quick-pic { display: grid; place-items: center; }
-.quick-all .quick-title { font-weight: 400; }
+.quick-row:is(.quick-more, .quick-all) .quick-pic { display: grid; place-items: center; color: var(--accent); }
+.quick-row:is(.quick-more, .quick-all) .quick-title { font-weight: 400; }
+.quick-more { grid-template-columns: 2.5rem minmax(0, 1fr); min-height: var(--h-lg); color: var(--accent); }
 #quick-list > [role="group"] { padding-bottom: 0.3rem; }
 .quick-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(4 7 13 / 0.45); opacity: 0;
   transition: opacity 0.15s; }
