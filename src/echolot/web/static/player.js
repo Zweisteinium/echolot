@@ -885,6 +885,7 @@
         return light();
       },
       poke: (what) => view?.poke(what),
+      steer: (...how) => view?.steer(...how) || false,
       liked(key, value, save = false) {
         for (const s of songs) if (s.key === key) s.liked = value;
         if (save) keep(true);
@@ -1933,6 +1934,21 @@
     }, { capture: true });
     for (const e of ["pointermove", "pointerdown", "keydown", "focusin"]) stage.addEventListener(e, wake);
     settings?.addEventListener("input", wake);
+    // the festival's view follows a drag and the wheel (festival.js, steer)
+    const bare = (e) => !e.target.closest?.("a, button, input, select, label, form, section, .song-menu, .stage-now"), turns = () => visual?.elements.theme.value === "festival" || P.drawn()?.theme === "festival";
+    let drag = null;
+    const let_go = () => { if (!drag) return; drag = null; stage.classList.remove("steering"); P.steer(0, 0, 0, false); };
+    stage.addEventListener("pointerdown", (e) => { if (e.isPrimary && e.button === 0 && bare(e) && turns()) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    stage.addEventListener("pointermove", (e) => {
+      if (!drag) stage.classList.toggle("turns", turns());
+      if (!drag || e.pointerId !== drag.id) return;
+      const x = (e.clientX - drag.x) / innerHeight, y = (e.clientY - drag.y) / innerHeight;
+      if (!stage.classList.contains("steering")) { if (Math.hypot(x, y) * innerHeight < 4) return; stage.setPointerCapture(drag.id); stage.classList.add("steering"); }
+      Object.assign(drag, { x: e.clientX, y: e.clientY });
+      P.steer(-1.7 * x, 1.2 * y, 0, true);
+    });
+    for (const e of ["pointerup", "pointercancel", "lostpointercapture", "close"]) stage.addEventListener(e, let_go);
+    stage.addEventListener("wheel", (e) => { if (bare(e) && !e.ctrlKey && turns()) P.steer(0, 0, -0.0009 * Math.max(-120, Math.min(120, e.deltaMode ? 40 * e.deltaY : e.deltaY)), !!drag); }, { passive: true });
     stage.addEventListener("keydown", (e) => { if (e.key === "Escape" && opened()) { e.preventDefault(); open(""); } });
     stage.addEventListener("cancel", (e) => { if (opened()) { e.preventDefault(); open(""); } });
     stage.addEventListener("close", () => { open(""); stage.classList.remove("telling"); });

@@ -1005,6 +1005,8 @@ export function create(canvas, ears, parts) {
     // whether the processor draws in place of a graphics card
     soft: /swiftshader|llvmpipe|softpipe|basic render|software/i.test(`${gl.getParameter(gl.RENDERER)} ${gl.getExtension("WEBGL_debug_renderer_info") ? gl.getParameter(37446) : ""}`),
     poke: (what) => figures.poke(what),
+    // turns the view by hand (parts of the picture's height, how much nearer, whether a hand still holds it). Only some themes can
+    steer: (x, y, near, held) => made[theme]?.steer?.(x, y, near, held) || false,
     stats: () => ({ scale, ms: spent, width: canvas.width, height: canvas.height, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
   };
 }

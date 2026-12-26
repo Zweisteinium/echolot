@@ -11,12 +11,12 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
 - **A player on every page.** Your playlists, artists, albums and songs play in the browser, and the music goes on
   while you browse. With synced lyrics, a queue you can reorder, hearts, keyboard shortcuts and media keys. Away from
   home it streams smaller copies in Opus.
-- **A visualizer.** Four looks that hear the beat, the build-up and the drop: Fountain, Fluid, Festival and Lab.
-  Fluid is ink in water, with kicks at the floor, the melody in the middle and hi-hats at the top. The festival takes
-  you to nine places, from a sunrise in the mountains to the moon and the deck of a spaceship, by day or by night. It has
+- **A visualizer.** Four looks that hear the beat, the build-up and the drop: Fountain, Fluid, Festival and Lab. Fluid
+  is ink in water, with kicks at the floor, the melody in the middle and hi-hats at the top. The festival takes you to
+  nine places, from a sunrise in the mountains to the moon and the deck of a spaceship, by day or by night. It has
   three stages: rings of light, a temple and a great owl. Flames, sparks and fireworks come on the beat. The crowd
   dances in time, holds up signs, carries a unicorn now and then and opens a moshpit for a very hard drop. With
-  Bluetooth speakers the picture waits for the sound.
+  Bluetooth speakers the picture waits for the sound. Drag it with the mouse to look around the festival.
 - **An equalizer.** Ten bands, presets and your own, and corrections for 6,000 headphones measured by the AutoEq
   project. It is kept per device. iPhones and iPads do not have it.
 - **Home, Library and Search.** Home shows what is new, Library your playlists and every album and song there is,

@@ -174,7 +174,7 @@
 {# opened by ? or the sidebar's key #}
 {% macro shortcuts(title, rows) -%}
 <h3>{{ title }}</h3>
-<dl>{% for keys, does in rows %}{% set letters = keys.split(' ')|select('in', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')|list|length > 0 %}<div{% if letters %} class="letters"{% elif 'click' in keys or keys == 'Esc' %} class="always"{% endif %}><dt>{% for key in keys.split(' ') %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
+<dl>{% for keys, does in rows %}{% set letters = keys.split(' ')|select('in', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')|list|length > 0 %}<div{% if letters %} class="letters"{% elif 'click' in keys or keys in ('Esc', 'Drag') %} class="always"{% endif %}><dt>{% for key in keys.split(' ') %}<kbd>{{ key }}</kbd>{% endfor %}</dt><dd>{{ does }}</dd></div>{% endfor %}</dl>
 {%- endmacro %}
 <dialog id="shortcuts" class="modal box shortcuts" data-light aria-labelledby="shortcuts-title">
   <div class="shortcuts-head"><h2 id="shortcuts-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><button type="button" class="icon-button" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button></div>
@@ -185,7 +185,7 @@
     <section>{{ shortcuts('The song you point at', [('N', 'Play next'), ('A', 'Add to queue'), ('P', 'Add to playlist'), ('H', 'Like'), ('I', 'About this song'), ('Right\u00a0click', 'All of these')]) }}
       <p class="muted small">P, H and I also work for the playing song.</p></section>
     <section>{{ shortcuts('Pages', [('/', 'Search'), ('?', 'These shortcuts'), ('Shift Right\u00a0click', 'Browser’s menu')]) }}</section>
-    <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Esc', 'Close')]) }}</section>
+    <section>{{ shortcuts('Visualizer', [('↑ ↓', 'Volume'), ('Y', 'Lyrics'), ('T', 'Next theme'), ('L', 'Next look'), ('F', 'Fill the screen'), ('Drag', 'Look around the festival'), ('Esc', 'Close')]) }}</section>
     {% if user.can('review') %}<section>{{ shortcuts('Review', [('J K', 'Next or previous download'), ('Space', 'Play the download'), ('P C N', 'Perfect, close or no match')]) }}</section>{% endif %}
   </div>
 </dialog>

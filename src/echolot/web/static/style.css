@@ -2069,7 +2069,10 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-ui { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 /* controls rest while nothing moves (player.js wake), .keep-title keeps the title. The first tap only wakes them */
 .stage-top, .stage-foot, .stage-foot > * { transition: opacity 0.5s; }
-.stage.idle { cursor: none; }
+.stage.turns { cursor: grab; }  /* (the festival's view follows a drag) */
+.stage.turns :is(.stage-canvas, .stage-ui) { touch-action: none; }
+.stage.steering, .stage.steering * { cursor: grabbing; user-select: none; }
+.stage.idle:not(.steering) { cursor: none; }
 .stage.idle .stage-ui { pointer-events: none; }
 .stage.idle .stage-top, .stage.idle .stage-foot > :not(.stage-now), .stage.idle:not(.keep-title, .telling) .stage-foot { opacity: 0; }
 .stage.no-details .stage-feel { display: none; }
