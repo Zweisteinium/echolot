@@ -48,8 +48,8 @@ and Lab. On a slow device it draws less by itself.
 </p>
 
 <p align="center">
-  <a href="https://zweisteinium.github.io/echolot/demo/index.html?looks"><img src="site/img/fountain.webp" alt="The Fountain look: a figure that dances on rising waves of light" width="100%"></a><br>
-  <sub><b>Fountain.</b> A figure that dances on rising waves.</sub>
+  <a href="https://zweisteinium.github.io/echolot/demo/index.html?looks"><img src="site/img/fountain.webp" alt="The Fountain look: a glowing mandala over rising waves of light" width="100%"></a><br>
+  <sub><b>Fountain.</b> A mandala that blooms over rising waves.</sub>
 </p>
 
 ## Strict by design

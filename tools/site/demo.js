@@ -98,7 +98,7 @@
   // just before the song opens up. ?looks on a link opens it
   const LOOKS = [
     ["festival", "Festival", "A night in front of the main stage", "High Technologic Beat Explosion", 46],
-    ["", "Fountain", "A figure that dances on rising waves", "Everything Is Groovy", 0],
+    ["", "Fountain", "A mandala over rising waves", "Everything Is Groovy", 0],
     ["fluid", "Fluid", "Ink in water that flows with the beat", "Night Owl", 48],
     ["lab", "Lab", "The song in figures and meters", "Juglar Street", 8],
   ];
@@ -127,8 +127,8 @@
     P.play(open.songs, Math.max(open.songs.findIndex((s) => s.title === title), 0), open.title, open.list);
     if (from) P.seek(from);
     P.stage(true);
-    const dance = (tries) => P.look("dancers") || (tries && setTimeout(dance, 100, tries - 1));  // (once the picture is there)
-    if (!theme) dance(50);
+    const mandala = (tries) => P.look("mandala") || (tries && setTimeout(mandala, 100, tries - 1));  // (once the picture is there)
+    if (!theme) mandala(50);
   };
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-looks], [data-look], [data-looks-close]");

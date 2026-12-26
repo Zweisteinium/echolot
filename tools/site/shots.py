@@ -3,11 +3,13 @@ the demo's bar, as WebP in site/img. Run it after a change that shows on those p
 
     uv run --with playwright==1.65.2 --with pillow==11.3.0 python tools/site/shots.py <built site> [image ...]"""
 
+import contextlib
 import functools
 import http.server
 import io
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 from build import name
@@ -16,19 +18,12 @@ from playwright.sync_api import Playwright, sync_playwright
 
 HERE = Path(__file__).parent
 IMG = HERE.parent.parent / "site" / "img"
-SHOTS = {"home": "/", "library": "/library", "list": "/lists/spotify:playlist:demo1"}  # image -> page
-SHOTS |= {"quality": "/quality", "history": "/activity", "review": "/review", "buy": "/buy", "jobs": "/jobs"}
-SHOTS |= {"playing": "/"}  # Home while a song plays, the README's first picture
-SONG, FROM = "Night Owl", 60  # (what plays in it)
-PHONE = {"library-phone": "/library"}  # the landing page's window onto the demo, on a phone
+SHOTS = {"playing": "/"}  # image -> page: Home, on the landing page and in the README
+PHONE = {"playing-phone": "/"}  # the same on a phone
+SONG, FROM = "Night Owl", 60  # what plays there
 LAPTOP, SCALE, QUALITY = (1280, 800), 2, 72  # the page as a laptop shows it, sharp on a high-density screen
 SIZES = ((LAPTOP, SHOTS), ((390, 620), PHONE))
-LOOKS = {
-    "festival": 24,
-    "fountain": 27,
-    "fluid": 14,
-    "lab": 14,
-}  # the visualizer's looks -> shown after so many seconds
+LOOKS = {"festival": 24, "fountain": 22, "fluid": 14, "lab": 14}  # the visualizer's looks -> their second shown
 CHOOSER = HERE / "looks"  # the demo's choice of them, small (demo.js). The README has the big ones
 GPU = ["--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"]
 PLAY = """async ([title, from]) => {
@@ -44,6 +39,17 @@ HIDE = ".demo-bar, .demo-tour { display: none !important; } html { scrollbar-wid
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
+
+
+@contextlib.contextmanager
+def served(site: Path) -> Iterator[str]:
+    """The built site on this machine: the demo's address."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(site.resolve())))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/demo/"
+    finally:
+        server.shutdown()
 
 
 def looks(p: Playwright, base: str, pick: list[str]) -> None:
@@ -67,12 +73,8 @@ def looks(p: Playwright, base: str, pick: list[str]) -> None:
 
 
 def main() -> None:
-    site, pick = Path(sys.argv[1]).resolve(), sys.argv[2:]
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(site)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_port}/demo/"
-    IMG.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as p:
+    pick = sys.argv[2:]
+    with served(Path(sys.argv[1])) as base, sync_playwright() as p:
         browser = p.chromium.launch(args=GPU[-1:])
         for scheme in ("light", "dark"):
             for (width, height), shots in SIZES:
@@ -85,9 +87,8 @@ def main() -> None:
                 for image, url in todo.items():
                     page.goto(base + name(url))
                     page.add_style_tag(content=HIDE)
-                    if image == "playing":
-                        page.evaluate(PLAY, [SONG, FROM])
-                    page.wait_for_timeout(2500 if image == "playing" else 800)  # (the graphs and panels come in)
+                    page.evaluate(PLAY, [SONG, FROM])
+                    page.wait_for_timeout(2500)
                     shot = Image.open(io.BytesIO(page.screenshot()))
                     out = IMG / f"{image}-{scheme}.webp"
                     shot.save(out, "WEBP", quality=QUALITY, method=6)
@@ -95,7 +96,6 @@ def main() -> None:
                 page.close()
         browser.close()
         looks(p, base, pick)
-    server.shutdown()
 
 
 if __name__ == "__main__":
