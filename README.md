@@ -134,12 +134,12 @@ and [access from outside](docs/setup.md#access-from-outside) to [backups](docs/s
    and Deezer. It keeps each song once: one you already have under another name is linked, not downloaded again.
 2. **Search.** Results on Soulseek are judged by name and length before anything is downloaded. What Soulseek lacks is
    searched on YouTube, the official audio first, and then on SoundCloud. SoundCloud songs come straight from there.
-3. **Check.** Each download is identified by name and by sound: the same recording shares at least 80 % of its
-   fingerprint with the release's preview. A spectrum check and
+3. **Check.** Each download is identified by name and by sound: its fingerprint is held against the release's preview.
+   A spectrum check and
    [lossprint](https://github.com/maxdjohnson/lossprint) find FLACs made from lossy files. Those count as lossy.
 4. **File.** The song goes into `tracks/<Artist>/`, with clean tags, its cover and lyrics.
-5. **Upgrade.** Twice a day, lossy songs are searched again. A new copy replaces the old one only if it is the same
-   recording.
+5. **Upgrade.** Lossy songs are searched again, often at first and less with time. A new copy replaces the old one only
+   if it is the same recording.
 6. **Play.** Echolot plays the files in the browser. Each playlist also becomes an `.m3u` that Navidrome imports for
    its user.
 
