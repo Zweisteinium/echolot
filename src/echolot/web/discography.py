@@ -198,7 +198,14 @@ def _shown(request: Request, con: sqlite3.Connection, aid: str, rid: str, releas
         _offer(request, con, release, rows)
     left = [r["at"] for r in rows if r["place"] in takes.LEFT_OUT and not r["own"]]
     have, seconds = sum(r["own"] is not None for r in rows), sum(r["length"] or 0 for r in rows)
-    out = {"aid": aid, "rid": rid, "rows": rows, "queue": key_of(aid, rid), "may": may, "follows": follows}
+    out = {
+        "aid": aid,
+        "rid": rid,
+        "rows": rows,
+        "queue": key_of(aid, rid),
+        "may": may,
+        "follows": follows or _followed(con, aid),
+    }
     out |= {"have": have, "total": len(rows), "seconds": seconds, "left": list(dict.fromkeys(left)) if may else []}
     out["missing"] = sum(bool(r["offer"]) and r["offer"]["phase"] == "new" for r in rows)
     return out | {"credits": rid != UPLOADS and len({r["artist"] for r in rows}) > 1}

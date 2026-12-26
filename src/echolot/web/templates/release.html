@@ -27,7 +27,7 @@
         {% if not sc %}<a class="button" data-fold href="https://www.deezer.com/album/{{ rid }}" target="_blank" rel="noopener" title="Open on Deezer" aria-label="Open on Deezer">{{ face('deezer', 'Open on Deezer ↗') }}</a>{% endif %}
         {% call head_more() %}{% endcall %}
       </div>{% endif %}
-      {% if missing <= 1 and not have and not follows %}<p class="hint">Download a song, or follow {{ about.name }} to get all of them.</p>{% endif %}
+      {% if missing == 1 and not have and not follows %}<p class="hint">Download a song, or follow {{ about.name }} to get all of them.</p>{% endif %}
     </div>
   </div>
 </header>
