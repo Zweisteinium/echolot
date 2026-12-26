@@ -92,6 +92,13 @@ def queue(request: Request, con: DB, key: Annotated[str, Query(alias="list")] = 
         if not (rows := stats.artist_songs(con, uid, name)):
             raise HTTPException(404, "No song of theirs is in the library yet.")
         return _from(request, con, name, rows, song)
+    if key.startswith(("popular:", "played:")):
+        from echolot.web import popular  # as below
+
+        name, rows = popular.queue(request, con, key)
+        if not rows:
+            raise HTTPException(404, "No song of theirs is in the library yet.")
+        return _from(request, con, name, rows, song)
     if key.startswith(stats.ALBUM):
         album = stats.album_of(con, uid, key.removeprefix(stats.ALBUM))
         if album is None:

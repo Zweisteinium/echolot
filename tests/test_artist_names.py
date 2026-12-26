@@ -61,7 +61,7 @@ def test_an_artists_page_by_name(client: TestClient, settings: Settings) -> None
     credited(settings, FIRST, "Artist A", '["Artist A", "Guest & Co"]')
     page = client.get("/artists/named", params={"name": "guest  &  co"}, headers={"Referer": "http://testserver/"}).text
     assert "<h1>Guest &amp; Co</h1>" in page and "1 song in your library" in page
-    assert 'data-player-list="by:Guest &amp; Co" data-player-song="spotify:s1"' in page
+    assert 'data-player-list="popular::Guest &amp; Co" data-player-song="spotify:s1"' in page
     assert 'href="/lists/spotify:likes:1"' in page and 'href="/lists/spotify:playlist:AAA111"' in page
     assert '<a class="crumb" href="/" data-back>Home</a>' in page and "/artists/named/follow?name=Guest+%26+Co" in page
     queue = client.get("/player/queue", params={"list": "by:Guest & Co"}).json()

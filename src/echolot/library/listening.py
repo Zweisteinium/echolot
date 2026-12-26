@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 TIMEOUT = 4  # s for one call to Navidrome
 LIKED = 10000
 PLAYED = 200
+COUNTED = 2000  # songs, the most played first
 FRESH, STALE, AWAY = 60, 3600, 30  # s: answers; answers while asked again; no retry after a failed ask
 UNREAD = 60  # s a file Navidrome lacked is not looked up again
 RETRY, KEEP = 300, 4500  # s: a play is retried this often for this long (Navidrome's hourly scan reads missed files)
@@ -168,8 +169,15 @@ def _ask_played(me: navidrome.Listener, tracks: str, yours: str) -> Heard:
     return _heard(songs, "playDate", tracks, yours)
 
 
+def _ask_counted(me: navidrome.Listener, tracks: str, yours: str) -> Heard:
+    """(file, how often played, id), the most played first."""
+    songs = me.songs(_sort="play_count", _order="DESC", _start=0, _end=COUNTED)
+    return _heard(songs, "playCount", tracks, yours)
+
+
 liked = Kept(_ask_liked)
 played = Kept(_ask_played)
+counted = Kept(_ask_counted)
 
 
 def heart(con: sqlite3.Connection, uid: int, me: navidrome.Listener, file: str, version: str, tracks: str, on: bool):
@@ -268,6 +276,7 @@ def send_due() -> int:
                 sent += 1
                 if p.at is not None:
                     played.stale(p.me)
+                    counted.stale(p.me)
                 continue
         if p.at is None:
             continue
@@ -294,5 +303,6 @@ def forget() -> None:
     _said.clear()
     liked.clear()
     played.clear()
+    counted.clear()
     with _wake:
         _plays.clear()

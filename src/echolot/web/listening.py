@@ -69,6 +69,14 @@ def liked_files(request: Request, con: sqlite3.Connection) -> set[str] | None:
     return None if found is None else {file for file, _, _ in found}
 
 
+def counts(request: Request, con: sqlite3.Connection) -> dict[str, int]:
+    """File -> how often the user played it, in any app. Empty without a quick answer."""
+    if (me := _me(request, con)) is None:
+        return {}
+    found = listening.counted.get(me, *_folders(request, con), GLANCE)
+    return {file: int(times) for file, times, _ in found or ()}
+
+
 def hearts_of(request: Request, con: sqlite3.Connection, file: str) -> set[str] | None:
     """{file} if hearted, for one song while hearts are not kept yet. None: no quick answer."""
     if (me := _me(request, con)) is None:

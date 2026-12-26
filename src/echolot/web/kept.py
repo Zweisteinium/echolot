@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from echolot.library import artists
@@ -14,6 +15,7 @@ MISSED = 300  # s a "not there" is kept: it may only have been asked too early
 MOST = 2000  # answers kept, the oldest go first
 _kept: dict[tuple[str, str], tuple[float, Any]] = {}  # (what, which) -> (when, answer)
 _lock = threading.Lock()
+_asking = ThreadPoolExecutor(4, thread_name_prefix="kept")
 
 
 def get(what: str, which: str, fetch: Callable[[], Any]) -> Any:
@@ -28,6 +30,14 @@ def get(what: str, which: str, fetch: Callable[[], Any]) -> Any:
         while len(_kept) > MOST:
             del _kept[next(iter(_kept))]
     return value
+
+
+def soon(what: str, which: str, fetch: Callable[[], Any], wait: float) -> Any:
+    """None after `wait` s without an answer, which is then kept for the next page."""
+    try:
+        return _asking.submit(get, what, which, fetch).result(wait)
+    except TimeoutError:
+        return None
 
 
 def _missed(answer: Any) -> bool:

@@ -38,15 +38,22 @@
   </div>
 </header>
 {% if songs %}
-<section class="shelf" aria-labelledby="songs-title">
+<section class="shelf artist-top" aria-labelledby="songs-title">
   <div class="shelf-head"><h2 id="songs-title">Songs <span class="count">{{ songs|num }}</span></h2>
     <a href="{{ songs_url }}">All songs</a></div>
+  {% if played %}<div class="lib-chips" role="radiogroup" aria-label="Show">
+    <label title="Most popular on Deezer"><input type="radio" name="top" value="popular" checked>Popular</label>
+    <label title="The ones you played most"><input type="radio" name="top" value="played">Most played</label>
+  </div>{% endif %}
   <div class="card">
   <table class="rows songs library-songs">
     <thead class="sr-only"><tr><th class="cover-cell">Cover</th><th>Title</th><th class="hide-narrow">Artist</th><th class="hide-narrow album-cell">Album</th><th class="num hide-narrow">Length</th><th>Quality</th></tr></thead>
     <tbody id="artist-songs">
     {% include "_library_rows.html" %}
     </tbody>
+    {% if played %}<tbody id="artist-played">
+    {% with rows=played, queue=played_queue %}{% include "_library_rows.html" %}{% endwith %}
+    </tbody>{% endif %}
   </table>
   </div>
 </section>

@@ -2381,6 +2381,7 @@ html.quick-open .quick-backdrop { opacity: 1; }
   background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .lib-chips label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-chips .n { font-weight: 400; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.artist-top:has(input[value="played"]:checked) #artist-songs, .artist-top:not(:has(input[value="played"]:checked)) #artist-played { display: none; }
 .lib-sort { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
 .lib-sort select { height: var(--h-sm); padding: 0 0.5rem; font-size: var(--fs-sm); }
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 1.4rem 1rem; }

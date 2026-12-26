@@ -21,7 +21,7 @@ from echolot.services import catalogs, deezer, images, spotify
 from echolot.services import soundcloud as sc_api
 from echolot.settings import options, sources
 from echolot.settings.sources import ConfigError
-from echolot.web import cache, discography, discover, held, kept, stats
+from echolot.web import cache, discography, discover, held, kept, popular, stats
 from echolot.web import sources as sources_page
 from echolot.web.common import DB, ROWS, back, came_from, page
 from echolot.web.format import credit_names
@@ -138,15 +138,18 @@ def named(request: Request, con: DB, name: str = "") -> HTMLResponse | RedirectR
     out |= {"may_picture": False, "followers": 0, "mine": False, "may": False, "disco": None}
     out |= {"missing": len(missing), "songs_url": "/artists/named/songs?" + urlencode({"name": name})}
     crumb = came_from(request, "/artists?view=library")
-    return page(request, "artist.html", crumb=crumb, nav=crumb.nav, **out, **_theirs(request, con, name, songs))
+    return page(request, "artist.html", crumb=crumb, nav=crumb.nav, **out, **_theirs(request, con, "", name, songs))
 
 
-def _theirs(request: Request, con: sqlite3.Connection, name: str, songs: list[dict[str, Any]]) -> dict[str, Any]:
-    """The artist's first library songs, and the playlists with them."""
+def _theirs(
+    request: Request, con: sqlite3.Connection, aid: str, name: str, songs: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The artist's most popular and most played library songs, and the playlists with them."""
     uid = stats.scope(request.state.user)
     playlists = stats.artist_lists(con, uid, [s["file"] for s in songs]) if songs else []
-    rows = [s | {"cover": of_song(s, "row")} for s in songs[:FIRST_SONGS]]
-    return {"name": name, "songs": len(songs), "playlists": playlists, "rows": rows, "queue": stats.BY + name}
+    shelf = popular.shelf(request, con, aid, name, songs, FIRST_SONGS)
+    shelf |= {k: [s | {"cover": of_song(s, "row")} for s in shelf[k]] for k in ("rows", "played")}
+    return {"name": name, "songs": len(songs), "playlists": playlists, **shelf}
 
 
 @router.get("/artists/named/follow", response_class=HTMLResponse)
@@ -196,7 +199,7 @@ def artist_page(request: Request, con: DB, aid: str) -> HTMLResponse:
     out |= {"fallback": deezers, "may_picture": _may_picture(request, con, aid)}
     out |= _followed(request, con, aid, about)
     out |= _held(request, con, aid)
-    out |= _theirs(request, con, name, discography.library(con, uid, aid, name))
+    out |= _theirs(request, con, aid, name, discography.library(con, uid, aid, name))
     out |= {"missing": len(discography.missing(con, uid, aid, name)), "songs_url": f"/artists/{aid}/songs"}
     out["disco"] = discography.context(request, con, aid, name, albums)
     return page(request, "artist.html", **out)
