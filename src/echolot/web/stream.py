@@ -13,9 +13,14 @@ from typing import BinaryIO
 
 from fastapi import Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from starlette.datastructures import MutableHeaders
 
 Patch = tuple[int, bytes]  # (offset, replacement bytes)
 CHUNK = 64 * 1024
+# "From here to the end" gets this much, and the browser asks for the next piece when it needs it. A browser leaves an
+# answer it does not need yet unread, and a few unread songs fill the HTTP/2 connection every other request shares:
+# clicks then hung until the player closed (Chromium takes 15 MB per connection)
+PIECE = 2 * 1024 * 1024
 BLOCKS = 256  # bound on FLAC blocks, ID3 frames or MP4 atoms: a broken header loops no further
 PICTURE_KEY = re.compile(rb"(?i)metadata_block_picture=")
 
@@ -191,13 +196,20 @@ def _span(request: Request, size: int, validators: tuple[str, str]) -> tuple[int
         return None
     if not m[1]:
         return max(size - int(m[2]), 0), size
-    return int(m[1]), min(int(m[2]) + 1, size) if m[2] else size
+    return int(m[1]), min(int(m[2]) + 1 if m[2] else int(m[1]) + PIECE, size)
+
+
+def whole(request: Request, path: Path, media_type: str | None, headers: dict[str, str]) -> FileResponse:
+    """The file as it is, an open Range answered with a PIECE."""
+    if m := re.fullmatch(r"bytes=(\d+)-", request.headers.get("range", "").strip()):
+        MutableHeaders(scope=request.scope)["range"] = f"bytes={m[1]}-{int(m[1]) + PIECE - 1}"
+    return FileResponse(path, media_type=media_type, headers=headers)
 
 
 def answer(request: Request, path: Path, media_type: str | None, headers: dict[str, str]) -> Response:
     fixes = patches(path)
     if not fixes:
-        return FileResponse(path, media_type=media_type, headers=headers)
+        return whole(request, path, media_type, headers)
     st = path.stat()
     size, modified = st.st_size, formatdate(st.st_mtime, usegmt=True)
     tag = f'"{zlib.crc32(f"{st.st_mtime_ns}:{size}".encode()):x}-hidden"'  # not the file's own ETag: other bytes

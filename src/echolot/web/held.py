@@ -12,7 +12,7 @@ from echolot.jobs import lists
 from echolot.jobs.soundcloud import READ_AGAIN
 from echolot.library import artists, combined, recordings, takes
 from echolot.services import spotify
-from echolot.web import cache, stats
+from echolot.web import cache, stats, stream
 from echolot.web.common import DB, back, page
 from echolot.web.format import list_url
 
@@ -171,4 +171,4 @@ def play(request: Request, con: DB, key: Annotated[str, Query()], song: Annotate
     tracks = request.app.state.settings.library_dir
     if row is None or not row["file"] or tracks is None or not (tracks / row["file"]).is_file():
         raise HTTPException(404, "That copy is gone. Reload the page.")
-    return FileResponse(tracks / row["file"])
+    return stream.whole(request, tracks / row["file"], None, {})

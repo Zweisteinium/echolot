@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from echolot.library import audio, existing, loudness, lyrics, sense, transcode
@@ -188,7 +188,7 @@ async def streamed(request: Request, copy: Path | transcode.Job) -> Response | N
     """The copy, None for the file. A whole one answers as a file; a growing one streams from its start, uncached.
     A Range past the start waits until whole: answering from byte 0 would break the browser's seek."""
     if isinstance(copy, Path):
-        return FileResponse(copy, media_type=OPUS, headers=SAVED)
+        return stream.whole(request, copy, OPUS, SAVED)
     asked = request.headers.get("range", "bytes=0-").replace(" ", "")
     growing = request.method == "GET" and asked == "bytes=0-"
     first = re.fullmatch(r"bytes=0-(\d+)", asked)
@@ -203,7 +203,7 @@ async def streamed(request: Request, copy: Path | transcode.Job) -> Response | N
             return answer
         if not whole and not await _wait(request, copy, 1, lambda: False):  # whole just now: its part file is gone
             raise HTTPException(503, "The song’s smaller copy is not ready yet. Try again in a moment.")
-    return None if copy.failed else FileResponse(copy.final, media_type=OPUS, headers=SAVED)
+    return None if copy.failed else stream.whole(request, copy.final, OPUS, SAVED)
 
 
 @router.get("/player/warm")

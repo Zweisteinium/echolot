@@ -152,3 +152,16 @@ def test_a_browser_finds_no_picture_and_the_same_sound(client: TestClient, song_
 
     (file_kind, file_sound), (got_kind, got_sound) = look(song_file), look(mixed)
     assert file_kind == "video" and got_kind == "audio" and got_sound == file_sound
+
+
+@pytest.mark.parametrize("hides", [True, False])
+def test_an_open_range_gets_one_piece(client: TestClient, song_file: Path, hides: bool) -> None:
+    """Unread rests of whole songs filled the connection that clicks share."""
+    sound = bytes(2 * stream.PIECE)
+    song_file.write_bytes(_flac(_block(6, PICTURE, last=True)) + sound if hides else sound)
+    size, last = song_file.stat().st_size, stream.PIECE - 1
+    first = client.get("/player/audio", params={"song": SONG}, headers={"Range": "bytes=0-"})
+    assert first.status_code == 206 and first.headers["content-range"] == f"bytes 0-{last}/{size}"
+    assert len(first.content) == stream.PIECE
+    rest = client.get("/player/audio", params={"song": SONG}, headers={"Range": f"bytes={size - 9}-"})
+    assert rest.headers["content-range"] == f"bytes {size - 9}-{size - 1}/{size}"
