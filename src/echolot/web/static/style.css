@@ -2243,6 +2243,7 @@ html.quick-open .quick-backdrop { opacity: 1; }
 .quick-box { position: absolute; top: min(8vh, 4.5rem); left: max(1.5rem, var(--side) / 2 + 50% - 23rem); width: min(100% - 3rem, 46rem); overflow: hidden; transform-origin: 0 0;
   background: var(--raised); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 10px;
   box-shadow: 0 24px 64px -16px light-dark(rgb(16 24 40 / 0.4), rgb(0 0 0 / 0.85)), 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent); }
+.quick-box > .sr-only { top: 0; margin: 0; }  /* (below the field it would make the box scroll and push the field up) */
 .quick-field { position: relative; display: flex; align-items: center; gap: 0.9rem; height: 3.75rem; padding: 0 0.75rem 0 1.15rem; }
 .quick-field input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; box-shadow: none; outline: none;
   font-size: var(--fs-xl); }
@@ -2432,8 +2433,8 @@ tr.now .row-title { color: var(--accent); }
 /* ==== playlist page and Sync ==== */
 /* playlist head: cover beside the text, above it where narrower than both (13rem cover, 22rem text, gap) */
 .lp-hero { container: hero / inline-size; }
-.lp-hero-in { display: flex; align-items: flex-end; gap: 1.75rem; }
-.lp-cover { position: relative; flex: none; display: grid; place-items: center; width: 13rem; aspect-ratio: 1; overflow: hidden;
+.lp-hero-in { --cover: 13rem; display: flex; align-items: flex-end; gap: 1.75rem; }
+.lp-cover { position: relative; flex: none; display: grid; place-items: center; width: var(--cover); aspect-ratio: 1; overflow: hidden;
   border-radius: var(--radius); color: var(--accent);
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)), color-mix(in srgb, var(--accent-2) 16%, var(--track))); }
 .lp-cover > .icon { opacity: 0.75; }
@@ -2455,6 +2456,7 @@ tr.now .row-title { color: var(--accent); }
 .lp-facts > span { white-space: nowrap; }
 .lp-facts .link { font-size: inherit; }
 .lp-quality { justify-self: stretch; padding-right: 1.75rem; }
+@container hero (min-width: 60rem) { .lp-quality { padding-right: calc(var(--cover) + 1.75rem); } }  /* (as far from the right as the cover takes on the left: in the middle over the table) */
 .lp-quality .legend { gap: 0.2rem 1rem; margin-top: 0.5rem; }
 .lp-quality .legend li { font-size: var(--fs-xs); }
 /* one line: what does not fit moves into the ⋯ menu (_macros.html head_more) */
@@ -2476,7 +2478,7 @@ tr.now .row-title { color: var(--accent); }
 .lp-fold-end:is(:first-child, :last-child) { display: none; }
 @container hero (max-width: 37rem) {
   .lp-hero-in { flex-direction: column; align-items: stretch; gap: 1.1rem; }
-  .lp-cover { width: 10rem; }
+  .lp-hero-in { --cover: 10rem; }
   .lp-quality { padding-right: 0; }
   .lp-hero h1 { font-size: var(--fs-2xl); }
 }
