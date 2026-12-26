@@ -1,5 +1,6 @@
 """Getting songs through the Soulseek daemon (acquire.py), against a fake daemon, with real filing."""
 
+import contextlib
 import json
 import threading
 import time
@@ -390,11 +391,6 @@ def test_an_identical_copy_of_a_ruled_out_file_is_skipped(run: Run, monkeypatch:
 def test_levels_and_due() -> None:
     assert acquire.level(0) == (False, {}) and acquire.level(2) == (True, {"desperate": True})
     assert acquire.level(7) == (True, {"desperate": True, "strict_artist": False})
-    now = 10**9
-    assert acquire.due(0, 0, 3 * 3600, 86400, now)
-    assert not acquire.due(1, now - 3600, 3 * 3600, 86400, now)
-    assert acquire.due(1, now - 3 * 3600 + 1800, 3 * 3600, 86400, now)  # half an hour early is fine
-    assert not acquire.due(9, now - 20 * 3600, 3 * 3600, 86400, now)  # capped at a day
 
 
 def test_login_failure_counts_no_try(run: Run) -> None:
@@ -847,7 +843,7 @@ def test_the_evening_search_takes_each_song_daily_then_weekly(run: Run) -> None:
 
 
 def test_the_fallback_takes_new_misses_first_and_the_upgrade_waits(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never-tried songs go first; a lossy file filed from YouTube waits UPGRADE_WAIT for its first FLAC search."""
+    """Never-tried songs go first; a lossy file filed from YouTube waits half a day for its first FLAC search."""
     add_missing(run, "spotify:new", "New Song", tries=1, last_try=int(time.time()))
     con = run.connect()
     with con:
@@ -863,7 +859,7 @@ def test_the_fallback_takes_new_misses_first_and_the_upgrade_waits(run: Run, mon
     con = run.connect()
     tries, last = con.execute("SELECT tries, last_try FROM upgrades WHERE song_key = 'spotify:new'").fetchone()
     con.close()
-    assert tries == 1 and not acquire.due(tries, last, *acquire.UPGRADE_WAIT, time.time())
+    assert tries == 1 and not acquire.upgrade_due(tries, last, time.time())
 
 
 def test_a_failing_search_is_no_try(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1061,3 +1057,74 @@ def test_a_long_runs_searches_are_spread_evenly(run: Run, monkeypatch: pytest.Mo
     pace.free = time.monotonic() + 60
     pace.wait(run)
     assert time.monotonic() - began < 30
+
+
+def test_a_lossy_song_is_searched_less_and_less() -> None:
+    hours = {0: 0, 1: 12, 2: 24, 3: 48, 4: 72, 11: 72, 12: 168, 24: 168, 25: 672, 90: 672}
+    for tries, wait in hours.items():
+        assert acquire.upgrade_due(tries, 10**9, 10**9 + wait * 3600)
+        assert not wait or not acquire.upgrade_due(tries, 10**9, 10**9 + wait * 3600 - 3600)
+
+
+def unclear(share: float, fit: int) -> identity.Evidence:
+    return identity.Evidence("", f"audio unclear ({share:.2f}), {fit} of 5 parts fit", share, fit)
+
+
+@pytest.mark.parametrize(
+    ("sounds", "filed", "downloads"),
+    [
+        ([unclear(0.75, 5), identity.Evidence("same", "audio of the release (0.95)")], 1, 2),  # the better one
+        ([unclear(0.78, 5), unclear(0.72, 4)], 0, 2),  # the more alike of two
+        ([unclear(0.75, 5), identity.Evidence("other", "audio differs from the release (0.55)")], 0, 2),
+        ([unclear(0.75, 5)], 0, 1),  # nothing else to try
+        ([unclear(0.75, 5), *[identity.Evidence("other", "audio differs (0.5)")] * 3], 0, 3),  # two more at most
+        ([unclear(0.75, 3), identity.Evidence("same", "audio of the release (0.9)")], 1, 2),
+        ([unclear(0.75, 3)], None, 1),  # Review
+    ],
+)
+def test_an_unclear_sound_waits_for_a_better_result(
+    run: Run, monkeypatch: pytest.MonkeyPatch, sounds: list, filed: int | None, downloads: int
+) -> None:
+    add_missing(run, "spotify:grey", "Grey Song")
+    files = [(f"u{n}", f"Artist N\\Album {n}\\Artist N - Grey Song.mp3", 200, "ok") for n in range(len(sounds))]
+    FakeDaemon.files = {"Grey Song": files}
+    heard = iter(sounds)
+    monkeypatch.setattr(filing.Want, "heard", lambda self, con, path: next(heard))
+    with contextlib.closing(run.connect()) as con:
+        row = con.execute("SELECT * FROM songs WHERE key = 'spotify:grey'").fetchone()
+    outcome = acquire.Fetcher(run, "search").song(acquire.want_of(row), 0)
+    assert len(FakeDaemon.downloads) == downloads
+    with contextlib.closing(run.connect()) as con:
+        peers = [r[0] for r in con.execute("SELECT peer FROM events WHERE song = 'spotify:grey' AND action = 'new'")]
+        waits = con.execute("SELECT path FROM events WHERE song = 'spotify:grey' AND action = 'wrong-song'").fetchall()
+    assert peers == ([] if filed is None else [f"u{filed}"])
+    assert (outcome.action == "new") is (filed is not None)
+    if filed is None:
+        assert len(waits) == 1 and "review" in waits[0]["path"]
+    assert not list(run.paths.inbox("soulseek").glob(".*"))  # nothing left behind
+
+
+def test_an_odd_length_without_a_preview_is_filed_to_confirm(run: Run) -> None:
+    for key, title, seconds in (("spotify:odd", "Odd Song", 207), ("spotify:even", "Even Song", 203)):
+        add_missing(run, key, title)
+        FakeDaemon.files[title] = [("u", f"Artist N\\Album\\Artist N - {title}.mp3", seconds, "ok")]
+        with contextlib.closing(run.connect()) as con:
+            row = con.execute("SELECT * FROM songs WHERE key = ?", (key,)).fetchone()
+            assert acquire.Fetcher(run, "search").song(acquire.want_of(row), 0).action == "new"
+    with contextlib.closing(run.connect()) as con:
+        sql = "SELECT title, matched, reason FROM events WHERE action = 'new' AND song LIKE 'spotify:%' ORDER BY id"
+        odd, even = [r for r in con.execute(sql) if r["title"] in ("Odd Song", "Even Song")]
+        assert odd["matched"] == "probable" and odd["reason"].startswith("7 s longer") and even["matched"] == "exact"
+        up = [i for i in review.items(con, run.paths.music)["filed"] if i.event["title"] in ("Odd Song", "Even Song")]
+    assert [(i.event["title"], i.verdict[0]) for i in up] == [("Odd Song", "Odd length")]
+
+
+def test_another_version_goes_to_review_however_it_sounds(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    add_missing(run, "spotify:grey", "Grey Song")
+    FakeDaemon.files = {"Grey Song": [("u", "Artist N\\Album\\Artist N - Grey Song (Somebody Remix).mp3", 200, "ok")]}
+    monkeypatch.setattr(filing.Want, "heard", lambda self, con, path: unclear(0.75, 5))
+    with contextlib.closing(run.connect()) as con:
+        row = con.execute("SELECT * FROM songs WHERE key = 'spotify:grey'").fetchone()
+    outcome = acquire.Fetcher(run, "search").song(acquire.want_of(row), 0)
+    assert outcome.action == "not found" and outcome.report["version"][1] == "wrong-song"
+    assert not list(run.paths.inbox("soulseek").glob(".*"))

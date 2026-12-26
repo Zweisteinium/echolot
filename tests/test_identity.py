@@ -185,3 +185,19 @@ def test_no_release_on_apple_music_is_asked_again_in_a_week(con, monkeypatch: py
     assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and len(searches) == 3  # kept
     con.execute("UPDATE apple_refs SET checked = checked - ?", (identity.RETRY,))
     assert identity.apple(con, "GBTST2600002", "Artist", "Song", 200) is None and len(searches) == 5
+
+
+def test_the_previews_parts_tell_another_master_from_another_recording() -> None:
+    rng = np.random.default_rng(7)
+    whole = rng.integers(0, 2**32, 1500, dtype=np.uint32)
+    ref = whole[600:840].copy()
+    noise = np.zeros(240, dtype=np.uint32)
+    for bit in range(32):  # another master: a quarter of the bits differ
+        noise |= (rng.random(240) < 0.25).astype(np.uint32) << np.uint32(bit)
+    at, share = identity._place(ref ^ noise, whole)
+    assert at == 600 and identity.OTHER < share < identity.SAME
+    assert identity.parts_fit(ref ^ noise, whole, at) == 5
+    moved = np.concatenate([whole[600:696], whole[100:196], whole[792:840]])  # two of five from elsewhere
+    assert identity.parts_fit(moved, whole, 600) == 3
+    assert not identity.Evidence("", "", 0.75, 4).doubtful and identity.Evidence("", "", 0.75, 3).doubtful
+    assert not identity.Evidence("").doubtful and identity.parts_fit(ref[:3], whole, 600) == 0

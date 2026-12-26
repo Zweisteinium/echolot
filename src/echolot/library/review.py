@@ -190,6 +190,10 @@ class Item:
             return "The release's audio", "ok", ""
         if self.preview_says == 2:
             return "Unlike the release", "bad", ""
+        if e["action"] == "wrong-song" and "parts fit" in (e["audio"] or ""):
+            return "Sound unclear", "warn", ""
+        if e["action"] == "new" and reason.endswith(filing.NO_PREVIEW):
+            return "Odd length", "warn", reason
         if e["action"] == "confirm":
             soundcloud = (e["song"] or "").startswith("soundcloud:")
             return (

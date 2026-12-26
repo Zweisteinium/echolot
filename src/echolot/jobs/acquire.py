@@ -82,20 +82,18 @@ def level(tries: int) -> tuple[bool, dict[str, bool]]:
 
 # a song found nowhere is searched daily, weekly after WEEKLY_AFTER misses
 DAILY, WEEKLY, WEEKLY_AFTER = 20 * 3600, int(6.5 * 86400), 7
-UPGRADE_WAIT = (12 * 3600, 3 * 86400)  # lossy song's FLAC search: after 12 h, 1 d, 2 d, then every 3 d
+# a lossy song's FLAC search: (from this many tries, s until the next). A 5th search finds one in 5 % of cases, a 12th in
+# 1.5 %, from the 31st on 2 in 2,120 did
+UPGRADE_WAITS = ((25, 28 * 86400), (12, 7 * 86400), (4, 3 * 86400), (3, 2 * 86400), (2, 86400), (1, 12 * 3600))
 
 
 def next_search(tries: int, last: int) -> float:
     return (last or 0) + (DAILY if tries < WEEKLY_AFTER else WEEKLY)
 
 
-def retry_at(tries: int, last: int, first: int, cap: int) -> float:
-    """`first` seconds after the last search, doubling up to `cap`, half an hour early to make that time's run."""
-    return (last or 0) + min(first * 2 ** max(tries - 1, 0), cap) - 1800
-
-
-def due(tries: int, last: int, first: int, cap: int, now: float) -> bool:
-    return not tries or now >= retry_at(tries, last, first, cap)
+def upgrade_due(tries: int, last: int, now: float) -> bool:
+    """Half an hour early, to make that time's run."""
+    return not tries or now >= (last or 0) + next(s for n, s in UPGRADE_WAITS if tries >= n) - 1800
 
 
 # ---- one song
@@ -106,6 +104,7 @@ class Outcome:
     action: str
     detail: str = ""
     report: dict | None = None  # {stage, results, fits, rejected: {kind: n}, tried}
+    held: "Held | None" = None
 
 
 class Pace:
@@ -125,7 +124,19 @@ class Pace:
             run.stop.wait(min(left, 1))
 
 
+@dataclass
+class Held:
+    """A checked download. One whose sound is a little unclear is filed when no better one comes along."""
+
+    prepared: audio.Prepared
+    heard: identity.Evidence
+    c: soulseek.Candidate
+    size: int  # bytes at the peer
+    folder: Path
+
+
 PACE = Pace()
+HELD_TRIES = 2  # more results tried while one is held
 LONG_RUN = 12  # songs: fewer are searched at once
 
 
@@ -172,6 +183,7 @@ class Fetcher:
         if self.run.stop.is_set() or (self.paced and self.run.give_way.is_set()):
             raise soulseek.Cancelled
         job = self.daemon.search(artist, title, length, settings)
+        held, more = None, HELD_TRIES
         try:
             self.daemon.wait(job, self.run.stop, time.monotonic() + SEARCH_SECONDS)
             found = self.daemon.results(job)
@@ -200,24 +212,45 @@ class Fetcher:
                 return Outcome("not found", f"{len(found)} results, none fits" if found else "no results", report)
             tried, seen = [], set()  # seen: sizes of files ruled out by content (an identical copy is too)
             for _, _, c in sorted(judged, key=lambda j: j[:2])[:MAX_RESULTS]:
-                if self.run.stop.is_set():
+                if self.run.stop.is_set() or (held and more == 0):
                     break
                 if c.size and c.size in seen:
                     continue
-                outcome = self.attempt(job, c, want, tries, settings)
+                more -= bool(held)
+                outcome = self.attempt(job, c, want, tries, settings, hold=self.purpose == "search")
+                if outcome.held:  # filed unless one of the next results is better
+                    seen.add(c.size)
+                    held = self.better(held, outcome.held)
+                    continue
                 if outcome.action in ("upgrade", "confirm") or (outcome.action in FOUND and self.purpose == "search"):
                     return outcome
                 if outcome.action in RULED_OUT:
                     seen.add(c.size)
                 tried.append(f"{c.name}: {outcome.detail or outcome.action}")
                 report["tried"].append([c.name, outcome.action, outcome.detail])
+            if held:
+                outcome = self.file(want, held, tries)
+                if outcome.action in FOUND:
+                    return outcome
+                tried.append(f"{held.c.name}: {outcome.detail or outcome.action}")
+                report["tried"].append([held.c.name, outcome.action, outcome.detail])
             if versions and self.versions and not self.run.stop.is_set() and (other := self.version(want, versions)):
                 outcome = self.attempt(job, other, want, tries, settings)
                 report["version"] = [other.name, outcome.action, outcome.detail]
                 tried.append(f"{other.name}: {outcome.detail or outcome.action}")
             return Outcome("not found", f"{len(found)} results; tried " + "; ".join(tried), report)
         finally:
+            if held:
+                shutil.rmtree(held.folder, ignore_errors=True)
             self.done(job)
+
+    @staticmethod
+    def better(old: Held | None, new: Held) -> Held:
+        if old is None:
+            return new
+        best, other = (new, old) if new.heard.share > old.heard.share else (old, new)
+        shutil.rmtree(other.folder, ignore_errors=True)
+        return best
 
     def version(self, want: Want, versions: list) -> soulseek.Candidate | None:
         """The other version to download for Review. None while one of the song waits there."""
@@ -230,9 +263,12 @@ class Fetcher:
         if close := getattr(self.daemon, "close", None):
             close(search_job)
 
-    def attempt(self, search_job: str, c: soulseek.Candidate, want: Want, tries: int, settings: dict) -> Outcome:
+    def attempt(
+        self, search_job: str, c: soulseek.Candidate, want: Want, tries: int, settings: dict, hold: bool = False
+    ) -> Outcome:
         name = uuid.uuid4().hex[:12]
-        local_dir = self.local_inbox / name
+        local_dir, own_dir = self.local_inbox / name, self.local_inbox / f".{name}"
+        held = None
         try:
             job = self.daemon.download(search_job, c, f"{self.daemon_inbox}/{name}", settings)
             t = self.watch(job, want.key)
@@ -243,42 +279,54 @@ class Fetcher:
             got = self.local(t.path)
             # our own copy (new inode): a late daemon write must reach neither the check nor the library (it
             # damaged files)
-            own = self.local_inbox / f".{name}" / got.name
+            own = own_dir / got.name
             own.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(got, own)
-            peer = (c.user, c.path, own.stat().st_size)
+            size = own.stat().st_size
             try:
                 prepared = audio.prepare(own, self.keep_hires)
             except audio.Damaged as e:  # filing.rejected_before skips this file from now on
                 with contextlib.closing(self.run.connect()) as con:
                     info = {"song": rules.norm_key(want.key), "artist": want.artist, "title": want.title}
                     info |= {"source": "soulseek", "file_name": c.name, "peer_bytes": c.size, "reason": str(e)}
-                    info |= {"peer": c.user, "peer_path": c.path, "arrived": peer[2]}
+                    info |= {"peer": c.user, "peer_path": c.path, "arrived": size}
                     filing.event(con, self.run.paths, "damaged", own, **info)
                 return Outcome("bad file", str(e))
             except audio.Rejected as e:
                 return Outcome("bad file", str(e))
             with contextlib.closing(self.run.connect()) as con:
                 heard = want.heard(con, prepared.path)
-                confirm = self.purpose == "upgrade" and want.key.startswith("soundcloud:")
-                same = same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
-                upgrading = self.purpose == "upgrade" and not confirm
-                unlike = upgrading and not same and _unlike_copy(self.run, con, want, prepared, heard)
-                if unlike:  # names match but the audio differs: you tell
-                    heard = identity.Evidence(heard.verdict, " · ".join(x for x in (heard.detail, unlike) if x))
-                action, dest = filing.file_into(
-                    con, self.run.paths, prepared.path, want, "soulseek", strict=True,
-                    file_name=c.name, folders=c.folders, probable=self.purpose == "search",
-                    tries=tries, fake=prepared.fake, heard=heard, confirm=(confirm and not same) or bool(unlike),
-                    same_audio=same[1] if same else "", replaces=same[0] if same else "", peer_bytes=c.size,
-                    peer=peer,
-                )  # fmt: skip
-                if dest and action in ("new", "upgrade"):
-                    filed(self.run, con, dest, want)
-            return Outcome(action, str(dest.relative_to(self.run.paths.tracks)) if dest else "")
+            this = Held(prepared, heard, c, size, own_dir)
+            if hold and heard.fit is not None and not heard.doubtful:
+                held = this
+                return Outcome("held", heard.detail, held=held)
+            return self.file(want, this, tries)
         finally:
             shutil.rmtree(local_dir, ignore_errors=True)
-            shutil.rmtree(self.local_inbox / f".{name}", ignore_errors=True)
+            if not held:
+                shutil.rmtree(own_dir, ignore_errors=True)
+
+    def file(self, want: Want, got: Held, tries: int) -> Outcome:
+        prepared, heard, c, size = got.prepared, got.heard, got.c, got.size
+        with contextlib.closing(self.run.connect()) as con:
+            confirm = self.purpose == "upgrade" and want.key.startswith("soundcloud:")
+            same = same_audio(self.run, con, want, prepared) if self.purpose == "upgrade" else None
+            upgrading = self.purpose == "upgrade" and not confirm
+            unlike = upgrading and not same and _unlike_copy(self.run, con, want, prepared, heard)
+            if unlike:  # names match but the audio differs: you tell
+                heard = identity.Evidence(heard.verdict, " · ".join(x for x in (heard.detail, unlike) if x))
+            elif upgrading:  # sounds like the copy you have
+                heard = dataclasses.replace(heard, fit=None)
+            action, dest = filing.file_into(
+                con, self.run.paths, prepared.path, want, "soulseek", strict=True,
+                file_name=c.name, folders=c.folders, probable=self.purpose == "search",
+                tries=tries, fake=prepared.fake, heard=heard, confirm=(confirm and not same) or bool(unlike),
+                same_audio=same[1] if same else "", replaces=same[0] if same else "", peer_bytes=c.size,
+                peer=(c.user, c.path, size),
+            )  # fmt: skip
+            if dest and action in ("new", "upgrade"):
+                filed(self.run, con, dest, want)
+        return Outcome(action, str(dest.relative_to(self.run.paths.tracks)) if dest else "")
 
     def watch(self, job: str, key: str = "") -> soulseek.Transfer:
         """Given up after stall_minutes without progress (a queued transfer, which Sockseek keeps alive)
@@ -668,7 +716,7 @@ def _upgrade(run: "Run", everything: bool) -> str:
     for r in rows:
         if r["key"] in waits:
             continue
-        if r["file"] not in seen and (by_hand or due(r["tries"], r["last_try"], *UPGRADE_WAIT, now)):
+        if r["file"] not in seen and (by_hand or upgrade_due(r["tries"], r["last_try"], now)):
             seen.add(r["file"])
             songs.append(r)
     run.say(f"{len(rows)} lossy songs, {len(songs[:batch])} searched now")

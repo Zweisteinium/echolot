@@ -49,6 +49,10 @@ class Paths:
             ignore.write_text("")
 
 
+ODD_LENGTH = (
+    4  # s: of files with the song's names this far off, half were another recording (20 of 40), below 1 to 14 %
+)
+NO_PREVIEW = "and no preview to compare"
 INBOXES = ("soulseek", "soundcloud", "fallback", "review", "replaced", "upload")  # inbox/<name>
 
 
@@ -410,6 +414,7 @@ def file_into(
     length = 0 if mix_cut(want.title) else float(want.length or 0)
     info: dict[str, object] = {"source": source, "song": key or None, "artist": want.artist, "title": want.title}
     info["url"] = url
+    odd = ""
     if strict:
         tag_artists, tag_title = audio.read_tags(src)
         info.update(found=tag_title or file_name, file_name=file_name, fake=int(fake), tries=tries, audio=heard.detail)
@@ -442,6 +447,9 @@ def file_into(
             ok, why = False, "this download was marked wrong in review"
         if ok and heard.verdict == "other":
             ok, why = False, f"{why}, but the {heard.detail}"
+        told = confirm or trusted or bool(same_audio)  # goes to Review anyway, or something else vouches for it
+        if ok and heard.doubtful and not told:
+            ok, why = False, f"{why}, but the {heard.detail}"
         near = not (dur and length) or 2 / 3 <= dur / length <= 1.5  # else another song, nothing to review
         if not ok:
             names = [tag_title, file_name, *folders]
@@ -458,6 +466,9 @@ def file_into(
             kept = keep(paths, src, want.artist, want.title, source) if near or trusted else drop(src)
             event(con, paths, "mismatch", kept, wanted_seconds=round(length), **facts, **info)
             return "mismatch", None
+        off = abs(dur - length) if dur and length else 0
+        if match == "exact" and off > ODD_LENGTH and not (heard.detail or told):
+            odd = f"{off:.0f} s {'longer' if dur > length else 'shorter'} than the song, {NO_PREVIEW}"
         info["reason"] = why
         if confirm:
             if (ext not in audio.LOSSLESS or fake) and not trusted:
@@ -514,6 +525,8 @@ def file_into(
         folder = artist_dir(paths, cat, want.artist)
         label = "SoundCloud" if source == "soundcloud" else ""  # a SoundCloud like next to its Spotify version
         dest = _free_name(folder, f"{folder.name} - {rules.file_part(want.title)}", ext, length, label)
+        if odd:  # filed, and up in Review to confirm
+            info["matched"], info["reason"] = "probable", odd
         _place(src, dest)
         _add_file(con, paths, dest, fake, fake_source)
         event(con, paths, "new", dest, **{"fake": int(fake), **info})

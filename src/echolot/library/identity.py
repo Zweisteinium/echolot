@@ -24,6 +24,9 @@ from echolot.settings import options
 log = logging.getLogger(__name__)
 
 SAME, OTHER = 0.8, 0.7  # share of equal fingerprint bits: from SAME the recording, up to OTHER another one
+# between them the preview's parts decide: of 68 library files 59 had 4 or 5 of 5 within 2 frames of their
+# place, and another recording's lie anywhere (2026-12-26)
+PARTS, ENOUGH, NEAR = 5, 4, 4  # NEAR: frames (0.5 s) a part may be off
 RETRY = 7 * 86400  # s until an ISRC Deezer did not know or had no preview for is asked again
 REF_LENGTH = 3  # s: a release this much longer or shorter is another one under the ISRC
 CLIP_KEEP, CLIPS = 600, 8  # s, count: previews kept for the waveform check right after the fingerprint
@@ -39,6 +42,12 @@ _BITS = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
 class Evidence:
     verdict: str  # same, other, or '' (not known)
     detail: str = ""  # for the event and the review page
+    share: float = 0  # of the unclear audio, of whose preview `fit` parts lie where they belong
+    fit: int | None = None
+
+    @property
+    def doubtful(self) -> bool:
+        return self.fit is not None and self.fit < ENOUGH
 
 
 UNKNOWN = Evidence("")
@@ -67,12 +76,15 @@ def check(
     cand = fingerprint(path) if ref is not None else None
     if ref is None or cand is None or not len(cand):
         return UNKNOWN
-    share = similarity(ref, cand)
+    at, share = _place(ref, cand)
     if share >= SAME:
         return Evidence("same", f"audio of {of} ({share:.2f})")
     if share <= OTHER and not any_length:
         return Evidence("other", f"audio differs from {of} ({share:.2f})")
-    return Evidence("", f"audio unclear ({share:.2f})")
+    if any_length:
+        return Evidence("", f"audio unclear ({share:.2f})")
+    fit = parts_fit(ref, cand, at)
+    return Evidence("", f"audio unclear ({share:.2f}), {fit} of {PARTS} parts fit", share, fit)
 
 
 def reference(con: sqlite3.Connection, isrc: str, length: float = 0) -> np.ndarray | None:
@@ -184,6 +196,14 @@ def _place(ref: np.ndarray, cand: np.ndarray) -> tuple[int, float]:
         if share > best:
             at, best = -k, share
     return at, best
+
+
+def parts_fit(ref: np.ndarray, cand: np.ndarray, at: int) -> int:
+    """How many of the preview's PARTS lie in `cand` where they belong when it starts at frame `at`. Each is looked
+    for in the whole file: another master blurs the bits, another recording also moves the parts."""
+    size = len(ref) // PARTS
+    starts = [k * size for k in range(PARTS)] if size else []
+    return sum(abs(_place(ref[s : s + size], cand)[0] - at - s) <= NEAR for s in starts)
 
 
 def _get(url: str, raw: bool = False) -> Any:
