@@ -15,6 +15,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node
 
 STATIC = Path(web.__file__).parent / "static"
 FESTIVAL, PLACES, GEAR = STATIC / "festival.js", STATIC / "places.js", STATIC / "gear.js"
+SHIPS = STATIC / "ships.js"
 READ = """
 import { readFileSync } from "node:fs";
 const code = readFileSync(process.argv[1], "utf8");
@@ -123,7 +124,7 @@ def test_every_place_can_be_chosen_and_has_its_land(festival: dict) -> None:
 
 def test_no_joint_is_chosen_inside_its_call() -> None:
     # Direct3D's shader compiler crashed on joint(toy ? 19.0 : 6.0), and Windows browsers lost the whole drawing
-    for script in (FESTIVAL, GEAR):
+    for script in (FESTIVAL, GEAR, SHIPS):
         assert not re.findall(r"\b(?:joint|trailed)\([^()]*\?", script.read_text())
 
 
@@ -144,3 +145,31 @@ console.log(JSON.stringify(stages));"""
     page = (STATIC.parent / "templates" / "_player.html").read_text()
     select = page.partition('<select name="scene">')[2].partition("</select>")[0]
     assert re.findall(r'value="(\w*)"', select) == ["", *stages]
+
+
+def test_the_ship_and_its_company_are_whole() -> None:
+    told = """
+const corners = (data) => {
+  const view = new DataView(data.buffer), n = data.length / BYTES; let whole = n % 3 === 0;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) whole &&= Number.isFinite(view.getFloat32(i * BYTES + 4 * k, true));
+  return [n, whole];
+};
+const parts = PARTS.map((make) => corners(make())), others = [WHEEL, AXLE, ESCORT, HAULER, turret].map((make) => corners(make()));
+const wide = Array.from({ length: 13 }, (_, i) => bow(-60 + 10 * i)), programs = Object.keys(dressed("", 34, [1, 1]));
+console.log(JSON.stringify({ parts, others, room: WIDE * TALL, wide, programs }));"""
+    code = SHIPS.read_text()
+    ran = subprocess.run(["node", "--input-type=module", "-e", code + told], capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    read = json.loads(ran.stdout)
+    assert all(n and whole for n, whole in read["parts"] + read["others"])
+    assert (
+        sum(n for n, _ in read["parts"][1:]) <= read["room"]
+    )  # (each corner has a place in the picture of open light)
+    assert set(re.findall(r"\bD\.(\w+)", code)) == set(read["programs"])  # (each is built early)
+    painted = re.search(
+        r"float bow\(float z\) \{ return ([\d.]+) - max\(z \+ ([\d.]+), 0\.0\) \* ([\d.]+);", PLACES.read_text()
+    )
+    wide, start, slope = map(
+        float, painted.groups()
+    )  # (the deck is painted there, and ends where the ship's rail stands)
+    assert read["wide"] == pytest.approx([wide - max(z + start, 0) * slope for z in range(-60, 61, 10)])

@@ -378,6 +378,7 @@ void main() {
 
 // ---- drawn every frame
 const ROOF = 1.25;
+export const SKY = [ROUND, ROOF];  // (how far to both sides and how high the painted sky reaches)
 const live = (HEAD, SOUND, POOLED, STAGE) => {
   const HEAVEN = `${HEAD}${SOUND}
 uniform sampler2D u_grain, u_fall;
@@ -547,7 +548,7 @@ vec3 world(vec3 d, vec3 from) {
 }
 float spread;                   // (how many metres of ground a pixel covers)
 vec4 grains(vec2 q, float scale) { return textureLod(u_grain, q, log2(max(spread * scale * 512.0, 1e-4))); }
-float bow(float z) { return 54.0 - max(z + 10.0, 0.0) * 0.61; }  // (gear.js, DECK: how wide a ship's deck is)
+float bow(float z) { return 54.0 - max(z + 10.0, 0.0) * 0.61; }  // (ships.js, DECK: how wide a ship's deck is)
 float near_to(float s, float wide) { s = (s - 0.05) / wide; return exp(-s * s); }
 float wavy(float k) { return 1.0 / (1.0 + k * 0.012); }
 void main() {
@@ -613,7 +614,13 @@ void main() {
         vec2 q = g.xz * vec2(0.25, 0.166), id = floor(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))), f = fract(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))); vec2 e = min(f, 1.0 - f) * vec2(4.0, 6.0), w = vec2(spread * 1.2 + 0.018), bolt = abs(e - 0.22); float seam = smoothstep(0.0, 1.0, min(e.x / w.x, e.y / w.y)), h = hash(id), sub_ = h > 0.55 ? smoothstep(0.0, 1.0, abs(f.y - 0.5) * 6.0 / w.y) : 1.0;
         root *= (0.72 + 0.5 * h) * mix(1.0, (0.35 + 0.65 * seam) * (0.6 + 0.4 * sub_) * (1.0 - 0.5 * smoothstep(0.05, 0.03, max(bolt.x, bolt.y))), near_ + 0.25) * (0.8 + 0.4 * g2.b);
         puddle = 0.42 + 0.35 * h * smoothstep(0.42, 0.60, g1.b); slope *= 0.10 + 0.10 * h;
-        float lane = min(abs(abs(g.x) - 13.0), abs(bow(g.z) - 3.0 - abs(g.x))), run = fract(g.z * 0.045 + beat.x * 0.25); lamps_ = shade(abs(g.x) > 20.0 ? 0.8 : 0.1) * (smoothstep(0.10 + spread, 0.04, lane) * step(0.18, fract(g.z * 0.5)) * (0.25 + 1.7 * pow(run, 6.0)) + 0.05 * exp(-lane * 1.6)) * rig.x;
+        float lane = min(abs(abs(g.x) - 13.0), abs(bow(g.z) - 3.0 - abs(g.x))), run = fract(g.z * 0.045 + beat.x * 0.25); // painted marks: a round landing field, lifts with striped edges, a striped rim, all of it worn
+        float w_ = spread * 0.8 + 0.03, far_ = length(vec2(g.x, g.z - 24.0)), a_ = atan(g.x, g.z - 24.0), old = 0.55 + 0.45 * smoothstep(0.25, 0.55, g2.b), edge_ = bow(g.z) - abs(g.x), run2 = fract(g.z * 0.028 - beat.x * 0.125); vec2 lift = abs(vec2(abs(g.x) - 33.0, g.z + 6.0)) - vec2(8.5, 11.0); float box_ = max(lift.x, lift.y), slant = smoothstep(-w_, w_, abs(fract((g.x + g.z) * 0.42) - 0.5) * 2.4 - 0.6);
+        float mark = max(smoothstep(0.35 + w_, 0.35, abs(far_ - 19.0)) * step(0.10, fract(a_ * 3.8197 + 0.05)), max(smoothstep(0.14 + w_, 0.14, abs(far_ - 17.8)), smoothstep(0.22 + w_, 0.22, abs(far_ - 8.0)) * step(0.25, fract(a_ * 1.2732 + 0.125))));
+        mark = max(mark, max(smoothstep(0.7 + w_, 0.7, abs(box_ + 0.9)) * slant, smoothstep(1.0 + w_, 1.0, abs(edge_ - 1.2)) * slant)); vec2 tip_ = vec2(abs(g.x), mod(g.z, 7.0) - 3.5 + abs(g.x) * 0.8); mark = max(mark, smoothstep(0.55 + w_, 0.55, abs(tip_.y)) * step(tip_.x, 3.6) * step(45.0, g.z) * step(g.z, 60.0));
+        root = mix(root, vec3(0.200, 0.205, 0.215), 0.75 * mark * old); root *= 1.0 - 0.5 * smoothstep(0.10 + w_, 0.04, abs(box_)); if (far_ < 17.6) root *= 0.72;
+        lamps_ = shade(0.35) * rig.x * (smoothstep(0.10 + spread, 0.03, abs(far_ - 18.35)) * (0.35 + 0.5 * beat.y) + 0.10 * exp(-abs(far_ - 18.35) * 1.5) + smoothstep(0.09 + spread, 0.03, abs(box_ + 0.1)) * 0.35) + shade(0.1) * rig.x * mark * step(45.0, g.z) * pow(run2, 5.0) * 0.8;
+        lamps_ += shade(abs(g.x) > 20.0 ? 0.8 : 0.1) * (smoothstep(0.10 + spread, 0.04, lane) * step(0.18, fract(g.z * 0.5)) * (0.25 + 1.7 * pow(run, 6.0)) + 0.05 * exp(-lane * 1.6)) * rig.x;
       }
       else { float plank = fract(g.x * 1.6), row_ = floor(g.x * 1.6), seam = smoothstep(0.0, 0.05, plank) * smoothstep(1.0, 0.95, plank), end_ = fract(g.z * 0.22 + hash(vec2(row_, 1.0))); root *= (0.65 + 0.7 * hash(vec2(row_, floor(g.z * 0.22 + hash(vec2(row_, 1.0)))))) * (0.75 + 0.5 * grains(vec2(g.x * 1.1, g.z * 0.05), 1.1).b) * mix(1.0, seam * smoothstep(0.0, 0.012, end_), near_); puddle = smoothstep(0.45, 0.62, g1.b) * 0.8 + 0.2; slope *= 0.25; }
       puddle = mix(puddle, 0.4 * u_soil.w, smoothstep(30.0, 60.0, k)) * u_soil.w * (1.0 - 0.8 * show.z);

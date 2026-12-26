@@ -1,6 +1,7 @@
 // The festival theme: you float over the crowd at night before a vast stage, and each part of the sound has a part of
 // the show. A four-dimensional figure hangs above the stage. A light operator phrases it all in 4, 8 and 16 bars, and
-// the song's kind picks the show (SHOWS). What stands, flies and is worn is in gear.js, the land around in places.js.
+// the song's kind picks the show (SHOWS). What stands, flies and is worn is in gear.js, the land around in places.js, the ship
+// and what else is out in space in ships.js.
 // A frame, in linear light: the haze is marched at a quarter size and kept over frames, the air (beams, smoke, glow) at
 // half size, a small mirrored pass feeds the floor, and sky, stage, lines and crowd are drawn full size. A slow card
 // gets fewer dancers and coarser air before a smaller picture (f.fine)
@@ -1358,7 +1359,7 @@ const CUES = {
   high: { aims: [AIM.wave, AIM.roll, AIM.cross, AIM.crowd, AIM.fan, AIM.split], gates: [GATE.pump, GATE.run, GATE.odds, GATE.sides, GATE.out, GATE.chance], lasers: [0, 1, 2, 4, 1] },
 };
 
-function festival(kit, LAND, SHADES, GEAR, MADE) {
+function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   const { gl, heard, now } = kit;
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];
@@ -2236,28 +2237,23 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     return home;
   };
   const which = (f) => (f.stage in GEAR.STAGES ? f.stage : STAGES[(now.seed >>> 2) % STAGES.length]);
-  // what stands or moves around, by place: a rover on its round, a battle cruiser and its guns
+  // what stands or moves around, by place: a rover on its round, the ship and its company
   const matrix = new Float32Array(16);
-  let driven = 0, ready_ = 0, warmed = 0;
+  let driven = 0, warmed = 0, fleet = null;
   const around = (dt, set) => {
     if (scene_.left) stands(0, set, scene_.left.things, clamp(1 - scene_.came * 1.5));
     if (scene_.name) stands(dt, set, scene_.place.things, scene_.came < 1 ? clamp(scene_.came * 1.5 - 0.5) : 1, scene_.shown);
   };
   const stands = (dt, set, things, grown, there = 1) => {
     if (!things || there <= 0.01 || grown <= 0) return;
-    const begin_ = () => store.solids(set, 1, 0, there, 1, grown, things === "moon" ? -1 : -30, things === "moon" ? 16 : 90);
-    begin_();
     if (things === "moon") {
+      store.solids(set, 1, 0, there, 1, grown, -1, 16);
       store.draw(store.mesh("moonbase", GEAR.moonbase));
       const at = (a) => [70 * Math.cos(a) + 6 * Math.sin(3 * a), -76 + 23 * Math.sin(a)], a = driven, [x, z] = at(a), [x2, z2] = at(a + 0.02);
       driven += (dt * 2.4) / 52;
       store.draw(store.mesh("rover", GEAR.rover), GEAR.stood(matrix, [x, 0.05 * Math.sin(a * 90), z], Math.atan2(x2 - x, z2 - z), 1.35, 0.02 * Math.sin(a * 70), 0.03 * Math.sin(a * 53)));
     } else {
-      if (ready_ < GEAR.CRUISER.length) store.mesh(`cruiser ${ready_}`, GEAR.CRUISER[ready_++]);
-      gl.colorMask(false, false, false, false); store.solids(set, 1); store.draw(store.mesh("cruiser 0", GEAR.CRUISER[0])); gl.colorMask(true, true, true, true); begin_();  // (the sky's shader paints the deck)
-      for (let i = 1; i < ready_; i++) store.draw(store.mesh(`cruiser ${i}`, GEAR.CRUISER[i]));
-      if (ready_ < GEAR.CRUISER.length) return;
-      GEAR.GUNS.forEach(([x, y, z, size], i) => { for (const side of [1, -1]) store.draw(store.mesh("turret", GEAR.turret), GEAR.stood(matrix, [side * x, y, z], side * (0.42 + 0.28 * Math.sin(roam * 0.13 + 1.7 * i + side)), size)); });  // (they look out into space, never at the crowd)
+      fleet?.draw(set, dt, eye, view, { there, grown, light: light_ });
     }
   };
   let shown = { I: 0, T: 0 }, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
@@ -2302,6 +2298,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
 
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
       scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
+
+      if ([scene_.place, scene_.left].some((place) => place?.things === "ship")) (fleet ??= SHIPS.fleet(kit, program, HULLS)).prepare(scene_.sun, light_);
 
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
       const wash = 0.6 * (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
@@ -2485,9 +2483,9 @@ const smoke = () => {
 };
 
 // the theme with its places and programs, for visualizer.js to build before it opens
-export const dressed = (places, gear) => {
-  const shades = places.dressed(HEAD, SOUND, POOLED, STAGE), made = gear.dressed(HEAD, SOUND, POOLED, RIBBON, STAGE, { fine: FINE });
-  return { THEMES: { festival: (kit) => festival(kit, places, shades, gear, made) }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made)] };
+export const dressed = (places, gear, ships) => {
+  const shades = places.dressed(HEAD, SOUND, POOLED, STAGE), made = gear.dressed(HEAD, SOUND, POOLED, RIBBON, STAGE, { fine: FINE }), hulls = ships.dressed(HEAD, STAGE, places.SKY);
+  return { THEMES: { festival: (kit) => festival(kit, places, shades, gear, made, ships, hulls) }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made), ...Object.values(hulls)] };
 };
 const SHADERS = [
   [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],

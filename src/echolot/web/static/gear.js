@@ -7,7 +7,7 @@ const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p
 const toward = (p, q, f) => p.map((v, i) => mix(v, q[i], f));
 
 // ---- the forge. A corner: place, normal, colour, make, place on its face in metres, distance to the face's three edges
-export const PAINT = 0, METAL = 1, RUBBER = 2, GLASS = 3, LIGHT = 4, FACET = 5, HULL = 6, WINDOWS = 7;  // (the last two: a ship's armour, and with rows of lit windows)
+export const PAINT = 0, METAL = 1, RUBBER = 2, GLASS = 3, LIGHT = 4, FACET = 5;
 const CORNER = 15;
 // a light's or facet's colour in place of red: along the show's colours (0 to 1), or the hot one
 export const tone = (k) => [-1 - k, 0, 0], HOT = [-3, 0, 0];
@@ -128,131 +128,6 @@ export const moonbase = () => {
 // throws of a die that fall the same each time
 const lot = (seed) => () => { seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296; };
 
-// the battle cruiser on whose bow the crowd dances: its deck narrows behind you, the hull widens past the stage, and
-// four tiers climb to the bridge. Calm armour, with the small things in its gaps
-const DECK = { wide: 54, from: -10, slope: 0.61, tip: 62, back: -60 };  // (places.js draws the deck itself: u_low)
-const bow = (z) => DECK.wide - Math.max(z - DECK.from, 0) * DECK.slope;
-const yard = (seed) => {  // what all its parts are built with
-  const f = forge(), chance = lot(seed), CORE = [0.050, 0.053, 0.062], PLATE = [0.205, 0.215, 0.240], DEEP = [0.115, 0.122, 0.142], PALE = [0.30, 0.31, 0.335], WARM = [1.0, 0.80, 0.52], COLD = [0.75, 0.88, 1.0];
-  const at4 = ([p, q, r, s], u, v) => toward(toward(p, q, u), toward(s, r, u), v);
-  // armour over a face of four corners (p to q along it, p to s up): plates of uneven length that stand out of it, some
-  // left away with pipes and boxes in the gap
-  const armour = (four, along, up, { high = 0.7, gap = 0.22, open = 0.08, skin = PLATE, make = HULL } = {}) => {
-    const [p, q, , s] = four, L = Math.hypot(...from(q, p)), H = Math.hypot(...from(s, p)), n = one(cross(from(q, p), from(s, p)));
-    f.face(four, CORE, HULL);
-    for (let j = 0; j < up; j++) {
-      const cuts = [0]; for (let i = 1; i < along; i++) cuts.push((i + 0.55 * (chance() - 0.5)) / along); cuts.push(1);
-      for (let i = 0; i < along; i++) {
-        const u0 = cuts[i] + gap / L, u1 = cuts[i + 1] - gap / L, v0 = j / up + gap / H, v1 = (j + 1) / up - gap / H, lift = high * (0.55 + 0.75 * chance());
-        if (chance() < open) {
-          for (let k = 0; k < 7; k++) { const a = mix(u0, u1, 0.1 + 0.8 * chance()), b = mix(v0, v1, 0.1 + 0.8 * chance()), w = (0.4 + 1.6 * chance()) / L, h = (0.3 + 1.1 * chance()) / H, g = high * (0.3 + 0.6 * chance()), low = [at4(four, a, b), at4(four, a + w, b), at4(four, a + w, b + h), at4(four, a, b + h)]; f.loft([low, low.map((c) => add(c, n, g))], chance() < 0.4 ? PLATE : DEEP, HULL); }
-          continue;
-        }
-        const cut = Math.min(0.5, 0.18 * H / up), low = [at4(four, u0, v0), at4(four, u1, v0), at4(four, u1, v1), at4(four, u0, v1)], top = [at4(four, u0 + cut / L, v0 + cut / H), at4(four, u1 - cut / L, v0 + cut / H), at4(four, u1 - cut / L, v1 - cut / H), at4(four, u0 + cut / L, v1 - cut / H)].map((c) => add(c, n, lift));
-        const own = chance(), paint = own < 0.14 ? PALE : own < 0.34 ? DEEP : skin;
-        for (let k = 0; k < 4; k++) { const m = (k + 1) % 4; f.face([low[k], low[m], top[m], top[k]], paint, HULL); }
-        f.face(top, paint, make);
-      }
-    }
-  };
-  const boxes = (n, [x0, x1], y, [z0, z1], big = 1) => { for (let i = 0; i < n; i++) f.box([mix(x0, x1, chance()), y, mix(z0, z1, chance())], [big * (0.5 + 2.2 * chance()), big * (0.3 + 1.1 * chance()), big * (0.6 + 3 * chance())], chance() < 0.3 ? PLATE : DEEP, HULL, 0.9); };
-  // a tier seen from above as an arrow's head: its walls, its roof, a line of light along its foot
-  const tier = (y0, y1, z, w, lean, { rows = 1, cells = [3, 5], tone_ = null, roof = PLATE } = {}) => {  // (z: front, shoulder, back. w: half as wide there)
-    const line = (y, k) => [[w[0] * k, y, z[0] - lean * (1 - k) * 10], [w[1] * k, y, z[1] - lean * (1 - k) * 4], [w[2] * k, y, z[2]]], k = 1 - (0.10 * lean * (y1 - y0)) / 10, low = line(y0, 1), top = line(y1, k), other = (p) => [-p[0], p[1], p[2]];
-    armour([other(low[0]), low[0], top[0], other(top[0])], Math.max(Math.round(w[0] / 7), 1), rows, { make: WINDOWS });
-    f.both(() => {
-      for (let i = 0; i < 2; i++) armour([low[i], low[i + 1], top[i + 1], top[i]], cells[i], rows, { make: WINDOWS });
-      if (tone_ !== null) for (let i = 0; i < 2; i++) { const [p, q] = [low[i], low[i + 1]], n = one(cross(from(q, p), [0, 1, 0])); f.tube([add(p, n, -0.9), add(q, n, -0.9)].map((c) => add(c, [0, 0.5, 0])), 0.16, tone(tone_), LIGHT, 5); }
-    });
-    f.both(() => armour([[0, y1, top[0][2]], top[0], top[1], [0, y1, top[1][2]]], 2, 2, { skin: roof, high: 0.45 }));
-    f.both(() => armour([[0, y1, top[1][2]], top[1], top[2], [0, y1, top[2][2]]], 5, 2, { skin: roof, high: 0.45 }));
-  };
-  return { f, chance, armour, boxes, tier, CORE, PLATE, DEEP, PALE, WARM, COLD };
-};
-// the ship in parts, so that no frame has to build all of it. The first is the deck, only there to hide what is below
-export const CRUISER = [() => { const f = forge(); f.face([[bow(DECK.tip), 0, DECK.tip], [DECK.wide, 0, DECK.from], [DECK.wide, 0, DECK.back], [-DECK.wide, 0, DECK.back], [-DECK.wide, 0, DECK.from], [-bow(DECK.tip), 0, DECK.tip]], [0, 0, 0]); return f.done(); }, () => {
-  // the bow: a rail of light around the deck, a sloped belt of armour, a row of lit decks, and the keel
-  const { f, armour, PLATE, DEEP, WARM } = yard(3);
-  const cuts = [62, 48, 32, 14, -6, -26, -44, -60], beam = (z) => { const w = bow(z), k = clamp((78 - z) / 40, 0.35, 1); return [[w, 0, z], [w + 1.8, 0.9, z], [w + 3.0, 0.3, z], [w + 9.5 * k, -5.0 * k, z], [w + 9.5 * k, -10.5 * k, z], [w * 0.80, -19 * k, z], [w * 0.35, -26 * k, z], [0, -27 * k, z]]; };
-  f.both(() => {
-    for (let i = 0; i + 1 < cuts.length; i++) {
-      const [p, q] = [beam(cuts[i]), beam(cuts[i + 1])];
-      for (const k of [0, 1]) f.face([p[k], q[k], q[k + 1], p[k + 1]], DEEP, HULL);
-      armour([p[2], q[2], q[3], p[3]], 3, 1, { high: 0.8, open: 0.12 });
-      armour([p[3], q[3], q[4], p[4]], 2, 1, { high: 0.5, open: 0, make: WINDOWS });
-      for (const k of [4, 5, 6]) armour([p[k], q[k], q[k + 1], p[k + 1]], 2, 1, { skin: DEEP, open: 0.15 });
-      f.tube([add(p[1], [0, 0.12, 0]), add(q[1], [0, 0.12, 0])], 0.13, tone(0.05), LIGHT, 5); f.tube([add(p[3], [0.5, 0.1, 0]), add(q[3], [0.5, 0.1, 0])], 0.12, i % 2 ? tone(0.6) : HOT, LIGHT, 5);
-      f.box(add(q[1], [0.4, 0, 0]), [1.2, 1.5, 1.8], PLATE, HULL, 0.7); f.box(add(q[1], [-0.1, 1.0, 0]), [0.2, 0.25, 1.1], WARM, LIGHT);
-    }
-    const tip = beam(62); f.face([[0, 0, 62], ...tip], DEEP, HULL);
-    f.loft([[[0, -2, 62], [9, -2, 62], [12, -9, 60], [0, -14, 60]], [[0, -3, 84], [2, -3, 84], [2.5, -6, 84], [0, -7, 84]]], PLATE, HULL);  // (the ram)
-  });
-  return f.done();
-}, () => {  // the tiers
-  const { f, tier } = yard(11);
-  tier(-12, 7, [-60, -132, -214], [63, 82, 70], 0.8, { rows: 2, cells: [7, 7], tone_: 0.1 });
-  tier(7, 17, [-80, -124, -206], [30, 60, 50], 1, { rows: 1, cells: [5, 7], tone_: 0.35 });
-  return f.done();
-}, () => {
-  const { f, tier } = yard(12);
-  tier(17, 29, [-92, -126, -196], [22, 42, 34], 1.2, { rows: 2, cells: [4, 6], tone_: 0.6 });
-  tier(29, 41, [-104, -130, -186], [14, 29, 23], 1.2, { rows: 2, cells: [3, 5], tone_: 0.85 });
-  tier(41, 72, [-116, -128, -168], [9, 15, 13], 0.7, { rows: 4, cells: [2, 4] });
-  return f.done();
-}, () => {
-  // the bridge: wide, its window a line of light, with wings, domes and masts
-  const { f, CORE, PLATE, DEEP, PALE, COLD } = yard(5);
-  f.placed([0, 12, 0], 0, 1, () => {
-  const head = (y, k, z = 0) => [[-13 * k, y, -106 + z], [13 * k, y, -106 + z], [37 * k, y, -124 + z], [35 * k, y, -148], [-35 * k, y, -148], [-37 * k, y, -124 + z]];
-  f.loft([head(59, 0.62, -5), head(63, 1)], DEEP, HULL); f.loft([head(63, 1), head(65.2, 0.985, -0.4)], DEEP, HULL); f.loft([head(65.2, 0.965, -0.9), head(67.4, 0.945, -1.3)], CORE, GLASS); f.loft([head(67.4, 0.99, -0.5), head(69, 0.97, -1), head(71.5, 0.70, -5)], PLATE, HULL);
-  { const a = head(65.4, 0.972, -0.7), b = head(67.2, 0.952, -1.1); for (const [i, n] of [[0, 13], [1, 14], [5, 14]]) { const m = (i + 1) % 6; for (let k = 0; k < n; k++) { const u0 = (k + 0.10) / n, u1 = (k + 0.90) / n; f.face([toward(a[i], a[m], u0), toward(a[i], a[m], u1), toward(b[i], b[m], u1), toward(b[i], b[m], u0)], k % 5 ? COLD.map((v) => 0.55 * v) : tone(0.4), LIGHT); } } }
-  f.loft([[[-9, 71, -114], [9, 71, -114], [12, 71, -140], [-12, 71, -140]], [[-6, 76, -118], [6, 76, -118], [8, 76, -138], [-8, 76, -138]]], PLATE, WINDOWS);
-  f.both((k) => {
-    f.ball([21, 72.5, -131], [4.2, 3.6, 4.2], PALE, PAINT, 18); f.tube([[21, 69, -131], [21, 71.5, -131]], 3.2, DEEP, METAL, 14);
-    f.tube([[5, 76, -132], [5.6, 96 - 5 * k, -136]], (t) => 0.42 * (1 - 0.85 * t), DEEP, METAL, 7); f.ball([5.6, 96.2 - 5 * k, -136], 0.45, [1, 0.10, 0.05], LIGHT, 8);
-    for (let i = 0; i < 3; i++) f.box([5.2 + 0.1 * i, 80 + 4 * i, -132.8 - 0.8 * i], [5.0 - 1.2 * i, 0.22, 0.22], DEEP, METAL);
-  }); });
-  f.both(() => {
-    // great fins that lean out over the shoulders
-    const fin = (x, y, z0, z1, t) => [[x - t, y, z0 + 2], [x + t, y, z0 + 2], [x + t, y, z1], [x - t, y, z1]];
-    f.loft([fin(58, 6, -126, -204, 2.2), fin(66, 30, -152, -206, 1.6), fin(76, 60, -188, -214, 0.7)], PLATE, HULL); f.loft([fin(58, 8, -120, -124, 0.7), fin(66, 31, -146, -150, 0.6), fin(76, 61, -184, -187, 0.4)], CORE, HULL);
-    f.tube([[58, 8.5, -119], [66, 31.5, -145], [76, 61.5, -183]], 0.22, HOT, LIGHT, 6); f.ball([76, 61.6, -200], 0.5, [1, 0.10, 0.05], LIGHT, 8);
-    // the arm out to the engine, swept back
-    f.loft([[[68, -6, -104], [68, 1, -108], [68, 1, -178], [68, -6, -174]], [[92, -1, -126], [92, 4, -129], [92, 4, -184], [92, -1, -181]]], PLATE, HULL); f.tube([[68, 1.2, -107], [92, 4.2, -128]], 0.2, tone(0.7), LIGHT, 5);
-  });
-  return f.done();
-}, () => {
-  const { f, armour, CORE, PLATE, DEEP, PALE } = yard(7);
-  // the engines: long and eight-sided, a turbine that glows in front, a slit of light along each side, fire behind
-  f.both(() => f.placed([103, 3, -86], 0, 1, () => {
-    const ring = (z, r, high = 1) => Array.from({ length: 8 }, (_, k) => { const a = ((k + 0.5) / 8) * TAU; return [Math.cos(a) * r, Math.sin(a) * r * high, z]; }), body = [ring(0, 10.6), ring(-8, 13), ring(-34, 14), ring(-88, 12.6), ring(-112, 9.6)];
-    for (let i = 0; i + 1 < body.length; i++) for (let k = 0; k < 8; k++) { const m = (k + 1) % 8, sides = k === 7 || k === 3; if (sides && i > 0 && i < 3) f.face([body[i][k], body[i][m], body[i + 1][m], body[i + 1][k]], CORE, HULL); else armour([body[i][m], body[i][k], body[i + 1][k], body[i + 1][m]], 1, [1, 3, 5, 2][i], { high: 0.8, open: i ? 0.12 : 0 }); }
-    for (const s of [-1, 1]) { for (let i = 0; i < 19; i++) f.box([s * 12.5, -1.6, -13 - 3.9 * i], [1.6, 3.2, 2.7], tone(0.05 + 0.04 * i), LIGHT); for (const y of [-2.6, 2.1]) f.box([s * 12.7, y, -48], [2.0, 0.6, 78], PLATE, HULL); }
-    f.tube(arc(24, (k) => [Math.cos(k * TAU) * 10.2, Math.sin(k * TAU) * 10.2, 0.6]), 0.75, PALE, METAL, 8); f.tube(arc(24, (k) => [Math.cos(k * TAU) * 9.2, Math.sin(k * TAU) * 9.2, 0.3]), 0.28, tone(0.1), LIGHT, 6);
-    f.tube([[0, 0, -3.2], [0, 0, -3]], 9.4, tone(0.15).map((v) => v), LIGHT, 24);
-    for (let k = 0; k < 18; k++) { const a = (k / 18) * TAU, b = a + 0.27, c = Math.cos, s = Math.sin; f.face([[c(a) * 2.4, s(a) * 2.4, -1.0], [c(b) * 2.4, s(b) * 2.4, -2.4], [c(b + 0.16) * 9.3, s(b + 0.16) * 9.3, -2.4], [c(a + 0.16) * 9.3, s(a + 0.16) * 9.3, -1.0]], DEEP, METAL); }
-    f.tube(arc(8, (k) => [0, 0, -3 + 5 * k]), (k) => 2.9 * Math.sqrt(1 - k * k * 0.98), PALE, METAL, 16);
-    f.tube([[0, 0, -112], [0, 0, -119]], (k) => 9.2 + 1.2 * k, DEEP, METAL, 20); f.tube([[0, 0, -118], [0, 0, -119.2]], 9.0, tone(0.05), LIGHT, 20); f.tube([[0, 0, -119], [0, 0, -168]], (k) => 8.2 * (1 - k) ** 1.4, HOT, LIGHT, 14);
-    f.loft([[[-0.9, 12, -30], [0.9, 12, -30], [0.9, 12, -86], [-0.9, 12, -86]], [[-0.4, 25, -66], [0.4, 25, -66], [0.4, 25, -92], [-0.4, 25, -92]]], PLATE, HULL);
-  }));
-  return f.done();
-}, () => {
-  const { f, boxes, DEEP } = yard(9);
-  // what stands on the roofs
-  for (const s of [-1, 1]) { boxes(46, [s * 34, s * 58], 7.3, [-196, -132]); boxes(22, [s * 24, s * 36], 17.3, [-190, -132], 0.9); boxes(12, [s * 16, s * 22], 29.2, [-180, -134], 0.8); for (let i = 0; i < 5; i++) { f.tube([[s * (47 + 2 * i), 7, -140 - 12 * i], [s * (47 + 2 * i), 10.5 + 1.5 * (i & 1), -140 - 12 * i]], 1.5, DEEP, METAL, 12); f.tube([[s * (47 + 2 * i), 10.5 + 1.5 * (i & 1), -140 - 12 * i], [s * (47 + 2 * i), 10.8 + 1.5 * (i & 1), -140 - 12 * i]], 1.0, tone(0.2 * i), LIGHT, 12); } }
-  // where the guns stand
-  for (const [x, y, z, size] of GUNS) f.both(() => { f.tube([[x, y - 2.6 * size, z], [x, y, z]], (k) => (3.9 - 0.5 * k) * size, DEEP, METAL, 16); });
-  return f.done();
-}];
-// its guns, on both sides: where they turn, and how large they are
-export const GUNS = [[60.5, 1.2, -50, 0.95], [56.5, 1.2, -14, 0.8], [38, 9.4, -101, 1.5], [68, 9.4, -146, 1.7], [30, 19, -116, 1.0]];
-export const turret = () => {
-  const f = forge(), PLATE = [0.105, 0.110, 0.125], DEEP = [0.060, 0.064, 0.075], out = (y, k, front) => [[-2.3 * k, y, front], [2.3 * k, y, front], [3.3 * k, y, 0.4], [2.5 * k, y, -3.6 * k], [-2.5 * k, y, -3.6 * k], [-3.3 * k, y, 0.4]];
-  f.loft([out(0, 1, 3.4), out(0.7, 1.06, 3.6), out(2.3, 0.80, 2.0)], PLATE, METAL); f.box([0, 2.3, -1.3], [2.0, 0.6, 1.6], DEEP, METAL, 0.8); f.box([0, 1.2, -3.5], [3.2, 0.9, 1.2], DEEP, METAL);
-  for (const x of [-1.25, 0, 1.25]) { f.box([x, 0.75, 2.6], [0.85, 0.95, 2.0], DEEP, METAL, 0.8); f.tube([[x, 1.35, 3], [x, 1.75, 8.4], [x, 1.98, 11.6]], (k) => 0.30 - 0.10 * k, DEEP, METAL, 10); f.tube([[x, 1.93, 11.0], [x, 2.02, 12.2]], 0.32, PLATE, METAL, 10); f.tube([[x, 1.62, 6.5], [x, 1.65, 6.9]], 0.31, tone(0.1), LIGHT, 8); }
-  for (const s of [-1, 1]) f.box([s * 2.6, 1.0, 1.4], [0.1, 0.18, 1.6], HOT, LIGHT);
-  return f.done();
-};
 // what sails over the crowd: a dinghy and a unicorn, both blown up
 export const dinghy = () => {
   const f = forge(), path = arc(28, (k) => { const a = k * TAU, c = Math.cos(a), s = Math.sin(a), bow = Math.max(-s, 0); return [0.78 * Math.sign(c) * Math.abs(c) ** 0.55 * (1 - 0.35 * bow ** 3), 0.30 + 0.30 * bow ** 3, 1.75 * Math.sign(s) * Math.abs(s) ** 0.8]; });
@@ -485,42 +360,27 @@ void main() {
   float far = length(look), own = u_how.y; look /= far;
   if (dot(n, look) < 0.0) n = -n;
   if (make > 3.5 && make < 4.5) { o = vec4(tone * u_how.x * (v_skin.r > -0.5 ? 1.6 : 1.2 + 1.1 * beat.y + 0.6 * sound.x) * exp(-far * 0.003) + shade(0.2) * fresh * 0.5, 1.0); return; }
-  bool hull = make > 5.5, facet = make > 4.5 && !hull, metal = make > 0.5 && make < 1.5, rubber = make > 1.5 && make < 2.5, glass = make > 2.5 && make < 3.5;
+  bool facet = make > 4.5, metal = make > 0.5 && make < 1.5, rubber = make > 1.5 && make < 2.5, glass = make > 2.5 && make < 3.5;
   vec3 skin = facet ? vec3(0.035, 0.036, 0.044) : tone * (v_skin.r > -0.5 ? 1.0 : 0.6);
-  float gloss = glass ? 90.0 : rubber ? 26.0 : metal ? 22.0 : 9.0, shine = glass ? 1.2 : rubber ? 0.55 : metal || facet ? 0.45 : hull ? 0.30 : 0.06; vec3 lamps_ = vec3(0.0);
+  float gloss = glass ? 90.0 : rubber ? 26.0 : metal ? 22.0 : 9.0, shine = glass ? 1.2 : rubber ? 0.55 : metal || facet ? 0.45 : 0.06;
   if (metal) {                    // plates with seams, some darker, some worn
     vec2 q = v_uv * 0.55, cell = floor(q * vec2(0.5, 1.0) + vec2(0.5 * mod(floor(q.y), 2.0), 0.0)), f = fract(q * vec2(0.5, 1.0) + vec2(0.5 * mod(floor(q.y), 2.0), 0.0)); vec2 e = min(f, 1.0 - f) / vec2(0.5, 1.0) / 0.55, w = fwidth(v_uv) * 1.2 + 0.012;
     float seam = smoothstep(0.0, 1.0, min(e.x / w.x, e.y / w.y)), seen = smoothstep(0.35, 0.10, max(w.x, w.y)), h = hash(cell + v_skin.xy * 40.0), rim = min(v_rim.x, min(v_rim.y, v_rim.z));
     skin *= mix(1.0, (0.45 + 0.55 * seam) * (0.78 + 0.44 * h), seen); shine *= mix(1.0, 0.6 + 0.8 * h, seen); skin *= 1.0 + 0.9 * smoothstep(0.05, 0.0, rim) * seen;
   }
-  if (hull) {                     // armour in large plates, some of them divided again. In its walls: rows of windows, lit in groups
-    bool wall = abs(n.y) < 0.75; vec2 q = wall ? vec2(dot(v_at.xz, normalize(vec2(-n.z, n.x) + 1e-5)), v_at.y) : v_at.xz, big = q / vec2(7.0, 3.6), id = floor(big), f = fract(big) * vec2(7.0, 3.6), e = min(f, vec2(7.0, 3.6) - f);
-    float px = far * 2.0 * up.w / size.y, w = px * 1.3 + 0.03, h = hash(id + 11.0), seen = smoothstep(1.1, 0.25, px), rim = min(v_rim.x, min(v_rim.y, v_rim.z));
-    if (h > 0.55) { vec2 g = abs(fract(q / vec2(1.75, 0.9)) - 0.5) * vec2(1.75, 0.9); e = min(e, vec2(0.875, 0.45) - g + 0.02); }
-    skin *= mix(1.0, (0.55 + 0.45 * smoothstep(0.0, w, min(e.x, e.y))) * (0.80 + 0.40 * hash(id + 3.0)), seen) * (1.0 + 0.7 * smoothstep(w + 0.05, 0.02, rim) * smoothstep(0.6, 0.15, px)); shine *= 0.6 + 0.9 * h;
-    if (wall) {                   // (floodlights at each tier's foot, in the show's colours)
-      float y = v_at.y, foot = y - (y > 41.0 ? 41.0 : y > 29.0 ? 29.0 : y > 17.0 ? 17.0 : y > 7.0 ? 7.0 : -2.0), cone = 0.5 + 0.5 * cos(q.x * 0.52);
-      lamps_ = skin * shade(fract(0.12 + y * 0.011)) * (0.25 + 2.6 * cone * cone * cone) * exp(-abs(foot) * (0.16 + 0.10 * (1.0 - cone))) * (1.6 + 1.6 * beat.y + 1.2 * sound.x) * (0.25 + rig.x);
-    }
-    if (make > 6.5 && wall) {
-      vec2 cell = vec2(1.55, 1.9), at = q / cell, pane = floor(at), in_ = abs(fract(at) - 0.5) * cell, room = floor(at / vec2(9.0, 1.0)); float own_ = hash(pane), group = hash(room + 5.0), much = group < 0.52 ? 0.0 : group < 0.82 ? 0.45 : 0.92;
-      float glass_ = smoothstep(px * 0.7, -px * 0.7, in_.x - 0.50) * smoothstep(px * 0.7, -px * 0.7, in_.y - 0.17), lit_ = mix(glass_ * step(own_, much), 0.12 * much, smoothstep(0.45, 1.3, px)) * smoothstep(0.2, 0.5, rim);
-      skin *= 1.0 - 0.75 * glass_ * seen; lamps_ += lit_ * mix(mix(vec3(1.0, 0.72, 0.42), vec3(0.72, 0.86, 1.0), step(0.72, fract(own_ * 17.0))), shade(fract(group * 5.0)) * 1.6, step(0.93, group)) * (0.75 + 0.6 * fract(own_ * 7.0));
-    }
-  }
-  vec3 to = own > 0.5 ? normalize(vec3(-v_at.x * 0.02, 0.15, 1.0)) : normalize(vec3(-v_at.x * 0.6, 11.0, -${STAGE}.0 - v_at.z)), sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y) * (facet ? 0.35 : hull ? 0.42 : 1.0);
-  float near = own > 0.5 ? 0.35 : hull ? 0.25 + 0.85 * exp(-length(v_at.xz - vec2(0.0, -${STAGE}.0)) * 0.012) : clamp(1.2 - length(v_at.xz - vec2(0.0, -${STAGE}.0)) / 95.0, 0.12, 1.0), rim_ = pow(1.0 - max(dot(n, look), 0.0), 3.0);
+  vec3 to = own > 0.5 ? normalize(vec3(-v_at.x * 0.02, 0.15, 1.0)) : normalize(vec3(-v_at.x * 0.6, 11.0, -${STAGE}.0 - v_at.z)), sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y) * (facet ? 0.35 : 1.0);
+  float near = own > 0.5 ? 0.35 : clamp(1.2 - length(v_at.xz - vec2(0.0, -${STAGE}.0)) / 95.0, 0.12, 1.0), rim_ = pow(1.0 - max(dot(n, look), 0.0), 3.0);
   vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 0.7 * beat.y + 0.6 * sound.x) + hot.rgb * 0.08) * rig.x * near + hot.rgb * rig.y * 0.5;
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb;
   vec3 light = wash * max(dot(n, to) * 0.85 + 0.15, 0.0) + (below.rgb * 2.0 + above.rgb * 1.6) * (0.4 + 0.4 * n.y) + open_ * (1.5 + 0.8 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz), 0.0);
   if (own < 0.5 && far < 60.0) light += pooled(v_at, n);
-  light *= mix(0.45, 1.0, own > 0.5 || hull ? 1.0 : smoothstep(0.0, 2.2, v_at.y));                     // (dark at its foot)
+  light *= mix(0.45, 1.0, own > 0.5 ? 1.0 : smoothstep(0.0, 2.2, v_at.y));                     // (dark at its foot)
   vec3 c = skin * light + shine * (wash * pow(max(dot(n, normalize(to + look)), 0.0), gloss) + sun_ * pow(max(dot(n, normalize(u_sun.xyz + look)), 0.0), gloss) * 2.0) + rim_ * (wash * 0.35 + open_ * 0.6 + sun_ * 0.05) * (glass ? 1.4 : rubber ? 1.0 : 0.5);
   if (facet) {                    // folded sheets with a line of light in each fold, each with its part of the sound
     vec4 s = told(v_uv.x, v_uv.y); float rim = min(v_rim.x, min(v_rim.y, v_rim.z)), w = max(fwidth(rim), 0.02), line = smoothstep(0.10 + w, 0.05, rim), thin = fwidth(v_at.y) * 2.6, soft = exp(-rim * 1.6) * mix(0.35 + 0.65 * smoothstep(0.10, 0.10 + thin + 0.05, abs(fract(v_at.y * 2.6) - 0.5)), 0.82, clamp(thin * 1.5, 0.0, 1.0)); vec3 t = v_skin.r < -2.5 ? hot.rgb : shade(fract(v_uv.x * 0.9 + 0.015 * beat.x));
     c += (t * (line * (0.35 + 1.9 * s.r) + soft * (0.04 + 0.20 * min(s.r * s.r, 1.2))) + hot.rgb * hits(v_uv.y).x * hits(v_uv.y).x * (0.5 * line + 0.05 * soft)) * rig.x * u_how.w;
   }
-  c = mix(c, below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.012 * rig.x, (1.0 - exp(-far * (hull ? 0.0012 : 0.006))) * (1.0 - 0.6 * own)) + lamps_;
+  c = mix(c, below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.012 * rig.x, (1.0 - exp(-far * 0.006)) * (1.0 - 0.6 * own));
   c += shade(fract(v_at.y * 0.05 + 0.1)) * fresh * 0.7;
   o = vec4(c * u_how.z, u_how.z);
 }`;

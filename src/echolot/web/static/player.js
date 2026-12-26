@@ -591,7 +591,7 @@
       if (!view) return;
       if (!name) return view.theme("");
       view.theme(name);
-      const { festival, places, gear, themes } = stage().dataset, code = name === "festival" ? Promise.all([import(festival), import(places), import(gear)]).then(([module, land, things]) => module.dressed(land, things)) : import(themes);
+      const { festival, places, gear, ships, themes } = stage().dataset, code = name === "festival" ? Promise.all([festival, places, gear, ships].map((file) => import(file))).then(([module, ...rest]) => module.dressed(...rest)) : import(themes);
       code.then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
     // a theme that loses the graphics context twice within minutes is replaced by the fountain
