@@ -16,8 +16,8 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
   nine places, from a sunrise in the mountains to the moon and the deck of a spaceship, by day or by night. It has
   three stages: rings of light, a temple and a great owl. Flames, sparks and fireworks come on the beat. The crowd
   dances in time, holds up signs, carries a unicorn now and then and opens a moshpit for a very hard drop. With
-  Bluetooth speakers the picture waits for the sound. Drag it with the mouse to look around the festival.
-  Places and stages flow into each other.
+  Bluetooth speakers the picture waits for the sound. Drag it with the mouse to look around the festival and zoom with
+  the wheel. Places and stages flow into each other.
 - **An equalizer.** Ten bands, presets and your own, and corrections for 6,000 headphones measured by the AutoEq
   project. It is kept per device. iPhones and iPads do not have it.
 - **Home, Library and Search.** Home shows what is new, Library your playlists and every album and song there is,

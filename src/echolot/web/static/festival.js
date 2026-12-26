@@ -1651,7 +1651,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     }
     if (gather > 0) { gather += (dt * pace) / (sinceDrop < 4 ? 4 : 10); if (gather >= 1) { swarmA = swarmB; gather = 0; } }
     if (gone) reshape = Math.min(Math.max(crossed, 0.001), 0.999);
-    else if (reshape > 0) { reshape += which(f) !== standing ? dt / 0.7 : (dt * pace) / 14; if (reshape >= 1) { shapeA = shapeB; reshape = 0; } }
+    else if (reshape > 0) { reshape += which(f) !== standing ? dt / 0.25 : (dt * pace) / 14; if (reshape >= 1) { shapeA = shapeB; reshape = 0; } }
     sinceDrop = now.dropped ? 0 : sinceDrop + passed;
     // hits land at once and fade. Kick and big flashes keep FLASH_GAP
     flashed += dt; blinked += dt; sinceSnare += dt;
@@ -1822,28 +1822,43 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   let roam = 0, roaming = 0, arrived = false;
   // You may take the view into your hand: it circles the middle of the floor and looks at the stage, as far to one side
   // as to the other. Left alone it glides back
-  const AROUND_ = [0, 8, -24], SIDE = 0.95, HIGH = 0.80, BACK_S = 5, HOME_S = 4.5, hand = { mode: 0, t: 0, alone: 0, held: false, goal: [0, 0, 0], at: [0, 0, 0], mid: [0, 0, 0], aim: [0, 0, 0], eye: [0, 0, 0], look: [0, 0, 0] };  // (mode: 0 by itself, 1 in your hand, 2 on its way back)
-  const reach_ = () => (scene_.place?.from ? [38, 118] : [20, 60]);
+  const AROUND_ = [0, 8, -24], SIDE = 0.95, HIGH = 0.80, BACK_S = 5, HOME_S = 4.5, hand = { mode: 0, t: 0, alone: 0, held: false, far: 0, goal: [0, 0], at: [0, 0], mid: [0, 0], aim: [0, 0, 0], eye: [0, 0, 0], look: [0, 0, 0] };  // (mode: 0 by itself, 1 in your hand, 2 on its way back)
+  // The wheel's distance is yours alone and stays: 0 (near) to 1 (as far as it goes), kept from place to place
+  const zoom = { on: false, goal: 0, mid: 0, at: 0 }, reach_ = () => (scene_.place?.from ? [38, 165] : [18, 92]);
   const steer = (around_, up_, near_, holding) => {
-    const h = hand;
-    if (h.mode !== 1) {
-      if (!around_ && !up_ && !near_) return true;
-      const v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), far = Math.hypot(...v), now_ = [Math.atan2(v[0], v[2]), Math.asin(clamp(v[1] / far, -1, 1)), Math.log(far)];
-      Object.assign(h, { mode: 1, t: 0, goal: [...now_], mid: [...now_], at: [...now_], look: Array.from(look), aim: [0, clamp(look[1], 9, 20), -STAGE + 6] });
+    const h = hand, v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), far = Math.hypot(...v), [near, most] = reach_();
+    if (near_) {
+      if (!zoom.on) { const own = clamp(Math.log(far / near) / Math.log(most / near)); Object.assign(zoom, { on: true, goal: own, mid: own, at: own }); }
+      zoom.goal = clamp(zoom.goal - (1.5 * near_) / Math.log(most / near));
     }
-    const [near, far] = reach_(), g = h.goal;
-    g[0] = clamp(g[0] + around_, -SIDE, SIDE); g[2] = clamp(g[2] - 1.5 * near_, Math.log(near), Math.log(far)); g[1] = clamp(g[1] + up_, Math.asin(clamp((3 - AROUND_[1]) / Math.exp(g[2]), -1, 1)), HIGH);
+    if (h.mode !== 1) {
+      if (!around_ && !up_) return true;
+      const now_ = [Math.atan2(v[0], v[2]), Math.asin(clamp(v[1] / far, -1, 1))];
+      Object.assign(h, { mode: 1, t: 0, far, goal: [...now_], mid: [...now_], at: [...now_], look: Array.from(look), aim: [0, clamp(look[1], 9, 20), -STAGE + 6] });
+    }
+    const g = h.goal;
+    g[0] = clamp(g[0] + around_, -SIDE, SIDE); g[1] = clamp(g[1] + up_, Math.asin(clamp((3 - AROUND_[1]) / apart(h.far), -1, 1)), HIGH);
     h.held = holding; h.alone = 0;
     return true;
   };
+  const apart = (own) => { const [near, most] = reach_(); return zoom.on ? near * (most / near) ** zoom.at : own; };
+  // (within the ring of land that is painted around you)
+  const within = () => { if (scene_.place?.from) return; const x = eye[0], z = eye[2] + 12, out = Math.hypot(x, z); if (out > 73) { eye[0] = (x * 73) / out; eye[2] = (z * 73) / out - 12; } };
   const steered = (dt) => {
     const h = hand;
+    if (zoom.on) {
+      zoom.mid = follow(zoom.mid, zoom.goal, dt, 0.08); zoom.at = follow(zoom.at, zoom.mid, dt, 0.08);
+      const v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), k = apart(0) / Math.hypot(...v);
+      for (let i = 0; i < 3; i++) eye[i] = AROUND_[i] + v[i] * k;
+      const out = apart(0); if (!scene_.place?.from) eye[1] += 0.36 * Math.max(out - 42, 0) * ease((out - 42) / 30);  // (from far off you look down on the crowd)
+      eye[1] = Math.max(eye[1], 2.6); within();
+    }
     if (!h.mode) return;
     h.t += dt;
     if (h.mode === 1) {
       h.goal.forEach((v, k) => { h.mid[k] = follow(h.mid[k], v, dt, 0.08); h.at[k] = follow(h.at[k], h.mid[k], dt, 0.08); });
-      const [a, b, l] = h.at, far = Math.exp(l), k = ease(h.t / 0.9);
-      eye[0] = AROUND_[0] + far * Math.sin(a) * Math.cos(b); eye[1] = Math.max(AROUND_[1] + far * Math.sin(b), 2.6); eye[2] = AROUND_[2] + far * Math.cos(a) * Math.cos(b);
+      const [a, b] = h.at, far = apart(h.far), k = ease(h.t / 0.9);
+      eye[0] = AROUND_[0] + far * Math.sin(a) * Math.cos(b); eye[1] = Math.max(AROUND_[1] + far * Math.sin(b), 2.6); eye[2] = AROUND_[2] + far * Math.cos(a) * Math.cos(b); within();
       for (let i = 0; i < 3; i++) look[i] = mix(h.look[i], h.aim[i], k);
       h.alone = h.held ? 0 : h.alone + dt;
       if (h.alone > BACK_S) Object.assign(h, { mode: 2, t: 0, eye: Array.from(eye), look: Array.from(look) });
@@ -1885,12 +1900,12 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   const dancers = Array.from({ length: D.crowd.count }, (_, i) => {
     const x = D.crowd.who[4 * i], z = D.crowd.who[4 * i + 1], toy = D.crowd.props.has.get(i), face = i ? (chance() < 0.16 ? chance() * TAU : Math.atan2(-0.8 * x, -STAGE - z) + (chance() - 0.5) * 1.3) : 0;
     return { from: 0, to: 0, on: 1, rate: [1, 1], shift_: [0, 0], walked: 0, walks: false, next: 0, face, at: face, late: (chance() - 0.5) * 0.10, own: chance() * 60, shift: Math.floor(chance() * 16), room: null, home: { x: 0, z: 0 }, hand: i && toy === undefined && chance() < 0.5 ? -1 : 1,
-      wild: i > 0 && (z < -33.5 || (z > -11 && chance() < 0.45) || chance() < 0.06), toy: toy === undefined ? null : Object.values(TOYS)[toy][1].map((name) => dances.indexOf(name)), out: 0,
+      wild: i > 0 && (z < -33.5 || (z > -11 && chance() < 0.45) || chance() < 0.06), toy: toy === undefined ? null : Object.values(TOYS)[toy][1].map((name) => dances.indexOf(name)), out: 0, stays: frac(0.618034 * i),
       x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1, sign: signs.signers.indexOf(i) + 1 };
   });
   const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), known = (name) => dances.indexOf(name), MIX = known("mix"), WALK = known("walk"), DASH = known("dash"), STAGGER = known("stagger"), GAIT = { [WALK]: GAITS.walk, [DASH]: GAITS.dash, [STAGGER]: GAITS.stagger }, SWING = known("swing"), LONG = ["flip", "spin", "headspin"].map(known);
   const { who, moving, props } = D.crowd, any = (list) => list[Math.floor(chance() * list.length)], turnBy = (from_, to) => { const d = (to - from_) / TAU; return (d - Math.round(d)) * TAU; };
-  let danced = 0, danceTo = null, bars = 0, stepping = 2, step_s = 0, fold = 1, called = "", meant = "", meantAt = 0, squat = false, bands = [], nextBand = 0, nextSail = 40 + 90 * Math.random(), playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
+  let thin = 0, danced = 0, danceTo = null, bars = 0, stepping = 2, step_s = 0, fold = 1, called = "", meant = "", meantAt = 0, squat = false, bands = [], nextBand = 0, nextSail = 40 + 90 * Math.random(), playing = 0, pit = null, pitAgain = 0, asked = 0, rough = 0;
   const px = (i) => who[4 * i] + dancers[i].x, pz = (i) => who[4 * i + 1] + dancers[i].z;
   const seen_ = (i, room = 0) => { const x = px(i), z = pz(i), away = view[3] * x + view[7] * 1.2 + view[11] * z + view[15]; return away > 1 && Math.abs(view[0] * x + view[4] * 1.2 + view[8] * z + view[12]) < away + 2.5 - room; };
   const free = (i) => i > 0 && !dancers[i].band && !dancers[i].sign && !(dancers[i].toy && playing > 0) && moving[EACH * i + 5] > -1;
@@ -2022,6 +2037,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     bands = bands.filter((band) => (band.goes || danced >= band.until || band.until - danced > 60 || squat ? ending(band, squat) : true));
     for (const band of bands) if (danced >= band.next) { band.next = (Math.floor(danced / 8) + 1) * 8; band.step = any(numbered.crew); band.solo = any(numbered.solo); }
     if (pit) collide();
+    if (fine < 0.8) thin = Math.min(thin + dt * 0.03, Math.max(thin, light_ ? 0.5 : 0.33));  // (on a slow card some leave, one by one. They do not come back, or the crowd would blink with its speed)
     for (let i = 0; i < dancers.length; i++) {
       const p = dancers[i], o = EACH * i, { band } = p;
       let step_ = -1, aim = p.face + (i ? 0.35 * Math.sin(roam * 0.23 + p.own) + 0.15 * Math.sin(roam * 0.51 + p.own * 2) : 0), hand = p.hand, high = 0, late = p.late, quickly = false;
@@ -2088,7 +2104,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
       p.high = follow(p.high, high, dt, 0.35);
       p.at += turnBy(p.at, aim) * (1 - Math.exp(-dt / (quickly ? 0.14 : 0.3)));
       p.out = p.toy ? follow(p.out, toyful ? 1 : 0, dt, 0.25) : 0;
-      const unseen = !seen_(i) || (fine < 0.8 && i && !band && (light_ ? i % 2 : i % 3) === 0);  // (no work for whom the picture does not show. A slow card gets two of three, or half)
+      const unseen = !seen_(i) || (i > 0 && !band && !p.sign && p.stays < thin);  // (no work for whom the picture does not show)
       moving[o] = p.from; moving[o + 1] = p.to; moving[o + 2] = ease(p.on); moving[o + 3] = beat_(p, 0, late); moving[o + 9] = beat_(p, 1, late);
       moving[o + 4] = p.at; moving[o + 5] = unseen ? -99 : i ? p.high : 4.1;
       moving[o + 6] = p.x; moving[o + 7] = p.z; moving[o + 8] = p.out;
@@ -2196,7 +2212,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     gl.uniform4f(u.u_strobe, step % 4, 4, strobe * show.strobes * (1 - black) * clamp(now.temper.hits), flash * 0.8);
     gl.uniform1f(u.u_only, only);
     gl.uniform3f(u.u_shape, shapeA, shapeB, reshape);
-    gl.uniform2f(u.u_come, gone ? clamp(crossed * 1.45 - 0.45) : 1, 0);
+    gl.uniform2f(u.u_come, gone ? clamp(crossed * 1.2 - 0.2) : 1, 0);
     put(D.panel);
     if (gone && crossed < 0.65) { gl.uniform4f(u.u_pulse, jolt, building, gone.wall, ease(curtain)); gl.uniform2f(u.u_come, 1 - crossed / 0.65, 1); gl.bindVertexArray(D.panel.vao2); put(D.panel, D.panel.count2); }
   };
@@ -2256,8 +2272,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
       // another stage
       const next = which(f);
       if (next !== standing && !gone && !(reshape > 0)) raise(next);
-      curtain = Math.min(curtain + dt / 1.4, 1);
-      if (gone) { crossed = Math.min(crossed + dt / 2.8, 1); between(); if (!gone) { shapeA = shapeB; reshape = 0; } }
+      curtain = Math.min(curtain + dt / 0.35, 1);
+      if (gone) { crossed = Math.min(crossed + dt / 1.5, 1); between(); if (!gone) { shapeA = shapeB; reshape = 0; } }
       const s = operate(dt, f), { I, T } = s;
       shown = s;
       if (snare > 0.3 && sinceSnare === 0 && Math.floor(pos) % 4 === 3) snareFlip += 1;
@@ -2361,9 +2377,9 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
       around(dt, scene_.set);
       if (ready >= dances.length && warmed < STAGES.length) {  // (the first look at a solid stage takes a card long: here nobody sees it)
         const name = STAGES[warmed++], { solids } = stage(name);
-        if (solids) { store.solids(scene_.set, 1, 1, 1, 1, 0.001, 900); store.draw(store.mesh(`stage ${name}`, () => solids)); }
+        if (solids) { store.solids(scene_.set, 1, 1, 1, 1, 0.001, -900); store.draw(store.mesh(`stage ${name}`, () => solids)); }
       }
-      for (const [name, from_, grown] of [[goes, gone, clamp(1 - crossed * 1.7)], [standing, S, gone ? clamp(crossed * 1.6 - 0.6) : 1]]) {
+      for (const [name, from_, grown] of [[goes, gone, clamp(1 - crossed * 1.7)], [standing, S, gone ? clamp(crossed * 1.25 - 0.25) : 1]]) {
         if (!from_?.solids || grown <= 0 || curtain <= 0.01 || inside >= 0.97) continue;
         store.solids(scene_.set, 1, 1, ease(curtain) * (1 - ease((inside - 0.35) / 0.3)), 1, grown); store.draw(store.mesh(`stage ${name}`, () => from_.solids));
       }

@@ -718,7 +718,7 @@ export function create(canvas, ears, parts) {
     drawn = true;
     settled = made[theme]?.busy ? 0 : settled + dt;
     gaps = ms < 250 ? 0 : gaps + 1;
-    if (!gaps || gaps > 2) pace(Math.min(ms, 250));  // (a single long gap is a hidden tab or a stall, several in a row are a slow drawing)
+    if (!made[theme]?.busy && (!gaps || gaps > 2)) pace(Math.min(ms, 250));  // (a single long gap is a hidden tab or a stall, several in a row are a slow drawing)
     fit();
     const clock = ears.clock ? ears.clock() : { time, paused: false, level: 1 };
     heard.listen(dt, clock);

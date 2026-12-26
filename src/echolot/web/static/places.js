@@ -575,8 +575,9 @@ void main() {
     else shore = length(vec2(g.x, (g.z + 14.0) * 1.04)) - 53.0;  // (a round deck)
     shore = clamp(shore, -40.0, 400.0);
   }
-  bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0);
-  if (off_ || k > 190.0 && !wet_) c = world(d, eye.xyz);
+  float off_by = max(length(eye.xz - vec2(0.0, -20.0)) - 42.0, 0.0);                       // (seen from far off the floor reaches as far as from near by)
+  bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0 + off_by);
+  if (off_ || k > 190.0 + off_by && !wet_) c = world(d, eye.xyz);
   else {
     float mask = wet_ ? 1.0 : calm, s = wavy(k);
     vec4 g1 = grains(g.xz * 0.043, 0.043), g2 = grains(g.xz * vec2(0.29, 0.31) + 0.37, 0.29);
@@ -625,7 +626,7 @@ void main() {
       float pale_ = smoothstep(0.08, 0.30, u_soil.g); vec3 wash_ = stagelight(g.x * 0.09); wash_ = mix(wash_, vec3(dot(wash_, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.92), 0.38 * pale_);
       vec3 lit = wash_ * front * lies * mix(0.27, 0.13, pale_) + pooled(g, n) * mix(2.2, 0.60, pale_) + sky_ * (0.6 + 0.4 * n.y) + sunlit;
       c = root * (1.0 - 0.45 * puddle) * lit + seen * grazing * mix(0.5 * (0.4 + u_soil.w) * (1.0 - 0.85 * show.z), mix(1.6, 0.95, pale_), puddle) + spark * (stagelight(g.x * 0.09) + sky_ * 6.0 + u_day.rgb) * 1.5 + lamps_;
-      if (k > 62.0 && u_low > -0.01) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k));
+      if (k > 62.0 + off_by && u_low > -0.01) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k - off_by));
       else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-k * 0.0035));
     }
   }
@@ -894,10 +895,10 @@ export const scenery = (kit, program, SHADERS) => {
       if (making && making.name !== next) { drop(making); making = null; hold(); }
       if (ready && ready.name !== next) { drop(ready); ready = null; }
       if (!making && !ready && next !== has) { making = { name: next, both: null, brief: [] }; making.run = kit.wide() ? make(PLACES[next], much, making) : [].values(); }
-      if (making) { for (let n = has ? (much < 1 ? 1 : 2) : 4; making && n > 0; n--) if (making.run.next().done) { ready = making; making = null; } hold(); }
+      if (making) { for (let n = has ? (much < 1 ? 1 : 3) : 5; making && n > 0; n--) if (making.run.next().done) { ready = making; making = null; } hold(); }
       if (ready && !has) take();
-      if (has) veil = Math.max(veil - dt / 1.5, 0);
-      if (came < 1) { came = Math.min(came + dt / 2.6, 1); if (came >= 1) { away(before); before = left = null; } }
+      if (has) veil = Math.max(veil - dt / 1.0, 0);
+      if (came < 1) { came = Math.min(came + dt / 1.8, 1); if (came >= 1) { away(before); before = left = null; } }
       high += (done - high) * Math.min(dt * 0.5, 1);
       // the hour: the place's own over the song, or the chosen one. Sun and moon keep to one side, so that both light the
       // land the same way, and the light of one is gone before the other's comes
