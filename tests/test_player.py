@@ -165,9 +165,7 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert f'data-player-list="{LIKES}" data-player-song="spotify:s2"' in page.text
     assert page.headers["x-frame-options"] == "SAMEORIGIN"  # (the player frames Echolot's own pages)
     panel = client.get("/song", params={"key": "spotify:s1"}, headers={"HX-Request": "true"}).text
-    assert 'data-player-song="spotify:s1"' in panel
-    missing = client.get("/song", params={"key": "spotify:s3"}, headers={"HX-Request": "true"}).text
-    assert "data-player-song" not in missing
+    assert "First Song" in panel and "data-player-song" not in panel  # (the row and the player bar have the keys)
     login_page = TestClient(client.app).get("/login").text
     assert 'id="playbar"' not in login_page and "window.top.location.replace(location.href)" in login_page
 

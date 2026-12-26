@@ -205,7 +205,7 @@ def test_songs_on_no_list_are_in_the_library(client: TestClient, settings: Setti
     assert "Before Echolot" in client.get("/library", params={"tab": "songs"}).text
     assert client.get("/songs/menu", params={"song": old}).json()["playlists"] == []  # (none made yet, but it may)
     about = client.get("/song", params={"key": old}, headers={"hx-request": "true"}).text
-    assert "Before Echolot</h2>" in about and f'data-player-song="{old}"' in about
+    assert "Before Echolot</h2>" in about and "data-player-song" not in about  # (the row plays it)
     made = client.post("/playlists/new", data={"name": "Mine", "song": old}, headers={"accept": "application/json"})
     catalog.refresh(con, settings.library_dir)
     sql = "SELECT s.artist, s.title, s.file FROM list_songs l JOIN songs s ON s.key = l.song_key WHERE l.list_key = ?"

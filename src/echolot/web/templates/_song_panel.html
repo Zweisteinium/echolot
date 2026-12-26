@@ -19,8 +19,9 @@
     {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button>{% endif %}
   </div>
   {% set linked = service == 'spotify' or (service in ('soundcloud', 'youtube') and s.play) -%}
-  {% if linked or not s.file %}<div class="song-panel-state">
-    {% if not s.file %}{{ quality('missing') }}{% for note in (s.tried.notes if s.tried else []) %}{{ note_pill(note) }}{% endfor %}{% endif %}
+  {% if linked or standalone or not s.file %}<div class="song-panel-state">
+    {% if not s.file %}{{ quality('missing') }}{% for note in (s.tried.notes if s.tried else []) %}{{ note_pill(note) }}{% endfor %}
+    {% elif standalone %}<button type="button" class="primary" data-player-song="{{ plays }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>{% endif %}
     {% if linked %}<span class="song-panel-link" title="Open on {{ service|source }}">{{ icon(service, 20) }}{{ song_link(s.key, s.play, 'Open on ' ~ (service|source)) }}</span>{% endif %}
   </div>{% endif %}
   {% set heard = s.heard -%}
