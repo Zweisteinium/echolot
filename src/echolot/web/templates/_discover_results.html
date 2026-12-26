@@ -1,9 +1,9 @@
 {% from "_icons.html" import icon, sprite %}{% from "_music.html" import album_tile, icons, playlist_card %}{% from "_discover_macros.html" import song_row %}
-{# asks again while sources still answer (discover.STEPS) #}
+{# asks again while sources still answer (discover.STEPS). An id per step: a morphed element loads only once #}
 {% set follow = link.follow if link else none %}
 {% set asking = coming|join(' and ') %}
 {% set every = only == 'all' %}
-{% if coming %}<span hidden hx-get="/discover/results?{{ {'q': q, 'more': step + 1, 'only': only}|urlencode }}" hx-trigger="load" hx-target="#discover-results" hx-swap="morph:innerHTML" hx-sync="input[name=q]:replace" hx-indicator=".discover-search"></span>{% endif %}
+{% if coming %}<span hidden id="ask-{{ step + 1 }}" hx-get="/discover/results?{{ {'q': q, 'more': step + 1, 'only': only}|urlencode }}" hx-trigger="load" hx-target="#discover-results" hx-swap="morph:innerHTML" hx-sync="input[name=q]:replace" hx-indicator=".discover-search"></span>{% endif %}
 {% if link and link.artist %}
 {{ sprite(['playlist', 'check', 'add']) }}
 {% set c = link.artist %}{% include "_discover_artist.html" %}
@@ -28,7 +28,7 @@
     {% if every and artists|length > shown|length %}<button type="button" class="link-button discover-more" data-only="artists">More artists</button>{% endif %}</div>
   <div class="found-artists{{ ' found-row' if every }}">
     {% for a in shown %}
-    <a class="artist-tile" href="{{ '/artists/' ~ a.id if a.id else '/search?' ~ {'q': a.name}|urlencode }}">
+    <a class="artist-tile" href="{{ '/artists/' ~ a.id if a.id else ('/artists/named?' ~ {'name': a.name}|urlencode) if a.songs else '/search?' ~ {'q': a.name}|urlencode }}">
       <span class="discover-cover artist-pic">{{ icon('artist', 28) }}{% if a.picture %}<img src="{{ a.picture|thumb('tile') }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</span>
       <span class="tile-name" title="{{ a.name }}">{{ a.name }}</span>
       <span class="tile-meta">{% if a.songs %}{{ a.songs|num }} song{{ 's' if a.songs != 1 }} here{% elif a.following %}Following{% else %}Artist{% endif %}</span>
