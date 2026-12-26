@@ -1685,16 +1685,20 @@
     return found;
   };
   const unplayed = (e) => window.toast?.(e.said || "That did not play. Try it again.", "error");  // (not the browser's text for a failed request)
+  const its = (el) => {  // the player has its song or list
+    const s = P.state(), { playerSrc: src, playerList: list = "", playerSong: key = "" } = el.dataset;
+    if (!s.song) return false;
+    return src ? !s.song.key && s.song.src === src : key ? s.song.key === key && (!list || s.list === list) : s.list === list;
+  };
   const start = async (el) => {
-    const s = P.state(), d = el.dataset, mine = ++asking;
+    const d = el.dataset, mine = ++asking;
+    if (its(el)) return P.toggle();
     if (d.playerSrc) {
-      if (s.song && !s.song.key && s.song.src === d.playerSrc) return P.toggle();
       asking += 1;  // (a list requested before this click no longer plays)
       P.prime();
       return P.play([{ kind: d.kind, src: d.playerSrc, page: d.page, source: d.source, title: d.title, artist: d.artist, cover: d.cover, length: 0 }], 0, "", "");
     }
     const list = d.playerList || "", key = d.playerSong || "";
-    if (s.song && (key ? s.song.key === key && (!list || s.list === list) : s.list === list)) return P.toggle();
     P.prime();
     try {
       const found = await fetched(list, key);
@@ -1730,7 +1734,12 @@
   };
   document.addEventListener("click", (e) => {
     const go = e.target.closest?.("[data-player-list], [data-player-song], [data-player-src]");
-    if (go) { e.preventDefault(); return start(go); }
+    if (go) {
+      e.preventDefault();
+      // a double click plays: its second click does not pause what the first one started
+      if (e.detail < 2 || !go.closest("tr, li, .quick-row")) return start(go);
+      return its(go) && P.state().paused ? P.toggle() : undefined;
+    }
     const mixed = e.target.closest?.("[data-shuffle]");
     if (mixed) {
       if (wide.matches) P.listen?.();
@@ -1767,6 +1776,14 @@
     else if (PANELS.includes(act)) open(opened() === act ? "" : act);
     else if (act === "colour-add") { colours().find((el) => el.hidden)?.removeAttribute("hidden"); choose(); }
     else if (act === "colour-drop") { const shown = colours().filter((el) => !el.hidden); if (shown.length > 1) shown.at(-1).hidden = true; choose(); }
+  });
+  // a double click beside a song row's play button and links plays it
+  document.addEventListener("dblclick", (e) => {
+    if (e.target.closest("a, button, input, select, label, form, [data-player-song], [data-player-src]")) return;
+    const play = e.target.closest("tr, li")?.querySelector(".row-play, button.row-cover, .discover-play");
+    if (!play) return;
+    getSelection()?.removeAllRanges();
+    if (!its(play) || P.state().paused) start(play);
   });
   document.addEventListener("submit", (e) => {
     if (e.target.getAttribute("action") === "/logout") P.close(true);

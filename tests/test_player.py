@@ -204,6 +204,19 @@ def test_the_shortcuts_can_be_turned_off(client: TestClient) -> None:
     assert '<div class="letters"><dt><kbd>M</kbd>' in dialog and "<div><dt><kbd>Space</kbd>" in dialog
     for script in ("player.js", "songmenu.js", "quick.js"):
         assert "!window.shortcut(e)" in client.get(f"/static/{script}").text, script
+    assert (
+        'contains("quick-open") && !e.target.closest?.(".pop-menu")) return false' in client.get("/static/page.js").text
+    )
+
+
+def test_a_double_click_plays_a_row_on_every_page(client: TestClient) -> None:
+    """The player hears it for the whole page. It finds the play button of each kind of song row."""
+    script = client.get("/static/player.js").text
+    found = script.split('addEventListener("dblclick"')[1].split("querySelector(")[1].split(")")[0]
+    templates = Path(player.__file__).parent / "templates"
+    for name in ("library_rows", "list_rows", "release_songs", "folder_rows", "discover_macros"):
+        buttons = re.findall(r'<button [^>]*class="([\w-]+)" data-player-', (templates / f"_{name}.html").read_text())
+        assert buttons and all(f".{b}" in found for b in buttons), name
 
 
 def _asked(dest: str) -> Request:

@@ -175,6 +175,8 @@ railState();
   const KEYS = "echolot:keys", html = document.documentElement;
   const chosen = () => { try { return localStorage.getItem(KEYS) || "all"; } catch (e) { return html.dataset.keys || "all"; } };
   window.shortcut = (e) => {
+    // under the open search nothing hears a key (static/quick.js), but the menu of one of its songs does
+    if (html.classList.contains("quick-open") && !e.target.closest?.(".pop-menu")) return false;
     const on = chosen();
     return on === "all" || e.key === "Escape" || (on === "basic" && !/^\p{L}$/u.test(e.key || ""));
   };

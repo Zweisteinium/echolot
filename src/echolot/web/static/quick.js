@@ -160,7 +160,7 @@
     }
   });
   form.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); cover(false); } });
-  pop.addEventListener("mousedown", (e) => e.preventDefault());  // (the field keeps the focus: the click comes)
+  form.addEventListener("mousedown", (e) => { if (e.target !== input) e.preventDefault(); });  // (the field keeps the focus: the click comes)
   list.addEventListener("click", (e) => {
     const song = e.target.closest("[data-player-song]");
     if (song || e.target.closest("a")) cover(false);
