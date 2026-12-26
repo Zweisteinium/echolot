@@ -130,6 +130,7 @@
     let broke = 0;
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
     let jumps = 0;
+    let finished = false;  // the queue's last song ended in an error at its very end
     let held = false;  // a jump in a copy being made, held until the copy is whole (far)
     const feels = new Map();
     const song = () => songs[order[at]] || null;
@@ -389,7 +390,7 @@
       for (const timer of [settle, retry, stall]) clearTimeout(timer);
       current?.stop.abort();
       current = null;
-      pending = false; held = false; starving = false; lost = null; tries = 0;
+      pending = false; held = false; starving = false; lost = null; tries = 0; finished = false;
       if (by !== media) { media.pause(); media = by; }
       if (media === sc) {
         if (stage()?.open) stage().close();  // (the visualizer cannot hear SoundCloud's player)
@@ -659,7 +660,12 @@
       const stop = new AbortController(), w = { stop, now };
       w.done = fetch(url.replace("/player/audio?", "/player/warm?") + (now ? "&now=1" : ""), { cache: "no-store", signal: stop.signal })
         .then((r) => { if (r.status !== 204) throw new Error(`copy ${r.status}`); warmth.set(url, true); })
-        .catch((e) => { if (warmth.get(url) === w) warmth.delete(url); throw e; });
+        .catch((e) => {
+          const forget = () => { if (warmth.get(url) === w) warmth.delete(url); };
+          if (now || e.name === "AbortError") forget();
+          else setTimeout(forget, KNOCK_MS * 12);  // (asked with every timeupdate: a copy that fails is not asked for again at once)
+          throw e;
+        });
       w.done.catch(() => {});
       warmth.set(url, w);
       return w;
@@ -716,7 +722,7 @@
     const player = {
       state: () => ({ song: song(), from, list, at, count: songs.length, paused: paused(), time: time(),
         length: (!pending && Number.isFinite(media.duration) && media.duration) || song()?.length || 0, level, muted, shuffle, repeat, framed,
-        staged: !!stage()?.open }),
+        staged: !!stage()?.open, ended: !pending && media === audio && (audio.ended || finished) }),
       next: (n) => order.slice(at + 1, at + 1 + n).map((i) => ({ ...songs[i], index: i })),
       left: () => order.length - at - 1,
       on: (fn) => heard.add(fn),
@@ -824,7 +830,7 @@
         tell("time");
       },
       volume(value) { level = Math.min(Math.max(value, 0), 1); muted = false; loud(); tell(); },
-      mute() { muted = !muted; loud(); tell(); },
+      mute() { if (level) muted = !muted; else { level = 0.5; muted = false; } loud(); tell(); },
       even() { loud(); },
       equalize: () => (apple ? null : equalize().catch((e) => console.error(e))),
       shuffle() {
@@ -910,16 +916,18 @@
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (click priming, or no song)
     const over = () => (repeat === "one" ? load(true) : player.forth());
     on("ended", () => { if (!quiet()) over(); });
-    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
+    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; finished = false; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
       // stray bytes after a file's last sound error in the browser: the song is over, not broken
       const length = (Number.isFinite(media.duration) && media.duration) || s.length;
-      if (media === audio && audio.error?.code !== MediaError.MEDIA_ERR_NETWORK && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
+      // (Chromium calls a failed jump to the last second a network error)
+      if (media === audio && navigator.onLine && good.name === id(s) && length && length - good.time < END_S) {
         if (at + 1 < order.length || repeat) return over();
         count = { name: id(s), told: 0, heard: 0, began: 0 };
         asked = { play: false, time: 0 };
+        finished = true;
         put(s, false, 0);
         return tell();
       }
@@ -1086,6 +1094,7 @@
       view?.stop();
       stage().classList.remove("idle");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      if (framed && document.activeElement === document.body) frame.contentWindow.focus();  // (its page hears the keys)
       tell();
     });
     return player;
@@ -1689,20 +1698,22 @@
   const its = (el) => {  // the player has its song or list
     const s = P.state(), { playerSrc: src, playerList: list = "", playerSong: key = "" } = el.dataset;
     if (!s.song) return false;
-    return src ? !s.song.key && s.song.src === src : key ? s.song.key === key && (!list || s.list === list) : s.list === list;
+    return src ? !s.song.key && s.song.src === src : key ? s.song.key === key : s.list === list;  // (as rows() marks them)
   };
   const start = async (el) => {
     const d = el.dataset, mine = ++asking;
-    if (its(el)) return P.toggle();
+    const over = d.playerList && !d.playerSong && P.state().ended;  // (a list that has ended starts anew)
+    if (its(el) && !over) return P.toggle();
     if (d.playerSrc) {
       asking += 1;  // (a list requested before this click no longer plays)
       P.prime();
       return P.play([{ kind: d.kind, src: d.playerSrc, page: d.page, source: d.source, title: d.title, artist: d.artist, cover: d.cover, length: 0 }], 0, "", "");
     }
-    const list = d.playerList || "", key = d.playerSong || "";
+    const list = d.playerList || "", key = d.playerSong || "", open = !!P.state().song;
     P.prime();
     try {
       const found = await fetched(list, key);
+      if (open && !P.state().song) return;  // (closed meanwhile)
       if (mine === asking) P.play(found.songs, found.start, found.title, list);
     } catch (e) { if (mine === asking) unplayed(e); }
   };
@@ -1738,7 +1749,7 @@
     if (go) {
       e.preventDefault();
       // a double click plays: its second click does not pause what the first one started
-      if (e.detail < 2 || !go.closest("tr, li, .quick-row")) return start(go);
+      if (e.detail < 2) return start(go);
       return its(go) && P.state().paused ? P.toggle() : undefined;
     }
     const mixed = e.target.closest?.("[data-shuffle]");
@@ -1749,7 +1760,7 @@
     const whole = e.target.closest?.("[data-queue-list]");
     if (whole) return queued(whole.dataset.queueList, whole.dataset.when === "next");
     const jump = e.target.closest?.("[data-jump]");
-    if (jump) return P.jump(Number(jump.dataset.jump));
+    if (jump) return e.detail < 2 ? P.jump(Number(jump.dataset.jump)) : undefined;  // (by its second click the queue has moved)
     const drop = e.target.closest?.("[data-drop]");
     if (drop) return edit(drop, () => P.drop(Number(drop.dataset.drop)));
     if (stage?.open && opened() && !e.target.closest?.(".stage-panel, button, input, select, a, label")) return open("");
@@ -1757,6 +1768,7 @@
     if (!act && stage?.open && e.target.matches?.(".stage-ui, .stage-canvas")) return P.poke("tap");
     if (!act || button.matches("input")) return;
     const song = P.state().song;
+    if (e.detail && !button.matches("[popovertarget]")) button.blur();  // (Space and the arrows stay the player's after a mouse click)
     if (["toggle", "prev", "next"].includes(act)) P.prime();
     if (act === "toggle") P.toggle();
     else if (act === "prev") P.back();
@@ -1816,7 +1828,10 @@
     if (range && !seeking) { const box = range.getBoundingClientRect(); hint(range, (e.clientX - box.left) / box.width); }
   });
   for (const name of ["pointerup", "pointercancel"]) {  // (no change event when released where it began)
-    document.addEventListener(name, () => setTimeout(() => { if (seeking) { hint(seeking, null); seeking = false; paint("time"); } }));
+    document.addEventListener(name, () => setTimeout(() => {
+      if (seeking) { hint(seeking, null); seeking = false; paint("time"); }
+      if (document.activeElement?.matches("input[type=range][data-player]")) document.activeElement.blur();
+    }));
   }
   document.addEventListener("pointerout", (e) => { if (e.target.matches?.('input[data-player="seek"]') && !seeking) hint(e.target, null); });
   // keyboard shortcuts, listed in _player.html #shortcuts
