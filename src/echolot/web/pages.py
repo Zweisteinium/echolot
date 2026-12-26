@@ -203,12 +203,13 @@ def _song(request: Request, con: DB, key: str, event: int | None = None) -> dict
     paths = filing.Paths(library.parent) if library else None
     user = request.state.user
     song = stats.file_song(con, key)  # a file's own key: a song that has it
-    s = stats.song(con, song, None if song != key and user.admin else stats.scope(user), paths, user.id)
+    s = stats.song(con, song, stats.scope(user), paths, user.id)
     if s is None:
         raise HTTPException(404, "Not a song of yours.")
     item = review.find(con, paths.music, event) if event is not None and paths else None
     download = item if item is not None and rules.norm_key(item.event["song"]) == s["key"] else None
-    return {"s": s, "lyric_states": stats.LYRICS_STATES, "d": download}
+    plays = song if stats.playable(con, song, stats.reach(user)) else stats.FILE + (s["file"] or "")
+    return {"s": s, "plays": plays, "lyric_states": stats.LYRICS_STATES, "d": download}
 
 
 STOP_POLLING = 286  # htmx swaps the answer, then stops polling

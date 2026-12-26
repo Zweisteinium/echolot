@@ -323,13 +323,17 @@ def playing_files(con: Connection, paths: Iterable[str], uid: int | None = None)
 def song(
     con: Connection, key: str, uid: int | None = None, paths: Paths | None = None, user_id: int | None = None
 ) -> dict[str, Any] | None:
-    """Everything for the song panel, None if not the user's."""
+    """Everything for the song panel: of any song in the library, a file's that has no song too, and of the user's
+    missing ones. Else None."""
     mine, args = _reachable(con, uid)
-    row = con.execute(
+    asked = con.execute(
         f"SELECT s.*, {db.play_url()} AS play, f.quality, f.kbps, f.size, f.mtime, f.duration AS file_length "
-        f"FROM songs s LEFT JOIN files f ON f.path = s.file WHERE s.key = ? AND {mine}",
+        f"FROM songs s LEFT JOIN files f ON f.path = s.file WHERE s.key = ? AND (f.path IS NOT NULL OR {mine})",
         (key, *args),
-    ).fetchone()
+    )
+    row = asked.fetchone()
+    if row is None and key.startswith(FILE) and (found := _a_file(con, key.removeprefix(FILE))):
+        row = dict.fromkeys(name for name, *_ in asked.description) | found | {"file_length": found["duration"]}
     if row is None:
         return None
     theirs, list_args = _their_lists(uid)

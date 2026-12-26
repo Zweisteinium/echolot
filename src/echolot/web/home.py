@@ -61,6 +61,7 @@ def home(request: Request, con: DB) -> HTMLResponse:
         added_week=sum(1 for _ in takewhile(lambda s: s["added"] >= week, songs)),
         newest=stats.library_key("newest"),
         news=[r | {"day": _day(r["released"])} for r in cache.get(con, stats.artist_news, uid)],
+        here=len(cache.get(con, stats.library_songs, uid)),
         flac=flac,
         songs_total=total,
     )
@@ -90,7 +91,8 @@ def library(
 ) -> HTMLResponse:
     """?from=: the next rows as the page scrolls. Liked and played come from Navidrome."""
     uid = stats.scope(request.state.user)
-    tab = tab if tab in TABS else next(iter(TABS))
+    if tab not in TABS:
+        tab = "songs" if not _playlists(request, con) and cache.get(con, stats.library_songs, uid) else next(iter(TABS))
     if tab == "albums":
         return _albums(request, con, uid, sort, q, show, start)
     sort = sort if sort in stats.SORTS else next(iter(stats.SORTS))

@@ -185,3 +185,12 @@ def test_the_history_filter_knows_capital_umlauts(app) -> None:
         assert len(stats.activity(con, query=query)) == 1, query
     assert stats.activity(con, query="q " * 5000) == []
     con.close()
+
+
+def test_anyone_may_read_about_a_song_that_is_here(app, login: Callable[..., TestClient]) -> None:
+    """Its panel plays it by its file and names none of the owner's lists. A missing song's stays its users'."""
+    timon = login(app, "timon", admin=False)
+    page = timon.get("/song", params={"key": "file:Artist B/Artist B - Second Song.flac"})
+    assert page.status_code == 200 and "Liked Songs" not in page.text
+    assert 'data-player-song="file:Artist B/Artist B - Second Song.flac"' in page.text
+    assert timon.get("/song", params={"key": "spotify:s3"}).status_code == 404

@@ -14,12 +14,12 @@
       <h{{ 1 if standalone else 2 }} id="song-panel-title">{{ s.title }}</h{{ 1 if standalone else 2 }}>
       <p>{{ credit_links(s.artist, s.artists) }}</p>
       {% set album = s.album if s.album != s.title else '' %}{% set year = (s.released or '')[:4] %}
-      {% if album or year %}<p class="muted small">{% if album %}{% if s.file %}<a href="/albums/of?song={{ s.key|urlencode }}">{{ album }}</a>{% else %}{{ album }}{% endif %}{{ ' · ' if year }}{% endif %}{{ year }}</p>{% endif %}
+      {% if album or year %}<p class="muted small">{% if album %}{% if s.file %}<a href="/albums/of?song={{ plays|urlencode }}">{{ album }}</a>{% else %}{{ album }}{% endif %}{{ ' · ' if year }}{% endif %}{{ year }}</p>{% endif %}
     </div>
     {% if not standalone %}<button type="button" class="icon-button song-panel-close" data-close aria-label="Close" title="Close (Esc)">{{ icon('close', 18) }}</button>{% endif %}
   </div>
   <div class="song-panel-state">
-    {% if s.file %}<button type="button" class="primary" data-player-song="{{ s.key }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
+    {% if s.file %}<button type="button" class="primary" data-player-song="{{ plays }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
     {% else %}{{ quality('missing') }}{% for text, style, why in (s.tried.notes if s.tried else []) %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}{% endif %}
     {% if service == 'spotify' or (service in ('soundcloud', 'youtube') and s.play) %}<span class="song-panel-link" title="Open on {{ service|source }}">{{ icon(service, 20) }}{{ song_link(s.key, s.play, 'Open on ' ~ (service|source)) }}</span>{% endif %}
   </div>

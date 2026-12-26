@@ -35,9 +35,15 @@
 </section>
 {% else %}
 <section class="card home-empty">
+  {% if here %}
+  <h2>{{ here|num }} song{{ 's' if here != 1 }} to play</h2>
+  <p class="muted">They are in the library already. Sync a playlist from Spotify, SoundCloud, YouTube or Deezer to bring in your own.</p>
+  <p class="row-form"><a class="button primary" href="/library?tab=songs">{{ icon('songs', 16) }} Show the songs</a> <a class="button" href="/sync">{{ icon('add', 16) }} Sync a playlist</a></p>
+  {% else %}
   <h2>Nothing here yet</h2>
   <p class="muted">Sync a playlist from Spotify, SoundCloud, YouTube or Deezer. Its songs come into your library and play here. Or start with a single song.</p>
   <p class="row-form"><a class="button primary" href="/sync">{{ icon('add', 16) }} Sync a playlist</a> <a class="button" href="/search">{{ icon('search', 16) }} Find a song</a></p>
+  {% endif %}
 </section>
 {% endif %}
 

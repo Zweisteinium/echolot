@@ -55,15 +55,25 @@ def test_home_shows_your_playlists_what_came_in_and_what_waits(client: TestClien
 
 
 def test_home_for_someone_new(app, login: Callable[..., TestClient]) -> None:
-    """No playlist yet: what fills it, and nothing waits for them."""
+    """No playlist yet: the library's songs to play, what brings in their own, and nothing waits for them."""
     page = login(app, "newbie", admin=False).get("/").text
-    assert "Nothing here yet" in page and 'href="/sync"' in page and 'href="/search">' in page
+    assert "3 songs to play" in page and 'href="/sync"' in page and 'href="/library?tab=songs">' in page
     assert "Recently added" not in page and "Needs you" not in page
     library = login(app, "newbie", admin=False).get("/library").text
     assert "No playlists yet" in library and "0 playlists · 3 songs" in library
     assert (
         "First Song" in login(app, "newbie", admin=False).get("/library?tab=songs").text
     )  # (every song is everyone's)
+
+
+def test_home_with_an_empty_library(app, settings: Settings, login: Callable[..., TestClient]) -> None:
+    con = db.connect(settings.db_path)
+    with con:
+        con.execute("UPDATE songs SET file = NULL")
+        con.execute("DELETE FROM files")
+    con.close()
+    me = login(app, "newbie", admin=False)
+    assert "Nothing here yet" in me.get("/").text and "No playlists yet" in me.get("/library").text
 
 
 def test_home_before_the_first_song(app, bare_settings: Settings, login: Callable[..., TestClient]) -> None:
@@ -193,6 +203,8 @@ def test_songs_on_no_list_are_in_the_library(client: TestClient, settings: Setti
     assert [s["title"] for s in stats.other_songs(con, None)] == ["Trance Tune"]  # (the search still finds it)
     assert "Before Echolot" in client.get("/library", params={"tab": "songs"}).text
     assert client.get("/songs/menu", params={"song": old}).json()["playlists"] == []  # (none made yet, but it may)
+    about = client.get("/song", params={"key": old}, headers={"hx-request": "true"}).text
+    assert "Before Echolot</h2>" in about and f'data-player-song="{old}"' in about
     made = client.post("/playlists/new", data={"name": "Mine", "song": old}, headers={"accept": "application/json"})
     catalog.refresh(con, settings.library_dir)
     sql = "SELECT s.artist, s.title, s.file FROM list_songs l JOIN songs s ON s.key = l.song_key WHERE l.list_key = ?"
