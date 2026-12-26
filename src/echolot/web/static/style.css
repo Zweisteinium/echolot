@@ -187,6 +187,7 @@ a.service:hover { background: color-mix(in srgb, var(--text) 6%, transparent); c
 .user-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .avatar { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-weight: 600;
   font-size: var(--fs-xs); color: var(--accent-text); background: var(--brand); }
+.avatar b { font-weight: inherit; line-height: 1; text-box: trim-both cap alphabetic; }  /* (the letter in the middle, not its line) */
 .user-menu[popover] { position: fixed; inset: auto auto 0.85rem calc(var(--side) + 0.5rem); margin: 0; min-width: 13rem;
   padding: 0.3rem; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--lift); }
@@ -2222,14 +2223,14 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 .float-search { --middle: calc(var(--side) + (100vw - var(--side)) / 2); position: fixed; z-index: 39; top: 0.6rem; left: var(--middle); translate: -50%;
   display: flex; align-items: center; gap: 0.6rem; width: 15rem; height: 2.25rem; padding: 0 0.45rem 0 0.65rem; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
   border-radius: var(--radius); background: var(--raised); box-shadow: var(--lift); color: var(--muted); font-weight: 500;
-  transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.15s, border-color 0.15s; }
+  transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.15s, border-color 0.15s; }
 .float-search .icon { flex: none; color: var(--accent); }
 .float-search .label { flex: 1; }
 .float-search:is(:hover, [aria-expanded="true"]) { color: var(--text); border-color: color-mix(in srgb, var(--accent) 65%, var(--border)); text-decoration: none; }
-html.scrolled .float-search { width: 2.25rem; padding-right: 0; gap: 1.5rem; }
+html.scrolled .float-search { width: 2.25rem; padding: 0 0 0 calc((2.25rem - 2px - 18px) / 2); gap: 1.5rem; }  /* (the icon in its middle, within the border) */
 html.quick-open .float-search { visibility: hidden; }
 html.has-player.queue-open .float-search { --middle: calc(var(--side) + (100vw - var(--side) - 22.25rem) / 2); }  /* (beside the queue) */
-@media (max-width: 1240px) { .float-search, html.scrolled .float-search { width: 2.25rem; padding-right: 0; gap: 1.5rem; } }  /* (titles and buttons reach the middle) */
+@media (max-width: 1240px) { .float-search, html.scrolled .float-search { width: 2.25rem; padding: 0 0 0 calc((2.25rem - 2px - 18px) / 2); gap: 1.5rem; }  /* (the icon in its middle, within the border) */ }  /* (titles and buttons reach the middle) */
 @media (hover: none) { .quick-key { display: none; } }
 .quick { position: fixed; inset: 0; z-index: 50; margin: 0; }
 .quick-backdrop { position: absolute; inset: 0; background: light-dark(rgb(23 35 54 / 0.32), rgb(3 6 12 / 0.62)); backdrop-filter: blur(3px); opacity: 0;

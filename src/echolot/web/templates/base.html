@@ -74,7 +74,7 @@
         {%- endmacro %}
         {% if user.admin %}{{ view_switch() }}{% endif %}
         <div class="side-row">
-          <button type="button" class="user-button" popovertarget="user-menu"{% if nav in ('account', 'users', 'settings') %} aria-current="page"{% endif %} title="{{ user.name }}"><span class="avatar" aria-hidden="true">{{ user.name[:1]|upper }}</span><span class="user-name">{{ user.name }}</span></button>
+          <button type="button" class="user-button" popovertarget="user-menu"{% if nav in ('account', 'users', 'settings') %} aria-current="page"{% endif %} title="{{ user.name }}"><span class="avatar" aria-hidden="true"><b>{{ user.name[:1]|upper }}</b></span><span class="user-name">{{ user.name }}</span></button>
           <button type="button" class="icon-button menu-keys" data-dialog="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?">{{ icon('keyboard', 18) }}</button>
           <button type="button" class="icon-button rail-toggle" data-rail aria-label="Fold the menu" title="Fold the menu">{{ icon('chevron-left', 18) }}</button>
         </div>

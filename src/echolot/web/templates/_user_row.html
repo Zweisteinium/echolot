@@ -5,7 +5,7 @@
 <tr id="{{ rid }}"{% if u.disabled %} class="gone-row"{% elif can_role or not p.admin %} hx-post="/users/{{ u.id }}" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML"{% endif %}>
   <td class="lead-cell">
     <div class="person">
-      <span class="avatar" aria-hidden="true">{{ u.name[:1]|upper }}</span>
+      <span class="avatar" aria-hidden="true"><b>{{ u.name[:1]|upper }}</b></span>
       <div class="person-text">
         <div class="person-name">{{ u.name }}</div>
         <div class="muted small">{% if p.lists %}{{ p.lists }} playlist{{ 's' if p.lists != 1 }} · {{ p.songs|num }} songs{% if p.songs %}, {{ pct(p.have, p.songs) }} % in the library{% endif %}{% else %}No playlists yet{% endif %}</div>
