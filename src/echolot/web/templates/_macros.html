@@ -156,7 +156,7 @@
 {% macro sync_form(c, csrf_input, fresh=false, at='', choose=false, id='') -%}
 {#- followed without a Navidrome playlist; c.offer or c.spotify (a link's) is whom releases are checked against #}
 {%- set artist = c.service == 'artist' -%}
-<form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="closest article" hx-swap="outerHTML" class="pl-actions"{% if id %} id="{{ id }}"{% endif %}>{{ csrf_input }}
+<form method="post" action="/sources/follow" hx-post="/sources/follow" hx-target="{{ 'this' if at == 'page' else 'closest article' }}" hx-swap="outerHTML" class="pl-actions"{% if id %} id="{{ id }}"{% endif %}>{{ csrf_input }}
   {% for k in ('key', 'service', 'url') %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
   {% if at %}<input type="hidden" name="at" value="{{ at }}">{% endif %}
   {% if c.offer or c.spotify %}<input type="hidden" name="spotify_id" value="{{ c.offer or c.spotify }}">{% endif %}

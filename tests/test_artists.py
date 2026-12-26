@@ -726,6 +726,8 @@ def test_no_question_stays_while_spotify_rests(
     client = login(create_app(settings))
     client.post("/sources/follow", data={"key": KEY, "service": "artist", "url": URL, "mode": "songs"})
     run_artists(settings)
+    # (their page holds no article: a form that aims at one sends nothing)
+    assert 'hx-post="/sources/follow" hx-target="this"' in client.get(f"/artists/{AID}").text
     con = db.connect(settings.db_path)
     listed = "SELECT song_key FROM list_songs WHERE list_key = ? ORDER BY position"
     held = "SELECT song_key, why FROM list_held WHERE list_key = ?"
