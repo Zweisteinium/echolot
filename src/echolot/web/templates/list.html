@@ -115,7 +115,7 @@
       {% for l in others %}<label class="check"><input type="radio" name="songs_to" value="{{ l.key }}"{% if loop.first %} checked{% endif %}> <span>Move {{ 'it' if alone|length == 1 else 'them' }} into <b>{{ l.title }}</b></span></label>{% endfor %}
       {% if user.can('upload') %}<label class="check"><input type="radio" name="songs_to" value="{{ drop }}"{% if not others %} checked{% endif %}> <span>Delete {{ 'it' if alone|length == 1 else 'them' }} too <span class="muted">· kept 30 days in inbox/replaced</span></span></label>{% endif %}
     </div>
-    {% else %}<input type="hidden" name="songs_to" value=""><p>Its Navidrome playlist goes too. Its songs stay on your other playlists.</p>{% endif %}
+    {% else %}<input type="hidden" name="songs_to" value=""><p>Its Navidrome playlist goes too. Its songs stay in your library.</p>{% endif %}
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="danger">Delete the playlist</button></div>
   </form>
 </dialog>

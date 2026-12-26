@@ -23,7 +23,7 @@
 
 {# groups: stats.GROUPS; whose: its followers, in the Everyone view #}
 {% macro playlist_card(p, groups, whose='', order=0) -%}
-{%- set synced = 'unreleased songs' if p.service == 'local' else p.parts ~ ' playlist' ~ ('s' if p.parts != 1) if p.service == 'combined' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
+{%- set synced = 'your own' if p.service == 'local' else p.parts ~ ' playlist' ~ ('s' if p.parts != 1) if p.service == 'combined' else 'not synced yet' if not p.fetched else 'synced ' ~ p.fetched_at|ago if p.fetched_at else '' %}
 <article class="lib-card" data-grp="{{ p.grp }}" data-name="{{ p.title|lower }}" data-size="{{ p.songs }}" data-order="{{ order }}">
   <a class="lib-link" href="/lists/{{ p.key }}">
     <span class="lib-cover">{{ list_cover(p) }}<span class="lib-source" title="{{ 'Combined playlist' if p.service == 'combined' else groups.get(p.grp) or p.service|source }}">{{ list_icon(p, 13) }}</span></span>

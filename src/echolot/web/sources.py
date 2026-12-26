@@ -215,14 +215,17 @@ def found(request: Request, con: DB, service: str) -> HTMLResponse:
 
 @router.get("/sources/other", response_class=HTMLResponse)
 def other(request: Request, con: DB) -> HTMLResponse:
-    """Followed lists added by link."""
-    uid, shown = request.state.user.id, set()
+    """Followed lists added by link, and likes whose account is not connected."""
+    uid, shown, answered = request.state.user.id, set(), set()
     for service in ACCOUNTS:
         with contextlib.suppress(*FAILED):
-            shown |= {c["key"] for c in _cards_of(request.app, service, uid)}
+            if found := {c["key"] for c in _cards_of(request.app, service, uid)}:
+                shown |= found
+                answered.add(service)
     state, cards = _state(con, uid), []
     for s in sources.user_lists(con, uid):
-        if s.key in shown or s.name in sources.LIKES or s.service in (*sources.OWN, artists.SERVICE):
+        likes = s.name in sources.LIKES and s.service in answered  # (without their account they are only here)
+        if s.key in shown or likes or s.service in (*sources.OWN, artists.SERVICE):
             continue
         row = con.execute("SELECT title, cover_url FROM lists WHERE key = ?", (s.key,)).fetchone()
         name = (row["title"] if row else None) or s.title or s.url

@@ -53,9 +53,12 @@
     });
     document.body.addEventListener("htmx:beforeSwap", (e) => { if (e.detail.target.id === "held") stop(); });
     const dialog = document.getElementById("held-dialog");
+    let chosen = false;  // the page behind shows the old state
+    document.body.addEventListener("htmx:afterSwap", (e) => { if (e.detail.target.id === "held") chosen = true; });
     dialog.addEventListener("close", () => {
       stop();
       if (location.hash === "#held") history.replaceState(history.state, "", location.pathname + location.search);
+      if (chosen && !(window.top === window && window.EcholotPlayer?.go?.(location.href))) location.reload();
     });
     const asked = () => { if (location.hash === "#held" && !dialog.open) dialog.showModal(); };
     addEventListener("hashchange", asked);
