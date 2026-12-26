@@ -187,8 +187,11 @@
   });
 
   // ---- letter keys, listed in _player.html #shortcuts: for the song in focus or under the pointer, else the one playing
+  let moved = false;  // the pointer, since the last Tab or arrow: a clicked ⋯ keeps the focus while it points elsewhere
+  document.addEventListener("pointermove", () => { moved = true; }, { passive: true });
+  addEventListener("keydown", (e) => { if (e.key === "Tab" || e.key?.startsWith("Arrow")) moved = false; }, true);
   const pointed = () => {
-    const at = document.activeElement?.matches(":focus-visible") ? about(document.activeElement) : null;
+    const at = !moved && document.activeElement?.matches(":focus-visible") ? about(document.activeElement) : null;
     return at || about([...document.querySelectorAll(":hover")].at(-1));
   };
   document.addEventListener("keydown", (e) => {
@@ -230,7 +233,7 @@
   };
   const like = async (s) => {
     const found = await s.entry;
-    if (!found) return;
+    if (!found) return say("No file of this song to like.", "error");
     try {
       const done = await post("/player/like", { song: found.key, on: found.liked ? "0" : "1" });
       found.liked = !!done.liked;
