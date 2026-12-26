@@ -39,7 +39,7 @@ def _day(released: str) -> str:
 def home(request: Request, con: DB) -> HTMLResponse:
     uid = stats.scope(request.state.user)
     playlists = _playlists(request, con)
-    songs = cache.get(con, stats.library_songs, uid)
+    songs = cache.get(con, stats.your_songs, uid)
     fresh = (
         s for s in songs if s["added"] or not s["key"].startswith(stats.FILE)
     )  # none where a music folder was just set

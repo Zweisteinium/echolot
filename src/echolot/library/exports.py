@@ -229,12 +229,16 @@ def _cut(stem: str, most: int = 150) -> str:
     return stem.rstrip(" .")
 
 
-def plan(con: sqlite3.Connection, key: str, preset: str, songs: list[str] | None = None) -> list[Entry]:
-    """The list's songs in the library (or these `songs`), in order, each file once."""
+def plan(con: sqlite3.Connection, key: str, preset: str, songs: list[dict] | None = None) -> list[Entry]:
+    """The list's songs in the library (or these, stats.library_songs rows), in order, each file once."""
     name, quality = parse(preset)
     seen: set[str] = set()
-    table, arg = combined.rows(con, key) if songs is None else combined.given(songs)
-    rows = [r for r in con.execute(SONGS.format(table), (arg,)) if not (r["path"] in seen or seen.add(r["path"]))]
+    if songs is None:
+        table, arg = combined.rows(con, key)
+        found = con.execute(SONGS.format(table), (arg,))
+    else:
+        found = [s | {"path": s["file"], "duration": s["length"]} for s in songs]
+    rows = [r for r in found if not (r["path"] in seen or seen.add(r["path"]))]
     width = max(2, len(str(len(rows))))
     out = []
     for n, r in enumerate(rows, 1):

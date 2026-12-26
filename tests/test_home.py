@@ -60,8 +60,10 @@ def test_home_for_someone_new(app, login: Callable[..., TestClient]) -> None:
     assert "Nothing here yet" in page and 'href="/sync"' in page and 'href="/search">' in page
     assert "Recently added" not in page and "Needs you" not in page
     library = login(app, "newbie", admin=False).get("/library").text
-    assert "No playlists yet" in library and "0 playlists · 0 songs" in library
-    assert "No songs yet" in login(app, "newbie", admin=False).get("/library?tab=songs").text
+    assert "No playlists yet" in library and "0 playlists · 3 songs" in library
+    assert (
+        "First Song" in login(app, "newbie", admin=False).get("/library?tab=songs").text
+    )  # (every song is everyone's)
 
 
 def test_home_before_the_first_song(app, bare_settings: Settings, login: Callable[..., TestClient]) -> None:
@@ -229,16 +231,19 @@ def test_quality_has_the_figures(client: TestClient) -> None:
 
 
 def test_each_sees_their_own(app, client: TestClient, login: Callable[..., TestClient]) -> None:
-    """A user who follows Playlist A (First Song) sees that and its song; an admin sees theirs, or everyone's."""
+    """A user who follows Playlist A (First Song) sees that and every song of the library, by their own key only where it
+    is on their list. Home shows what is new on their own. An admin sees their playlists, or everyone's."""
     con = db.connect(app.state.settings.db_path)
     uid = auth.logged_in(con, "timon", "nd-timon", False).id
     sources.add_list(con, uid, "https://open.spotify.com/playlist/AAA111")
     con.close()
     timon = login(app, "timon", admin=False)
     library = timon.get("/library").text
-    assert library.count('class="lib-card"') == 1 and "1 playlist · 1 song" in library
-    assert keys(timon.get("/library", params={"tab": "songs"}).text) == [FIRST]
-    assert [s["key"] for s in timon.get("/player/queue", params={"list": "library:newest"}).json()["songs"]] == [FIRST]
+    assert library.count('class="lib-card"') == 1 and "1 playlist · 3 songs" in library
+    files = ["file:Uploader/Uploader - Trance Tune.m4a", "file:Artist B/Artist B - Second Song.flac"]
+    assert keys(timon.get("/library", params={"tab": "songs"}).text) == [FIRST, *files]
+    queue = timon.get("/player/queue", params={"list": "library:newest"}).json()["songs"]
+    assert [s["key"] for s in queue] == [FIRST, *files]
     assert f'data-player-song="{SECOND}"' not in timon.get("/").text
     assert timon.get("/quality").status_code == 200 and timon.get("/quality/graphs").status_code == 200
     assert f'data-player-song="{SECOND}"' in client.get("/").text  # the owner's own

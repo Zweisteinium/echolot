@@ -136,15 +136,18 @@ def test_a_combined_playlist_with_an_artist(
     assert f'class="lp-part" href="/artists/{AID}"' in page and "Not Here Yet" in page
 
 
-def test_another_user_sees_only_their_own(app: FastAPI, login: Callable[..., TestClient]) -> None:
+def test_another_user_sees_the_songs_that_are_here(app: FastAPI, login: Callable[..., TestClient]) -> None:
+    """All of the library plays for everyone, only what is missing is each one's own."""
     login(app)
     other = login(app, "timon", admin=False)
     page = other.get(f"/artists/{AID}/songs").text
-    assert "First Song" not in page and "Not Here Yet" not in page and "No songs of theirs yet." in page
-    assert other.get("/artists/named/songs", params={"name": "Artist B"}).status_code == 404
+    assert "First Song" in page and "Not Here Yet" not in page
+    assert other.get("/artists/named/songs", params={"name": "Artist B"}).status_code == 200
     key = stats.BY + NAME
-    assert other.get("/exports/estimate", params={"key": key}).status_code == 404
-    assert other.post("/exports", data={"key": key}).status_code == 404
+    queue = other.get("/player/queue", params={"list": key}).json()["songs"]
+    assert [s["key"] for s in queue] == ["file:Artist A/Artist A - First Song.mp3"]
+    assert other.get("/player/audio", params={"song": queue[0]["key"]}).status_code == 200
+    assert "<b>1 song</b>" in other.get("/exports/estimate", params={"key": key}).text
     assert other.get("/recordings/new", params={"list": key}).status_code in (403, 404)
     assert other.post("/held/choose", data={"key": KEY, "choice": "out", "song": "deezer:1"}).status_code == 404
 

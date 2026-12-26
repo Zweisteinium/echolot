@@ -133,7 +133,7 @@ def quick_index(con: Connection, uid: int | None) -> dict[str, list[Any]]:
         f"f.kbps FROM wanted s JOIN files f ON f.path = s.file WHERE {mine} ORDER BY s.key"
     )
     songs, seen, spellings, counts, here = [], set(), defaultdict(Counter), Counter(), Counter()
-    theirs = [s for s in cache.get(con, library_songs, uid) if s["key"].startswith(FILE)]
+    theirs = [s for s in cache.get(con, your_songs, uid) if s["key"].startswith(FILE)]
     rest = cache.get(con, other_songs, uid)
     others = {s["file"] for s in rest}
     for r in [*con.execute(sql, args), *(s | {"artist_alias": ""} for s in (*theirs, *rest))]:
@@ -231,7 +231,7 @@ def library_artists(con: Connection, uid: int | None, user_id: int) -> list[dict
     ids = cache.get(con, artist_ids)
     sql = "SELECT key FROM sources WHERE user_id = ? AND service = ? AND enabled"
     mine = {followed.artist_of(key) for (key,) in con.execute(sql, (user_id, followed.SERVICE))}
-    found = [a for a in cache.get(con, quick_index, uid)["artists"] if a["songs"]]
+    found = [a for a in cache.get(con, quick_index, uid)["artists"] if a["here"]]
     pictures, faces = (
         followed.pictures(con, {ids[a["key"]] for a in found if a["key"] in ids}),
         named_artists.faces(con),
@@ -241,7 +241,7 @@ def library_artists(con: Connection, uid: int | None, user_id: int) -> list[dict
         aid = ids.get(a["key"], "")
         href = f"/artists/{aid}" if aid else artist_url(a["name"])
         picture = pictures.get(aid, "") if aid else faces.get(a["key"], {}).get("picture", "")
-        row = {k: a[k] for k in ("name", "songs", "words")}
+        row = {"name": a["name"], "songs": a["here"], "words": a["words"]}
         out.append(row | {"href": href, "picture": picture, "following": bool(aid) and aid in mine})
     out.sort(key=lambda a: (-a["songs"], _order(a["name"])))
     return out
@@ -1243,7 +1243,15 @@ def _arrivals(con: Connection) -> dict[str, str]:
 
 
 def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
-    """The user's songs, a row per file, newest first, with your music folder's and those on nobody's list."""
+    """The whole library, a row per file, newest first: every song is for everyone. The user's go by their own key,
+    others by FILE key. Without what was left out on purpose."""
+    songs = cache.get(con, your_songs, uid)
+    rest = _by_path(con, _left_out(con) | {s["file"] for s in songs})
+    return sorted([*songs, *rest], key=lambda s: s["added"], reverse=True)
+
+
+def your_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
+    """Those on the user's lists, newest first, with your music folder's and those on nobody's list."""
     songs = [*cache.get(con, _listed_files, uid), *cache.get(con, _on_no_list)]
     return sorted(songs, key=lambda s: s["added"], reverse=True)
 
@@ -1260,14 +1268,19 @@ def _listed_files(con: Connection, uid: int | None) -> list[dict[str, Any]]:
 
 
 def _on_no_list(con: Connection) -> list[dict[str, Any]]:
-    """Files there before Echolot, put there by hand or of playlists nobody follows any more. Without what was left out
-    on purpose (a namesake's song)."""
+    """Files there before Echolot, put there by hand or of playlists nobody follows any more."""
+    return _by_path(con, _left_out(con) | {s["file"] for s in cache.get(con, _listed_files, None)})
+
+
+def _left_out(con: Connection) -> set[str]:
+    """Files on no list on purpose (a namesake's song). Only the search finds them."""
     sql = (
-        "SELECT s.file FROM songs s WHERE s.file IS NOT NULL AND (s.key IN (SELECT song_key FROM list_held) "
+        "SELECT s.file FROM songs s WHERE s.file IS NOT NULL AND s.key NOT IN (SELECT song_key FROM list_songs) "
+        "AND (s.key IN (SELECT song_key FROM list_held) "
         "OR s.key IN (SELECT song_key FROM list_choices WHERE choice = 'out'))"
     )
-    out = {r[0] for r in con.execute(sql)}
-    return _by_path(con, out | {s["file"] for s in cache.get(con, _listed_files, None)})
+    listed = {s["file"] for s in cache.get(con, _listed_files, None)}
+    return {r[0] for r in con.execute(sql)} - listed
 
 
 def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
@@ -1284,9 +1297,8 @@ def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
 
 
 def other_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
-    """The library's files that library_songs leaves out: other users'. Everyone may find and play them, unreleased
-    ones too."""
-    return _by_path(con, {s["file"] for s in cache.get(con, library_songs, uid)})
+    """What the search finds beside the user's songs: other users', unreleased ones too, and those left out."""
+    return _by_path(con, {s["file"] for s in cache.get(con, your_songs, uid)})
 
 
 def _by_path(con: Connection, without: set[str]) -> list[dict[str, Any]]:
@@ -1338,30 +1350,16 @@ def _album_ids(con: Connection, uid: int | None) -> dict[str, str]:
 
 def album_id(con: Connection, uid: int | None, file: str) -> str:
     """'' for none."""
-    ids = (cache.get(con, _album_ids, scope_).get(file, "") for scope_ in dict.fromkeys((uid, None)))
-    return next((found for found in ids if found), "")
+    return cache.get(con, _album_ids, uid).get(file, "")
 
 
 def album_of(con: Connection, uid: int | None, key: str) -> dict[str, Any] | None:
-    """The user's songs of it, else everyone's."""
-    for scope_ in dict.fromkeys((uid, None)):
-        if found := next((a for a in cache.get(con, albums, scope_) if a["id"] == key), None):
-            return found if scope_ == uid else _by_file(found)
-    return None
-
-
-def _by_file(album: dict[str, Any]) -> dict[str, Any]:
-    """An album whose songs everyone may play."""
-    songs = [s if s["key"].startswith(FILE) else s | {"key": FILE + s["file"]} for s in album["songs"]]
-    return album | {"songs": songs}
+    return next((a for a in cache.get(con, albums, uid) if a["id"] == key), None)
 
 
 def albums_to_find(con: Connection, uid: int | None) -> list[dict[str, Any]]:
-    """The user's albums, then the rest of the library's, no singles."""
-    mine = cache.get(con, albums, uid)
-    known = {a["id"] for a in mine}
-    others = [] if uid is None else [_by_file(a) for a in cache.get(con, albums, None) if a["id"] not in known]
-    return [a for a in (*mine, *others) if a["album"]]
+    """No singles."""
+    return [a for a in cache.get(con, albums, uid) if a["album"]]
 
 
 def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:
@@ -1455,7 +1453,7 @@ def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any
         credited[r["file"]] |= {k for n in names if (k := rules.artist_key(n))}
     out = defaultdict(list)
     for s in cache.get(con, library_songs, uid):
-        if s["key"].startswith(FILE):  # on no list
+        if s["key"].startswith(FILE):  # on none of their lists
             names = [*credit_names(s["artist"], s["artists"]), s["artist"]]
             credited[s["file"]] |= {k for n in names if (k := rules.artist_key(n))}
         for key in credited.get(s["file"], ()):

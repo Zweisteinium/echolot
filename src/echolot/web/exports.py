@@ -33,7 +33,7 @@ def _plan(request: Request, con: sqlite3.Connection, key: str, preset: str) -> l
     if not key.startswith(stats.BY):
         return exports.plan(con, key, preset)
     songs = stats.artist_songs(con, stats.scope(request.state.user), key.removeprefix(stats.BY))
-    return exports.plan(con, key, preset, [s["key"] for s in songs])
+    return exports.plan(con, key, preset, songs)
 
 
 def _export(request: Request, con: sqlite3.Connection, export_id: int) -> sqlite3.Row:

@@ -170,8 +170,8 @@ def follow(settings: Settings, uid: int, aid: str, name: str) -> None:
 
 
 def test_artists_in_your_library(client: TestClient, app, login: Callable[..., TestClient], settings: Settings) -> None:
-    """Every artist of the user's songs that have a file, the most songs first, followed ones marked, each to
-    their page where Echolot knows them (else their page by name); narrowed by name; a user's own songs only."""
+    """Every artist of the library's songs, the most songs first, followed ones marked, each to
+    their page where Echolot knows them (else their page by name); narrowed by name; the same for everyone."""
     follow(settings, 1, "123", "Artist A")
     page = client.get("/artists", params={"view": "library"}).text
     names = [part.split(">")[1].split("<")[0] for part in page.split('<td class="artist-name"><a href="')[1:]]
@@ -184,7 +184,7 @@ def test_artists_in_your_library(client: TestClient, app, login: Callable[..., T
     none = client.get("/artists", params={"view": "library", "q": "zzz"}).text
     assert "No artist of your songs matches “zzz”." in none
     other = login(app, "newbie", admin=False).get("/artists", params={"view": "library"}).text
-    assert "No artists yet" in other and "artist-name" not in other  # (follows nothing: no songs)
+    assert other.count('<td class="artist-name">') == 3
 
 
 def test_the_artists_page_has_one_field(client: TestClient) -> None:
