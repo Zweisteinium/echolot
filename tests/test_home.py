@@ -59,11 +59,9 @@ def test_home_for_someone_new(app, login: Callable[..., TestClient]) -> None:
     page = login(app, "newbie", admin=False).get("/").text
     assert "3 songs to play" in page and 'href="/sync"' in page and 'href="/library?tab=songs">' in page
     assert "Recently added" not in page and "Needs you" not in page
-    library = login(app, "newbie", admin=False).get("/library").text
-    assert "No playlists yet" in library and "0 playlists · 3 songs" in library
-    assert (
-        "First Song" in login(app, "newbie", admin=False).get("/library?tab=songs").text
-    )  # (every song is everyone's)
+    library = login(app, "newbie", admin=False).get("/library").text  # (it opens where something is)
+    assert "First Song" in library and "0 playlists · 3 songs" in library  # (every song is everyone's)
+    assert "No playlists yet" in login(app, "newbie", admin=False).get("/library?tab=playlists").text
 
 
 def test_home_with_an_empty_library(app, settings: Settings, login: Callable[..., TestClient]) -> None:
@@ -118,7 +116,10 @@ def test_new_from_your_artists(client: TestClient, settings: Settings) -> None:
 def test_library_playlists(app, client: TestClient) -> None:
     page = client.get("/library").text
     assert "<h1>Library</h1>" in page and "5 playlists · 3 songs" in page and 'href="/sync"' in page
-    assert '<a href="/library" aria-current="page">Playlists</a>' in page and 'href="/library?tab=songs"' in page
+    assert (
+        '<a href="/library?tab=playlists" aria-current="page">Playlists</a>' in page
+        and 'href="/library?tab=songs"' in page
+    )
     assert page.count('class="lib-card"') == 5 and 'data-grp="soundcloud"' in page
     assert '<input type="radio" name="grp" value="spotify"> Spotify <span class="n">3</span>' in page  # the chips
     assert 'class="cover-play" data-player-list="spotify:likes:1"' in page
