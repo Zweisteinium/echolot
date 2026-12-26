@@ -743,7 +743,7 @@ def test_no_question_stays_while_spotify_rests(
     page = client.get(f"/artists/{AID}").text
     assert "1 song waits for Spotify. It lets Echolot ask again at" in page and "for you" not in page
     assert not job.waits(con)
-    monkeypatch.setattr(job.spotify, "resting_until", lambda con: until - 600.5)
+    monkeypatch.setattr(job.spotify, "resting_until", lambda con: until - 602)  # (db.now() has whole seconds)
     with con:
         con.execute("UPDATE jobs SET started = ?", (db.now(),))
         con.execute("INSERT OR IGNORE INTO jobs (name, started) VALUES ('artists', ?)", (db.now(),))
