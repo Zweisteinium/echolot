@@ -59,6 +59,16 @@ _FOLDER = re.compile(r"\bUnreleased/(?=[^/\n]+ - )|([^/\n]+)/(?=\1\.? - )")  # "
 _ONLY_PATH = re.compile(rf"(?:\.\./)?(?:[^/\n]+/)+([^/\n]+\.(?:{'|'.join(AUDIO)}))", re.I)
 
 
+NO_ARTIST = "Unknown artist"
+
+
+def named(path: str) -> tuple[str, str]:
+    """(artist, title) of a library file, filed as "Artist/Artist - Title"."""
+    folder, _, name = path.rpartition("/")
+    artist = folder.rpartition("/")[2] or NO_ARTIST
+    return artist, name.rpartition(".")[0].removeprefix(f"{artist} - ")
+
+
 def unfoldered(text: str) -> str:
     """A line for the pages: its files without their folder, which nearly always repeats the artist."""
     said = _FOLDER.sub("", text)

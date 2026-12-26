@@ -8,7 +8,7 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from echolot import db
-from echolot.library import existing, rules
+from echolot.library import catalog, existing, rules
 from echolot.settings import options
 from echolot.web import cache, stats
 from echolot.web.common import DB, ROWS, back, page, safe_next
@@ -27,7 +27,7 @@ def _files(con: sqlite3.Connection) -> list[dict[str, Any]]:
     )
     out = []
     for r in con.execute(sql):
-        artist = ", ".join(json.loads(r["artists"])) or stats.NO_ARTIST
+        artist = ", ".join(json.loads(r["artists"])) or catalog.NO_ARTIST
         tab = "found" if r["song"] else "unsure" if r["near"] else "only"
         text = rules.words(f"{artist} {r['title']} {r['album'] or ''} {r['song_artist'] or ''} {r['song_title'] or ''}")
         place = r["path"].removeprefix(existing.PREFIX)

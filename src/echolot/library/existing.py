@@ -385,6 +385,15 @@ def pick(con: sqlite3.Connection, path: str, song: str | None) -> bool:
 
 
 def as_song(con: sqlite3.Connection, path: str) -> str | None:
+    """The song of a file that has none, so it can go on a playlist: by the tags of your music folder's, by the path
+    of the library's (catalog.refresh finds it there again)."""
+    if not theirs(path):
+        filed = con.execute("SELECT duration FROM files WHERE path = ?", (path,)).fetchone()
+        if filed is None or catalog.unreleased(path):
+            return None
+        artist, title = catalog.named(path)
+        with con:
+            return _song_for(con, path, (artist, title, "", filed["duration"], json.dumps([artist])), "")
     row = con.execute(
         "SELECT e.*, f.duration FROM existing e JOIN files f USING (path) WHERE path = ?", (path,)
     ).fetchone()
@@ -392,22 +401,21 @@ def as_song(con: sqlite3.Connection, path: str) -> str | None:
         return None
     if row["song"]:
         return row["song"]
-    key, names = f"discover:{hashlib.sha256(path.encode()).hexdigest()[:16]}", json.loads(row["artists"])
-    about = (
-        key,
-        ", ".join(names) or "Unknown artist",
-        row["title"],
-        row["album"] or "",
-        row["duration"],
-        row["artists"],
-    )
+    artist = ", ".join(json.loads(row["artists"])) or catalog.NO_ARTIST
+    about = (artist, row["title"], row["album"] or "", row["duration"], row["artists"])
     with con:
-        con.execute(
-            "INSERT OR IGNORE INTO songs (key, service, artist, title, album, length, artists, isrc, file) "
-            "VALUES (?, 'discover', ?, ?, ?, ?, ?, nullif(?, ''), ?)",
-            (*about, row["isrc"], path),
-        )
+        key = _song_for(con, path, about, row["isrc"])
         con.execute("UPDATE existing SET picked = ?, song = ?, near = NULL WHERE path = ?", (key, key, path))
+    return key
+
+
+def _song_for(con: sqlite3.Connection, path: str, about: tuple, isrc: str) -> str:
+    key = f"discover:{hashlib.sha256(path.encode()).hexdigest()[:16]}"
+    con.execute(
+        "INSERT OR IGNORE INTO songs (key, service, artist, title, album, length, artists, isrc, file) "
+        "VALUES (?, 'discover', ?, ?, ?, ?, ?, nullif(?, ''), ?)",
+        (key, *about, isrc, path),
+    )
     return key
 
 

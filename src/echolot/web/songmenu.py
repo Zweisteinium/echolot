@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from echolot.library import existing, facts, unreleased
+from echolot.library import catalog, existing, facts, unreleased
 from echolot.web import stats
 from echolot.web.common import DB, back
 from echolot.web.format import credit_names
@@ -16,7 +16,7 @@ NOT_YOURS = "That is not one of your playlists."
 
 
 def _song(request: Request, con: sqlite3.Connection, key: str, make: bool = False) -> str:
-    """The song of a key, if the user may put it on a playlist. `make`: a file of your music folder becomes a song.
+    """The song of a key, if the user may put it on a playlist. `make`: a file without one becomes a song.
     Never someone else's unreleased song."""
     song = stats.file_song(con, key)
     if make and song.startswith(stats.FILE):
@@ -47,7 +47,7 @@ def menu(request: Request, con: DB, song: str) -> JSONResponse:
     except HTTPException:
         if (found := stats.playable(con, song)) is None or not song.startswith(stats.FILE):
             raise
-        mine = existing.theirs(song.removeprefix(stats.FILE))  # becomes a song once on a playlist
+        mine = not catalog.unreleased(song.removeprefix(stats.FILE))  # becomes a song once on a playlist
         playlists = [{"key": r["key"], "title": r["title"], "has": False} for r in unreleased.lists(con, uid)]
         out = {"artists": _artists(con, found), "playlists": playlists if mine else None}
         return JSONResponse(out | _on_album(request, con, song))

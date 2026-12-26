@@ -269,9 +269,6 @@ LYRICS_STATES = {  # library/lyrics states
 FILE = "file:"  # the player's key of a library file
 
 
-NO_ARTIST = "Unknown artist"
-
-
 def file_song(con: Connection, key: str) -> str:
     """A song that has the file of a FILE key."""
     if not key.startswith(FILE):
@@ -291,11 +288,9 @@ def _a_file(con: Connection, path: str) -> dict[str, Any] | None:
     row = con.execute(sql, (path,)).fetchone()
     if row is None:
         return None
-    folder, _, name = path.rpartition("/")
-    artist = folder.rpartition("/")[2]
+    artist, title = catalog.named(path)
     if row["yours"]:
-        artist = ", ".join(json.loads(row["artists"] or "[]")) or NO_ARTIST
-    title = name.rpartition(".")[0].removeprefix(f"{artist} - ")
+        artist = ", ".join(json.loads(row["artists"] or "[]")) or catalog.NO_ARTIST
     names = {"artist": row["artist"] or artist, "title": row["title"] or title, "length": row["duration"]}
     return {**dict(row), "key": FILE + path, **names}
 
@@ -1248,16 +1243,31 @@ def _arrivals(con: Connection) -> dict[str, str]:
 
 
 def library_songs(con: Connection, uid: int | None = None) -> list[dict[str, Any]]:
-    """A row per file (shared: named by its own song), newest first, with your music folder's."""
+    """The user's songs, a row per file, newest first, with your music folder's and those on nobody's list."""
+    songs = [*cache.get(con, _listed_files, uid), *cache.get(con, _on_no_list)]
+    return sorted(songs, key=lambda s: s["added"], reverse=True)
+
+
+def _listed_files(con: Connection, uid: int | None) -> list[dict[str, Any]]:
+    """A shared file is named by its own song."""
     mine, args = _mine(con, uid, "f.key")
     arrived, seen, out = _arrivals(con), set(), []
     for r in _filed(con, f"f.wanted AND {mine}", args):
         if r["file"] not in seen:
             seen.add(r["file"])
             out.append(dict(r) | {"added": arrived.get(r["file"], "")})
-    out += _yours(con, seen)
-    out.sort(key=lambda s: s["added"], reverse=True)
-    return out
+    return out + _yours(con, seen)
+
+
+def _on_no_list(con: Connection) -> list[dict[str, Any]]:
+    """Files there before Echolot, put there by hand or of playlists nobody follows any more. Without what was left out
+    on purpose (a namesake's song)."""
+    sql = (
+        "SELECT s.file FROM songs s WHERE s.file IS NOT NULL AND (s.key IN (SELECT song_key FROM list_held) "
+        "OR s.key IN (SELECT song_key FROM list_choices WHERE choice = 'out'))"
+    )
+    out = {r[0] for r in con.execute(sql)}
+    return _by_path(con, out | {s["file"] for s in cache.get(con, _listed_files, None)})
 
 
 def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
@@ -1274,9 +1284,14 @@ def _filed(con: Connection, where: str, args: tuple = ()) -> Iterable[Row]:
 
 
 def other_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
-    """The library's files that library_songs leaves out: other users', of playlists nobody follows any more, or put
-    there by hand (named by their path). By FILE key: everyone may find and play them, unreleased ones too."""
-    seen, arrived, out = {s["file"] for s in cache.get(con, library_songs, uid)}, _arrivals(con), []
+    """The library's files that library_songs leaves out: other users'. Everyone may find and play them, unreleased
+    ones too."""
+    return _by_path(con, {s["file"] for s in cache.get(con, library_songs, uid)})
+
+
+def _by_path(con: Connection, without: set[str]) -> list[dict[str, Any]]:
+    """The library's other files by FILE key, named by a song of theirs, else by their path."""
+    seen, arrived, out = set(without), _arrivals(con), []
     found = [dict(r) for r in _filed(con, "f.file IS NOT NULL")]
     bare = f"SELECT path AS file, duration AS length, size, mtime, quality, tier, kbps FROM files WHERE {catalog.OWN}"
     for s in [*found, *map(dict, con.execute(bare))]:
@@ -1284,9 +1299,7 @@ def other_songs(con: Connection, uid: int | None) -> list[dict[str, Any]]:
             continue
         seen.add(s["file"])
         if "title" not in s:
-            folder, _, name = s["file"].rpartition("/")
-            artist = folder.rpartition("/")[2] or NO_ARTIST
-            title = name.rpartition(".")[0].removeprefix(f"{artist} - ")
+            artist, title = catalog.named(s["file"])
             s |= dict.fromkeys(_ALBUM_NAMES) | {"image": None, "album": "", "title": title}
             s |= {"artist": artist, "artists": json.dumps([artist])}
         out.append(s | {"key": FILE + s["file"], "added": arrived.get(s["file"], "")})
@@ -1362,7 +1375,7 @@ def _yours(con: Connection, shown: set[str]) -> list[dict[str, Any]]:
     for r in con.execute(sql):
         if r["file"] in shown or r["best"] in shown:
             continue
-        artist = ", ".join(json.loads(r["artists"])) or NO_ARTIST
+        artist = ", ".join(json.loads(r["artists"])) or catalog.NO_ARTIST
         about = {"key": FILE + r["file"], "artist": artist, "album": r["album"] or "", "image": None}
         about |= {"album_id": None, "tracks": None}
         out.append(dict(r) | about)
@@ -1442,8 +1455,9 @@ def _by_artist(con: Connection, uid: int | None) -> dict[str, list[dict[str, Any
         credited[r["file"]] |= {k for n in names if (k := rules.artist_key(n))}
     out = defaultdict(list)
     for s in cache.get(con, library_songs, uid):
-        if s["key"].startswith(FILE):  # your music folder's
-            credited[s["file"]] |= {k for n in json.loads(s["artists"]) if (k := rules.artist_key(n))}
+        if s["key"].startswith(FILE):  # on no list
+            names = [*credit_names(s["artist"], s["artists"]), s["artist"]]
+            credited[s["file"]] |= {k for n in names if (k := rules.artist_key(n))}
         for key in credited.get(s["file"], ()):
             out[key].append(s)
     for songs in out.values():

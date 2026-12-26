@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from echolot import db
 from echolot.config import Settings
+from echolot.library import catalog
 from echolot.settings import auth, sources
 from echolot.web import create_app, home, stats
 
@@ -168,6 +169,33 @@ def test_a_file_two_songs_share_is_one_row(settings: Settings) -> None:
         songs = {s["key"]: s for s in stats.library_songs(con, 1)}
     assert "spotify:x" not in songs and songs[FIRST]["added"] == "2026-09-26T10:00:00"
     assert songs[SECOND]["added"] == "2026-10-01T09:00:00" and songs[TRANCE]["added"] == ""
+
+
+def test_songs_on_no_list_are_in_the_library(client: TestClient, settings: Settings) -> None:
+    """Files there before Echolot and those of a playlist nobody follows any more, not what was left out on purpose.
+    One goes on a playlist as a song of its own."""
+    assert settings.library_dir is not None
+    before = settings.library_dir / "Old/Old - Before Echolot.mp3"
+    before.parent.mkdir()
+    before.write_bytes(b"0123456789")
+    con = db.connect(settings.db_path)
+    catalog.refresh(con, settings.library_dir)
+    with con:
+        con.execute("DELETE FROM list_songs WHERE song_key IN (?, ?)", (SECOND, TRANCE))
+        out = "INSERT INTO list_choices (list_key, song_key, choice, at) VALUES ('spotify:likes:1', ?, 'out', 't')"
+        con.execute(out, (TRANCE,))
+    titles = {s["title"]: s["key"] for s in stats.library_songs(con, 1)}
+    assert set(titles) == {"First Song", "Second Song (Original Mix)", "Before Echolot"}
+    old = titles["Before Echolot"]
+    assert old == "file:Old/Old - Before Echolot.mp3"
+    assert [s["title"] for s in stats.other_songs(con, None)] == ["Trance Tune"]  # (the search still finds it)
+    assert "Before Echolot" in client.get("/library", params={"tab": "songs"}).text
+    assert client.get("/songs/menu", params={"song": old}).json()["playlists"] == []  # (none made yet, but it may)
+    made = client.post("/playlists/new", data={"name": "Mine", "song": old}, headers={"accept": "application/json"})
+    catalog.refresh(con, settings.library_dir)
+    sql = "SELECT s.artist, s.title, s.file FROM list_songs l JOIN songs s ON s.key = l.song_key WHERE l.list_key = ?"
+    assert tuple(con.execute(sql, (made.json()["key"],)).fetchone()) == ("Old", "Before Echolot", old[5:])
+    con.close()
 
 
 def test_the_library_plays_as_shown(client: TestClient) -> None:
