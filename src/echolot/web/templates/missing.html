@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import song_cells, song_heads, song_mark %}
+{% from "_macros.html" import note_pill, song_cells, song_heads, song_mark %}
 {% from "_icons.html" import icon, use %}
 {% block title %}Missing · Echolot{% endblock %}
 {% from "_missing_tried.html" import stage %}
@@ -38,8 +38,8 @@
       <td class="muted small hide-narrow lists-cell" title="{{ s.in_lists }}">{{ s.in_lists }}</td>
       <td class="small tried"><div class="tried-box">
         {% if s.notes %}<div class="chips">
-          {% for text, style, why in s.notes[:2] %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}
-          {% if s.notes|length > 2 %}<span class="pill" title="{{ s.notes[2:]|map(attribute='0')|map('sentence')|join(', ') }}">+{{ s.notes|length - 2 }}</span>{% endif %}
+          {% for note in s.notes[:2] %}{{ note_pill(note) }}{% endfor %}
+          {% if s.notes|length > 2 %}<span class="pill" title="{{ s.notes[2:]|map(attribute='0')|join(', ') }}">+{{ s.notes|length - 2 }}</span>{% endif %}
         </div>{% endif %}
         {% if s.tries or s.fallback or s.last_fallback %}
         <button type="button" class="link-button tried-line" hx-get="/song?key={{ s.key|urlencode }}&amp;at=tried" hx-target="#song-panel-body" title="What was tried">{% if s.tries %}Soulseek {{ s.tries }}× {{ stage(s.stage) }} last {{ s.last_try|ago }}{% else %}YouTube, SoundCloud {{ s.last_fallback|ago }}{% endif %}</button>

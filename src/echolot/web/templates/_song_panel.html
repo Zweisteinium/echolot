@@ -1,5 +1,5 @@
 {# in the song dialog or on song.html. `at`: the part it opens at (spotify, tried) -#}
-{% from "_macros.html" import credit_links, quality, song_link -%}
+{% from "_macros.html" import credit_links, note_pill, quality, song_link -%}
 {% from "_icons.html" import icon -%}
 {% from "_missing_tried.html" import tried -%}
 {% set service = s.key.partition(':')[0] -%}
@@ -20,7 +20,7 @@
   </div>
   <div class="song-panel-state">
     {% if s.file %}<button type="button" class="primary" data-player-song="{{ plays }}" title="Play it from the library"><span class="when-paused">{{ icon('play', 16) }} Play</span><span class="when-playing">{{ icon('pause', 16) }} Pause</span></button>
-    {% else %}{{ quality('missing') }}{% for text, style, why in (s.tried.notes if s.tried else []) %}<span class="pill {{ style }}-pill" title="{{ why }}">{{ text|sentence }}</span>{% endfor %}{% endif %}
+    {% else %}{{ quality('missing') }}{% for note in (s.tried.notes if s.tried else []) %}{{ note_pill(note) }}{% endfor %}{% endif %}
     {% if service == 'spotify' or (service in ('soundcloud', 'youtube') and s.play) %}<span class="song-panel-link" title="Open on {{ service|source }}">{{ icon(service, 20) }}{{ song_link(s.key, s.play, 'Open on ' ~ (service|source)) }}</span>{% endif %}
   </div>
   {% set heard = s.heard -%}

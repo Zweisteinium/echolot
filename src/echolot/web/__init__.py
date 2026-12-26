@@ -156,7 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.filters.update(FILTERS, thumb=thumb, in_file=in_file)
     templates.env.globals.update(pct=pct, percent=share, tier_counts=stats.tier_counts, tiers=stats.TIERS)
     templates.env.globals.update(why=stats.why, plainly=stats.plainly, outcome=stats.outcome)
-    templates.env.globals["unavailable_why"] = stats.UNAVAILABLE
+    templates.env.globals.update(unavailable=stats.unavailable, to_bandcamp=stats.to_bandcamp)
     templates.env.globals.update(version=__version__, commit=COMMIT)
     templates.env.globals["credit"] = credit
     templates.env.globals["asset"] = asset_urls(HERE / "static")

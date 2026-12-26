@@ -65,7 +65,7 @@
         <td>{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}</td>
         <td class="offers">
           {% if s.offer %}<div class="offer">{{ bandcamp({'url': s.offer, 'artist': s.offer_artist, 'title': s.offer_title, 'price': s.price, 'currency': s.currency, 'free': s.free}) }}{% if s.free and s.result %}{{ came(s.result) }}{% endif %}</div>{% endif %}
-          {% if s.link %}<div class="offer">{{ free_link({'url': s.link, 'site': s.link_site, 'label': s.link_label, 'fetch': s.link_fetch, 'result': s.link_result}) }}{% if (s.link_fetch or s.link_site == 'Hypeddit') and s.link_result %}{{ came(s.link_result) }}{% endif %}</div>{% endif %}
+          {% if s.link and not (s.offer and to_bandcamp(s.link_result)) %}<div class="offer">{{ free_link({'url': s.link, 'site': s.link_site, 'label': s.link_label, 'fetch': s.link_fetch, 'result': s.link_result}) }}{% if (s.link_fetch or s.link_site == 'Hypeddit') and s.link_result %}{{ came(s.link_result) }}{% endif %}</div>{% endif %}
           {% if s.link_result == 'needs link' and upload %}
           <form class="paste-link" method="post" action="/buy/link">{{ csrf_input }}<input type="hidden" name="song" value="{{ s.key }}">
             <input type="url" name="url" id="paste-{{ s.key }}" hx-preserve required placeholder="Paste where it leads" aria-label="Where the {{ s.link_site }} link leads, for {{ s.artist }} – {{ s.title }}"><button type="submit">Save</button></form>{% endif %}

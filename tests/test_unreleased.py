@@ -140,7 +140,7 @@ def test_a_gone_file_is_missing_and_never_searched(settings: Settings) -> None:
     assert con.execute("SELECT file FROM songs WHERE key = ?", (song,)).fetchone()[0] is None
     assert song not in [r["key"] for r in acquire._missing(con)]  # (nothing searches for it)
     gone = next(s for s in stats.missing(con, uid=OWNER) if s["key"] == song)
-    assert gone["notes"][0][0] == unreleased.UNAVAILABLE
+    assert gone["notes"][0][0] == "File gone"
     tiers = {tier: n for tier, _, n in stats.best_tiers(con, OWNER)}
     assert tiers["gone"] >= 1  # (wiped, not "still searching": there is no other copy)
     con.close()

@@ -469,7 +469,8 @@ def test_a_gate_is_listed_to_get_by_hand(run, settings, login, monkeypatch: pyte
     client = login(create_app(settings))
     buy = client.get("/buy").text
     assert "Trance Tune" in buy and 'href="https://hypeddit.com/up/trancetune"' in buy and "Free · Hypeddit" in buy
-    assert "Free · Hypeddit" in client.get("/lists/soundcloud:someone/likes").text
+    row = client.get("/lists/soundcloud:someone/likes").text
+    assert 'title="A free download on Hypeddit' in row and "</svg>Free</a>" in row  # short: its site is on hover
     assert 'href="/buy" title="Buy: 1"' in client.get("/library").text
 
 
@@ -662,8 +663,8 @@ def test_the_buy_page_offers_to_get_the_gates(settings, login) -> None:
     assert "Get 1 free download" in buy and 'action="/buy/gates"' in buy
 
 
-REVIEW_NOTE = 'title="It may be another version. Have a look in Review.">Waits in Review</a>'
-GATE_NOTE = 'title="Hypeddit gave no file. Open the page and do its steps by hand.">No file on Hypeddit</span>'
+REVIEW_NOTE = 'title="It may be another version. Have a look in Review.">In review</a>'
+GATE_NOTE = 'title="Hypeddit gave no file. Open the page and do its steps by hand.">No file</span>'
 ELSEWHERE = "https://odymel.bandcamp.com/track/tune"
 
 
@@ -676,7 +677,7 @@ ELSEWHERE = "https://odymel.bandcamp.com/track/tune"
         ),
         ("download failed", 'warn-text" title="Echolot tries again next time.">Download failed</span>'),
         ("needs email", '<span class="offer-note warn-text" title="Set one in Settings, Files.">Needs an email</span>'),
-        ("duplicate", '<span class="offer-note muted">No better than your copy</span>'),
+        ("duplicate", '<span class="offer-note muted" title="It is no better than your copy.">Not better</span>'),
         ("confirm", f'<a class="offer-note" href="/review" {REVIEW_NOTE}'),
         ("bad file: codec 'none' in a .zip file", 'title="Codec &#39;none&#39; in a .zip file.">Bad file</span>'),
         ("no song: 20 Serum presets, no audio", '<span class="offer-note muted">20 Serum presets, no audio</span>'),

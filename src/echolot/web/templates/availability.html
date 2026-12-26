@@ -2,14 +2,14 @@
 {% from "_macros.html" import how, song_link %}
 {% block title %}Availability · Echolot{% endblock %}
 {% block content %}
-{% set states = {'taken_down': 'Taken down', 'blocked': 'Not in this country', 'gone': 'Gone', 'preview': 'Preview only'} %}
+{% set states = {'taken_down': 'Taken down', 'blocked': 'Blocked here', 'gone': 'Gone', 'preview': 'Preview only'} %}
 <div class="page-head"><div class="page-title"><h1>Availability</h1><p class="lead">Songs of {{ 'everyone\'s' if user.everyone else 'your' }} playlists that stopped playing at their source. Your files stay.</p></div></div>
 <section class="card">
   <div class="card-head">
     <h2>No longer playable <span class="count">{{ now|length|num }}</span></h2>
     <span class="muted small">{% for state, label in states.items() if counts.get(state) %}{{ counts[state]|num }} {{ label|lower }}{{ ' · ' if not loop.last }}{% endfor %}</span>
   </div>
-  {% call how('availability', 'What each state means, and what Echolot does about it.') %}<b>Taken down</b>: Spotify plays it nowhere. <b>Not in this country</b>: it plays elsewhere. <b>Gone</b>: deleted, or made private on SoundCloud. <b>Preview only</b>: 30 seconds on SoundCloud without Go+. Checked once a day.{% if relinked %} {{ relinked|num }} more play as another release of the same recording, which Spotify swaps in. Nothing to do.{% endif %}{% endcall %}
+  {% call how('availability', 'What each state means, and what Echolot does about it.') %}<b>Taken down</b>: Spotify plays it nowhere. <b>Blocked here</b>: it plays only in other countries. <b>Gone</b>: deleted, or made private on SoundCloud. <b>Preview only</b>: 30 seconds on SoundCloud without Go+. Checked once a day.{% if relinked %} {{ relinked|num }} more play as another release of the same recording, which Spotify swaps in. Nothing to do.{% endif %}{% endcall %}
   <table class="rows row-blocks">
     <thead><tr><th>Song</th><th>State</th><th>Since</th><th>In your library</th></tr></thead>
     <tbody>

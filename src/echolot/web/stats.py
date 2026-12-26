@@ -704,19 +704,24 @@ def buy(con: Connection, uid: int | None = None) -> list[Row]:
 
 OUTCOMES = {  # jobs/bandcamp.code -> (note, tone, meaning)
     "new": ("Filed", "ok-text", ""),
-    "upgrade": ("Replaced your copy", "ok-text", ""),
-    "confirm": ("Waits in Review", "", "It may be another version. Have a look in Review."),
-    "duplicate": ("No better than your copy", "muted", ""),
+    "upgrade": ("Replaced", "ok-text", "It was better than your copy."),
+    "confirm": ("In review", "", "It may be another version. Have a look in Review."),
+    "duplicate": ("Not better", "muted", "It is no better than your copy."),
     "wrong-song": ("Not the song", "muted", "Its audio is another song or another version."),
     "mismatch": ("Another length", "muted", "It is much longer or shorter than the song."),
     "download failed": ("Download failed", "warn-text", "Echolot tries again next time."),
     "needs email": ("Needs an email", "warn-text", "Set one in Settings, Files."),
-    "no file": ("No file on Hypeddit", "warn-text", "Hypeddit gave no file. Open the page and do its steps by hand."),
+    "no file": ("No file", "warn-text", "Hypeddit gave no file. Open the page and do its steps by hand."),
     "no song": ("", "muted", ""),
     "by hand": ("", "warn-text", "Get it by hand and upload the song."),
     "elsewhere": ("", "", "The download page sends you there instead of giving a file."),
     "bad file": ("Bad file", "bad-text", ""),
 }
+
+
+def to_bandcamp(result: str | None) -> bool:
+    """The free download only leads to Bandcamp: beside the song's Bandcamp offer it says nothing new."""
+    return bool(result) and outcome(result)["text"] == "Leads to Bandcamp"
 
 
 def outcome(result: str) -> dict[str, str]:
@@ -813,19 +818,23 @@ def same_as(songs: list[Row]) -> dict[int, int]:
     return out
 
 
-UNAVAILABLE = {
-    GREYED_OUT: "Spotify no longer plays it. It is searched first.",
-    NOT_ON_SOUNDCLOUD: "SoundCloud gives this upload to nobody. Other uploads are searched.",
-    unreleased.UNAVAILABLE: "Its file is gone, and nothing searches for unreleased songs. Upload it again.",
+LOCKED = "SoundCloud lets nobody download this upload. Other uploads are searched."
+NOTES = {  # -> (text, style, hover, icon)
+    "review": ("In review", "warn", "A download of another length waits in Review.", ""),
+    "wiped": ("Seems wiped off the internet :(", "", TIER_HINTS["gone"], ""),
+    "drm": ("DRM", "", "It fits, but SoundCloud only serves it encrypted.", "soundcloud"),
+    "stalled": ("Stalls at peers", "warn", "Soulseek users have it, but no transfer started. It is tried again.", ""),
+}
+UNAVAILABLE = {  # songs.unavailable -> its note
+    GREYED_OUT: ("Greyed out", "", "Spotify no longer plays it. It is searched first.", "spotify"),
+    NOT_ON_SOUNDCLOUD: ("DRM", "", LOCKED, "soundcloud"),
+    "not downloadable on SoundCloud (DRM)": ("DRM", "", LOCKED, "soundcloud"),  # older rows
+    unreleased.UNAVAILABLE: ("File gone", "", "Nothing searches for unreleased songs. Upload it again.", ""),
 }
 
 
-NOTES = {  # -> (text, style, hover)
-    "review": ("In review", "warn", "A download of another length waits in Review."),
-    "wiped": ("Seems wiped off the internet :(", "", TIER_HINTS["gone"]),
-    "drm": ("DRM on SoundCloud", "bad", "It fits, but SoundCloud only serves it encrypted."),
-    "stalled": ("stalls at peers", "warn", "Soulseek users have it, but no transfer started. It is tried again."),
-}
+def unavailable(reason: str) -> tuple[str, str, str, str]:
+    return UNAVAILABLE.get(reason) or (sentence(reason), "", "", "")
 
 
 def missing(
@@ -906,11 +915,11 @@ def _tried(r: Row, waits: set[str]) -> dict[str, Any]:
     if in_review:
         notes.append(NOTES["review"])
     if r["unavailable"] and not (wiped and r["unavailable"] == GREYED_OUT):
-        notes.append((r["unavailable"], "bad", UNAVAILABLE.get(r["unavailable"], "")))
+        notes.append(unavailable(r["unavailable"]))
     if wiped:
         notes.append(NOTES["wiped"])
     fetched = [t for site in ("youtube", "soundcloud") for t in ((fallback or {}).get(site) or {}).get("tried", [])]
-    if any(t[2] == "DRM-protected" for t in fetched):
+    if any(t[2] == "DRM-protected" for t in fetched) and "DRM" not in [n[0] for n in notes]:
         notes.append(NOTES["drm"])
     stalled = [t for t in (result or {}).get("tried", []) if t[1] == "failed" and "no progress" in (t[2] or "")]
     if stalled and len(stalled) == len(result["tried"]):
@@ -1073,7 +1082,7 @@ def _entry(e: Row) -> dict[str, Any]:
     elif action in (*REJECTED, "confirm"):
         wanted = e["wanted_seconds"]
         entry["diff"] = e["seconds"] - wanted if action == "mismatch" and wanted and e["seconds"] else None
-        entry["tag"] = ("FLAC for a SoundCloud song", "warn") if action == "confirm" else (why(action, reason), "bad")
+        entry["tag"] = None if action == "confirm" else (why(action, reason), "bad")
         entry["note"] = f"“{(e['found'] or e['file_name'] or '').strip()}”" if e["found"] or e["file_name"] else ""
     else:
         entry["quality"] = None if action in ("retired", "renamed", "linked") else entry["quality"]
@@ -1087,7 +1096,7 @@ def why(action: str, reason: str) -> str:
         return "another length"
     for test, why in (
         (reason.startswith("artist "), "another artist"),
-        ("audio differs" in reason, "audio differs from the release"),
+        ("audio differs" in reason, "unlike the release"),
         ("marked wrong" in reason, "No match before"),
         ("another version" in reason or "lacks the version" in reason, "another version"),
         (reason.startswith("title ") or "reading of tag" in reason, "another title"),
@@ -1150,12 +1159,12 @@ CHANGES = {  # change -> (label, pill style)
     "replaced": ("Another release", ""),
     "re-uploaded": ("Re-uploaded", ""),
     "taken_down": ("Taken down", "bad"),
-    "blocked": ("Not in this country", "bad"),
+    "blocked": ("Blocked here", "bad"),
     "gone": ("Gone", "bad"),
     "preview": ("Preview only", "warn"),
     "available": ("Plays again", "ok"),
-    "unreadable": ("Playlist not readable", "bad"),
-    "readable": ("Playlist readable again", "ok"),
+    "unreadable": ("Not readable", "bad"),
+    "readable": ("Readable again", "ok"),
 }
 CHANGE_FILTERS = {
     "unavailable": ("taken_down", "blocked", "gone", "preview", "available", "replaced"),

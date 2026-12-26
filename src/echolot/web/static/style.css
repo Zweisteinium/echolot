@@ -259,6 +259,7 @@ h1, h2, h3 { text-wrap: balance; }
 a.pill { text-decoration: none; }
 a.pill:hover { filter: brightness(1.12); }
 .pill .icon { vertical-align: 0; }
+td .pill:has(> .icon:first-child) { vertical-align: middle; }  /* (its baseline is the icon's) */
 .end { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
 
 .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; }
@@ -632,12 +633,14 @@ td.file-cell > * { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orie
 /* Tables fit their panel, not the screen: a panel with a table is a container, so the sidebar's state counts. By
    column widths:
    - 64rem: short artist and title on one line each (about 63rem in capitals and a wide font)
-   - 60rem: a list's file column goes
+   - 60rem: a list's file column goes (78rem with offers)
    - 52rem: .hide-narrow cells go, .show-narrow show, .row-blocks tables become blocks
    - 36rem: a list's songs become blocks too */
 .card:has(table.rows) { container: rows / inline-size; }
 @container rows (min-width: 64rem) { td.short { white-space: nowrap; } }
 /* (why a missing song is not there, the badge Missing has: it goes with the file column) */
+/* (offers take about 100 px: under 78rem the file name would show only a few letters) */
+@container rows (max-width: 78rem) { table.list-songs:has(.offers-cell) .file-cell { display: none; } }
 @container rows (max-width: 60rem) { table.list-songs :is(.file-cell, .gone-pill) { display: none; } }
 @container rows (max-width: 52rem) {
   table.rows :is(th, td).hide-narrow { display: none; }
@@ -882,9 +885,9 @@ a.kpi:hover .label, a.kpi:hover .value { color: var(--accent); }
 .genre-modes:has([value="full"]:checked) [data-mode="full"] { display: block; }
 .field-group { margin: 1.4rem 0 -0.35rem; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); }
 .section-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
-.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem;
+.card.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem;
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.offer > div:first-of-type { flex: 1 1 22rem; }
+.card.offer > div:first-of-type { flex: 1 1 22rem; }
 .offer h2 { margin: 0 0 0.25rem; font-size: var(--fs-lg); }
 .offer p { margin: 0; }
 .offer-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

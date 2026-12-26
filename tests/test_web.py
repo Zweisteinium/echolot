@@ -142,7 +142,7 @@ def test_best_ring(client: TestClient, settings: Settings) -> None:
 def test_missing(client: TestClient) -> None:
     html = client.get("/missing").text
     assert "Gone Song" in html and "Locked" in html
-    assert "Greyed out on Spotify" in html
+    assert "Greyed out</span>" in html
     html = client.get("/missing", params={"list": "soundcloud:someone/likes"}).text
     assert "Locked" in html and "Gone Song" not in html
 
@@ -479,7 +479,7 @@ def test_missing_shows_what_was_tried(client: TestClient, settings: Settings) ->
     con.close()
     html = client.get("/missing").text
     row = html.split(f'data-song="{key}"')[1].split("</tr>")[0]
-    badges = '>Greyed out on Spotify</span><span class="pill bad-pill" title="It fits, but SoundCloud only serves it'
+    badges = '</svg>Greyed out</span><span class="pill" title="It fits, but SoundCloud only serves it'
     assert badges in row.replace("\n", "").replace("  ", "")  # two in a line, the third on hover
     assert '<span class="pill" title="Stalls at peers">+1</span>' in row and "Soulseek 3×" in row
     assert f'hx-get="/song?key={urllib.parse.quote(key, safe="")}&amp;at=tried"' in row  # the panel, at its searches

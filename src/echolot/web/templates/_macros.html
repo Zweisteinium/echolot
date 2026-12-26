@@ -71,6 +71,13 @@
 <span class="chip q-{{ key }}"><span class="swatch" aria-hidden="true"></span>{{ (label or ('FLAC' if key == 'lossless' else 'fake FLAC' if key == 'fake' else 'missing' if key == 'missing' else (kbps ~ ' kbps') if kbps else 'lossy'))|sentence }}</span>
 {%- endmacro %}
 
+{# stats.NOTES: why a song is missing #}
+{% macro note_pill(note, extra='') -%}
+{% from "_icons.html" import icon -%}
+{% set text, style, why, mark = note -%}
+<span class="pill{{ ' ' ~ style ~ '-pill' if style }}{{ ' ' ~ extra if extra }}"{% if why %} title="{{ why }}"{% endif %}>{% if mark %}{{ icon(mark, 13) }}{% endif %}{{ text }}</span>
+{%- endmacro %}
+
 {# source · length (± s off the wanted song) · quality · size #}
 {% macro facts(source=None, seconds=None, diff=None, tier=None, kbps=None, bytes=None) -%}
 {%- if source %}<span>{{ source|source }}</span>{% endif -%}
@@ -109,14 +116,15 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro bandcamp(o) -%}
-{%- if o and (o.price is not none or o.free) %}<a class="pill accent-pill" href="{{ o.url }}" target="_blank" rel="noopener" title="FLAC on Bandcamp{{ ', free' if o.free }}: {{ o.artist }} – {{ o.title }}">Bandcamp{% set p = o.price|price(o.currency, o.free) %}{{ ' ' ~ p if p }}</a>{% endif %}
+{# short: an icon for its shop (a playlist's rows) #}
+{% macro bandcamp(o, short=false) -%}
+{%- if o and (o.price is not none or o.free) %}<a class="pill accent-pill" href="{{ o.url }}" target="_blank" rel="noopener" title="FLAC on Bandcamp{{ ', free' if o.free }}: {{ o.artist }} – {{ o.title }}">{% set p = o.price|price(o.currency, o.free) %}{% if short %}{{ icon('download' if o.free else 'bag', 13) }}{{ p|sentence }}{% else %}Bandcamp{{ ' ' ~ p if p }}{% endif %}</a>{% endif %}
 {%- endmacro %}
 
 {# fetched by Echolot, or a gate to get by hand #}
-{% macro free_link(l) -%}
+{% macro free_link(l, short=false) -%}
 {%- set paste = l and l.result == 'needs link' %}{# a short link Echolot can't follow #}
-{%- if l and l.url %}<a class="pill accent-pill" href="{{ l.url }}" target="_blank" rel="noopener" title="{{ ('A short link Echolot can\'t follow, with a wait or a captcha. Open it and paste the page it leads to on Buy.') if paste else ('A file on ' ~ l.site ~ ' (Echolot fetches it)') if l.fetch else ('A free download on Hypeddit: Echolot gets it from the Buy page') if l.site == 'Hypeddit' else ('A free download on ' ~ l.site ~ ': the file for a follow, a repost or an email, only you can give') }}{{ ': “' ~ l.label ~ '”' if l.label }}">{{ 'Link' if paste else 'Free' }} · {{ l.site }}</a>{% endif %}
+{%- if l and l.url %}<a class="pill accent-pill" href="{{ l.url }}" target="_blank" rel="noopener" title="{{ ('A short link Echolot can\'t follow, with a wait or a captcha. Open it and paste the page it leads to on Buy.') if paste else ('A file on ' ~ l.site ~ ' (Echolot fetches it)') if l.fetch else ('A free download on Hypeddit: Echolot gets it from the Buy page') if l.site == 'Hypeddit' else ('A free download on ' ~ l.site ~ ': the file for a follow, a repost or an email, only you can give') }}{{ ': “' ~ l.label ~ '”' if l.label }}">{% if short %}{{ icon('link' if paste else 'download', 13) }}{% endif %}{{ 'Link' if paste else 'Free' }}{{ ' · ' ~ l.site if not short }}</a>{% endif %}
 {%- endmacro %}
 
 {# the text sits after <details>, so the toggle stays put when opened #}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Discogs · Echolot{% endblock %}
 {% set STATES = {
-  'listed': ('ok-pill', 'on Discogs', 'Discogs lists it as a download (format File)'),
+  'listed': ('ok-pill', 'listed', 'Discogs lists it as a download (format File)'),
   'digital': ('warn-pill', 'no download', 'Discogs lists it only in other formats (vinyl, CD): the download version is missing'),
-  'missing': ('bad-pill', 'not on Discogs', 'Discogs does not list it'),
+  'missing': ('bad-pill', 'not listed', 'Discogs does not list it'),
 } %}
 {% from "_macros.html" import how %}
 {% block content %}

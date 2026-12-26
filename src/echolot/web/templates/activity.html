@@ -30,7 +30,7 @@
           {%- if a.was_bytes and a.bytes %}<span>{{ a.was_bytes|size }} → {{ a.bytes|size }}</span>{% endif %}
         {%- elif a.quality %}{{ facts(a.source, a.seconds, a.diff, a.quality[0], a.quality[1], a.bytes) }}
         {%- else %}{{ facts(a.source) }}{% endif %}
-        {%- if a.tag %}<span class="pill{{ ' ' ~ a.tag[1] ~ '-pill' if a.tag[1] }}">{{ a.tag[0]|sentence }}</span>{% endif %}
+        {%- if a.tag %}<span{% if a.tag[1] %} class="{{ a.tag[1] }}-text"{% endif %}>{{ a.tag[0]|sentence }}</span>{% endif %}
         {%- if a.note %}<span class="note">{{ a.note|breakable }}</span>{% endif %}</div></td>
     </tr>
     {% else %}

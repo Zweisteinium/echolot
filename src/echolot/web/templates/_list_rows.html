@@ -1,5 +1,5 @@
 {# the last row loads the next; the page has the icons' sprite -#}
-{% from "_macros.html" import bandcamp, credit_links, free_link, quality, song_link, song_mark, song_more -%}
+{% from "_macros.html" import bandcamp, credit_links, free_link, note_pill, quality, song_link, song_mark, song_more -%}
 {% from "_icons.html" import use -%}
 {% set local = lst.service == 'local' -%}
 {% set manage = local and mine -%}
@@ -18,8 +18,8 @@
   <td class="hide-narrow{{ ' short' if by|width <= 30 }}">{{ credit_links(s.artist, s.artists) }}</td>
   <td class="num muted hide-narrow">{{ s.length|mmss }}</td>
   {% if albums %}<td class="hide-narrow muted album-cell">{% if s.album %}<a href="/albums/of?song={{ s.key|urlencode }}">{{ s.album|breakable }}</a>{% endif %}</td>
-  {% else %}<td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same song as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file|filename }}">{{ s.file|filename }}</div>{% endif %}</td>{% endif %}
-  {% if offered %}<td class="offers-cell">{% if s.quality != 'lossless' %}{{ bandcamp(offers.get(s.key)) }}{{ free_link(links.get(s.key)) }}{% endif %}</td>{% endif %}
+  {% else %}<td class="hide-narrow file-cell">{% if twin is not none %}<span class="small muted" title="Listed twice as two releases. One file, played once.">same as #{{ twin + 1 }}</span>{% elif s.file %}<div class="file" title="{{ s.file|filename }}">{{ s.file|filename }}</div>{% endif %}</td>{% endif %}
+  {% if offered %}<td class="offers-cell">{% if s.quality != 'lossless' %}{{ bandcamp(offers.get(s.key), short=true) }}{% if not (s.key in offers and to_bandcamp((links.get(s.key) or {}).result)) %}{{ free_link(links.get(s.key), short=true) }}{% endif %}{% endif %}</td>{% endif %}
   {% if manage %}<td class="row-action song-actions"><span class="nowrap">
     {% if drag and not (q or show) %}<button type="button" class="icon-button drag-handle" data-drag title="Drag, or use the arrow keys, to move it" aria-label="Move {{ name }} in the playlist">{{ use('drag') }}</button>{% endif %}
     {% if upload and s.service == 'local' %}<button type="button" class="icon-button" hx-get="/unreleased/{{ lst.key }}/song/edit?song={{ s.key|urlencode }}" hx-target="#song-body" title="Edit the song" aria-label="Edit {{ name }}">{{ use('edit') }}</button>{% endif %}
@@ -28,7 +28,7 @@
   {% elif upload or not local %}<td class="row-action"><span class="nowrap">{% if upload and twin is none and (not s.file or s.quality != 'lossless') %}<button type="button" class="icon-button" hx-get="/missing/upload?song={{ s.key|urlencode }}" hx-target="#upload-body" title="{{ 'Upload a file for this song' if not s.file else 'Upload a better copy of this song' }}" aria-label="Upload a file for {{ name }}">{{ use('upload') }}</button>{% endif %}
     {%- if chooses %}<form class="inline-form" method="post" action="/held/choose" hx-post="/held/choose" hx-target="#held" hx-swap="outerHTML" hx-on::after-request="if (event.detail.successful) this.closest('tr').remove()">{{ csrf_input }}<input type="hidden" name="key" value="{{ lst.key }}"><input type="hidden" name="song" value="{{ s.key }}"><button name="choice" value="out" class="icon-button" title="Leave it out of this playlist" aria-label="Leave {{ name }} out of this playlist">{{ use('block') }}</button></form>
     {%- elif leaves and s.key in leaves %}<form class="inline-form" method="post" action="/held/choose" hx-post="/held/choose" hx-target="this" hx-swap="none" hx-on::after-request="if (event.detail.successful) this.closest('tr').remove()">{{ csrf_input }}<input type="hidden" name="key" value="{{ held_key }}"><input type="hidden" name="song" value="{{ s.key }}"><button name="choice" value="out" class="icon-button" title="Leave it out of your library" aria-label="Leave {{ name }} out of your library">{{ use('block') }}</button></form>{% endif %}</span></td>{% endif %}
-  <td class="quality-cell"><span class="nowrap">{% if s.key in unhearted %}<span class="pill" title="You took its heart back here. {{ lst.service|source }} still lists it as liked.">Unliked here</span> {% endif %}{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}{% if s.unavailable and not s.file %} <span class="pill bad-pill gone-pill" title="{{ unavailable_why.get(s.unavailable, '') }}">{{ s.unavailable|sentence }}</span>{% endif %}{{ song_mark(s.key, marks.get(s.key) or ({'kind': 'twin', 'why': 'The same song as #' ~ (twin + 1) ~ ', another release at its source: one file, recorded once'} if twin is not none)) }}</span></td>
+  <td class="quality-cell"><span class="nowrap">{% if s.key in unhearted %}<span class="pill" title="You took its heart back here. {{ lst.service|source }} still lists it as liked.">Unliked</span> {% endif %}{% if s.file %}{{ quality(s.quality, s.kbps) }}{% else %}{{ quality('missing') }}{% endif %}{% if s.unavailable and not s.file %} {{ note_pill(unavailable(s.unavailable), 'gone-pill') }}{% endif %}{{ song_mark(s.key, marks.get(s.key) or ({'kind': 'twin', 'why': 'The same song as #' ~ (twin + 1) ~ ', another release at its source: one file, recorded once'} if twin is not none)) }}</span></td>
 </tr>
 {% endfor %}
 {% if not songs and (q or show) %}
