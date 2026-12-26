@@ -469,16 +469,22 @@ void main() {
   const SOLID_LIGHT = `${HEAD}${SOUND}${POOLED}
 uniform vec4 u_sun, u_day, u_how;   // (how: its lights' strength, 1 for a part of the stage, how far it has faded in, how much of its facets shows)
 uniform sampler2D u_fall;
+uniform vec3 u_grown;           // (how far it has grown out of the floor, 0 to 1, its foot and its height)
 in vec3 v_at, v_norm, v_rim;
 in vec2 v_uv;
 flat in vec4 v_skin;
 out vec4 o;
 void main() {
-  float make = v_skin.w;
+  float make = v_skin.w, fresh = 0.0;
+  if (u_grown.x < 1.0) {          // (it grows from the floor up, with a bright edge, and leaves the same way)
+    float n = sin(v_at.x * 0.9 + 2.0 * sin(v_at.z * 0.55 + v_at.y * 0.4)) * sin(v_at.y * 0.8 + 1.7 * sin(v_at.x * 0.45)), over = u_grown.x * 1.3 - 0.13 - (v_at.y - u_grown.y) / u_grown.z - 0.10 * n;
+    if (over < 0.0) discard;
+    fresh = exp(-over * 26.0);
+  }
   vec3 tone = v_skin.r > -0.5 ? v_skin.rgb : v_skin.r < -2.5 ? hot.rgb : shade(-1.0 - v_skin.r), look = eye.xyz - v_at, n = normalize(v_norm);
   float far = length(look), own = u_how.y; look /= far;
   if (dot(n, look) < 0.0) n = -n;
-  if (make > 3.5 && make < 4.5) { o = vec4(tone * u_how.x * (v_skin.r > -0.5 ? 1.6 : 1.2 + 1.1 * beat.y + 0.6 * sound.x) * exp(-far * 0.003), 1.0); return; }
+  if (make > 3.5 && make < 4.5) { o = vec4(tone * u_how.x * (v_skin.r > -0.5 ? 1.6 : 1.2 + 1.1 * beat.y + 0.6 * sound.x) * exp(-far * 0.003) + shade(0.2) * fresh * 0.5, 1.0); return; }
   bool hull = make > 5.5, facet = make > 4.5 && !hull, metal = make > 0.5 && make < 1.5, rubber = make > 1.5 && make < 2.5, glass = make > 2.5 && make < 3.5;
   vec3 skin = facet ? vec3(0.035, 0.036, 0.044) : tone * (v_skin.r > -0.5 ? 1.0 : 0.6);
   float gloss = glass ? 90.0 : rubber ? 26.0 : metal ? 22.0 : 9.0, shine = glass ? 1.2 : rubber ? 0.55 : metal || facet ? 0.45 : hull ? 0.30 : 0.06; vec3 lamps_ = vec3(0.0);
@@ -515,6 +521,7 @@ void main() {
     c += (t * (line * (0.35 + 1.9 * s.r) + soft * (0.04 + 0.20 * min(s.r * s.r, 1.2))) + hot.rgb * hits(v_uv.y).x * hits(v_uv.y).x * (0.5 * line + 0.05 * soft)) * rig.x * u_how.w;
   }
   c = mix(c, below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.012 * rig.x, (1.0 - exp(-far * (hull ? 0.0012 : 0.006))) * (1.0 - 0.6 * own)) + lamps_;
+  c += shade(fract(v_at.y * 0.05 + 0.1)) * fresh * 0.7;
   o = vec4(c * u_how.z, u_how.z);
 }`;
   // the signs, over their holder's hands and turned to you
@@ -625,8 +632,9 @@ export const store = (kit, program, SHADERS) => {
   gl.bindVertexArray(null);
   return {
     D, mesh,
-    // begins to draw solid things: glow, whether they are the stage, how far faded in, how much their folds shine
-    solids(set, glow, own = 0, there = 1, folds = 1) { gl.useProgram(D.solid.p); set(D.solid.at); gl.uniform4f(D.solid.at.u_how, glow, own, there, folds); },
+    // begins to draw solid things: glow, whether they are the stage, how far faded in, how much their folds shine,
+    // how far they have grown (their foot and height)
+    solids(set, glow, own = 0, there = 1, folds = 1, grown = 1, foot = 0, high = 46) { gl.useProgram(D.solid.p); set(D.solid.at); gl.uniform4f(D.solid.at.u_how, glow, own, there, folds); gl.uniform3f(D.solid.at.u_grown, grown, foot, high); },
     draw(m, at = still) { gl.uniformMatrix4fv(D.solid.at.u_at, false, at); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); },
     fireworks(list, W, H, share) {
       const { at, p } = D.shells;

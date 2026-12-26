@@ -446,6 +446,9 @@ uniform vec4 u_soil, u_deep;    // the ground's colour and how wet it is, the wa
 uniform vec4 u_orb, u_orblit;   // a planet: where and how large. Its colour, and its ring
 uniform float u_round;          // how far the sun has gone from where it sets to where it stands by day
 uniform float u_low;            // the lowest direction of what is above: below 0 there is nothing to stand on around you
+uniform sampler2D u_before;     // the place before this one, as it was last seen
+uniform mat3 u_seen;            // (to your right, up and ahead, as it was seen then)
+uniform vec4 u_turn;            // how far this place has come over it, that picture's width and height
 uniform vec4 u_fell;            // a falling star: where it is (turn, height), which way, how bright
 out vec4 o;
 float told_(float k) { return 0.5 * (sound.x + (k > 0.5 ? sound.z : sound.y)); }
@@ -545,11 +548,24 @@ vec3 world(vec3 d, vec3 from) {
 float spread;                   // (how many metres of ground a pixel covers)
 vec4 grains(vec2 q, float scale) { return textureLod(u_grain, q, log2(max(spread * scale * 512.0, 1e-4))); }
 float bow(float z) { return 54.0 - max(z + 10.0, 0.0) * 0.61; }  // (gear.js, DECK: how wide a ship's deck is)
+float near_to(float s, float wide) { s = (s - 0.05) / wide; return exp(-s * s); }
 float wavy(float k) { return 1.0 / (1.0 + k * 0.012); }
 void main() {
   vec2 p = gl_FragCoord.xy / size.xy * 2.0 - 1.0;
   vec3 d = normalize(ahead.xyz + right.xyz * p.x * right.w + up.xyz * p.y * up.w), c;
   if (eye.y < 0.0) d.y = max(abs(d.y), 1e-3);                                               // (seen in the floor there is only what is above it)
+  // another place comes like a wave that starts behind the stage: before it the old one, bent, behind it the new one
+  float come = 1.0, crest = 0.0, tint = 0.0; vec3 before = vec3(0.0);
+  if (u_turn.x < 1.0) {
+    vec3 q = d * vec3(1.0, 1.5, 1.0); float n = textureLod(u_smoke, q * 0.42 + eye.w * 0.012, 0.0).r, m = textureLod(u_smoke, q.zxy * 0.95 - eye.w * 0.02, 0.0).r;
+    float s = u_turn.x * 1.62 - 0.22 - 0.72 * acos(clamp(dot(d, vec3(0.0, 0.19, -0.98)), -1.0, 1.0)) / 1.9 - 0.95 * (n - 0.5) - 0.28 * (m - 0.5);
+    come = smoothstep(0.0, 0.17, s); crest = near_to(s, 0.045) + 0.30 * near_to(s, 0.15); tint = fract(n * 1.6 + 0.1);
+    vec3 bend = vec3(n - 0.5, m - 0.5, 0.5 - n) * near_to(s, 0.22) * (d.y < 0.0 ? 0.25 : 1.0), w = d + 0.55 * bend, at = w * u_seen;
+    before = textureLod(u_before, clamp(at.xy / max(at.z, 0.05) / u_turn.yz * 0.5 + 0.5, 0.002, 0.998), 0.0).rgb;
+    vec3 glow = shade(tint) * crest * (0.16 + 0.10 * beat.y) * (1.0 - 0.5 * show.z);
+    if (come <= 0.0) { o = vec4(before + glow, 1.0); return; }
+    d = normalize(d - 0.40 * bend); if (eye.y < 0.0) d.y = max(abs(d.y), 1e-3); before += glow;
+  }
   float k = d.y < -1e-3 ? eye.y / -d.y : 1e5;
   vec3 g = eye.xyz + d * k;
   spread = k * 2.0 * up.w / size.y / sqrt(max(abs(d.y), 0.03));
@@ -613,6 +629,7 @@ void main() {
       else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-k * 0.0035));
     }
   }
+  if (come < 1.0 || crest > 0.0) c = mix(before, max(c, 0.0) + shade(tint) * crest * (0.16 + 0.10 * beat.y) * (1.0 - 0.5 * show.z), come);
   o = vec4(max(c, 0.0), 1.0);
 }`;
   // what floats in the air near you: fireflies, snow, dust in the light
@@ -746,7 +763,7 @@ export const PLACES = {
     grow: function* (g, much) { yield* g.around(Math.round(280 * much), 150, 400, (x, z) => g.pine(x, z, g.between(12, 26), 0.75)); yield; yield* g.around(Math.round(52 * much), 58, 106, (x, z) => g.fir(x, z, g.between(18, 40), 0.62), { gap: 0.40 }); yield; yield* g.around(Math.round(34 * much), 57, 76, (x, z) => g.fir(x, z, g.between(6, 15), 0.75), { gap: 0.36 }); } },
   moon: { land: "moon", things: "moon", mist: [0, 100, 1e7], air: 0, sun: { way: -0.95, from: 21, to: 27, light: [0.72, 0.70, 0.68], size: 0.008 }, sky: [1, 1, 1, 0, 0], stars: 2.4, aurora: 0.30, clouds: 0, nebula: 0.40, orb: { way: 0.60, high: 23, size: 0.23, skin: [0.62, 0.42, 0.30], ring: 1 }, soil: [0.100, 0.098, 0.100, 0.25], ground: DUST, mote: [0, 0, 0],
     grow: function* (g, much) { yield* g.around(Math.round(64 * much), 57, 84, (x, z) => g.crystal(x, z, g.between(0.7, 2.9)), { gap: 0.30 }); } },
-  space: { land: "none", things: "ship", low: -0.55, mist: [0, 100, 1e7], air: 0, sun: { way: 0.98, from: 16, to: 22, light: [0.60, 0.62, 0.70], size: 0.007 }, sky: [1, 1, 1, 0, 0], stars: 2.8, aurora: 0, clouds: 0, nebula: 0.75, orb: { way: 0.30, high: 7, size: 0.30, skin: [0.16, 0.26, 0.42], ring: 0 }, from: { x: 1.5, y: [27, 0.6], z: [41, 0.4], up: 20 }, soil: [0.075, 0.078, 0.088, 0.9], ground: HULL, mote: [0, 0, 0] },
+  space: { land: "none", things: "ship", low: -0.55, mist: [0, 100, 1e7], air: 0, sun: { way: 0.98, from: 16, to: 22, light: [0.60, 0.62, 0.70], size: 0.007 }, sky: [1, 1, 1, 0, 0], stars: 2.8, aurora: 0, clouds: 0, nebula: 0.75, orb: { way: 0.30, high: 7, size: 0.30, skin: [0.16, 0.26, 0.42], ring: 0 }, from: { x: 1.5, y: [30, 0.6], z: [46, 0.4], up: 19 }, soil: [0.075, 0.078, 0.088, 0.9], ground: HULL, mote: [0, 0, 0] },
 };
 // where a song is danced to when nobody chose a place, by the kind of show it wants
 export const SUITS = {
@@ -756,13 +773,13 @@ export const SUITS = {
 
 export const dressed = (HEAD, SOUND, POOLED, STAGE) => { const { heaven, sky, mote } = live(HEAD, SOUND, POOLED, STAGE); return { heaven, sky, mote, grain: [FULL, GRAIN], slope: [FULL, SLOPE], vista: [FULL, VISTA], plant: [PLANT, PLANT_LIGHT], halve: [FULL, HALVE], fall: [FULL, FALL] }; };
 
-const UNITS = { u_land_: 16, u_fall: 17, u_heaven: 18, u_far: 19, u_farlit: 20, u_near: 21, u_nearlit: 22, u_grain: 23, u_one: 24, u_two: 25, u_three: 26, u_farlie: 27, u_nearlie: 28 };
+const UNITS = { u_land_: 16, u_fall: 17, u_heaven: 18, u_far: 19, u_farlit: 20, u_near: 21, u_nearlit: 22, u_grain: 23, u_one: 24, u_two: 25, u_three: 26, u_farlie: 27, u_nearlie: 28, u_before: 30 };
 export const landing = (id) => [FULL, LAND(id)];
 // the scenery: it makes the places' pictures and hands them to the shaders. program: the festival's own
 export const scenery = (kit, program, SHADERS) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => { const d = program(...code); for (const [u, unit] of Object.entries(UNITS)) if (d.at[u]) gl.uniform1i(d.at[u], unit); return [name, d]; }));
   const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  let across = Math.min(WIDE, MOST), tall = across / 4, light = false;
+  let light = false;
   const lands = {}, landed = (id) => (lands[id] ??= (() => { const code = landing(id); if (!kit.begin(...code)) return null; return program(...code); })() || undefined);  // (each land's program is built when it is needed, beside the picture)
   const sheet = (unit, w, h, { wide = false, mips = false, depth = false, repeat = false, full: exact = false } = {}) => {
     const s = { unit, w, h, texture: gl.createTexture(), buffer: gl.createFramebuffer(), depth: null };
@@ -780,16 +797,13 @@ export const scenery = (kit, program, SHADERS) => {
   const bind = (s, t = s.texture) => { gl.activeTexture(gl.TEXTURE0 + s.unit); gl.bindTexture(gl.TEXTURE_2D, t); };
   const full = () => { gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   const fall = sheet(17, 256, 96, { wide: true, mips: true }), heaven = sheet(18, 1024, 320, { wide: true }), grain = sheet(23, 512, 512, { mips: true, repeat: true });
-  let far = null, near = null;                // (each three pictures)
+  let far = null, near = null, before = null;  // (each three pictures. The last: what was seen of the place before)
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, grain.buffer); gl.viewport(0, 0, 512, 512); gl.useProgram(D.grain.p); full(); bind(grain); gl.generateMipmap(gl.TEXTURE_2D);
   const sheets = () => {
-    const width = Math.min(light ? 2048 : WIDE, MOST);
-    if (far && width !== across) { for (const s of [...far, ...near]) away(s); far = null; }
-    if (far) return;
-    across = width; tall = across / 4;
-    [far, near] = [[19, 20, 27], [21, 22, 28]].map((units) => units.map((unit) => sheet(unit, across, tall, { mips: true })));
-    for (const all of [far, near]) { onto(all); gl.viewport(0, 0, across, tall); wipe(all); }
+    const across = Math.min(light ? 2048 : WIDE, MOST), tall = across / 4, both = [[19, 20, 27], [21, 22, 28]].map((units) => units.map((unit) => sheet(unit, across, tall, { mips: true })));
+    for (const all of both) { onto(all); gl.viewport(0, 0, across, tall); wipe(all); }
+    return both;
   };
   const grids = {}, corners = (n) => (grids[n] ??= (() => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW); return { buffer, n: 6 * n }; })());
   const planted = (list, pieces) => {
@@ -800,11 +814,10 @@ export const scenery = (kit, program, SHADERS) => {
     gl.bindVertexArray(null);
     return { vao, buffer, n: shape.n, count: list.length / 16 };
   };
-  // makes a place's pictures: one step per call, none longer than a few ms
-  const brief = [];
-  function* make(place, much) {
+  // makes a place's pictures: one step per call, none longer than a few ms. The ones you see stay as they are
+  function* make(place, much, made) {
     const { mist, sun, land } = place, id = LANDS[land], ways = [sun.way, noon(sun.way)].flatMap((a) => [Math.sin(a), -Math.cos(a)]);
-    sheets();
+    const { brief } = made, [far, near] = (made.both = sheets()), across = far[0].w, tall = far[0].h;
     yield;
     let land_; while (!(land_ = landed(id))) yield;
     const heights = brief[0] = sheet(24, across / 2, 1024, { full: !!gl.getExtension("EXT_color_buffer_float"), wide: true }), relief = brief[1] = sheet(16, across / 2, 1024, { wide: true }), ROWS = 64;
@@ -823,8 +836,9 @@ export const scenery = (kit, program, SHADERS) => {
     if (place.grow) {
       const g = garden(Math.random);
       for (const _ of place.grow(g, much)) yield;
-      const parts = [planted(g.long_, PIECES), planted(g.small, 2)]; yield;
-      const TILE = tall, big = [24, 25, 26].map((unit, i) => (brief[2 + i] = sheet(unit, 2 * TILE, 2 * TILE, { depth: !i })));
+      const parts = [planted(g.long_, PIECES)]; yield; parts.push(planted(g.small, 2)); yield;
+      const TILE = tall, big = [];
+      for (const [i, unit] of [24, 25, 26].entries()) { big.push(brief[2 + i] = sheet(unit, 2 * TILE, 2 * TILE, { depth: !i })); yield; }
       for (let i = 0; i < 4; i++) {
         for (let k = 0; k < 2; k++) {
           onto(big); gl.viewport(0, 0, 2 * TILE, 2 * TILE);
@@ -839,32 +853,51 @@ export const scenery = (kit, program, SHADERS) => {
     }
     for (const s of [...far, ...near]) { bind(s); gl.generateMipmap(gl.TEXTURE_2D); yield; }
   }
-  let part = 0, name = "", place = PLACES.meadow, next = "", making = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
+  // `has`: whose pictures stand. ready: the next ones, waiting to be shown. came: how far the last change has come
+  let part = 0, name = "", place = PLACES.meadow, next = "", has = "", making = null, ready = null, came = 1, left = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
   const sun = new Float32Array(4), day = new Float32Array(4), over = new Float32Array(4), last = [99, "", 0, 0];
   let hour = null, sky_ = null, round_ = 0, bright = 0;
+  const drop = (made) => { if (made) for (const s of [...(made.both || []).flat(), ...made.brief]) away(s); };
+  const hold = () => { if (far) for (const s of [...far, ...near]) bind(s); };
+  const seen_ = new Float32Array(9), span = [1, 1], dayWas = new Float32Array(3); let brightWas = 0, goal_ = 0;
+  const enter = (to) => { name = to; place = PLACES[to]; last[0] = 99; sky_ = null; high = goal_; };
+  const take = () => { drop({ both: far && [far, near], brief: [] }); [far, near] = ready.both || [null, null]; has = ready.name; if (name !== has) enter(has); ready = null; hold(); };
   const set = (at) => {
     const p = place, soil = p.soil, deep = p.deep || [0.01, 0.02, 0.03, 0.5], orb = p.orb;
     if (at.u_round) gl.uniform1f(at.u_round, round_); if (at.u_sun) gl.uniform4fv(at.u_sun, sun); if (at.u_day) gl.uniform4fv(at.u_day, day);
     if (at.u_ways) gl.uniform4f(at.u_ways, far ? ease(veil) : 1, p.ground || 0, p.water || 0, p.stars);
     if (at.u_low) gl.uniform1f(at.u_low, p.low || 0);
+    if (at.u_turn) { gl.uniform4f(at.u_turn, before ? came : 1, ...span, 0); gl.uniformMatrix3fv(at.u_seen, false, seen_); }
     if (at.u_soil) gl.uniform4fv(at.u_soil, soil); if (at.u_deep) gl.uniform4fv(at.u_deep, deep);
     if (at.u_orb) { const h = orb ? (orb.high * Math.PI) / 180 : 0; gl.uniform4f(at.u_orb, orb ? Math.sin(orb.way) * Math.cos(h) : 0, Math.sin(h), orb ? -Math.cos(orb.way) * Math.cos(h) : 1, orb ? orb.size : 0); gl.uniform4f(at.u_orblit, ...(orb ? orb.skin : [0, 0, 0]), orb ? orb.ring : 0); }
     if (at.u_fell) { const k = fell / 0.9, on = k > 0 && k < 1; gl.uniform4f(at.u_fell, fellAt[0] + fellAt[2] * 0.42 * k, fellAt[1] - 0.167 * k, fellAt[2], on ? Math.sin(Math.PI * k) : 0); }
   };
   return {
     D, sun, day, set,
-    get name() { return name; }, get place() { return place; }, get shown() { return 1 - ease(veil); }, get bright() { return bright; }, get busy() { return !!making || next !== name; },
+    get name() { return name; }, get place() { return place; }, get shown() { return 1 - ease(veil); }, get bright() { return bright; }, get busy() { return !!making || !!ready || came < 1 || next !== name; },
+    get came() { return came; }, get left() { return left; }, get ready() { return !!ready && came >= 1; },
     want(to) { if (PLACES[to]) next = to; },
-    rest() { for (const s of [...(far || []), ...(near || []), ...(making ? brief : [])]) away(s); far = near = making = null; name = ""; veil = 1; },  // (the large pictures' memory, while another theme shows)
+    rest() { drop({ both: far && [far, near], brief: [] }); drop(making); drop(ready); away(before); far = near = making = ready = before = left = null; name = has = ""; veil = came = 1; },  // (the large pictures' memory, while another theme shows)
+    // the next place comes: `paint` draws the one that stands once more, to be kept while the new one spreads over it
+    change(w, h, eyes, paint) {
+      away(before); before = sheet(30, w, h, { wide: true });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, before.buffer); gl.viewport(0, 0, w, h); bind(before, null); paint(); bind(before);
+      seen_.set([...eyes.right.slice(0, 3), ...eyes.up.slice(0, 3), ...eyes.ahead.slice(0, 3)]); span[0] = eyes.right[3]; span[1] = eyes.up[3];
+      left = place; came = 0; dayWas.set(day.subarray(0, 3)); brightWas = bright; take();
+    },
     // a step of all that. done: the song's progress (0 to 1)
     step(dt, { done, lights, much, still, light: low, hour: to = null }) {
       light = !!low; hour = to;
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-      if (next !== name && !making) {  // the mist comes, behind it the place changes, and it lifts again
-        veil = name ? Math.min(veil + dt / 1.6, 1) : 1;
-        if (veil >= 1) { name = next; place = PLACES[name]; last[0] = 99; high = done; making = kit.wide() ? make(place, much) : null; }
-      } else if (making) { if (making.next().done) making = null; }
-      else veil = Math.max(veil - dt / 3.5, 0);
+      goal_ = done;
+      if (!name) enter(next);  // (the first place: its sky at once, its land out of the mist)
+      if (making && making.name !== next) { drop(making); making = null; hold(); }
+      if (ready && ready.name !== next) { drop(ready); ready = null; }
+      if (!making && !ready && next !== has) { making = { name: next, both: null, brief: [] }; making.run = kit.wide() ? make(PLACES[next], much, making) : [].values(); }
+      if (making) { for (let n = has ? (much < 1 ? 1 : 2) : 4; making && n > 0; n--) if (making.run.next().done) { ready = making; making = null; } hold(); }
+      if (ready && !has) take();
+      if (has) veil = Math.max(veil - dt / 1.5, 0);
+      if (came < 1) { came = Math.min(came + dt / 2.6, 1); if (came >= 1) { away(before); before = left = null; } }
       high += (done - high) * Math.min(dt * 0.5, 1);
       // the hour: the place's own over the song, or the chosen one. Sun and moon keep to one side, so that both light the
       // land the same way, and the light of one is gone before the other's comes
@@ -878,6 +911,7 @@ export const scenery = (kit, program, SHADERS) => {
       const mass = 1 / (Math.sin(Math.max(e, 0)) + 0.15 * (Math.max(deg, 0) + 3.885) ** -1.253), up = thick ? ease((deg + 2.2) / 3.4) : ease((deg + 1) / 2), day_ = s.moon ? DAY : place.sky, white = s.moon ? [1, 0.94, 0.86] : s.light, cold = s.moon ? s.light : MOON;
       [0.049, 0.112, 0.275].forEach((k, i) => { day[i] = moon ? cold[i] * moonlit : white[i] * up * (thick ? Math.exp(-(k * day_[i] * 0.62 + 0.012 * day_[4]) * mass) * 0.75 : 1 - 0.45 * bright); });
       day[3] = moon ? 1 : 0;
+      if (came < 1) { const k = ease(came); for (let i = 0; i < 3; i++) day[i] = mix(dayWas[i], day[i], k); bright = mix(brightWas, bright, k); }
       if (Math.abs(deg - last[0]) > 0.04 || Math.abs(up_ - last[2]) > 0.04 || Math.abs(moonlit - last[3]) > 0.01 || last[1] !== name) {
         last.splice(0, 4, deg, name, up_, moonlit);
         const night_ = s.moon ? place.sky : [1, 1, 1, thick ? 2 : 0, 1.2], h = (up_ * Math.PI) / 180;
@@ -892,7 +926,7 @@ export const scenery = (kit, program, SHADERS) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, heaven.buffer); gl.viewport(0, 0, heaven.w, heaven.h); gl.useProgram(D.heaven.p); set(D.heaven.at);
       gl.uniform4fv(D.heaven.at.u_over, over); gl.uniform2f(D.heaven.at.u_size, heaven.w, heaven.h); bind(fall); bind(grain);
       const parts = much < 1 ? 4 : 2, wide = heaven.w / parts;
-      if (veil < 1) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: half per frame will do, a quarter on a slow card)
+      if (veil < 1 && (came >= 1 || came > 0.05)) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: half per frame will do, a quarter on a slow card)
       full(); gl.disable(gl.SCISSOR_TEST);
       nextFall -= dt; fell += dt;
       if (nextFall < 0 && !still) { nextFall = 7 + 16 * Math.random(); fell = 0; fellAt = [Math.random() * 1.6 - 0.8, 0.42 + 0.3 * Math.random(), Math.random() < 0.5 ? 1 : -1]; }
