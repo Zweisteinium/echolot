@@ -2192,7 +2192,7 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
 .stage-song-names { display: grid; min-width: 0; }
 .stage-song-names > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-song-title { font-size: var(--fs-md); }
-.here .stage-song-title { color: var(--accent-2); font-weight: 500; }
+.here .stage-song-title { color: var(--accent); font-weight: 500; }
 .stage-song-artist, .stage-song-length { color: var(--muted); font-size: var(--fs-sm); }
 @media (max-width: 720px) {
   .stage-foot { grid-template-columns: minmax(0, 1fr) auto; gap: 0.9rem; padding: 3rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom)); }
