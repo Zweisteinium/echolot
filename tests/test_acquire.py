@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
@@ -1040,3 +1041,23 @@ def test_new_songs_join_a_running_search_and_a_miss_starts_the_fallback_at_once(
         FakeDaemon.release.set()
         search.join(10)
     assert result == ["3 of 3 songs: 2 new, 1 not found"], result
+
+
+def test_a_long_runs_searches_are_spread_evenly(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not all Soulseek allows at once and then none for two minutes. A few songs are searched right away, and a
+    stopped run waits for nothing."""
+    waited: list[bool] = []
+    with monkeypatch.context() as patched:
+        patched.setattr(acquire.Pace, "wait", lambda pace, run: waited.append(True))
+        for songs, paced in ((acquire.LONG_RUN - 1, 0), (acquire.LONG_RUN, 1)):
+            acquire.Fetcher(run, "upgrade", songs).song(Want("A", "B", 200, "x"), 0)
+            assert len(waited) == paced
+    monkeypatch.setattr(acquire.Pace, "GAP", 0.05)
+    pace, began = acquire.Pace(), time.monotonic()
+    with ThreadPoolExecutor(4) as pool:
+        ended = sorted(pool.map(lambda _: pace.wait(run) or time.monotonic() - began, range(5)))
+    assert all(at >= n * 0.05 for n, at in enumerate(ended))
+    run.stop.set()
+    pace.free = time.monotonic() + 60
+    pace.wait(run)
+    assert time.monotonic() - began < 30

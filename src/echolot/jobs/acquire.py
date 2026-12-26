@@ -108,11 +108,32 @@ class Outcome:
     report: dict | None = None  # {stage, results, fits, rejected: {kind: n}, tried}
 
 
+class Pace:
+    """Spreads a long run's searches evenly over the time Soulseek allows them in (the daemon waits once they are used
+    up): else 34 songs went by in two minutes and none in the next two. Shared by all runs."""
+
+    GAP = slskd.SEARCH_LIMIT[1] / slskd.SEARCH_LIMIT[0]  # s
+
+    def __init__(self) -> None:
+        self.lock, self.free = threading.Lock(), 0.0  # free: when the next search may start
+
+    def wait(self, run: "Run") -> None:
+        with self.lock:
+            at = max(self.free, time.monotonic())
+            self.free = at + self.GAP
+        while (left := at - time.monotonic()) > 0 and not (run.stop.is_set() or run.give_way.is_set()):
+            run.stop.wait(min(left, 1))
+
+
+PACE = Pace()
+LONG_RUN = 12  # songs: fewer are searched at once
+
+
 class Fetcher:
     """Searches and downloads through the daemon, one per job run, shared by its threads."""
 
-    def __init__(self, run: "Run", purpose: str) -> None:
-        self.run, self.purpose = run, purpose
+    def __init__(self, run: "Run", purpose: str, songs: int = 0) -> None:
+        self.run, self.purpose, self.paced = run, purpose, songs >= LONG_RUN
         with contextlib.closing(run.connect()) as con:
             self.opts = options.get(con, options.Soulseek)
             self.keep_hires = options.get(con, options.Files).keep_hires
@@ -146,6 +167,10 @@ class Fetcher:
         loosen, opts = level(tries) if self.purpose == "search" else (False, {})
         settings = soulseek.search_settings(desperate=opts.get("desperate", False), flac_only=self.purpose == "upgrade")
         artist, title, length = rules.search_terms(artist_name, want.title, want.length, loosen)
+        if self.paced:
+            PACE.wait(self.run)
+        if self.run.stop.is_set() or (self.paced and self.run.give_way.is_set()):
+            raise soulseek.Cancelled
         job = self.daemon.search(artist, title, length, settings)
         try:
             self.daemon.wait(job, self.run.stop, time.monotonic() + SEARCH_SECONDS)
@@ -355,7 +380,7 @@ def _search(run: "Run", songs: list[sqlite3.Row], purpose: str, new: bool = Fals
     songs = _admit(run.todo(songs), room) if new else run.todo(songs)
     if not songs:
         return "nothing to search"
-    fetcher = Fetcher(run, purpose)
+    fetcher = Fetcher(run, purpose, len(songs))
     state = fetcher.daemon.status()["state"]  # raises if unreachable
     if "Disconnected" in state:  # the daemon is restarted after 15 min
         raise soulseek.DaemonError("Soulseek not logged in: the songs wait for it")
