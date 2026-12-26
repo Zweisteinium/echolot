@@ -5,7 +5,7 @@ import pytest
 
 from echolot import db
 from echolot.config import Settings
-from echolot.jobs import acquire, availability
+from echolot.jobs import availability
 from echolot.library import facts
 from echolot.web import stats
 
@@ -77,7 +77,7 @@ CHANGES = [  # (what changes, SQL) for each input of a song's facts (facts.WATCH
     (
         "searched out",
         "INSERT INTO availability (song_key, state, since, checked) SELECT key, 'gone', '', '' FROM songs WHERE "
-        "file IS NULL; INSERT OR REPLACE INTO attempts (song_key, tries, last_fallback) SELECT key, 9, 1 FROM songs "
+        "file IS NULL; INSERT OR REPLACE INTO attempts (song_key, tries, last_fallback) SELECT key, 12, 1 FROM songs "
         "WHERE file IS NULL",
     ),
     (
@@ -156,5 +156,5 @@ def test_a_fold_takes_a_batch_at_a_time(con) -> None:
 
 
 def test_the_copied_constants_match_their_jobs() -> None:
-    """facts.py copies two constants of jobs (a library module imports no job at its start)."""
-    assert facts.UNPLAYABLE == availability.UNPLAYABLE and acquire.LOOSEN[0][0] == facts.LOOSEST
+    """facts.py copies a constant of the jobs (a library module imports no job at its start)."""
+    assert facts.UNPLAYABLE == availability.UNPLAYABLE

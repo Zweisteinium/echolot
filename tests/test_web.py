@@ -153,7 +153,7 @@ def test_missing_tells_the_songs_wiped_off_the_internet(client: TestClient, sett
     con = db.connect(settings.db_path)
     with con:
         con.execute("DELETE FROM attempts")
-        con.execute("INSERT INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 4, 1, 1)")
+        con.execute("INSERT INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 12, 1, 1)")
     con.close()
     mark = "Seems wiped off the internet :("
     html = client.get("/missing").text
@@ -377,7 +377,7 @@ def test_jobs(client: TestClient) -> None:
     assert 'id="jobs"' in html and "Pause all" in html
     assert "after Spotify, YouTube and Deezer playlists" in html  # New songs search has no schedule
     jobs = {j["name"]: j for j in client.get("/api/jobs").json()["jobs"]}
-    assert jobs["sync"]["schedule"] == 3 and not jobs["sync"]["running"]
+    assert jobs["sync"]["schedule"] == 5 and not jobs["sync"]["running"]
     html = client.post("/jobs/sync/run", headers={"HX-Request": "true"}).text  # polled every second
     assert "starts in a moment" in html and ">Starting</span>" in html and 'hx-trigger="every 1s[' in html
 
@@ -650,7 +650,7 @@ def test_schedule_words(client: TestClient) -> None:
     """Each schedule field offers its recommended value, and says as it is typed what can't be saved or what a
     value risks (/settings/pace)."""
     page = client.get("/settings").text
-    assert 'data-fill="when-sweep" data-value="20:00; sat,sun 15:00"' in page and "Recommended: every 3 min" in page
+    assert 'data-fill="when-sweep" data-value="20:00; sat,sun 15:00"' in page and "Recommended: every 5 min" in page
     r = client.post("/settings/pace/youtube", data={"youtube": "2"})
     assert '<span class="pace warn" id="pace-youtube" role="status">Each run reads every playlist' in r.text
     assert 'class="pace bad"' in client.post("/settings/pace/youtube", data={"youtube": "25:00"}).text

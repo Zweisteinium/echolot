@@ -575,7 +575,7 @@ def test_best_marks_and_the_record_dialog_agree(app: FastAPI, login: Callable[..
     recording.block(con, "spotify:s2", "spotify:track:s2", "same")  # s2: the fake FLAC; s3: greyed out
     with con:  # s3 searched everywhere in vain: it seems wiped off the internet, left out of the share
         con.execute(
-            "INSERT OR REPLACE INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 4, 1, 1)"
+            "INSERT OR REPLACE INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 12, 1, 1)"
         )
 
     def state() -> tuple:

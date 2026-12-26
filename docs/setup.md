@@ -400,7 +400,7 @@ nobody has a playlist on is not asked. The **Jobs** page starts, stops and pause
 
 | Job | When | What it does |
 |---|---|---|
-| Spotify playlists | every 3 min | reads the playlists that changed |
+| Spotify playlists | every 5 min | reads the playlists that changed |
 | New SoundCloud songs | every 5 min | reads the playlists that changed and downloads new songs |
 | Deezer playlists | every 15 min | reads the playlists that changed |
 | YouTube playlists | every 30 min | reads each playlist in full |

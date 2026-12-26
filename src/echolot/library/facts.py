@@ -24,10 +24,12 @@ THE_ONLY = f"s.service = '{catalog.LOCAL}'"  # unreleased: its file is the only 
 # at the best quality there is
 _BETTER_NONE = f"f.quality = 'lossless' OR {HELD} OR {ORIGINAL} OR {THE_ONLY} OR (s.key LIKE 'spotify:%' AND {GONE})"
 BEST = f"({OWN} AND ({_BETTER_NONE}))"
-LOOSEST = 4  # tries after which Soulseek searches at its loosest (jobs/acquire.LOOSEN)
+# tries in vain after which a song seems wiped: of those gone from Spotify a third still turned up after 4 (16 of 50),
+# after 12 hardly any (2 of 15)
+ENOUGH_TRIES = 12
 # searched everywhere in vain
 SEARCHED_OUT = (
-    f"s.key IN (SELECT song_key FROM attempts WHERE tries >= {LOOSEST} AND last_fallback > 0 "
+    f"s.key IN (SELECT song_key FROM attempts WHERE tries >= {ENOUGH_TRIES} AND last_fallback > 0 "
     "AND coalesce(fallback_result, '') NOT LIKE '%\"failed\":%')"
 )
 # nothing better to find anywhere: left out of the Best share

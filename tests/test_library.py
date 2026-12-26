@@ -38,7 +38,7 @@ def test_best_quality_leaves_out_what_cannot_be_had(con) -> None:
     assert liked() == (3, 0, 0)
     with con:  # searched everywhere in vain
         con.execute(
-            "INSERT OR REPLACE INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 4, 1, 1)"
+            "INSERT OR REPLACE INTO attempts (song_key, tries, last_try, last_fallback) VALUES ('spotify:s3', 12, 1, 1)"
         )
     assert liked() == (3, 0, 1)
     with con:  # a recording proved Spotify has nothing better of s2
@@ -205,7 +205,7 @@ def test_the_rings_count_files_and_songs(con) -> None:
 
 
 def test_a_song_seems_wiped_only_once_searched_everywhere(con) -> None:
-    """Gone from Spotify alone is not enough: only after Soulseek at its loosest (4 searches) and the
+    """Gone from Spotify alone is not enough: only after 12 Soulseek searches and the
     fallback does a missing song seem wiped off the internet; until then it is still searched."""
     key = con.execute("SELECT key FROM wanted WHERE file IS NULL AND key LIKE 'spotify:%' LIMIT 1").fetchone()[0]
     with con:
@@ -218,7 +218,7 @@ def test_a_song_seems_wiped_only_once_searched_everywhere(con) -> None:
 
     before = tiers()
     with con:
-        con.execute("UPDATE attempts SET tries = 4 WHERE song_key = ?", (key,))
+        con.execute("UPDATE attempts SET tries = 12 WHERE song_key = ?", (key,))
     after = tiers()
     assert after["gone"] == before["gone"] + 1 and after["missing"] == before["missing"] - 1
 

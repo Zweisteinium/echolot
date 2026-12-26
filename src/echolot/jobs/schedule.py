@@ -38,7 +38,7 @@ class JobInfo:
 
 UPKEEPS = "Library upkeep, while files wait"
 JOBS = [
-    JobInfo("sync", "Spotify playlists", "spotify", 3,
+    JobInfo("sync", "Spotify playlists", "spotify", 5,
             "Checks your Spotify playlists. New songs start the search.",
             "Asks Spotify what changed and reads only those playlists, a few requests a run. New songs start New songs "
             "search.", priority=3),
@@ -87,8 +87,8 @@ JOBS = [
             "terms get looser, after 4 looser still.", priority=2),
     JobInfo("upgrade", "FLAC upgrade", "soulseek", ["14:00", "20:30"],
             "Looks for genuine FLACs of your lossy songs.",
-            "Searches Soulseek for FLACs only, for songs whose file is lossy or a fake FLAC. Each song 12 h, 1 day "
-            "and 2 days after its last search, then every 3 days. A genuine FLAC replaces the file. One that sounds "
+            "Searches Soulseek for FLACs only, for songs whose file is lossy or a fake FLAC. The wait grows "
+            "from 12 h to 3 days, a week from the 12th search and 4 weeks from the 25th. A genuine FLAC replaces the file. One that sounds "
             "unlike your copy waits in Review.", priority=1),
     JobInfo("upgrade_all", "FLAC upgrade, all songs", "soulseek", None,
             "Every lossy song at once. Start it with All songs.",
