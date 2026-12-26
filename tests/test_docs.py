@@ -1,4 +1,4 @@
-"""The README and the setup guide: every link between them, the repository's files and the app's pages leads somewhere."""
+"""The README and the docs: every link between them, the repository's files and the app's pages leads somewhere."""
 
 import re
 from pathlib import Path
@@ -18,7 +18,7 @@ def anchors(file: Path) -> set[str]:
 
 
 def test_links_of_the_docs() -> None:
-    for page in (ROOT / "README.md", ROOT / "docs" / "setup.md"):
+    for page in (ROOT / "README.md", *(ROOT / "docs").glob("*.md")):
         for link in re.findall(r"\]\((?!https?:)([^)\s]+)\)", text(page)):
             path, _, anchor = link.partition("#")
             target = page.parent / path if path else page

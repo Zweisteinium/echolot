@@ -148,6 +148,15 @@ first admin's, and Echolot then hands each one to its user. Echolot never touche
 trust the address of a reverse proxy or a Docker gateway there, because other people's requests come from it too. Put
 both on a Docker network of their own with Echolot at a fixed address, as the bundled `compose.yaml` does.
 
+### With other tools
+
+| | |
+|---|---|
+| ListenBrainz, Last.fm | Navidrome sends each user's plays, once they connect their account there. |
+| [Lidarr](https://lidarr.audio) | Give Lidarr its own root folder and let Navidrome read both. A song you have in both shows twice. |
+| Jellyfin, Plex | They can read the same folder. Jellyfin shows the playlists to everyone, Plex shows none. Neither gets the hearts. |
+| Picard, beets, Mp3tag | Use them on your other music. Echolot names, tags and replaces the files in its folder itself, and finds each song by its file name. A file renamed or moved there counts as missing and is downloaded again, and tags edited there don't last. To fix a song, use the Review page or upload a better file. |
+
 ## Soulseek
 
 Echolot makes an account at its first start. To use your own, enter it under **Server settings → Soulseek**. An

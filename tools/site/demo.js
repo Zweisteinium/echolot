@@ -124,10 +124,11 @@
     document.querySelector(".demo-looks")?.close();
     const open = await songs(), [, , , title, from] = LOOKS.find(([name]) => name === theme);
     P.visual({ ...P.visual(), theme });
-    if (!theme) P.look("dancers");
     P.play(open.songs, Math.max(open.songs.findIndex((s) => s.title === title), 0), open.title, open.list);
     if (from) P.seek(from);
     P.stage(true);
+    const dance = (tries) => P.look("dancers") || (tries && setTimeout(dance, 100, tries - 1));  // (once the picture is there)
+    if (!theme) dance(50);
   };
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-looks], [data-look], [data-looks-close]");
