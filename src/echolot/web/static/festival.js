@@ -65,7 +65,7 @@ vec3 pooled(vec3 at, vec3 n) {  // the light of the wandering lamps on a surface
   for (int i = 0; i < ${POOLS}; i++) {
     vec3 v = at - pool[i].xyz;
     float s = dot(v, aim[i].xyz), r = length(v - s * aim[i].xyz) / (0.3 + s * pool[i].w);
-    if (r < 1.0 && s < 60.0) sum += tint[i].rgb * smoothstep(1.0, 0.72, r) * (0.75 + 0.35 * sin(r * 9.0)) * max(dot(n, -aim[i].xyz) * 0.85 + 0.15, 0.0);
+    if (s > 0.0 && r < 1.0 && s < 60.0) sum += tint[i].rgb * smoothstep(1.0, 0.72, r) * (0.75 + 0.35 * sin(r * 9.0)) * max(dot(n, -aim[i].xyz) * 0.85 + 0.15, 0.0);
   }
   return sum;
 }
@@ -853,13 +853,28 @@ const toys = {
 };
 // where they stand, farthest first, closer together up front. The first plays
 const crowd = () => {
-  const list = [0.3, -STAGE + 6.2, 1.05, 0.62];
-  for (let row = 0, z = -36.5; z < 9; row++) {
-    const gap = 1.65 + 0.036 * (z + 37), side = Math.min(14 + (9 - z) * 0.75, 40);
-    for (let x = -side + (row & 1) * 0.5 * gap; x < side; x += gap * (0.92 + 0.3 * Math.random())) if (Math.random() < 0.88) list.push(x, z + (Math.random() - 0.5) * 0.6 * gap, 0.92 + 0.15 * Math.random(), Math.random());
-    z += gap * 0.86;
+  // Everyone keeps as far from the others as people do there: close before the stage, looser to the sides and the back,
+  // in groups of friends with room between them, and two ways that nobody closes. The edge is ragged
+  const list = [], cells = new Map(), key = (x, z) => 1000 * Math.floor(x / 4) + Math.floor(z / 4), waves = Array.from({ length: 4 }, (_, k) => [Math.random() * TAU, 0.13 / (1 + 0.5 * k)]);
+  const rough = (x, z) => 0.5 + 0.25 * (Math.sin(x * 0.31 + waves[0][0]) * Math.cos(z * 0.27 + waves[1][0]) + Math.sin(x * 0.17 - z * 0.21 + waves[2][0]));
+  const room = (x, z) => {
+    const a = Math.atan2(x / 43, (z + 19) / 34), out = Math.hypot(x / 43, (z + 19) / 34) / (1 + waves.reduce((sum, [at, much], k) => sum + much * Math.sin((k + 2) * a + at), 0)), off = Math.hypot(x / 34, (z + 37) / 46);
+    if (z < -36.6 || z > 14 || Math.abs(x) > 44 || Math.hypot(Math.abs(x) - 24, z + 21.2) < 1.6 || out > 1.25 || (out > 1 && Math.random() < 0.985)) return 0;
+    const lane = Math.min(Math.abs(x - 13 - 2.5 * Math.sin(z * 0.16 + waves[3][0])), Math.abs(x + 15 + 2.5 * Math.sin(z * 0.14 + waves[2][0])));
+    return (1.35 + 1.75 * Math.min(off, 1.2) ** 1.4 + 1.5 * rough(x, z) ** 2) * (lane < 1.1 && z > -31 ? 1.7 : 1) * (0.8 + 0.4 * Math.random());
+  };
+  for (let i = 0; i < 16000 && list.length < 600; i++) {
+    const near = list.length > 40 && Math.random() < 0.30 ? list[Math.floor(Math.random() * list.length)] : null;  // (a friend stands by)
+    const a = Math.random() * TAU, far = near ? 1.1 + 0.5 * Math.random() : 0, x = near ? near[0] + far * Math.cos(a) : (Math.random() - 0.5) * 90, z = near ? near[1] + far * Math.sin(a) : -37 + 52 * Math.random(), own = room(x, z);
+    if (!own || (near && near[4] > 3)) continue;
+    const cx = Math.floor(x / 4), cz = Math.floor(z / 4); let free = true;
+    for (let j = -1; j < 2 && free; j++) for (let k = -1; k < 2 && free; k++) for (const p of cells.get(1000 * (cx + j) + cz + k) || []) if (Math.hypot(p[0] - x, p[1] - z) < (near && p[5] === near[5] ? 1.05 : own)) { free = false; break; }
+    if (!free) continue;
+    const one = [x, z, 0.92 + 0.15 * Math.random(), Math.random(), 1, near ? near[5] : i]; if (near) near[4] += 1;
+    list.push(one); const at = key(x, z); if (!cells.has(at)) cells.set(at, []); cells.get(at).push(one);
   }
-  return new Float32Array(list);
+  list.sort((p, q) => p[1] - q[1]);
+  return new Float32Array([0.3, -STAGE + 6.2, 1.05, 0.62, ...list.flatMap((p) => p.slice(0, 4))]);
 };
 // ---- smoke and flame jets, sparks, fireworks, confetti
 const PUFF = `${HEAD}
@@ -1550,11 +1565,13 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   const launch = (kind, x, y, beats, size) => { const a = beats ? pick(rockets.length + Math.round(pos), 3) : 0, tint = (k) => Array.from(tones[k], (v) => 1.25 * v + 0.02); rockets.push({ kind: GEAR.SHELL[kind], x, y, z: -STAGE - 30 - 22 * chance(), climb: Math.max(beats * now.beat.period, 0.01), age: -beats * now.beat.period, size, own: chance(), one: tint(a), two: tint((a + 1 + pick(now.seed, 2)) % 3) }); };
   // the signs' boards, written anew for each song
   const boards = gl.createTexture();
+  let sizes = new Float32Array(4 * GEAR.SIGNS);
   const signed = () => {
-    const pages = [boards, GEAR.signs(now.song?.artist, now.seed, ["a", "b", "c"].map((k) => now.palette[k]), (now.kinds.calm || 0) > 0.5)];
-    gl.activeTexture(gl.TEXTURE29); gl.bindTexture(gl.TEXTURE_2D, pages[0]);
-    for (const key of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) gl.pixelStorei(key, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pages[1]); gl.generateMipmap(gl.TEXTURE_2D);
+    const drawn_ = GEAR.signs(now.song?.artist, now.seed, ["a", "b", "c"].map((k) => now.palette[k]), (now.kinds.calm || 0) > 0.5);
+    sizes = drawn_.sizes;
+    gl.activeTexture(gl.TEXTURE29); gl.bindTexture(gl.TEXTURE_2D, boards);
+    for (const [key, on] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true]]) gl.pixelStorei(key, on);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, drawn_.box); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D);
     for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   };
   const star = { figure: 1, wall: 1, swarm: 0.3, lasers: 1 }, BACK = { figure: 0.62, wall: 0.55, swarm: 0.20, lasers: 0.32 };
@@ -1774,18 +1791,38 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   // where you are: every change goes through three slow steps, so the view never jumps or jerks
   const wanted = new Float32Array(5), steps = [0, 1, 2].map(() => new Float32Array(5));
   let roam = 0, roaming = 0, arrived = false;
+  // you may turn the view around the crowd's middle, within limits that give way softly. Left alone it finds back by itself
+  const LIMIT = [0.95, 0.42, 0.45], BACK_S = 5, MIDDLE = [0, 8, -24], asked_ = [0, 0, 0], given = [0, 0, 0], eased = [0, 0, 0];  // (around, up, nearer)
+  let held_ = false, alone = 99;
+  const steer = (around_, up_, near_, holding) => { asked_[0] += around_; asked_[1] += up_; asked_[2] += near_; asked_.forEach((v, k) => { asked_[k] = clamp(v, -1.6 * LIMIT[k], 1.6 * LIMIT[k]); }); held_ = holding; alone = 0; return true; };
+  const steered = (dt) => {
+    alone = held_ ? 0 : alone + dt;
+    const back_ = 1.3 + 12 * Math.exp(-Math.max(alone - BACK_S, 0) * 1.8);  // (it sets off gently)
+    if (alone > BACK_S) asked_.forEach((v, k) => { asked_[k] = follow(v, 0, dt, back_); });
+    asked_.forEach((v, k) => { given[k] = follow(given[k], LIMIT[k] * Math.tanh(v / LIMIT[k]), dt, 0.07); eased[k] = follow(eased[k], given[k], dt, 0.07); });
+    if (eased.every((v) => Math.abs(v) < 1e-4)) return;
+    const [a, b, near_] = eased, c = Math.cos(a), d = Math.sin(a), far_ = 1 - near_;
+    const way = Math.atan2(eye[0] - MIDDLE[0], eye[2] - MIDDLE[2]) + a, ux = Math.sin(way), uz = Math.cos(way), e = Math.cos(b), g = Math.sin(b);
+    for (const at of [eye, look]) {
+      const x = at[0] - MIDDLE[0], y = at[1] - MIDDLE[1], z = at[2] - MIDDLE[2], x1 = c * x + d * z, z1 = c * z - d * x, out = x1 * ux + z1 * uz, side_ = x1 * uz - z1 * ux, out2 = out * e - y * g, y2 = y * e + out * g, k = at === eye ? far_ : 1;
+      at[0] = MIDDLE[0] + k * (out2 * ux + side_ * uz); at[1] = MIDDLE[1] + k * y2; at[2] = MIDDLE[2] + k * (out2 * uz - side_ * ux);
+    }
+    const low = 2.6 - eye[1]; if (low > 0) eye[1] += low;  // (never into the floor)
+  };
   const stand = (dt, f, s) => {
-    const { I, T, still } = s, [x, y, z, ax, ay] = VIEWS[still ? 0 : play.view], aspect = f.W / f.H, tall = Math.max(1 / aspect - 0.75, 0), shore = show.water;
+    const { I, T, still } = s, [x, y, z, ax, ay] = VIEWS[still ? 0 : play.view], aspect = f.W / f.H, tall = Math.max(1 / aspect - 0.75, 0), back = scene_.place?.from, shore = back ? 0 : show.water;  // (a place may be seen from farther off)
     viewed += dt * Math.min(f.turn, 1);
     close = follow(close, 0.6 * I + 1.2 * T, dt, 2);
-    wanted.set([x, mix(y, 4.2 + 0.2 * y, shore), mix(z, 1.5 + 0.2 * z, shore) - 1.8 * close + mix(4, -3, wildness), ax, mix(ay, 0.62 * ay, shore) + 2 * inside + 2.5 * tall + (rockets.length > 2 ? 3 : 0)]);
+    const X = back ? back.x * x : x, Y = back ? back.y[0] + back.y[1] * y : y, Z = back ? back.z[0] + back.z[1] * z : z, up_ = back ? back.up + 0.3 * (ay - 16) : ay;
+    wanted.set([X, mix(Y, 4.2 + 0.2 * y, shore), mix(Z, 1.5 + 0.2 * z, shore) - 1.8 * close + mix(4, -3, wildness), ax, mix(up_, 0.62 * ay, shore) + 2 * inside + 2.5 * tall + (rockets.length > 2 ? 3 : 0)]);
     for (let k = 0; k < 3; k++) for (let i = 0; i < 5; i++) steps[k][i] = arrived ? follow(steps[k][i], k ? steps[k - 1][i] : wanted[i], dt, 2.6) : wanted[i];
-    arrived = true;
+    arrived ||= !!scene_.name;  // (it stands where the first place wants it from the start)
     roaming = follow(roaming, still ? 0 : f.turn * (f.clock.paused ? 0.3 : 1), dt, 2);
     roam += dt * roaming * mix(0.65, 1.3, wildness);
     const at = steps[2], much = Math.min(roaming, 1);
     eye[0] = at[0] + much * (3.2 * Math.sin(roam * 0.121) + 0.6 * Math.sin(roam * 0.257 + 2)); eye[1] = at[1] + much * (0.8 * Math.sin(roam * 0.143 + 1) + 0.15 * Math.sin(roam * 0.31)); eye[2] = at[2] + much * 1.7 * Math.sin(roam * 0.097 + 3);
     look[0] = at[3] + much * 1.6 * Math.sin(roam * 0.089 + 1); look[1] = at[4] + much * 0.5 * Math.sin(roam * 0.083);
+    steered(dt);
     const half = Math.min(Math.max(0.56, 0.60 / aspect), 1.15);
     kit.perspective(proj, 2 * Math.atan(half), aspect, 0.3, 400);
     kit.lookAt(cam, eye, look);
@@ -1802,10 +1839,10 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   // (BANDS), a hard drop may open a pit, in goa some play with toys
   const { signs, wear } = D.crowd;
   const dancers = Array.from({ length: D.crowd.count }, (_, i) => {
-    const z = D.crowd.who[4 * i + 1], toy = D.crowd.props.has.get(i), face = i ? (chance() < 0.16 ? chance() * TAU : Math.PI + (chance() - 0.5) * 1.3) : 0;
+    const x = D.crowd.who[4 * i], z = D.crowd.who[4 * i + 1], toy = D.crowd.props.has.get(i), face = i ? (chance() < 0.16 ? chance() * TAU : Math.atan2(-0.8 * x, -STAGE - z) + (chance() - 0.5) * 1.3) : 0;
     return { from: 0, to: 0, on: 1, rate: [1, 1], shift_: [0, 0], walked: 0, walks: false, next: 0, face, at: face, late: (chance() - 0.5) * 0.10, own: chance() * 60, shift: Math.floor(chance() * 16), room: null, home: { x: 0, z: 0 }, hand: i && toy === undefined && chance() < 0.5 ? -1 : 1,
       wild: i > 0 && (z < -33.5 || (z > -11 && chance() < 0.45) || chance() < 0.06), toy: toy === undefined ? null : Object.values(TOYS)[toy][1].map((name) => dances.indexOf(name)), out: 0,
-      x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1, sign: signs.signers.includes(i) };
+      x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1, sign: signs.signers.indexOf(i) + 1 };
   });
   const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), known = (name) => dances.indexOf(name), MIX = known("mix"), WALK = known("walk"), DASH = known("dash"), STAGGER = known("stagger"), GAIT = { [WALK]: GAITS.walk, [DASH]: GAITS.dash, [STAGGER]: GAITS.stagger }, SWING = known("swing"), LONG = ["flip", "spin", "headspin"].map(known);
   const { who, moving, props } = D.crowd, any = (list) => list[Math.floor(chance() * list.length)], turnBy = (from_, to) => { const d = (to - from_) / TAU; return (d - Math.round(d)) * TAU; };
@@ -1834,7 +1871,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     const sails = lively && danced > nextSail && show.water < 0.4 && fine > 0.45;
     if ((bands.length >= most && !sails) || pit) return;
     const i = 1 + Math.floor(chance() * (dancers.length - 1));
-    if (!free(i) || !seen_(i, 3) || (sails && Math.abs(px(i)) > 12) || pz(i) < (sails ? -20 : -34) || eye[2] - pz(i) > (sails ? 24 : 34)) return;
+    if (!free(i) || !seen_(i, 3) || (sails && Math.abs(px(i)) > 12) || pz(i) < (sails ? -20 : -34) || Math.min(eye[2], 16) - pz(i) > (sails ? 24 : 34)) return;
     const name = sails ? "sail" : !lively ? any(["arms", "arms", "ride"]) : any(["five", "five", "swing", "ring", "crew", "crew", "arms", "arms", "ride", ...(rough > 0.4 && call !== "mid" ? ["surf", "surf"] : [])]), kind = BANDS[name];
     const list = nearest(px(i), pz(i), kind.reach, kind.most);
     if (list.length < (kind.least || 2)) return;
@@ -1853,7 +1890,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
   // the pit: a hard build makes room, a drop as hard as promised sends them into each other and round in a circle
   const PIT = 3.5;
   const open_ = () => {
-    const far = 17 + 5 * chance(), x = eye[0] + ((look[0] - eye[0]) * far) / (eye[2] - look[2]) + (chance() - 0.5) * 8, z = clamp(eye[2] - far, -30, -8);
+    const z = clamp(Math.min(eye[2], 16) - 17 - 5 * chance(), -30, -8), x = clamp(eye[0] + ((look[0] - eye[0]) * (eye[2] - z)) / Math.max(eye[2] - look[2], 1) + (chance() - 0.5) * 8, -20, 20);
     const list = nearest(x, z, 11, 52);
     if (list.length < 24) return;
     for (const band of bands) if (band.list.some((i) => Math.hypot(px(i) - x, pz(i) - z) < 10)) { leave(band); band.until = 0; }
@@ -1969,7 +2006,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
         if (band?.sails) { if (!band.up && (danced - band.from > 14 || (danced - band.from > 2 && band.list.every((m) => m === i || !dancers[m].walks)))) { band.up = danced; band.until = danced + 52; } if (!(danced > band.up + 3)) high = 0; }
         else if (high && p.high < 0.02) for (const m of band.list) if (m !== i && dancers[m].walks) high = 0;  // (nobody climbs up before the others are there)
       }
-      if (p.sign) step_ = known("sign");
+      if (p.sign && sizes[4 * p.sign - 4] > 0) step_ = known("sign");
       if (step_ >= 0) { p.want = (step_ < known_ ? step_ : Math.floor(chance() * 8)) + (hand < 0 ? dances.length : 0); if (own_ && over && LONG.includes(step_)) p.next += 4; }
       if (p.want >= 0 && p.on >= 1 && p.want !== p.to) {
         p.from = p.to; p.to = p.want; p.on = 0;
@@ -2113,9 +2150,9 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
     return home;
   };
   const which = (f) => (f.stage in GEAR.STAGES ? f.stage : STAGES[(now.seed >>> 2) % STAGES.length]);
-  // what stands or moves around, by place: a rover on its round, a ship and two that fly past
+  // what stands or moves around, by place: a rover on its round, a battle cruiser and its guns
   const matrix = new Float32Array(16);
-  let driven = 0, flight = 99, nextFlight = 6;
+  let driven = 0, ready_ = 0;
   const around = (dt, set) => {
     const { things } = scene_.place, there = scene_.shown;
     if (!things || there <= 0.01 || !scene_.name) return;
@@ -2126,19 +2163,17 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
       driven += (dt * 2.4) / 52;
       store.draw(store.mesh("rover", GEAR.rover), GEAR.stood(matrix, [x, 0.05 * Math.sin(a * 90), z], Math.atan2(x2 - x, z2 - z), 1.35, 0.02 * Math.sin(a * 70), 0.03 * Math.sin(a * 53)));
     } else {
-      store.draw(store.mesh("ship", GEAR.ship));
-      nextFlight -= dt; flight += dt;
-      if ((nextFlight < 0 || (now.dropped && now.drop > 0.5)) && flight > 7) { flight = 0; nextFlight = 26 + 30 * chance(); flown = chance() < 0.5 ? -1 : 1; }
-      if (flight < 7) for (const k of [0, 1]) {  // (from behind you over the stage and away, banking)
-        const t = flight / 3.2 - 0.14 * k, at = (t_) => [flown * (mix(-70, 60, t_) + 9 * k), 27 + 5 * k + 26 * (t_ - 0.45) ** 2, 34 - 120 * t_ + 8 * k], p = at(t), q = at(t + 0.02), d = q.map((v, i) => v - p[i]);
-        store.draw(store.mesh("fighter", GEAR.fighter), GEAR.stood(matrix, p, Math.atan2(d[0], d[2]), 1.5, -Math.atan2(d[1], Math.hypot(d[0], d[2])), flown * -0.75 * Math.sin(Math.PI * clamp(t))));
-      }
+      if (ready_ < GEAR.CRUISER.length) store.mesh(`cruiser ${ready_}`, GEAR.CRUISER[ready_++]);
+      gl.colorMask(false, false, false, false); store.draw(store.mesh("cruiser 0", GEAR.CRUISER[0])); gl.colorMask(true, true, true, true);  // (the sky's shader paints the deck)
+      for (let i = 1; i < ready_; i++) store.draw(store.mesh(`cruiser ${i}`, GEAR.CRUISER[i]));
+      if (ready_ < GEAR.CRUISER.length) return;
+      GEAR.GUNS.forEach(([x, y, z, size], i) => { for (const side of [1, -1]) store.draw(store.mesh("turret", GEAR.turret), GEAR.stood(matrix, [side * x, y, z], side * (0.42 + 0.28 * Math.sin(roam * 0.13 + 1.7 * i + side)), size)); });  // (they look out into space, never at the crowd)
     }
   };
-  let flown = 1;
   let shown = { I: 0, T: 0 }, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
   return {
     get busy() { return scene_.busy; },
+    steer,
     steady: true,  // (a slow card drops costly detail (f.fine) before picture size)
     draw(f) {
       const { W, H } = f, dt = Math.min(f.real, 0.05);
@@ -2282,7 +2317,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE) {
       gl.bindBuffer(gl.ARRAY_BUFFER, wear.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wear.moving);
       if (!light_) wear.groups.forEach(each);
       gl.bindBuffer(gl.ARRAY_BUFFER, signs.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, signs.moving);
-      gl.useProgram(store.D.sign.p); scene_.set(store.D.sign.at); gl.bindVertexArray(signs.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, signs.holders.length);
+      gl.useProgram(store.D.sign.p); scene_.set(store.D.sign.at); gl.uniform4fv(store.D.sign.at.u_boards, sizes); gl.bindVertexArray(signs.vao);
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, signs.holders.length); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);  // (smooth edges for boards cut out by their picture)
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);

@@ -544,6 +544,7 @@ vec3 world(vec3 d, vec3 from) {
 }
 float spread;                   // (how many metres of ground a pixel covers)
 vec4 grains(vec2 q, float scale) { return textureLod(u_grain, q, log2(max(spread * scale * 512.0, 1e-4))); }
+float bow(float z) { return 54.0 - max(z + 10.0, 0.0) * 0.61; }  // (gear.js, DECK: how wide a ship's deck is)
 float wavy(float k) { return 1.0 / (1.0 + k * 0.012); }
 void main() {
   vec2 p = gl_FragCoord.xy / size.xy * 2.0 - 1.0;
@@ -555,10 +556,10 @@ void main() {
   float calm = show.y, shore = -1.0, kind = u_ways.y, water = u_ways.z, foam = 0.0, wetted = 0.0;
   if (k < 1e4 && water > 0.5) {
     if (water < 1.5) { float n = textureLod(u_grain, g.xz * 0.006, 0.0).b - 0.5, run = sin(eye.w * 0.42 + 7.0 * n) * 1.6 + sin(eye.w * 0.27 + 2.0) * 1.0; shore = -g.z * 0.80 + g.x * 0.46 - 53.0 + 16.0 * n; wetted = smoothstep(-6.5, -1.0, shore); shore += run; }
-    else shore = max(abs(g.x) - 47.0, -g.z - 56.0);
+    else shore = length(vec2(g.x, (g.z + 14.0) * 1.04)) - 53.0;  // (a round deck)
     shore = clamp(shore, -40.0, 400.0);
   }
-  bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > 47.5 || g.z < -60.0 || k > 190.0);
+  bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0);
   if (off_ || k > 190.0 && !wet_) c = world(d, eye.xyz);
   else {
     float mask = wet_ ? 1.0 : calm, s = wavy(k);
@@ -595,14 +596,14 @@ void main() {
         vec2 q = g.xz * vec2(0.25, 0.166), id = floor(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))), f = fract(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))); vec2 e = min(f, 1.0 - f) * vec2(4.0, 6.0), w = vec2(spread * 1.2 + 0.018), bolt = abs(e - 0.22); float seam = smoothstep(0.0, 1.0, min(e.x / w.x, e.y / w.y)), h = hash(id), sub_ = h > 0.55 ? smoothstep(0.0, 1.0, abs(f.y - 0.5) * 6.0 / w.y) : 1.0;
         root *= (0.72 + 0.5 * h) * mix(1.0, (0.35 + 0.65 * seam) * (0.6 + 0.4 * sub_) * (1.0 - 0.5 * smoothstep(0.05, 0.03, max(bolt.x, bolt.y))), near_ + 0.25) * (0.8 + 0.4 * g2.b);
         puddle = 0.42 + 0.35 * h * smoothstep(0.42, 0.60, g1.b); slope *= 0.10 + 0.10 * h;
-        float lane = min(abs(abs(g.x) - 13.0), abs(abs(g.x) - 34.0)), run = fract(g.z * 0.045 + beat.x * 0.25); lamps_ = shade(abs(g.x) > 20.0 ? 0.8 : 0.1) * (smoothstep(0.10 + spread, 0.04, lane) * step(0.18, fract(g.z * 0.5)) * (0.25 + 1.7 * pow(run, 6.0)) + 0.05 * exp(-lane * 1.6)) * rig.x;
+        float lane = min(abs(abs(g.x) - 13.0), abs(bow(g.z) - 3.0 - abs(g.x))), run = fract(g.z * 0.045 + beat.x * 0.25); lamps_ = shade(abs(g.x) > 20.0 ? 0.8 : 0.1) * (smoothstep(0.10 + spread, 0.04, lane) * step(0.18, fract(g.z * 0.5)) * (0.25 + 1.7 * pow(run, 6.0)) + 0.05 * exp(-lane * 1.6)) * rig.x;
       }
       else { float plank = fract(g.x * 1.6), row_ = floor(g.x * 1.6), seam = smoothstep(0.0, 0.05, plank) * smoothstep(1.0, 0.95, plank), end_ = fract(g.z * 0.22 + hash(vec2(row_, 1.0))); root *= (0.65 + 0.7 * hash(vec2(row_, floor(g.z * 0.22 + hash(vec2(row_, 1.0)))))) * (0.75 + 0.5 * grains(vec2(g.x * 1.1, g.z * 0.05), 1.1).b) * mix(1.0, seam * smoothstep(0.0, 0.012, end_), near_); puddle = smoothstep(0.45, 0.62, g1.b) * 0.8 + 0.2; slope *= 0.25; }
       puddle = mix(puddle, 0.4 * u_soil.w, smoothstep(30.0, 60.0, k)) * u_soil.w * (1.0 - 0.8 * show.z);
       vec3 n = normalize(vec3(-slope.x, 1.6, -slope.y) * vec3(1.0 - 0.9 * puddle, 1.0, 1.0 - 0.9 * puddle)), toward = normalize(vec3(-g.x * 0.5, 9.0, -${STAGE}.0 - g.z));
       vec2 bend = slope * vec2(0.010, 0.03) * (1.15 - puddle) * smoothstep(0.0, 0.10, -d.y);
       vec3 seen = vec3(0.0); for (int i = -2; i <= 2; i++) seen += textureLod(u_mirror, uv + bend + vec2(0.0, float(i) * mix(0.030, 0.006, puddle)), mix(3.6, 0.6, puddle)).rgb * (3.0 - abs(float(i))) / 9.0;  // (rough ground stretches what it mirrors)
-      float grazing = mix(0.10, 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0)), front = exp(-max(g.z + ${STAGE - 4}.0, 0.0) * 0.045) * smoothstep(-${STAGE + 14}.0, -${STAGE - 2}.0, g.z) * exp(-g.x * g.x * 0.0011), lies = clamp(dot(n, toward) * 1.5, 0.0, 1.6);
+      float grazing = mix(0.10, 1.0, pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0)), front = exp(-max(g.z + ${STAGE - 4}.0, 0.0) * 0.045) * smoothstep(-${STAGE + 14}.0, -${STAGE - 2}.0, g.z) * exp(-g.x * g.x * 0.0006), lies = clamp(dot(n, toward) * 1.5, 0.0, 1.6);
       vec3 sky_ = dome() * 1.3 + above.rgb * 2.0;
       vec3 sunlit = u_day.rgb * (1.0 + 1.8 * show.z) * clamp(dot(n, normalize(vec3(u_sun.x, max(u_sun.y, 0.03) + 0.05, u_sun.z))) * 1.3, 0.0, 1.0) * smoothstep(0.0, 0.05, u_sun.y);
       float pale_ = smoothstep(0.08, 0.30, u_soil.g); vec3 wash_ = stagelight(g.x * 0.09); wash_ = mix(wash_, vec3(dot(wash_, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.92), 0.38 * pale_);
@@ -745,7 +746,7 @@ export const PLACES = {
     grow: function* (g, much) { yield* g.around(Math.round(280 * much), 150, 400, (x, z) => g.pine(x, z, g.between(12, 26), 0.75)); yield; yield* g.around(Math.round(52 * much), 58, 106, (x, z) => g.fir(x, z, g.between(18, 40), 0.62), { gap: 0.40 }); yield; yield* g.around(Math.round(34 * much), 57, 76, (x, z) => g.fir(x, z, g.between(6, 15), 0.75), { gap: 0.36 }); } },
   moon: { land: "moon", things: "moon", mist: [0, 100, 1e7], air: 0, sun: { way: -0.95, from: 21, to: 27, light: [0.72, 0.70, 0.68], size: 0.008 }, sky: [1, 1, 1, 0, 0], stars: 2.4, aurora: 0.30, clouds: 0, nebula: 0.40, orb: { way: 0.60, high: 23, size: 0.23, skin: [0.62, 0.42, 0.30], ring: 1 }, soil: [0.100, 0.098, 0.100, 0.25], ground: DUST, mote: [0, 0, 0],
     grow: function* (g, much) { yield* g.around(Math.round(64 * much), 57, 84, (x, z) => g.crystal(x, z, g.between(0.7, 2.9)), { gap: 0.30 }); } },
-  space: { land: "none", things: "ship", low: -0.55, mist: [0, 100, 1e7], air: 0, sun: { way: 0.98, from: 16, to: 22, light: [0.60, 0.62, 0.70], size: 0.007 }, sky: [1, 1, 1, 0, 0], stars: 2.8, aurora: 0, clouds: 0, nebula: 0.75, orb: { way: 0.30, high: 7, size: 0.30, skin: [0.16, 0.26, 0.42], ring: 0 }, soil: [0.075, 0.078, 0.088, 0.9], ground: HULL, mote: [0, 0, 0] },
+  space: { land: "none", things: "ship", low: -0.55, mist: [0, 100, 1e7], air: 0, sun: { way: 0.98, from: 16, to: 22, light: [0.60, 0.62, 0.70], size: 0.007 }, sky: [1, 1, 1, 0, 0], stars: 2.8, aurora: 0, clouds: 0, nebula: 0.75, orb: { way: 0.30, high: 7, size: 0.30, skin: [0.16, 0.26, 0.42], ring: 0 }, from: { x: 1.5, y: [27, 0.6], z: [41, 0.4], up: 20 }, soil: [0.075, 0.078, 0.088, 0.9], ground: HULL, mote: [0, 0, 0] },
 };
 // where a song is danced to when nobody chose a place, by the kind of show it wants
 export const SUITS = {
