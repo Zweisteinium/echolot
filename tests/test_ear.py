@@ -64,11 +64,11 @@ const play = async (fps, { late = 0, saved = {}, leap = 0, rest = 0 } = {}) => {
     const right = sure.filter(([x, pos]) => { const off = ((((pos - (x - START) / BEAT) % 4) + 6) % 4) - 2; return Math.abs(off) < 0.1; });
     return [sure.length / after.length, right.length / Math.max(sure.length, 1)];
   };
-  return { lanes, told: told(10), early: told(0), after: told(18) };
+  return { lanes, told: told(10), early: told(0), after: told(18), end: told(23), fixed: beat.fixed };
 };
 const moods = Object.fromEntries(["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"].map((name) => [name, 0.3]));
 const saved = { moods, curves: { energy: "" }, parts: [[0, 0.5]], bpm: BPM, beat: START - BEAT, bar: 4, down: START, length: 28 };
-console.log(JSON.stringify({ slow: await play(30), usual: await play(60), quick: await play(144), late: await play(60, { late: 6 }), saved: await play(60, { saved }), leap: await play(60, { leap: 3.21 }), rest: await play(60, { rest: 2 }) }));
+console.log(JSON.stringify({ slow: await play(30), usual: await play(60), quick: await play(144), late: await play(60, { late: 6 }), saved: await play(60, { saved }), moved: await play(60, { saved: { ...saved, beat: START - BEAT + 0.17, down: START + 0.17 } }), leap: await play(60, { leap: 3.21 }), rest: await play(60, { rest: 2 }) }));
 """
 
 
@@ -102,5 +102,13 @@ def test_a_song_with_saved_beats_counts_from_its_start(heard: dict) -> None:
 
 def test_the_count_is_found_again_after_a_jump(heard: dict) -> None:
     sure, right = heard["leap"]["after"]
+    assert sure > 0.8
+    assert right > 0.99
+
+
+def test_saved_beats_of_another_file_give_way_to_the_ear(heard: dict) -> None:
+    assert heard["saved"]["fixed"] is True
+    assert heard["moved"]["fixed"] is False
+    sure, right = heard["moved"]["end"]
     assert sure > 0.8
     assert right > 0.99

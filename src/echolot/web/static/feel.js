@@ -249,7 +249,7 @@ export function create(heard, style) {
   let score = null, asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
   let lead = 0, calmest = 0, loudest = 1, along = 0;  // (the song's quiet and loud energy, and where its own colours' gradient is)
   const loudness = { low: 0.3, high: 0.6 };
-  let astray = 0, slip = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, decided = 0;
+  let astray = 0, slip = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, struck = -9, decided = 0, unlike = 0;
   const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};
   const aimed = {}, its = {};
   // what a build and a drop are heard by (step): the bass and the floor (the bass in the song's full parts), how long
@@ -263,7 +263,8 @@ export function create(heard, style) {
   let accented = -9;
   const reset = () => {
     Object.assign(beat, { bpm: 0, period: 0.5, anchor: 0, bar: 4, down: null, lock: 0, placed: 0, known: false, fixed: false });
-    astray = 0; slip = 0; sinceKick = 9; kickless = 0; build = 0; fired = -9; moved = 0; lastCount = null; decided = 0; age = 0;
+    Object.assign(kicked, { saved: 0, ear: 0, many: 0 });
+    astray = 0; slip = 0; sinceKick = 9; kickless = 0; build = 0; fired = -9; moved = 0; lastCount = null; struck = -9; decided = 0; unlike = 0; age = 0;
     Object.assign(live, { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 });
     Object.assign(watch, FRESH);
     watch.sums.fill(0); watch.means.fill(0);
@@ -274,7 +275,7 @@ export function create(heard, style) {
   };
   const seeked = () => {
     accented = -9;
-    build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null;
+    build = 0; kickless = 0; fired = -9; moved = 0; lastCount = null; struck = -9;
     Object.assign(watch, { gone: 0, last: 0, after: 9, under: 1, low: 1, up: 0, ahead: 0, maybe: 0, rise: 0, risen: 0, frames: 0, second: 0, seconds: 0 });
     watch.sums.fill(0);
     now.tension = 0; now.drop = 0;
@@ -345,21 +346,32 @@ export function create(heard, style) {
     return (t - zero) / span;
   };
   // the beat's clock. Saved beats are the song's own, the ear only says how far the player's clock runs ahead of them
-  // (clockAhead) and how far a drummer strays (slip). If the ear is sure for eight bars that they are elsewhere, they
-  // belong to another file and it takes over. Without saved beats the clock is the ear's
+  // (clockAhead) and how far a drummer strays (slip). If the ear is sure for eight bars that they are elsewhere, and the
+  // kicks fall on its beats and not on theirs, they belong to another file and it takes over (alone it is mistaken more
+  // often than they are). Without saved beats the clock is the ear's
   const stored = () => {
     if (score) return read(was);
     Object.assign(beat, { anchor: saved.beat + lag(), down: saved.down != null ? saved.down + lag() : null });
   };
+  const kicked = { saved: 0, ear: 0, many: 0 };  // (the share of the last drums that fell on a beat of either, and how many of late on the ear's)
   const keep = (dt, pulse) => {
-    const near = wrap((pulse.anchor + LATE - beat.anchor) / beat.period) * beat.period;
+    const near = wrap((pulse.anchor + LATE - beat.anchor) / beat.period) * beat.period, lands = (t, anchor, period) => (Math.abs(wrap((t + LATE - anchor) / period)) < 0.12 ? 1 : 0);
+    for (const { lane, t } of heard.ear.hits) if (lane < 2) {
+      const on = lands(t, pulse.anchor + LATE, pulse.period);
+      kicked.saved += (lands(t, beat.anchor, beat.period) - kicked.saved) / 24; kicked.ear += (on - kicked.ear) / 24;
+      kicked.many += on;
+    }
+    kicked.many *= Math.exp(-dt / (4 * beat.period));
     if (pulse.sure < 0.7 || Math.abs(pulse.period / beat.period - 1) > 0.02) return;
     if (Math.abs(near) < 0.07) {
-      slip += near * (1 - Math.exp(-dt / 2));
-      const more = slip * (1 - Math.exp(-dt / 20));
-      clockAhead = clamp(clockAhead + more, 0, 0.15); slip -= more;
+      // (in a breakdown the ear wanders: only drums on its beats may move the clock)
+      if (kicked.many > 1.5 && kicked.ear > 0.4) {
+        slip += near * (1 - Math.exp(-dt / 2));
+        const more = slip * (1 - Math.exp(-dt / 20));
+        clockAhead = clamp(clockAhead + more, 0, 0.15); slip -= more;
+      }
       astray = Math.max(astray - dt, 0);
-    } else if (pulse.sure > 0.85 && (astray += dt) > 32 * beat.period) { Object.assign(beat, { fixed: false, down: null }); score = null; now.scored = false; }
+    } else if (pulse.sure > 0.85 && kicked.ear > kicked.saved + 0.25 && (astray += dt) > 32 * beat.period) { Object.assign(beat, { fixed: false, down: null }); score = null; now.scored = false; }
   };
   const tick = (t, dt, playing) => {
     const pulse = heard.ear?.pulse.period ? heard.ear.pulse : null;
@@ -381,7 +393,8 @@ export function create(heard, style) {
     beat.pos = (t - beat.anchor) / beat.period;
     beat.count = Math.floor(beat.pos);
     beat.phase = beat.pos - beat.count;
-    beat.hit = playing && lastCount !== null && beat.count === lastCount + 1;
+    beat.hit = playing && lastCount !== null && beat.count === lastCount + 1 && Math.abs(t - struck) > 0.5 * beat.period;  // (once, when the ear moves the clock back a little too)
+    if (beat.hit) struck = t;
     lastCount = beat.count;
     beat.inBar = ofBar(beat.count - first());
     beat.barHit = beat.hit && beat.inBar === 0;
