@@ -255,11 +255,11 @@ const WATER_LIGHT = `#version 300 es
 precision highp float;
 uniform vec2 u_res, u_middle;
 uniform vec3 u_tone, u_below, u_above;
-uniform float u_glow, u_time;
+uniform float u_glow, u_time, u_tall;  // (u_tall: how much farther the view is in a tall window)
 out vec4 o;
 float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
-  vec2 uv = gl_FragCoord.xy / u_res, p = (gl_FragCoord.xy - u_middle) / u_res.y;
+  vec2 uv = gl_FragCoord.xy / u_res, p = (gl_FragCoord.xy - u_middle) / u_res.y * u_tall;
   vec3 c = mix(u_below, u_above, uv.y);
   c += u_tone * u_glow * (exp(-dot(p, p) * 4.5) + 0.25 * exp(-dot(p, p) * 0.9));
   c *= 1.0 - 0.55 * dot(uv - 0.5, uv - 0.5);
@@ -882,6 +882,7 @@ export function create(canvas, ears, parts) {
     gl.uniform3fv(u.u_above, tones.above);
     gl.uniform1f(u.u_glow, (0.03 + 0.08 * close + 0.07 * glowing + 0.05 * now.intensity + 0.1 * dropping) * glow);
     gl.uniform1f(u.u_time, time);
+    gl.uniform1f(u.u_tall, tall);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
     u = use(draws.rings, draws.ringShape);
