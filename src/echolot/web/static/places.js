@@ -959,8 +959,8 @@ export const scenery = (kit, program, SHADERS, beside) => {
       over.set([aurora * (!thick ? 1 : clamp((3 - deg) / 6, 0.12, 1) * (1 - ease((deg - 5) / 8))), place.clouds, place.nebula || 0, 1]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, heaven.buffer); gl.viewport(0, 0, heaven.w, heaven.h); gl.useProgram(D.heaven.p); set(D.heaven.at);
       gl.uniform4fv(D.heaven.at.u_over, over); gl.uniform2f(D.heaven.at.u_size, heaven.w, heaven.h); bind(fall); bind(grain);
-      const parts = much < 1 ? 4 : 2, wide = heaven.w / parts;
-      if (veil < 1 && (came >= 1 || came > 0.05)) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: half per frame will do, a quarter on a slow card)
+      const parts = 4, wide = heaven.w / parts;
+      if (veil < 1 && (came >= 1 || came > 0.05)) { part = (part + 1) % parts; gl.enable(gl.SCISSOR_TEST); gl.scissor(part * wide, 0, wide, heaven.h); }  // (it moves slowly: a quarter per frame will do)
       full(); gl.disable(gl.SCISSOR_TEST);
       nextFall -= dt; fell += dt;
       if (nextFall < 0 && !still) { nextFall = 7 + 16 * Math.random(); fell = 0; fellAt = [Math.random() * 1.6 - 0.8, 0.42 + 0.3 * Math.random(), Math.random() < 0.5 ? 1 : -1]; }

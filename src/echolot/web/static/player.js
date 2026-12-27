@@ -4,7 +4,7 @@
 // one tab plays at a time.
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", LIGHT = "echolot:light", VISUAL = "echolot:visual", EQ = "echolot:eq", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", LIGHT = "echolot:light", VISUAL = "echolot:visual", EQ = "echolot:eq", PACE = "echolot:pace", BUILT = "echolot:built", FRAME = "page-frame";
   const SETUP = "echolot:stage";
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
@@ -597,14 +597,37 @@
       return graph;
     })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
+    const scripts = (name) => {
+      const { festival, places, gear, ships, themes, beside, ship } = stage().dataset;
+      return name === "festival" ? Promise.all([festival, places, gear, ships].map((file) => import(file))).then(([module, ...rest]) => module.dressed(...rest, { beside, ship })) : import(themes);
+    };
+    // the quality that suited this device, per theme: the next time begins with it
+    const pace = (name, scale) => {
+      const kept = read(localStorage, PACE) || {}, key = name || "fountain";
+      if (scale) write(localStorage, PACE, { ...kept, [key]: Math.round(scale * 100) / 100 });
+      return kept[key];
+    };
+    // The festival's programs take a computer seconds to build, most of all on Windows. Who has it chosen gets them built
+    // once per version, while a song plays and nothing else happens, so that it opens at once
+    let building = 0;
+    const build = () => {
+      const { festival, places, visualizer } = stage()?.dataset || {}, version = `${festival} ${places}`;
+      if (building || view || !festival || visuals().theme !== "festival" || light() || read(localStorage, BUILT) === version) return;
+      building = setTimeout(async () => {
+        if (view || making || document.hidden) return void (building = 0);
+        try {
+          const [{ warm }, { SHADERS }] = await Promise.all([import(visualizer), scripts("festival")]);
+          if (await warm(SHADERS)) write(localStorage, BUILT, version);
+        } catch (e) { console.error(e); }
+      }, 12000);
+    };
     let themeWanted = "";
     const themed = (name) => {
       themeWanted = name || "";
       if (!view) return;
       if (!name) return view.theme("");
       view.theme(name);
-      const { festival, places, gear, ships, themes, beside, ship } = stage().dataset, code = name === "festival" ? Promise.all([festival, places, gear, ships].map((file) => import(file))).then(([module, ...rest]) => module.dressed(...rest, { beside, ship })) : import(themes);
-      code.then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
+      scripts(name).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
     // a theme that loses the graphics context twice within minutes is replaced by the fountain
     const falls = [], RENEW_MS = [0, 5000, 20000, 60000];
@@ -635,10 +658,11 @@
     };
     // Low performance mode, per device. Without a choice the visualizer requests it where it draws slowly, for a week,
     // then retries
-    const light = () => { const kept = read(localStorage, LIGHT); return kept?.until ? Date.now() < kept.until : !!kept?.on; };
+    // (each new version tries again without it)
+    const light = () => { const kept = read(localStorage, LIGHT); return kept?.until ? Date.now() < kept.until && kept.version === stage()?.dataset.festival : !!kept?.on; };
     const slowed = () => {
       if (read(localStorage, LIGHT)?.on === false) return false;
-      write(localStorage, LIGHT, { on: true, until: Date.now() + 7 * 86400000 });
+      write(localStorage, LIGHT, { on: true, until: Date.now() + 7 * 86400000, version: stage()?.dataset.festival });
       const more = navigator.userAgent.includes("Firefox/") ? " Chrome, Edge or Brave may draw it faster." : "";
       tell("word", `Low performance mode is on, because the visualizer was slow here. You can turn it off under Visualization.${more}`);
       tell("chosen");
@@ -651,7 +675,7 @@
         if (!view && ears) {
           const ear = () => import(dialog.dataset.ear).catch(() => null);
           making ??= Promise.all([...["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])), ear()]).then(([visualizer, feeling, figures, hearing]) => {
-            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, slow: slowed, light: light(), scale: renewed ? 0.7 : undefined });
+            view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, slow: slowed, pace, light: light(), scale: renewed ? 0.7 : undefined });
             view?.force(seen());
             if (view?.soft && !light() && slowed()) view.light(true);
             view?.want(visuals());
@@ -926,7 +950,7 @@
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (click priming, or no song)
     const over = () => (repeat === "one" ? load(true) : player.forth());
     on("ended", () => { if (!quiet()) over(); });
-    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; finished = false; starving = false; cut = false; flowing = true; clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
+    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; finished = false; starving = false; cut = false; flowing = true; build(); clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;

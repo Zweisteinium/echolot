@@ -514,6 +514,32 @@ const multiply = (out, a, b) => {
 };
 
 // `ears`: the engine's analysers and clock. `parts`: feel and figures, loaded by the page from their own addresses
+const begin_ = (gl, vertex, light) => {
+  const p = gl.createProgram(), shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]].map(([type, text]) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, text);
+    gl.compileShader(s);
+    gl.attachShader(p, s);
+    return s;
+  });
+  gl.linkProgram(p);
+  return { p, shaders };
+};
+// builds a theme's programs unseen, one after another, so that the browser has them in its own store once the theme opens
+export const warm = async (all) => {
+  const gl = globalThis.OffscreenCanvas && new OffscreenCanvas(1, 1).getContext("webgl2"), beside = gl?.getExtension("KHR_parallel_shader_compile");
+  let done = 0;
+  for (const code of beside ? all : []) {
+    const { p, shaders } = begin_(gl, ...code);
+    while (!gl.isContextLost() && !gl.getProgramParameter(p, beside.COMPLETION_STATUS_KHR)) await new Promise((next) => setTimeout(next, 60));
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) break;
+    for (const s of shaders) gl.deleteShader(s);
+    gl.deleteProgram(p); done += 1;
+  }
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return done === all.length;
+};
+
 export function create(canvas, ears, parts) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!gl) return null;
@@ -562,17 +588,7 @@ export function create(canvas, ears, parts) {
     x: 0, y: 0, z: 0,
   };
 
-  const begin = (vertex, light) => {
-    const p = gl.createProgram(), shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, light]].map(([type, text]) => {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, text);
-      gl.compileShader(s);
-      gl.attachShader(p, s);
-      return s;
-    });
-    gl.linkProgram(p);
-    return { p, shaders };
-  };
+  const begin = (vertex, light) => begin_(gl, vertex, light);
   const begun = new Map();
   const program = (vertex, light) => {
     const { p, shaders } = begun.get(vertex + light) || begin(vertex, light);

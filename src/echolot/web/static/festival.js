@@ -3,8 +3,8 @@
 // the song's kind picks the show (SHOWS). What stands, flies and is worn is in gear.js, the land around in places.js, the ship
 // and what else is out in space in ships.js.
 // A frame, in linear light: the haze is marched at a quarter size and kept over frames, the air (beams, smoke, glow) at
-// half size, a small mirrored pass feeds the floor, and sky, stage, lines and crowd are drawn full size. A slow card
-// gets fewer dancers and coarser air before a smaller picture (f.fine)
+// half size, a small mirrored pass feeds the floor, and sky, stage, lines and crowd are drawn at the picture's size, which
+// FILM enlarges to the canvas. A slow card gets a smaller picture first, coarser air and fewer dancers last (f.fine)
 
 const TAU = 2 * Math.PI;
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
@@ -2084,7 +2084,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     bands = bands.filter((band) => (band.goes || danced >= band.until - (band.up ? 3 : 0) || band.until - danced > 60 || squat ? ending(band, squat) : true));
     for (const band of bands) if (danced >= band.next) { band.next = (Math.floor(danced / 8) + 1) * 8; band.step = any(numbered.crew); band.solo = any(numbered.solo); }
     if (pit) collide();
-    if (fine < 0.8) thin = Math.min(thin + dt * 0.03, Math.max(thin, light_ ? 0.5 : 0.33));  // (on a slow card some leave, one by one. They do not come back, or the crowd would blink with its speed)
+    if (fine < 0.5 || light_) thin = Math.min(thin + dt * 0.03, Math.max(thin, light_ ? 0.5 : 0.33));  // (on a slow card some leave, one by one. They do not come back, or the crowd would blink with its speed)
     for (let i = 0; i < dancers.length; i++) {
       const p = dancers[i], o = EACH * i, { band } = p;
       let step_ = -1, aim = p.face + (i ? 0.35 * Math.sin(roam * 0.23 + p.own) + 0.15 * Math.sin(roam * 0.51 + p.own * 2) : 0), hand = p.hand, high = 0, late = p.late, quickly = false;
@@ -2278,8 +2278,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   const swarm = (much) => {
     const u = use(D.swarm), { I, T } = shown;
     gl.uniform4f(u.u_form, swarmA, swarmB, gather, turnAt * 0.55);
-    const { at, size, split } = S.swarm;
-    gl.uniform4f(u.u_place, ...at, size * (1 - 0.25 * ease(T)) * (1 + 0.05 * jolt));
+    const [x, y, z] = S.swarm.at, { size, split } = S.swarm;  // (on a phone held upright there is much sky above the stage, and nothing beside it)
+    gl.uniform4f(u.u_place, mix(x, 0.42 * x, upright), y + upright * (split > 0.5 ? 24 : 9), z, size * (1 + 0.3 * upright) * (1 - 0.25 * ease(T)) * (1 + 0.05 * jolt));
     gl.uniform3f(u.u_much, much * star.swarm * (0.7 + 0.9 * I) * (1 - black) * curtain * now.temper.glow, 0.30 * burst, split);
     gl.drawArrays(gl.POINTS, 0, Math.round(DRONES * (light_ ? 0.4 : mix(0.5, 1, fine))));
   };
@@ -2310,14 +2310,13 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       fleet?.draw(set, dt, eye, view, { there, grown, light: light_ });
     }
   };
-  let shown = { I: 0, T: 0 }, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
+  let shown = { I: 0, T: 0 }, upright = 0, fine = 1, light_ = false, turnAbout = 0, fresh = true, frames = 0;
   return {
     get busy() { return scene_.busy; },
     steer,
-    steady: true,  // (a slow card drops costly detail (f.fine) before picture size)
     draw(f) {
       const { W, H } = f, dt = Math.min(f.real, 0.05);
-      fine = f.fine ?? 1; light_ = !!f.light;
+      fine = f.fine ?? 1; light_ = !!f.light; upright = clamp(H / W - 0.9);
       time += dt * (f.clock.paused ? 0.3 : 1) * (0.4 + 0.6 * f.still);
       // another stage
       const next = which(f);
@@ -2341,7 +2340,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       vec("mood", I, T, now.drop, now.hush);
       vec("show", inside, show.water, scene_.bright, light_ ? 0 : fog);  // (the third: how bright the day is, the fourth: the machines' fog)
       vec("rig", lights, flash, sides[0], sides[1]);
-      const across = Math.ceil(W / (fine > 0.8 ? 2 : 3)), up = Math.ceil(H / (fine > 0.8 ? 2 : 3)), small = [Math.ceil(W / 4), Math.ceil(H / 4)], under = [Math.ceil(W / 3), Math.ceil(H / 3)];
+      const across = Math.ceil(W / (fine > 0.55 ? 2 : 3)), up = Math.ceil(H / (fine > 0.55 ? 2 : 3)), small = [Math.ceil(W / 4), Math.ceil(H / 4)], under = [Math.ceil(W / 3), Math.ceil(H / 3)];
       // the same from below the floor: the world upside down, as the floor mirrors it
       below.set(frame);
       for (let c = 0; c < 4; c++) below[slot.view + 4 + c] *= -1;
@@ -2351,7 +2350,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
 
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
-      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
+      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.6 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
 
       if ([scene_.place, scene_.left, scene_.next].some((place) => place?.things === "ship")) (fleet ??= SHIPS.fleet(kit, program, HULLS, beside(SHIPS, SHIPS.BUILT), ship())).prepare(scene_.sun, light_);
 
@@ -2366,7 +2365,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       const haze = hazes[turnAbout], lately = hazes[1 - turnAbout];
       if (haze.w !== small[0] || haze.h !== small[1]) fresh = true;
       haze.size(...small); lately.size(...small); air.size(across, up); mirror.size(...under); scene.size(W, H);
-      whole.size(W, H, globalThis.MS !== undefined ? globalThis.MS : fine > 0.8 ? (W * H > 2.8e6 ? Math.min(most, 2) : most) : fine > 0.65 ? Math.min(most, 2) : 0);
+      whole.size(W, H, W * H > 2.8e6 || fine < 0.55 || light_ ? Math.min(most, 2) : most);
       read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
       gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
@@ -2444,7 +2443,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       u = use(D.copy);
       gl.uniform2f(u.u_sheet, W, H); gl.uniform1f(u.u_grain, 0); gl.uniform1f(u.u_much, 1);
       full();
-      figure(W, H, 1, 1, fine > 0.8 ? PIECES : 6);
+      figure(W, H, 1, 1, fine > 0.6 ? PIECES : 6);
       swarm(1);
       lanterns();
       use(D.laser); feed(D.laser, lines); gl.uniform2f(D.laser.at.u_sheet, W, H); put(D.laser);
