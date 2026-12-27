@@ -1666,7 +1666,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     // the build (feel.js: tension), a roll of snares and the drop's nearness
     roll *= Math.exp(-dt / 1.4);
     const next = now.info?.parts?.[now.part + 1]?.[0], left = next == null ? 99 : next - (f.clock.time || 0), rolls = clamp((roll * 0.7 * beat.period - 0.35) / 0.9);
-    building = follow(building, now.tension * Math.max(0.22 + 0.78 * rolls, left < 8 * beat.period ? 1 - left / (16 * beat.period) : 0, building * 0.96), dt, 0.5, 0.35);
+    building = follow(building, f.clock.paused ? 0 : now.tension * Math.max(0.22 + 0.78 * rolls, left < 8 * beat.period ? 1 - left / (16 * beat.period) : 0, building * 0.96), dt, 0.5, 0.35);
     if (now.dropped || sinceDrop < 4) building = 0;
     if (heard.sparked) { hat = clamp(0.4 + heard.high) * (blinked < FLASH_GAP ? 0.35 : 1); hats += 1; }  // (soon after a kick only small lights: together they would be one more flash)
     kick *= Math.exp(-dt / 0.17); snare *= Math.exp(-dt / 0.12); hat *= Math.exp(-dt / 0.07);
@@ -1678,7 +1678,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     sinceBeat = (heard.kick > 0.6 && now.hush < 0.8) || f.clock.paused ? 0 : sinceBeat + dt / (4 * beat.period);
     time_ = song === now.song ? time_ + dt : 0;
     peaks = Math.max(peaks * Math.exp(-dt / 3), heard.peak);
-    const dark = T > 0.45 && ((left > 0 && left < 1.02 * beat.period) || heard.peak < 0.3 * peaks) ? 1 : 0;
+    const dark = T > 0.45 && !f.clock.paused && ((left > 0 && left < 1.02 * beat.period) || heard.peak < 0.3 * peaks) ? 1 : 0;
     black = follow(black, dark, dt, 0.05, 0.02);
     // the figure and the screens jolt with every beat, in a build faster and faster
     const n = Math.floor(pos), tick = !f.clock.paused && (n > lastTick || n < lastTick - 1), beats_ = sure ? tick : kicked(heard, now);
