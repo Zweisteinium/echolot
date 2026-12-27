@@ -387,20 +387,22 @@ const camelot = (key) => {  // "G minor" → [6, "A"]: the wheel DJs mix by (nei
   return [((major * 7 + 8) % 12) || 12, minor ? "A" : "B"];
 };
 // the tempo shown: the song's saved one unless the beat heard is clearly another for a while. Half or double counts as
-// the same, and it holds within 1.5 BPM
+// the same. It holds within 1.5 BPM, but not for long on a neighbour of what is heard
 function pace(now) {
   const fold = (a, b) => { let r = a / b; while (r > Math.SQRT2) r /= 2; while (r < Math.SQRT1_2) r *= 2; return r; };
-  let song = null, promised = 0, shown = 0, other = 0;
+  let song = null, promised = 0, shown = 0, other = 0, off = 0;
   return (dt) => {
     if (song !== now.song) {
-      song = now.song; promised = 0; shown = 0; other = 0;
+      song = now.song; promised = 0; shown = 0; other = 0; off = 0;
       const s = song;
       Promise.resolve(s?.saved).then((f) => { if (song === s) promised = f?.bpm || 0; }).catch(() => {});
     }
     const { bpm, lock } = now.beat, heard = lock > 0.6 ? bpm : 0;
     if (heard) other = promised && Math.abs(fold(heard, promised) - 1) > 0.04 ? other + dt : 0;
     if (promised && other < 8) return (shown = Math.round(promised));
-    if (heard && (!shown || Math.abs(shown * fold(heard, shown) - shown) > 1.5)) shown = Math.round(shown ? (Math.abs(fold(heard, shown) - 1) < 0.04 ? shown * fold(heard, shown) : heard) : heard);
+    const by = heard && shown ? Math.abs(shown * fold(heard, shown) - shown) : 0;
+    off = by > 0.6 ? off + dt : 0;
+    if (heard && (!shown || by > 1.5 || off > 3)) shown = Math.round(shown ? (Math.abs(fold(heard, shown) - 1) < 0.04 ? shown * fold(heard, shown) : heard) : heard);
     return shown;
   };
 }
@@ -444,13 +446,13 @@ const FALL = `#version 300 es
 precision highp float;
 uniform sampler2D u_hist;
 uniform vec4 u_box;           // where it is on the sheet: x, y, width, height
-uniform float u_head;
+uniform float u_head, u_rows;  // (rows: from the newest row's middle to the oldest's, else the newest shows again at the foot)
 uniform vec3 u_tone, u_two, u_hot;
 out vec4 o;
 void main() {  // the spectrum's last seconds: low notes left, the newest row at the top
   vec2 uv = (gl_FragCoord.xy - u_box.xy) / u_box.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
-  float v = texture(u_hist, vec2(uv.x, fract(u_head - (1.0 - uv.y)))).r;
+  float v = texture(u_hist, vec2(uv.x, fract(u_head - (1.0 - uv.y) * u_rows))).r;
   // ramp in the song's colours, quiet black to white hot (half of a song's sound is under 0.35, a tenth over 0.7)
   vec3 c = u_tone * 0.25 * smoothstep(0.18, 0.4, v);
   c = mix(c, u_tone * 0.8, smoothstep(0.4, 0.6, v));
@@ -469,10 +471,11 @@ function lab(kit) {
   const traces = Array.from({ length: 3 }, () => new Float32Array(512)), tempo = pace(now), room = chrome(kit);
   const MOODS = ["aggressive", "happy", "party", "relaxed", "sad", "dance", "voice"], held = [{ v: -90, at: 0 }, { v: -90, at: 0 }];
   const TICKS = [100, 1000, 10000].map((hz) => Math.log(hz / 20) / Math.log(1000));
-  const shows = { dial: 0, spectrum: 0, drums: 0, key: 0 };
-  let order = MOODS.slice(), sorted = 0, head = 0, rowAt = 0, alarm = 0, lastPart = -1, locked = false, counted = false, numbered = false, built = 0, song = null, known = null, songAge = 0;
-  let rmsL = -90, rmsR = -90, corr = 0, shortTerm = -90;
-  const note = (t, what) => { events.unshift({ t, what }); events.length = Math.min(events.length, 4); };
+  const shows = { tempo: 0, said: 0, dial: 0, spectrum: 0, drums: 0, key: 0 };
+  let order = MOODS.slice(), sorted = 0, heardTo = 0, head = 0, rowAt = 0, alarm = 0, lastPart = -1, locked = false, counted = false, numbered = false, built = 0, song = null, known = null, songAge = 0;
+  let powerL = 0, powerR = 0, corr = 0, readAt = 9;
+  const lately = [], read = {};
+  const note = (t, what) => { if (events[0]?.what === what && Math.abs(t - events[0].t) < 10) return; events.unshift({ t, what }); events.length = Math.min(events.length, 4); };
   const clock = (t) => { const m = Math.floor(t / 60), sec = Math.floor(t - 60 * m); return `${m}:${sec < 10 ? "0" : ""}${sec}`; };
   const dim = [0.62, 0.68, 0.76], db = (x) => (x > 1e-6 ? 20 * Math.log10(x) : -90);
   return {
@@ -502,11 +505,20 @@ function lab(kit) {
       let l2 = 0, r2 = 0, lr = 0, pl = 0, pr = 0;
       const n = heard.left.length;
       for (let i = 0; i < n; i++) { const a = heard.left[i], b = heard.right[i]; l2 += a * a; r2 += b * b; lr += a * b; pl = Math.max(pl, Math.abs(a)); pr = Math.max(pr, Math.abs(b)); }
-      rmsL = follow(rmsL, db(Math.sqrt(l2 / n)), dt, 0.15); rmsR = follow(rmsR, db(Math.sqrt(r2 / n)), dt, 0.15);
-      shortTerm = follow(shortTerm, db(Math.sqrt((l2 + r2) / (2 * n))), dt, 1.5);
+      powerL = follow(powerL, l2 / n, dt, 0.15); powerR = follow(powerR, r2 / n, dt, 0.15);
+      // (means are of the power, not of its decibels: those read a beat's gaps far too quiet)
+      lately.push([f.time, (l2 + r2) / (2 * n)]);
+      while (f.time - lately[0][0] > 3) lately.shift();
+      const rmsL = db(Math.sqrt(powerL)), rmsR = db(Math.sqrt(powerR)), shortTerm = db(Math.sqrt(lately.reduce((sum, x) => sum + x[1], 0) / lately.length));
+      const fresh = (readAt += dt) >= 0.25, told = (name, words) => (fresh || !(name in read) ? (read[name] = words) : read[name]);  // (figures change four times a second, to be read)
+      if (fresh) readAt = 0;
       [pl, pr].forEach((x, i) => { const v = db(x); if (v >= held[i].v) Object.assign(held[i], { v, at: f.time }); else if (f.time - held[i].at > 0.5) held[i].v = Math.max(v, held[i].v - dt * 40); });
       corr = follow(corr, l2 * r2 > 1e-12 ? lr / Math.sqrt(l2 * r2) : 0, dt, 0.3);
-      if (length && t < length) { const i = Math.floor((t / length) * heardAt.length); heardAt[i] = Math.max(heardAt[i], clamp(heard.peak)); }
+      if (length && t < length) {  // (from the last frame's place on: a short song has more places than frames)
+        const i = Math.floor((t / length) * heardAt.length), from = t > heardTo && t - heardTo < 0.3 ? Math.min(Math.floor((heardTo / length) * heardAt.length) + 1, i) : i;
+        for (let j = from; j <= i; j++) heardAt[j] = Math.max(heardAt[j], clamp(heard.peak));
+        heardTo = t;
+      }
       sorted += dt;
       if (beat.barHit || (beat.lock < 0.5 && sorted > 2)) {
         order = MOODS.slice().sort((a, b) => (now.traits[b] || 0) - (now.traits[a] || 0));
@@ -544,12 +556,15 @@ function lab(kit) {
         if (alpha < 0.01) return;
         g.textAlign = align; g.fillStyle = colour ? css(colour, alpha) : `rgba(200,208,222,${alpha})`; g.fillText(words, x, y);
       };
+      // (a line thinner than 1.6 pixels breaks into dots between them: as wide as that then, and as much fainter)
+      const ink = (colour, a, width) => { const thin = Math.min((width * k) / 1.6, 1); return pen.ink(colour, a * thin, width / thin); };
+      const snap = (at) => (Math.floor(at * k) + 0.5) / k;  // (a still upright or level line sits on whole pixels)
       const fits = (part, yes) => (shows[part] = follow(shows[part], yes ? 1 : 0, dt, 0.12));
       const corners = (x, y, bw, bh, a = 1) => {  // (corners only: a frame that does not box things in)
-        const q = 7;
-        pen.ink(dim, 0.2 * a, 1);
-        pen.at(x, y + q, 0).to(x, y, 0).to(x + q, y, 0); pen.at(x + bw - q, y, 0).to(x + bw, y, 0).to(x + bw, y + q, 0);
-        pen.at(x, y + bh - q, 0).to(x, y + bh, 0).to(x + q, y + bh, 0); pen.at(x + bw - q, y + bh, 0).to(x + bw, y + bh, 0).to(x + bw, y + bh - q, 0);
+        const q = 7, x0 = snap(x), x1 = snap(x + bw), y0 = snap(y), y1 = snap(y + bh);
+        ink(dim, 0.2 * a, 1);
+        pen.at(x0, y0 + q, 0).to(x0, y0, 0).to(x0 + q, y0, 0); pen.at(x1 - q, y0, 0).to(x1, y0, 0).to(x1, y0 + q, 0);
+        pen.at(x0, y1 - q, 0).to(x0, y1, 0).to(x0 + q, y1, 0); pen.at(x1 - q, y1, 0).to(x1, y1, 0).to(x1, y1 - q, 0);
       };
       const arc = (x, y, r, a0, a1, steps) => { pen.at(x + Math.sin(a0) * r, y - Math.cos(a0) * r, 0); for (let j = 1; j <= steps; j++) { const a = mix(a0, a1, j / steps); pen.to(x + Math.sin(a) * r, y - Math.cos(a) * r, 0); } };
       const spoke = (x, y, a, r0, r1) => pen.at(x + Math.sin(a) * r0, y - Math.cos(a) * r0, 0).to(x + Math.sin(a) * r1, y - Math.cos(a) * r1, 0);
@@ -559,11 +574,11 @@ function lab(kit) {
         corners(sp.x, sp.y, sp.w, sp.h, a);
         write(sp.x, sp.y - 9, "Spectrum · 20 Hz to 20 kHz", 0.55 * a, "left", 11, 400, null, sp.w);
         const base = sp.y + sp.h - 4, tall = sp.h - 10, step = (sp.w - 8) / COLS;
-        for (const at of TICKS) { const x = sp.x + 4 + at * (sp.w - 8); pen.ink(dim, 0.1 * a, 1).at(x, sp.y + 4, 0).to(x, base, 0); }
+        for (const at of TICKS) { const x = snap(sp.x + 4 + at * (sp.w - 8)); ink(dim, 0.1 * a, 1).at(x, sp.y + 4, 0).to(x, base, 0); }
         for (let i = 0; i < COLS; i++) {
           const v = heard.wide[i], x = sp.x + 4 + (i + 0.5) * step;
-          pen.ink(tint(accent, hot, v * v), (0.3 + 0.9 * v) * a, Math.min(1.6, step * 0.7)).at(x, base, 0).to(x, base - v * tall, 0);
-          pen.ink(hot, 0.55 * a, 1.2).at(x - 1.3, base - 1 - peaks[i] * tall, 0).to(x + 1.3, base - 1 - peaks[i] * tall, 0);
+          ink(tint(accent, hot, v * v), (0.3 + 0.9 * v) * a, Math.min(1.6, step * 0.7)).at(x, base, 0).to(x, base - v * tall, 0);
+          ink(hot, 0.55 * a, 1.2).at(x - 1.3, base - 1 - peaks[i] * tall, 0).to(x + 1.3, base - 1 - peaks[i] * tall, 0);
         }
       };
       for (let i = 0; i < COLS; i++) peaks[i] = heard.wide[i] >= peaks[i] ? heard.wide[i] : Math.max(heard.wide[i], peaks[i] - dt * 0.6);
@@ -572,7 +587,7 @@ function lab(kit) {
       const styles = (info?.styles || []).filter((x) => x[0] !== now.genre).slice(0, wide ? 3 : 1).map((x) => x[0]);
       const ax = wide ? w / 2 : w - m, aa = wide ? "center" : "right", alarmed = alarm > 0.03 || build > 0.35;
       write(m, hb, [now.genre || (now.saved ? "Song" : "Listening by ear"), ...styles].join(" · "), 0.55, "left", 11, 400, null, wide ? w / 2 - m - 90 : alarmed ? 0.55 * (w - 2 * m) : w - 2 * m);
-      if (wide) write(w - m, hb, `Beat lock ${Math.round(100 * beat.lock)} %`, 0.45, "right");
+      if (wide) write(w - m, hb, `Beat lock ${told("lock", Math.round(100 * beat.lock))} %`, 0.45, "right");
       if (alarm > 0.03) write(ax, hb + 2, "Drop", alarm, aa, 15, 600, warn);
       else if (build > 0.35) write(ax, hb + 1, `Build ${Math.round(100 * build)} %`, 0.4 + 0.6 * build, aa, wide ? 13 : 11, 500, warn);
 
@@ -587,26 +602,27 @@ function lab(kit) {
         spectrum(sp, fits("spectrum", sp.h > 50) * clamp(sp.h / 50));
       }
       const R = Math.max(dialRoom / 2 / 1.28, 1), cy = dialTop + dialRoom / 2, dialOn = fits("dial", R >= 36);
-      write(cx, bpmY, bpm ? String(bpm) : "–", 0.95, "center", big, 300, hot);
-      const cam = camelot(info?.key), bar = Math.max(1, Math.floor((Math.floor(pos) - first) / beat.bar) + 1);
+      const floor = line.y - (low ? 22 : events.length ? 40 : 22), tempoOn = fits("tempo", bpmY <= floor), saidOn = fits("said", bpmY + 20 <= floor);
+      write(cx, bpmY, bpm ? String(bpm) : "–", 0.95 * tempoOn, "center", big, 300, hot);
+      const cam = camelot(info?.key), bar = Math.max(1, Math.floor((Math.floor(pos) - (((first % beat.bar) + beat.bar) % beat.bar)) / beat.bar) + 1);  // (by ear `first` is any bar's: counted from the song's own)
       const said = [bpm ? "BPM" : "", placed ? `bar ${bar} · beat ${inBar + 1} of ${beat.bar}` : sure ? "finding the bar" : bpm ? "finding the beat" : "Finding the beat", bpm && cam ? `${cam[0]}${cam[1]}` : ""];
-      write(cx, bpmY + 20, said.filter(Boolean).join(" · "), 0.55, "center", 11, 400, null, wide ? w - 2 * side - 4 * m : low ? w * 0.48 - m : w - 2 * m);
+      write(cx, bpmY + 20, said.filter(Boolean).join(" · "), 0.55 * saidOn, "center", 11, 400, null, wide ? w - 2 * side - 4 * m : low ? w * 0.48 - m : w - 2 * m);
       if (dialOn > 0) {  // (the dial: left out where there is no room for it)
-        const ink = (colour, a, width) => pen.ink(colour, a * dialOn, width);
+        const lit = (colour, a, width) => ink(colour, a * dialOn, width);
         if (curves?.energy?.length && length) {
           const e = curves.energy, N = Math.min(e.length, 300), at = clamp(t / length);
           for (let i = 0; i <= N; i++) {
             const f2 = i / N, v = e[Math.min(Math.floor(f2 * (e.length - 1)), e.length - 1)] / 255, a = f2 * TAU, r = R * (1.02 + 0.18 * v);
-            if (i) ink(f2 <= at ? accent : dim, f2 <= at ? 0.9 : 0.22, 1.3).to(cx + Math.sin(a) * r, cy - Math.cos(a) * r, 0); else pen.at(cx, cy - r, 0);
+            if (i) lit(f2 <= at ? accent : dim, f2 <= at ? 0.9 : 0.22, 1.3).to(cx + Math.sin(a) * r, cy - Math.cos(a) * r, 0); else pen.at(cx, cy - r, 0);
           }
-          for (const [s] of info.parts) { ink(dim, 0.4, 1); spoke(cx, cy, (s / length) * TAU, R * 0.97, R * 1.24); }
-          ink(hot, 1.2, 1.6); spoke(cx, cy, at * TAU, R * 0.9, R * 1.27);
-        } else { ink(dim, 0.28, 1); arc(cx, cy, R, 0, TAU, 96); }
-        for (let i = 0; i < 60; i++) { const long = i % 5 === 0; ink(dim, long ? 0.38 : 0.16, 1); spoke(cx, cy, (i / 60) * TAU, R * 0.92, R * (long ? 0.86 : 0.895)); }
+          for (const [s] of info.parts) { lit(dim, 0.4, 1); spoke(cx, cy, (s / length) * TAU, R * 0.97, R * 1.24); }
+          lit(hot, 1.2, 1.6); spoke(cx, cy, at * TAU, R * 0.9, R * 1.27);
+        } else { lit(dim, 0.28, 1); arc(cx, cy, R, 0, TAU, 96); }
+        for (let i = 0; i < 60; i++) { const long = i % 5 === 0; lit(dim, long ? 0.38 : 0.16, 1); spoke(cx, cy, (i / 60) * TAU, R * 0.92, R * (long ? 0.86 : 0.895)); }
         const steps = 4 * beat.bar, step = Math.floor(((inBar + clamp(pos - Math.floor(pos))) / beat.bar) * steps) % steps;
         for (let i = 0; i < steps; i++) {  // the bar's sixteen steps, the one now lit (on each beat alike while the bar's first is not known)
           const on = sure && (placed ? i === step : i % 4 === step % 4), down = i % 4 === 0;
-          ink(on ? (down ? hot : accent) : dim, on ? 1.4 : down ? 0.34 : 0.14, on ? 3 : 2);
+          lit(on ? (down ? hot : accent) : dim, on ? 1.4 : down ? 0.34 : 0.14, on ? 3 : 2);
           arc(cx, cy, R * 0.78, (i / steps) * TAU + 0.03, ((i + 1) / steps) * TAU - 0.03, 4);
         }
         // the stereo field (goniometer: mid up, sides across)
@@ -617,10 +633,10 @@ function lab(kit) {
         traces.forEach((tr, j) => {
           for (let i = 1; i < 256; i++) {
             const x0 = cx + tr[2 * i - 2] * gain, y0 = cy - tr[2 * i - 1] * gain, x1 = cx + tr[2 * i] * gain, y1 = cy - tr[2 * i + 1] * gain, d = Math.hypot(x1 - x0, y1 - y0);
-            ink(j ? accent : hot, clamp(6 / (d + 2)) * (j ? 0.5 / j : 1.1), 1.2).at(x0, y0, 0).to(x1, y1, 0);
+            lit(j ? accent : hot, clamp(6 / (d + 2)) * (j ? 0.5 / j : 1.1), 1.2).at(x0, y0, 0).to(x1, y1, 0);
           }
         });
-        ink(dim, 0.12, 1).at(cx - R * 0.6, cy, 0).to(cx + R * 0.6, cy, 0).at(cx, cy - R * 0.6, 0).to(cx, cy + R * 0.6, 0);
+        lit(dim, 0.12, 1).at(cx - R * 0.6, snap(cy), 0).to(cx + R * 0.6, snap(cy), 0).at(snap(cx), cy - R * 0.6, 0).to(snap(cx), cy + R * 0.6, 0);
         write(cx, cy - R * 0.64, "M", 0.3 * dialOn, "center", 10); write(cx - R * 0.66, cy + 4, "L", 0.3 * dialOn, "center", 10); write(cx + R * 0.66, cy + 4, "R", 0.3 * dialOn, "center", 10);
       }
       if (events.length && !low) {
@@ -629,42 +645,43 @@ function lab(kit) {
       }
 
       corners(line.x, line.y, line.w, line.h);
-      write(line.x, line.y - 9, `Song · ${clock(t)} of ${clock(length)}`);
+      write(line.x, line.y - 9, length ? `Song · ${clock(t)} of ${clock(length)}` : `Song · ${clock(t)}`);
       if (wide) write(line.x + line.w, line.y - 9, "Heard · energy · parts", 0.4, "right");
       if (length) {
-        const at = clamp(t / length), midY = line.y + line.h / 2, N = Math.min(heardAt.length, Math.floor(line.w / 2));
+        const at = clamp(t / length), midY = line.y + line.h / 2, N = Math.min(heardAt.length, Math.floor(line.w / 3));
         for (let i = 0; i < N; i++) {
-          const v = heardAt[Math.floor((i / N) * heardAt.length)];
-          if (v > 0.01) { const x = line.x + ((i + 0.5) / N) * line.w, hgt = v * (line.h / 2 - 4); pen.ink(accent, 0.35 + 0.35 * v, 1.2).at(x, midY - hgt, 0).to(x, midY + hgt, 0); }
+          let v = 0;
+          for (let j = Math.floor((i / N) * heardAt.length); j < Math.floor(((i + 1) / N) * heardAt.length); j++) v = Math.max(v, heardAt[j]);
+          if (v > 0.01) { const x = line.x + ((i + 0.5) / N) * line.w, hgt = v * (line.h / 2 - 4); ink(accent, 0.35 + 0.35 * v, 1.2).at(x, midY - hgt, 0).to(x, midY + hgt, 0); }
         }
         if (curves?.energy?.length) {
           const e = curves.energy, M = Math.min(e.length, Math.floor(line.w / 3));
           for (let i = 0; i <= M; i++) {
             const f2 = i / M, v = e[Math.min(Math.floor(f2 * (e.length - 1)), e.length - 1)] / 255, x = line.x + f2 * line.w, y = line.y + line.h - 3 - v * (line.h - 6);
-            if (i) pen.ink(hot, f2 <= at ? 0.6 : 0.25, 1.2).to(x, y, 0); else pen.at(x, y, 0);
+            if (i) ink(hot, f2 <= at ? 0.6 : 0.25, 1.2).to(x, y, 0); else pen.at(x, y, 0);
           }
         }
-        for (const [s] of info?.parts || []) { const x = line.x + (s / length) * line.w; pen.ink(dim, 0.3, 1).at(x, line.y + 2, 0).to(x, line.y + line.h - 2, 0); }
+        for (const [s] of info?.parts || []) { const x = snap(line.x + (s / length) * line.w); ink(dim, 0.3, 1).at(x, line.y + 2, 0).to(x, line.y + line.h - 2, 0); }
         const x = line.x + at * line.w;
-        pen.ink(hot, 1.3, 1.5).at(x, line.y - 3, 0).to(x, line.y + line.h + 3, 0);
+        ink(hot, 1.3, 1.5).at(x, line.y - 3, 0).to(x, line.y + line.h + 3, 0);
       }
 
       const span = (beat.period || 0.5) * 2 * beat.bar;
-      for (let i = lanes.length - 1; i >= 0; i--) if (t - lanes[i].t > span || lanes[i].t > t + 1) lanes.splice(i, 1);
+      for (let i = lanes.length - 1; i >= 0; i--) if (t - lanes[i].t > span || lanes[i].t > t + 0.1) lanes.splice(i, 1);
       if (drumsOn > 0) {
         const d = drumBox, lx = d.x + 58, lw = d.w - 62;
         corners(d.x, d.y, d.w, d.h, drumsOn);
-        write(d.x, d.y - 9, "Drums · 2 bars", 0.55 * drumsOn);
+        write(d.x, d.y - 9, sure || bpm ? "Drums · 2 bars" : `Drums · ${Math.round(span)} s`, 0.55 * drumsOn);
         if (sure) for (let b = Math.ceil((t - span - beat.anchor) / beat.period); ; b++) {
           const bt = beat.anchor - beat.late + b * beat.period, x = lx + lw * (1 - (t - bt) / span);
           if (bt > t) break;
-          pen.ink(dim, (placed && (b - first) % beat.bar === 0 ? 0.32 : 0.1) * drumsOn, 1).at(x, d.y + 4, 0).to(x, d.y + d.h - 4, 0);
+          ink(dim, (placed && (b - first) % beat.bar === 0 ? 0.32 : 0.1) * drumsOn, 1).at(x, d.y + 4, 0).to(x, d.y + d.h - 4, 0);
         }
         const gap = (d.h - 6) / 3;
         ["Kick", "Snare", "Hi-hat"].forEach((name, i) => write(d.x + 6, d.y + 3 + gap * (i + 0.5) + 4, name, 0.35 * drumsOn));
         for (const e of lanes) {
           const x = lx + lw * (1 - (t - e.t) / span), y = d.y + 3 + gap * (e.lane + 0.5), fresh = Math.exp(-(t - e.t) * 3);
-          pen.ink(e.lane === 0 ? hot : e.lane === 1 ? accent : p.b, (0.45 + 0.9 * fresh) * drumsOn, 2).at(x, y - 8 * e.v, 0).to(x, y + 8 * e.v, 0);
+          ink(e.lane === 0 ? hot : e.lane === 1 ? accent : p.b, (0.45 + 0.9 * fresh) * drumsOn, 2).at(x, y - 8 * e.v, 0).to(x, y + 8 * e.v, 0);
         }
       }
 
@@ -682,22 +699,22 @@ function lab(kit) {
           gl.bindTexture(gl.TEXTURE_2D, hist);
           gl.uniform1i(fall.at.u_hist, 6);
           gl.uniform4f(fall.at.u_box, (wf.x + 2) * k, H - (wf.y + wf.h - 2) * k, (wf.w - 4) * k, (wf.h - 4) * k);
-          gl.uniform1f(fall.at.u_head, (head + 0.5) / ROWS);
+          gl.uniform1f(fall.at.u_head, (head + 0.5) / ROWS); gl.uniform1f(fall.at.u_rows, (ROWS - 1) / ROWS);
           gl.uniform3fv(fall.at.u_tone, accent); gl.uniform3fv(fall.at.u_two, p.b); gl.uniform3fv(fall.at.u_hot, hot);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
         const rx = w - m - side, meter = (y, name, v, colour, value, mark = null, from = 0, a = 1) => {
           const x0 = rx + 84, x1 = rx + side - 52;
           write(rx + 4, y + 4, name, 0.45 * a);
-          pen.ink(dim, 0.14 * a, 1).at(x0, y, 0).to(x1, y, 0);
-          pen.ink(colour, 0.95 * a, 2.4).at(mix(x0, x1, clamp(Math.min(from, v))), y, 0).to(mix(x0, x1, clamp(Math.max(from, v))), y, 0);
-          if (mark != null) { const xm = mix(x0, x1, clamp(mark)); pen.ink(hot, 0.7 * a, 1.2).at(xm, y - 5, 0).to(xm, y + 5, 0); }
+          ink(dim, 0.14 * a, 1).at(x0, snap(y), 0).to(x1, snap(y), 0);
+          ink(colour, 0.95 * a, 2.4).at(mix(x0, x1, clamp(Math.min(from, v))), snap(y), 0).to(mix(x0, x1, clamp(Math.max(from, v))), snap(y), 0);
+          if (mark != null) { const xm = mix(x0, x1, clamp(mark)); ink(hot, 0.7 * a, 1.2).at(xm, y - 5, 0).to(xm, y + 5, 0); }
           write(rx + side - 4, y + 4, value, 0.75 * a, "right");
         };
         const moodY = panels, keyY = moodY + 7 * 16 + 40, levelY = keyY + 96 + 40, keyOn = fits("key", keyY + 96 <= under);
         write(rx, moodY - 9, "Mood · now and the song");
         corners(rx, moodY, side, 7 * 16 + 8);
-        order.forEach((name, i) => meter(moodY + 14 + i * 16, name[0].toUpperCase() + name.slice(1), now.traits[name] || 0, accent, `${Math.round(100 * (now.traits[name] || 0))} %`, info?.moods?.[name]));
+        order.forEach((name, i) => meter(moodY + 14 + i * 16, name[0].toUpperCase() + name.slice(1), now.traits[name] || 0, accent, told(name, `${Math.round(100 * (now.traits[name] || 0))} %`), info?.moods?.[name]));
         if (keyOn > 0) {
           write(rx, keyY - 9, "Key · Camelot wheel", 0.55 * keyOn);
           corners(rx, keyY, side, 96, keyOn);
@@ -705,29 +722,31 @@ function lab(kit) {
           for (let i = 0; i < 12; i++) for (const ring of ["B", "A"]) {
             const num = i + 1, a0 = ((num % 12) / 12) * TAU - TAU / 24 + 0.03, r = ring === "B" ? kr : kr * 0.68;
             const hit = cam && cam[0] === num && cam[1] === ring, near = cam && !hit && ((cam[1] === ring && (Math.abs(cam[0] - num) === 1 || Math.abs(cam[0] - num) === 11)) || (cam[0] === num && cam[1] !== ring));
-            pen.ink(hit ? hot : near ? accent : dim, (hit ? 1.4 : near ? 0.7 : 0.18) * keyOn, hit ? 3.2 : 2);
+            ink(hit ? hot : near ? accent : dim, (hit ? 1.4 : near ? 0.7 : 0.18) * keyOn, hit ? 3.2 : 2);
             arc(kx, ky, r, a0, a0 + TAU / 12 - 0.06, 3);
           }
           write(kx + kr + 18, ky - 4, cam ? `${cam[0]}${cam[1]}` : "–", 0.95 * keyOn, "left", 24, 300, hot);
           write(kx + kr + 18, ky + 14, info?.key || "No key yet", 0.55 * keyOn);
           if (cam) {
             const nb = (x) => ((x + 11) % 12) + 1;
-            write(kx + kr + 18, ky + 30, `Mixes with ${nb(cam[0] - 1)}${cam[1]} · ${nb(cam[0] + 1)}${cam[1]} · ${cam[0]}${cam[1] === "A" ? "B" : "A"}`, 0.4 * keyOn, "left", 11, 400, null, rx + side - 4 - (kx + kr + 18));
+            const others = `${nb(cam[0] - 1)}${cam[1]} · ${nb(cam[0] + 1)}${cam[1]} · ${cam[0]}${cam[1] === "A" ? "B" : "A"}`, beside = kx + kr + 18;
+            if (6.7 * (11 + others.length) <= side - 110) write(beside, ky + 30, `Mixes with ${others}`, 0.4 * keyOn);
+            else { write(beside, ky + 27, "Mixes with", 0.4 * keyOn); write(beside, ky + 40, others, 0.4 * keyOn); }
           }
         }
         const rows = Math.max(0, Math.min(6, Math.floor((under - levelY - 8) / 17)));
         if (rows >= 3) {
           write(rx, levelY - 9, "Levels");
           corners(rx, levelY, side, rows * 17 + 6);
-          const dbBar = (v) => clamp((v + 48) / 48), list = [
-            ["Left", dbBar(rmsL), accent, `${Math.max(rmsL, -90).toFixed(0)} dB`, dbBar(held[0].v)],
-            ["Right", dbBar(rmsR), accent, `${Math.max(rmsR, -90).toFixed(0)} dB`, dbBar(held[1].v)],
-            ["Stereo", 0.5 + 0.5 * corr, corr < 0 ? warn : p.b, corr.toFixed(2), null, 0.5],
-            ["Last 3 s", dbBar(shortTerm), accent, `${Math.max(shortTerm, -90).toFixed(0)} dB`],
+          const dbBar = (v) => clamp((v + 48) / 48), level = (v) => (v > -89.5 ? `${Math.min(Math.round(v), 0) || 0} dB` : "–"), list = [
+            ["Left", dbBar(rmsL), accent, level(rmsL), dbBar(held[0].v)],
+            ["Right", dbBar(rmsR), accent, level(rmsR), dbBar(held[1].v)],
+            ["Stereo", 0.5 + 0.5 * corr, corr < 0 ? warn : p.b, shortTerm > -89.5 ? (Math.round(100 * corr) / 100 || 0).toFixed(2) : "–", null, 0.5],
+            ["Last 3 s", dbBar(shortTerm), accent, level(shortTerm)],
             ["Strength", now.intensity, hot, `${Math.round(100 * now.intensity)} %`],
             ["Build", build, warn, `${Math.round(100 * build)} %`],
           ];
-          list.slice(0, rows).forEach(([name, v, colour, value, mark, from], i) => meter(levelY + 13 + i * 17, name, v, colour, value, mark, from || 0));
+          list.slice(0, rows).forEach(([name, v, colour, value, mark, from], i) => meter(levelY + 13 + i * 17, name, v, colour, told(name, value), mark, from || 0));
         }
       }
       kit.flush(lineView(matrix, w, h), W, H);
