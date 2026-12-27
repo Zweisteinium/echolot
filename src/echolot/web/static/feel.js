@@ -611,8 +611,8 @@ export function create(heard, style) {
       }
       w.ahead = w.gone > 0 && !landed ? Math.max(ahead, w.ahead) : 0;
       ahead = w.ahead;
-      near = Math.abs(t - parts[i][0]) < 1.25 || (i + 1 < parts.length && parts[i + 1][0] - t < 1.25);
-      quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
+      near = t - parts[i][0] < Math.max(1.25, bars(1.1)) || (i + 1 < parts.length && parts[i + 1][0] - t < 1.25);
+      if (drawn) quiet = clamp((0.38 - at(curves.energy, t)) * 3.5) * (sinceKick < 1.6 * beat.period && heard.low > 0.35 ? 0.3 : 0.85);  // (less so while a kick goes on)
     } else {
       // by ear: a steady beat and a full, loud sound stand in for the model's moods
       const bpm = beat.bpm || 0, lock = beat.lock, full = heard.full, k = now.kinds;
@@ -655,7 +655,7 @@ export function create(heard, style) {
     const ready = span >= Math.max(3, bars(2)) || (span >= 0.75 && span >= moved - 1), parted = saved && parts.length > 1;
     const heardBack = sinceKick < 0.4 && heard.low > 0.5 && heard.sub > w.floor - 0.2 && louder >= 0.25;
     if (steady && t - fired > 5 && ready && heardBack && !w.maybe && !landed) {
-      if (parted && near && (!trusted() || (beat.inBar === 0 && beat.phase < 0.5) || (beat.inBar === beat.bar - 1 && beat.phase > 0.8))) now.dropped = true;
+      if (parted && near && (!trusted() || (saved.down == null && louder >= 0.75) || (beat.inBar === 0 && beat.phase < 0.5) || (beat.inBar === beat.bar - 1 && beat.phase > 0.8))) now.dropped = true;
       else if (!parted && span >= bars(4)) { if (build >= 0.35) now.dropped = true; else w.maybe = t; }
     }
     if (w.maybe && t - w.maybe > 1.25 * beat.period) {
