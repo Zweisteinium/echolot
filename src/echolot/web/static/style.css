@@ -2061,7 +2061,7 @@ html.framing #page-frame { display: block; position: fixed; z-index: 100; inset:
 html.framing #page-frame.loading { opacity: 0; pointer-events: none; }
 /* the stage: dark in either theme, as the visualizer's light adds up on it */
 dialog.stage { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0;
-  border: 0; overflow: hidden; background: #04070d; color: #e6e9ee; color-scheme: dark;
+  border: 0; outline: 0; overflow: hidden; background: #04070d; color: #e6e9ee; color-scheme: dark;
   --text: #e6e9ee; --muted: #9aa4b2; --accent-text: #0b0f15; --track: rgb(255 255 255 / 0.16);
   --border: rgb(255 255 255 / 0.18); --surface: rgb(255 255 255 / 0.08); }
 dialog.stage:not([open]) { display: none; }
@@ -2071,21 +2071,24 @@ dialog.stage::backdrop { background: #04070d; }
 .stage-layer { pointer-events: none; }
 .stage-ui { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 /* controls rest while nothing moves (player.js wake), .keep-title keeps the title. The first tap only wakes them */
-.stage-top, .stage-foot, .stage-foot > * { transition: opacity 0.5s; }
+.stage-top, .stage-top > *, .stage-foot, .stage-foot > * { transition: opacity 0.5s; }
 .stage.turns { cursor: grab; }  /* (the festival's view follows a drag) */
 .stage.turns :is(.stage-canvas, .stage-ui) { touch-action: none; }
 .stage.steering, .stage.steering * { cursor: grabbing; user-select: none; }
 .stage.idle:not(.steering) { cursor: none; }
 .stage.idle .stage-ui { pointer-events: none; }
-.stage.idle .stage-top, .stage.idle .stage-foot > :not(.stage-now), .stage.idle:not(.keep-title, .telling) .stage-foot { opacity: 0; }
+.stage.idle .stage-top:not(:has(.noted)), .stage.idle .stage-top > :not(.noted), .stage.idle .stage-foot > :not(.stage-now), .stage.idle:not(.keep-title, .telling) .stage-foot { opacity: 0; }
 .stage.no-details .stage-feel { display: none; }
-.stage-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.1rem; }
-.stage-from { flex: 1; min-width: 0; color: var(--muted); text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.stage-top .icon-button { flex: none; }
-.stage-tools { flex: none; display: flex; gap: 0.25rem; }
+.stage-top { position: relative; display: grid; grid-template-columns: minmax(auto, 1fr) minmax(0, auto) minmax(auto, 1fr); align-items: center; justify-items: start; gap: 1rem; padding: 0.9rem 1.1rem; }
+/* readable over a festival by day too: a haze behind, letters and icons with a shadow */
+.stage-top::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -2.5rem; pointer-events: none; background: linear-gradient(180deg, rgb(4 7 13 / 0.72), rgb(4 7 13 / 0.4) 55%, rgb(4 7 13 / 0)); }
+.stage-top, .stage-foot { --muted: #bcc5d1; text-shadow: 0 1px 3px rgb(4 7 13 / 0.8); }
+:is(.stage-top, .stage-foot) .icon-button .icon { filter: drop-shadow(0 1px 2px rgb(4 7 13 / 0.7)); }
+.stage-from { max-width: 100%; color: var(--muted); text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-tools { justify-self: end; display: flex; gap: 0.25rem; }
 .stage .stage-narrow { display: none; }
 .stage-panel { grid-row: 2; justify-self: end; align-self: start; display: flex; flex-direction: column; gap: 0.8rem; width: min(22rem, calc(100vw - 2rem));
-  max-height: 100%; margin: 0 1rem; padding: 0 1rem 1rem; overflow-y: auto; overscroll-behavior: contain; color: var(--text); background: #191e26;
+  max-height: 100%; margin: 0 1rem; padding: 0 1rem 1rem; container: stage-panel / inline-size; overflow-y: auto; overscroll-behavior: contain; color: var(--text); background: #191e26;
   border: 1px solid #2a313c; border-radius: var(--radius); box-shadow: 0 14px 36px -12px rgb(0 0 0 / 0.7);
   --surface: #2a313c; --track: #11151b; --border: #333b47; }
 .stage-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 -1rem; padding: 0.85rem 1rem 0; }
@@ -2114,9 +2117,9 @@ label.stage-row:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; }
 .stage-colors input[type="color"]::-moz-color-swatch { border: 0; border-radius: 2px; }
 .stage-panel .icon-button { width: var(--h-sm); height: var(--h-sm); }
 .stage-foot { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem 1.5rem;
-  padding: 4rem 2rem calc(1.4rem + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgb(4 7 13 / 0.82), rgb(4 7 13 / 0)); }
-.stage-now { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
-.stage-cover { flex: none; width: 4rem; height: 4rem; }
+  padding: 4rem 2rem calc(1.4rem + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgb(4 7 13 / 0.9), rgb(4 7 13 / 0.62) 60%, rgb(4 7 13 / 0)); }
+.stage-now { display: flex; align-items: center; gap: 0.9rem; min-width: 0; container: stage-now / inline-size; }
+.stage-cover { flex: none; width: 4rem; height: 4rem; background: #232933; }
 .stage-names { min-width: 0; }
 .stage-names h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage-names p { margin: 0.15rem 0 0; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
@@ -2206,11 +2209,29 @@ button.stage-song:hover, button.stage-song:focus-visible { background: rgb(255 2
   .stage-queue { align-self: start; }
   .stage-names h2 { font-size: var(--fs-lg); }
 }
-@media (max-width: 480px) { .stage-from { visibility: hidden; } }
-@media (max-width: 350px) {  /* (When idle's parts need 194 px, beside the name they get the window less 153 px) */
+/* between a phone and a wide window the three parts side by side leave the names some 60 px: the keys take a row of
+   their own, and a phone on its side does without the volume slider */
+@media (min-width: 721px) and (max-width: 960px) {
+  .stage-foot { grid-template-columns: minmax(0, 1fr) auto; }
+  .stage-seek { grid-row: 2; }
+  .stage-keys { grid-area: 3 / 1 / auto / -1; justify-content: center; }
+  .stage-side { grid-area: 1 / 2; }
+}
+@media (min-width: 721px) and (max-width: 960px) and (max-height: 520px) {
+  .stage-foot { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .stage-keys { grid-area: 1 / 2; }
+  .stage-side { grid-area: 1 / 3; }
+  .stage-side .seek-range { display: none; }
+}
+@media (max-width: 480px) { .stage-from:not(.noted) { visibility: hidden; } }
+/* When idle's parts need 12.2rem, and beside the name they get the panel's inside less 6.25rem (also with large text) */
+@container stage-panel (width <= 18.6rem) {
   .stage-row:not(:has(.switch)) { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
   .stage-colors { margin-left: 0; }
+  .stage-themes { gap: 0.35rem; }
+  .stage-theme { padding-left: 0; padding-right: 0; }
 }
+@container stage-now (width <= 18rem) { .stage-quality { display: none; } }
 @media (max-height: 520px) {  /* a phone on its side: the foot in less room, the themes by name, so a panel fits above the foot */
   .stage.waved .stage-seek .seek-range { height: 1.75rem; }
   .stage.waved .stage-seek[data-at]::after { bottom: calc(50% + 1.1rem); }
@@ -2565,8 +2586,8 @@ tr.missing .row-cover img { filter: grayscale(1); opacity: 0.6; }
 .stage-from.noted { white-space: normal; text-wrap: balance; line-height: 1.3; }
 .stage-from.noted .s { display: inline-block; }
 @media (max-width: 720px) {  /* (the stage's phone layout: beside its six buttons a word has too little room, so it takes a row of its own) */
-  .stage-top:has(.stage-from.noted) { flex-wrap: wrap; }
-  .stage-from.noted { order: 1; flex-basis: 100%; }
+  .stage-top:has(.noted) { grid-template-columns: auto 1fr; }
+  .stage-from.noted { grid-area: 2 / 1 / auto / -1; justify-self: center; }
 }
 
 /* a song's menu (_player.html, static/songmenu.js): an item a line, as the user menu's; Add to playlist and Go to
@@ -2728,11 +2749,11 @@ html:is([data-keys="basic"], [data-keys="off"]) .song-menu kbd, html[data-keys="
 @container playbar (width <= 52rem) { .playbar-quality { display: none; } }
 @container playbar (width <= 50rem) { .playbar-menu { display: none; } }
 @container playbar (width <= 42rem) { .playbar [data-player="up-next"] { display: none; } }
-/* ==== over the open stage: its menu, panels and a song's details are dark glass, whatever the page's scheme ==== */
-.stage :is(.stage-panel, .song-menu[popover]), html:has(dialog.stage[open]) dialog#song-panel { color-scheme: dark; --track: rgb(255 255 255 / 0.1);
+/* ==== over the open stage: its menu, panels, a song's details and the shortcuts are dark glass, whatever the page's scheme ==== */
+.stage :is(.stage-panel, .song-menu[popover]), html:has(dialog.stage[open]) dialog:is(#song-panel, #shortcuts) { color-scheme: dark; --track: rgb(255 255 255 / 0.1);
   --border: rgb(255 255 255 / 0.14); --surface: rgb(255 255 255 / 0.1); --raised: transparent; color: var(--text); background: rgb(12 16 23 / 0.72);
   border-color: rgb(255 255 255 / 0.12); -webkit-backdrop-filter: blur(24px) saturate(1.3); backdrop-filter: blur(24px) saturate(1.3); }
-html:has(dialog.stage[open]) dialog#song-panel::backdrop { background: rgb(4 7 13 / 0.35); }
+html:has(dialog.stage[open]) dialog:is(#song-panel, #shortcuts)::backdrop { background: rgb(4 7 13 / 0.35); }
 .stage .song-menu[popover] { width: 19rem; padding: 0.4rem; border-radius: 10px; }
 .stage .song-menu [role="menuitem"] { height: 2.75rem; gap: 0.85rem; padding: 0 0.8rem; font-size: var(--fs-lg); border-radius: var(--radius); }
 .stage-title { display: block; max-width: 100%; color: inherit; font: inherit; text-align: left; }
@@ -2752,7 +2773,8 @@ html.swiping main { overflow-x: clip; }
 [data-show="eq-key"].on .icon { color: var(--accent); }
 @container playbar (width <= 58rem) { .playbar-eq { display: none; } }
 .eq-menu[popover] { width: min(25rem, calc(100vw - 1rem)); max-height: calc(100dvh - 7rem); padding: 1rem; overflow-y: auto; }
-.stage-eq { width: min(25rem, calc(100vw - 2rem)); padding-top: 1rem; }
+.stage-eq { padding-top: 1rem; }
+@media (min-width: 721px) { .stage-eq { width: 25rem; } }
 .eq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; margin: 0; }
 .eq-head { display: flex; align-items: center; justify-content: space-between; }
 .eq-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
