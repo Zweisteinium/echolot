@@ -527,8 +527,8 @@ vec3 world(vec3 d, vec3 from) {
   float to = dot(d, u_sun.xyz), off = acos(clamp(to, -1.0, 1.0)) / max(u_sun.w, 1e-3);
   if (u_day.w > 0.5) { if (off < 1.0) { float relief = textureLod(u_smoke, d * 21.0, 0.0).r; c += u_day.rgb * 5.0 * smoothstep(1.0, 0.94, off) * (0.55 + 0.75 * smoothstep(0.3, 0.7, relief)); } c += u_day.rgb * (0.9 * exp(-off * 0.55) + 0.10 * exp(-off * 0.10)) * step(1.0, off); }
   else c += u_day.rgb * (24.0 * smoothstep(1.0, 0.85, off) + 0.65 * exp(-max(off - 1.0, 0.0) * 0.55) + 0.12 * exp(-off * 0.09));
-  vec4 over = textureLod(u_heaven, vec2(t / ${2 * ROUND} + 0.5, (max(e, u_low + 0.002) - u_low) / (${ROOF} - u_low)), 0.0) * (u_low < 0.0 ? smoothstep(u_low, u_low + 0.25, e) : 1.0);
-  if (e < ${ROOF}) c = c * (1.0 - over.a) + over.rgb * (1.0 - 0.9 * orb);
+  vec4 over = textureLod(u_heaven, vec2(t / ${2 * ROUND} + 0.5, (max(e, u_low + 0.002) - u_low) / (${ROOF} - u_low)), 0.0) * (u_low < 0.0 ? smoothstep(u_low, u_low + 0.25, e) : 1.0) * smoothstep(${ROOF}, ${(ROOF - 0.25).toFixed(2)}, e);  // (it ends below the zenith, softly)
+  c = c * (1.0 - over.a) + over.rgb * (1.0 - 0.9 * orb);
   // the far land in the light of now
   float fine_ = fineness(), shown = 1.0 - u_ways.x, rise = d.y / flat_;
   vec3 sky_ = filled(), sun_ = shone();
