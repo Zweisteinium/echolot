@@ -247,6 +247,8 @@ export function create(heard, style) {
   // the listener's choice: a style ("": the song's own) and the colour source (cover, mood, own)
   const wish = { style: "", colour: "cover", own: [] };
   let score = null, asked = "", song = null, saved = null, curves = null, parts = [], looks = [], cover = { found: [], vivid: 0 }, named = null, age = 0, was = 0;
+  let anew = false, toned = 0;  // (seconds since the song's own colours are shown)
+  const due = { cover: false, saved: false, since: 0 };  // (what of the song is still on its way, and how long the colours wait for it)
   let lead = 0, calmest = 0, loudest = 1, along = 0;  // (the song's quiet and loud energy, and where its own colours' gradient is)
   const loudness = { low: 0.3, high: 0.6 };
   let astray = 0, slip = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, struck = -9, decided = 0, unlike = 0;
@@ -453,6 +455,10 @@ export function create(heard, style) {
   };
   // the colours: the picture's own (painted), or the hues the mood stands for, or their own
   const tones = (dt) => {
+    // (a new song keeps the last one's colours until its own are known, or a guess would flash between the two)
+    const painting = wish.colour === "cover", guess = wish.colour !== "own" && ((painting && due.cover) || (due.saved && !(painting && cover.found.length)));
+    if (guess) { if ((due.since += dt) < 1.5) return; toned = 1.5; }
+    toned += dt;
     const t = traits, k = now.kinds, wanted = [];
     const add = (h, w) => {
       if (w < 0.08) return;
@@ -475,7 +481,7 @@ export function create(heard, style) {
     const red = (h) => clamp(1.6 - Math.abs(turn(h, 27)) / 25), green = (h) => clamp(1.8 - Math.abs(turn(h, 142)) / 25), clash = Math.max(Math.min(red(a), green(b)), Math.min(red(b), green(a)));
     if (clash > 0 && wish.colour !== "own") [a, b] = [a, b].map((h) => h + clash * (red(h) > green(h) ? turn(h, 350) : turn(h, 188)));
     const dark = clamp(t.hard * 1.2), pale = now.eggs.black ? 0.25 : 1, vivid = (VIVID[wish.style] || 1) * pale;
-    const rate = age < 1.5 ? 0.05 : 2.5;
+    const rate = toned < 1.5 ? 0.05 : 2.5;
     let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * vivid;
     let lb = 0.8 + 0.06 * dark, cb = (0.13 - 0.04 * t.sad - 0.08 * dark) * vivid;  // (a hard song: its colour against steel)
     let rich = pale;
@@ -538,7 +544,7 @@ export function create(heard, style) {
     was = t;
     if (off > 1) seeked();  // (a frame late by more than its 0.1 s is a seek too)
     moved += playing ? dt : 0;
-    now.fresh = age === 0 && !!song;
+    now.fresh = anew; anew = false;  // (once, a song opened paused too)
     now.dropped = false;
     if (playing) age += dt;
     sinceKick = heard.beat ? 0 : sinceKick + (playing ? dt : 0);
@@ -699,6 +705,8 @@ export function create(heard, style) {
     reset();
     take(null);
     cover = { found: [], vivid: 0 };
+    toned = 0; anew = !!info;
+    Object.assign(due, { cover: !!(info?.pixels || info?.cover), saved: !!info?.saved, since: 0 });
     if (!info) return;
     const title = (info.title || "").toLowerCase(), eggs = {};
     for (const [name, word] of Object.entries(WORDS)) if (word.test(title)) eggs[name] = true;
@@ -715,18 +723,20 @@ export function create(heard, style) {
     now.look = asked || "gyro";
     now.style = manner({}, "", eggs);
     now.pair = paired();
-    Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {});
+    Promise.resolve(info.saved).then((feel) => { if (song === info) { take(feel); if (asked) looks = looks.map((l) => ({ ...l, look: asked })); } }).catch(() => {}).then(() => { if (song === info) due.saved = false; });
     // the picture's pixels, made small off the main thread by player.js (drawing a big cover whole took some 25 ms of a
     // frame)
-    const gather = (px) => slowly(colours(px), (found) => { if (song === info) cover = found || { found: [], vivid: 0 }; });
+    const gather = (px) => slowly(colours(px), (found) => { if (song === info) { cover = found || { found: [], vivid: 0 }; due.cover = false; } });
+    const none = () => { if (song === info) due.cover = false; };
     Promise.resolve(info.pixels).then((px) => {
       if (px?.length === 4 * SIDE * SIDE) return gather(px);
-      if (!info.cover || song !== info) return;
+      if (!info.cover || song !== info) return none();
       const image = new Image();
       image.crossOrigin = "anonymous";
-      image.onload = () => { try { gather(pixels(image)); } catch (e) {} };
+      image.onload = () => { try { gather(pixels(image)); } catch (e) { none(); } };
+      image.onerror = none;
       image.src = info.cover;
-    }, () => {});
+    }, none);
   };
 
   // the listener's choice on the stage: a style ("", calm, lively, intense) and the colours (cover, mood, own with
