@@ -35,10 +35,10 @@ const smooth = () => {
 };
 const steady = () => {
   let at = 0, pace = 0;
-  return (beat, sure, own, dt) => {
-    pace = follow(pace, sure ? 1 / beat.period : own, dt, 0.4);
-    at += dt * pace;
-    if (sure) { const off = beat.pos - at; at += (off - beat.bar * Math.round(off / beat.bar)) * (1 - Math.exp(-dt / 0.3)); }
+  return (beat, sure, own, { dt, real }) => {  // (real: a beat keeps its time where motion is reduced)
+    pace = follow(pace, sure ? 1 / beat.period : own, real, 0.4);
+    at += (sure ? real : dt) * pace;
+    if (sure) { const off = beat.pos - at; at += (off - beat.bar * Math.round(off / beat.bar)) * (1 - Math.exp(-real / 0.3)); }
     return at;
   };
 };
@@ -607,7 +607,7 @@ const bend = (out, ax, ay, az, tx, ty, tz, l1, l2, px, py, pz, elbow = false) =>
 
 function dancers() {
   const one = () => ({ P: { ...STAND }, T: { ...STAND }, C: { ...STAND }, was: [0, 0], hat: 0, facing: 0, move: "", prev: "", blend: 1, soft: 0, stood: [0, 1].map(() => ({ x: NaN, z: 0, dx: 0, dz: 0, step: 1, long: 1, ox: 0, oz: 0 })) });
-  const two = [one(), one()], joint = new Float32Array(6), wrist = new Float32Array(3), ripples = [], zs = [];
+  const two = [one(), one()], joint = new Float32Array(6), wrist = new Float32Array(3), ripples = [], zs = [], crouching = smooth();
   const beats = steady(), AHEAD = 0.035, SOFT = 0.018;  // (seconds: a pose lands as its beat sounds, feel.js: LAG)
   let paused = 0, waved = 0, waving = 0, listening = 0, second = 0, sinceZ = 0, locked = false, level = 1, leveled = null, shift = 0, said = 0, meant = 0, heldFrom = 0, offs = 0, phase = 0, begun = false;
   // a foot carrying weight stays put however the body moves above it. In the air, or left too far off, it steps to the
@@ -714,7 +714,7 @@ function dancers() {
       paused = clock.paused ? paused + dt : 0;
       waved = Math.max(waved - dt, 0);
       locked = beat.lock > (beat.known ? (locked ? 0.08 : 0.18) : locked ? 0.3 : 0.55);  // (no steady beat: the dancer keeps a slow time of its own. Where the analysis knows the tempo, the ear finds the beat long before it is sure of it)
-      const b = beats(beat, locked, 0.6 + 1.6 * felt.loud, dt) + (locked ? (AHEAD + SOFT) / beat.period : 0), strong = now.intensity;
+      const b = beats(beat, locked, 0.6 + 1.6 * felt.loud, s) + (locked ? (AHEAD + SOFT) / beat.period : 0), strong = now.intensity;
       const e = clamp((0.2 * now.traits.energy + 0.35 * felt.loud + 0.45 * strong + 0.3 * felt.drop) * swing, 0, 1.3);
       const both = now.pair || eggs.walk ? 1 : 0;
       second = begun ? follow(second, both, dt, 0.8) : both; begun = true;
@@ -756,6 +756,8 @@ function dancers() {
       if (paused > 0.4) move = paused > 26 ? (eggs.nosleep ? "watch" : "sleep") : paused > 7 ? "sit" : "idle";
       const quiet = !clock.paused && (clock.muted || clock.level === 0);
       waving = follow(waving, waved > 0 ? 1 : 0, dt, 0.12); listening = follow(listening, quiet ? 1 : 0, dt, 0.15);
+      const tense = now.tension > 0.3 && paused < 0.4 && now.drop < 0.35 && !(egg === "macarena" || (egg && act.scripted));
+      const much = crouching(tense ? ease((now.tension - 0.3) / 0.6) : 0, dt, 0.14);  // (a drop finds them low: they spring up, not snap)
       for (let n = 0; n < 2; n++) {
         const d = two[n], T = d.T, side = n ? -1 : 1, show = n ? second : 1;
         if (show < 0.03) continue;
@@ -766,7 +768,7 @@ function dancers() {
         d.blend = Math.min(d.blend + dt / (locked ? clamp(0.75 * beat.period, 0.3, 0.55) : 0.45 * Math.sqrt(lag)), 1);
         pose(move, T);
         if (d.blend < 1 && d.prev) { pose(d.prev, d.C); glide(d.C, T, ease(d.blend)); Object.assign(T, d.C); }
-        if (now.tension > 0.3 && paused < 0.4 && now.drop < 0.35 && !(egg === "macarena" || (egg && act.scripted))) { const much = ease((now.tension - 0.3) / 0.6), C = { ...STAND }; MOVES.crouch(C, b, e, much); for (const k in T) T[k] = mix(T[k], C[k], much); }
+        if (much > 0.01) { const C = { ...STAND }; MOVES.crouch(C, b, e, much); for (const k in T) T[k] = mix(T[k], C[k], much); }
         if (waving > 0.01) { T.hrx = mix(T.hrx, 0.34 + 0.12 * Math.sin(s.time * 11), waving); T.hry = mix(T.hry, 0.46, waving); T.hrz = mix(T.hrz, 0.06, waving); }
         if (listening > 0.01) { T.hrx = mix(T.hrx, 0.2, listening); T.hry = mix(T.hry, 0.22, listening); T.hrz = mix(T.hrz, 0.03, listening); T.tilt = mix(T.tilt, -0.15, listening); T.nod *= 1 - listening; }
         // the second dancer mirrored. A song's own dance both do alike: its moves name the dancer's right hand, which
@@ -836,7 +838,7 @@ function chains() {
     poke() { shove = 1; },
     draw(pen, s) {
       const { heard, now, dt, felt } = s, { mid } = felt, p = now.palette, beat = now.beat, strong = now.intensity, { speed, swing, lag, hits, detail } = now.temper;
-      const locked = beat.lock > 0.5, quiet = now.hush > 0.6, pos = beats(beat, locked, 2, dt), up = ease(frac(pos) / (0.06 * felt.quick));
+      const locked = beat.lock > 0.5, quiet = now.hush > 0.6, pos = beats(beat, locked, 2, s), up = ease(frac(pos) / (0.06 * felt.quick));
       body = follow(body, heard.low, dt, 0.15 * lag);
       airy = follow(airy, heard.high, dt, 0.12 * lag);
       const swell = locked ? Math.exp(-frac(pos) * 5) * up : 0;
@@ -1071,7 +1073,7 @@ function flower() {
       open = follow(open, wants, dt, (wants > open ? 0.45 : 1.6) * lag);
       if (now.dropped) burst = Math.max(burst, now.drop);
       burst *= Math.exp(-dt / 1.4);
-      const burst2 = bursting(burst, dt, 0.08 * felt.quick, 0.2), breath = on(beats(beat, beat.lock > 0.45, 0.22, dt));
+      const burst2 = bursting(burst, dt, 0.08 * felt.quick, 0.2), breath = on(beats(beat, beat.lock > 0.45, 0.22, s));
       turn += dt * (0.06 + 0.2 * strong + 0.8 * burst2) * speed;
       sway += dt * 0.5 * speed;
       grow += dt * speed;
@@ -1126,22 +1128,22 @@ function flower() {
 function orbits() {
   const rings = [[0.6, 0.35, 0.2, 1, 1], [0.86, -0.55, 1.4, 1, -1], [1.14, 0.75, 2.6, 2, 1], [1.44, -0.25, 3.9, 2, -1], [1.72, 0.5, 5.1, 4, 1]];  // radius, tilt, node, bars a lap, direction
   const beats = steady(), flaring = smooth(), behind = new Float32Array(rings.length);
-  let ahead = 0, spread = 1, flare = 0, drift = 0, core = 0, slow = 1;
+  let ahead = 0, spread = 1, flare = 0, drift = 0, core = 0, slow = 1, bar = 0;
   return {
     poke() { flare = 1; },
     draw(pen, s) {
       const { now, dt, view, felt } = s, { low, bands, hit } = felt, p = now.palette, beat = now.beat, strong = now.intensity, { speed, swing, lag, detail } = now.temper, Y = 2.2;
       if (now.dropped) flare = Math.max(flare, now.drop);
       flare *= Math.exp(-dt / 1.6);
-      const flared = flaring(flare, dt, 0.08 * felt.quick, 0.2), bars = beats(beat, beat.lock > 0.45, 0.12 * beat.bar, dt) / beat.bar;
+      const flared = flaring(flare, dt, 0.08 * felt.quick, 0.2), at = beats(beat, beat.lock > 0.45, 0.12 * beat.bar, s), bars = at / beat.bar;
       ahead += dt * (2.5 * now.tension + 1.2 * flared) * speed;
       spread = follow(spread, (1 - 0.35 * now.tension) * (1 + (0.15 * flared + 0.1 * (strong - 0.5)) * swing), dt, 0.3 * lag);
       drift += dt * (0.03 + 0.05 * strong) * speed;
-      // a change of pace moves the moons on from where they are, and they find their place in the bar over a few
-      // seconds
-      const laps = speed < 0.75 ? 2 : 1;
-      for (let i = 0; i < rings.length; i++) { if (laps !== slow) behind[i] = bearing(0, behind[i] + TAU * bars * (1 / (rings[i][3] * slow) - 1 / (rings[i][3] * laps))); behind[i] *= Math.exp(-dt / 3); }
-      slow = laps;
+      // a change of pace or of the bar's length moves the moons on from where they are, and they find their place in the
+      // bar over a few seconds
+      const laps = speed < 0.75 ? 2 : 1, off = bar ? at / (bar * slow) - bars / laps : 0;
+      for (let i = 0; i < rings.length; i++) { if (off) behind[i] = bearing(0, behind[i] + (TAU * off) / rings[i][3]); behind[i] *= Math.exp(-dt / 3); }
+      slow = laps; bar = beat.bar;
       // (three orbits when calm, five when livelier, two moons each when intense)
       const tail = (0.5 + 1.9 * strong + 1.2 * flared) * Math.min(swing, 1.2), many = 3 + ((detail - 0.7) / 0.3) * 2, twin = clamp((detail - 1) / 0.25);
       for (let i = 0; i < rings.length; i++) {
@@ -1188,7 +1190,7 @@ function speaker() {
     poke() { flare = 1; },
     draw(pen, s) {
       const { heard, now, dt, view, felt } = s, { low, bands } = felt, p = now.palette, beat = now.beat, strong = now.intensity, { speed, swing, lag, hits, detail } = now.temper;
-      const locked = beat.lock > 0.5, pos = beats(beat, locked, 2, dt), swell = locked ? Math.exp(-frac(pos) * 6) * ease(frac(pos) / (0.05 * felt.quick)) * heard.low * hits : 0;
+      const locked = beat.lock > 0.5, pos = beats(beat, locked, 2, s), swell = locked ? Math.exp(-frac(pos) * 6) * ease(frac(pos) / (0.05 * felt.quick)) * heard.low * hits : 0;
       const knock = knocking(locked ? swell : felt.hit, dt, 0.025 * felt.quick, 0.03 * lag);
       if (now.dropped) { const d = now.drop * Math.min(hits, 1.2); flare = Math.max(flare, now.drop); waves.push({ age: 0, power: 1.6 * d }, { age: -0.12, power: 1.2 * d }, { age: -0.24, power: 0.9 * d }); }
       flare *= Math.exp(-dt / 1.3);
@@ -1348,7 +1350,7 @@ function lasers() {
     rig = follow(rig, now.lasers * (1 - 0.5 * now.hush), dt, now.lasers > rig ? 0.3 : 1.2 * lag);
     if (rig < 0.02) { shown = -1; return; }
     const was = pos;
-    pos = beats(now.beat, now.beat.lock > 0.5, 2, dt);
+    pos = beats(now.beat, now.beat.lock > 0.5, 2, s);
     const step = shown < 0 ? 0 : clamp(pos - was, 0, 0.5);
     since = now.dropped ? 0 : since + step;
     burst = now.dropped && !calm ? 1 : burst * Math.exp(-dt / 0.12);

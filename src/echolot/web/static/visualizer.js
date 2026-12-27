@@ -855,7 +855,7 @@ export function create(canvas, ears, parts) {
     pen.fade = shown;
     pen.lit = glow; pen.wide = 0.5 + 0.5 * now.temper.detail;
     pen.shake = now.eggs.sketch ? 0.035 : 0;
-    const told = { dt: dt * still, time, heard, now, clock, beat, look, view: { eye, around, rx: cam[0], rz: cam[8], ux: cam[1], uy: cam[5], uz: cam[9] }, still, set };
+    const told = { dt: dt * still, real: dt, time, heard, now, clock, beat, look, view: { eye, around, rx: cam[0], rz: cam[8], ux: cam[1], uy: cam[5], uz: cam[9] }, still, set };
     figures.draw(look, pen, told);
     pen.fade = 1;
     figures.guests(pen, told);
