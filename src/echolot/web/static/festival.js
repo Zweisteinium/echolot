@@ -1545,14 +1545,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   gl.enableVertexAttribArray(gl.getAttribLocation(D.swarm.p, "a_seed"));
   gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
-  const deep = (s) => {  // (gives a sheet a depth of its own)
-    if (s.deep?.w !== s.w || s.deep.h !== s.h) {
-      s.deep ??= { at: gl.createRenderbuffer() }; s.deep.w = s.w; s.deep.h = s.h;
-      gl.bindRenderbuffer(gl.RENDERBUFFER, s.deep.at); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, s.w, s.h);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, s.deep.at);
-    }
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-  };
+  const deep = gl.createRenderbuffer(), under_ = [0, 0];  // (the mirror's depth)
   const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false, true), blooms = Array.from({ length: 6 }, () => sheet(11, false, true));
   texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, early.take("smoke", true)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -2374,6 +2367,10 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       const haze = hazes[turnAbout], lately = hazes[1 - turnAbout];
       if (haze.w !== small[0] || haze.h !== small[1]) fresh = true;
       haze.size(...small); lately.size(...small); air.size(across, up); mirror.size(...under); scene.size(W, H);
+      if (under_[0] !== mirror.w || under_[1] !== mirror.h) {
+        under_.splice(0, 2, mirror.w, mirror.h); gl.bindRenderbuffer(gl.RENDERBUFFER, deep); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, mirror.w, mirror.h);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, mirror.buffer); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep);
+      }
       whole.size(W, H, W * H > 2.8e6 || fine < 0.55 || light_ ? Math.min(most, 2) : most);
       read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
@@ -2419,8 +2416,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       if (!light_) swarm(0.8);
       lanterns();
       if (!light_ && fine > 0.8) {  // (whoever dances stands in the wet floor too, upside down: the faces turn the other way)
-        deep(mirror);
-        gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+        gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
         scene_.set(use(D.crowd));
         const { vao, indices, count } = D.crowd.mirrored; gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count);
         gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);

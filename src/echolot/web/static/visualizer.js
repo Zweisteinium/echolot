@@ -629,6 +629,7 @@ export function create(canvas, ears, parts) {
       for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
       return t;
     };
+    timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
     wide = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");  // (sheets that hold light past full)
     const rings = program(RINGS, LINE_LIGHT), waves = program(WAVES, LINE_LIGHT), stroke = program(STROKE, STROKE_LIGHT);
     const specks = program(SPECK, SPECK_LIGHT), water = program(WATER, WATER_LIGHT);
@@ -693,8 +694,8 @@ export function create(canvas, ears, parts) {
   // how late frames come. Late frames: first fewer of a quick screen's frames, evenly (every: 2 is each other one),
   // then a lower quality. Without a timer the first steps down are a test: if frames come no quicker, the screen itself
   // is slow (30 Hz, a phone saving power) and the quality comes back
-  const USUAL = 16.7, WINDOW = 40, timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
-  let period = USUAL, every = 1, finest = 1, cost = 0, uneven = 0, asking = null, blank = 0, rest = 1800, rose = 9999, calmly = 0, refused = false, test = null;
+  const USUAL = 16.7, WINDOW = 40;
+  let timer = null, period = USUAL, every = 1, finest = 1, cost = 0, uneven = 0, asking = null, blank = 0, rest = 1800, rose = 9999, calmly = 0, refused = false, test = null;
   const gaps_ = [], late_ = [];
   const target = () => (light ? Math.max(Math.ceil(LIGHT.gap / period - 0.05), 1) : every) * period;
   const forget = () => { gaps_.length = late_.length = 0; calmly = uneven = 0; };
