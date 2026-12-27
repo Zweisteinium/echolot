@@ -2341,6 +2341,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       u = use(D.haze);
       gl.uniform2f(u.u_sheet, haze.w, haze.h); gl.uniform2f(u.u_keep, fresh ? 0 : 0.88, frac(frames * 0.61803398875)); gl.uniform4fv(u.u_from, from); gl.uniform4fv(u.u_glow, glow);
       scene_.set(u);
+      if (scene_.place && !scene_.place.air) { const { sun, day } = scene_; gl.uniform4f(u.u_day, ...[0, 1, 2].map((i) => day[i] * mix(0.12, 1, ease(sun[1] / 0.3))), day[3]); }  // (where there is no air a low sun lights only the machines' fog)
       full();
       fresh = false;
 
