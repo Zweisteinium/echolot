@@ -623,8 +623,13 @@ export function create(canvas, ears, parts) {
       strokeShape: shape(stroke, [["a_from", 3], ["a_to", 3], ["a_light", 4]], lines, 1, gl.DYNAMIC_DRAW), speckShape: shape(specks, [["a_seed", 4]], seeds, 0),
       history: texture(COLS + 2, ROWS, 0, true), wave: texture(WAVE, 1, 1),
     };
-    gl.disable(gl.DEPTH_TEST);
+    plain();
+  };
+  const plain = () => {  // the state every theme begins with, also after one that broke off
+    for (const what of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(what);
+    gl.depthMask(true); gl.colorMask(true, true, true, true);
     gl.blendFunc(gl.ONE, gl.ONE);
+    gl.bindVertexArray(null);
   };
 
   const STEADY = 0.7;
@@ -738,7 +743,8 @@ export function create(canvas, ears, parts) {
         much = made[theme].draw({ dt: dt * still, real: dt, time, W: canvas.width, H: canvas.height, clock, still, spiral, turn, place, stage, hour, fine: scale, light });
         faults = 0;
       } catch (e) {
-        if (!gl.isContextLost() && ++faults >= FAULTS) fail(e);
+        if (gl.isContextLost()) return;
+        if (++faults >= FAULTS) fail(e); else plain();
         return;
       }
       return much === null ? undefined : shine(much ?? 1);
@@ -931,7 +937,9 @@ export function create(canvas, ears, parts) {
     broken.add(theme);
     try { made[theme]?.hide?.(); } catch (e2) {}
     delete made[theme];
-    theme = next = ""; faults = 0;
+    if (next === theme) next = "";  // (else another was chosen meanwhile)
+    theme = ""; faults = 0;
+    plain();
   };
   // a theme with many programs (SHADERS) gets them built beside the picture first, one per frame: some drivers stall on
   // each
