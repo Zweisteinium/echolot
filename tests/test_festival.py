@@ -128,6 +128,15 @@ def test_no_joint_is_chosen_inside_its_call() -> None:
         assert not re.findall(r"\b(?:joint|trailed)\([^()]*\?", script.read_text())
 
 
+def test_no_vertex_shader_compares_a_shadow() -> None:
+    # Direct3D cannot do it there. The browser still calls the program whole, then every drawing with it fails
+    told = "console.log(JSON.stringify(Object.values(dressed('', 34, [1, 1])).map(([vertex]) => vertex)));"
+    code = SHIPS.read_text() + told
+    ran = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    assert all("Shadow" not in vertex for vertex in json.loads(ran.stdout))
+
+
 def test_every_stage_can_be_chosen_and_is_whole() -> None:
     told = """
 const stages = Object.fromEntries(Object.entries(STAGES).map(([name, make]) => {

@@ -570,7 +570,7 @@ void main() {
   float k = d.y < -1e-3 ? eye.y / -d.y : 1e5;
   vec3 g = eye.xyz + d * k;
   spread = k * 2.0 * up.w / size.y / sqrt(max(abs(d.y), 0.03));
-  float calm = show.y, shore = -1.0, kind = u_ways.y, water = u_ways.z, foam = 0.0, wetted = 0.0;
+  float kind = u_ways.y, calm = kind > 4.5 ? 0.0 : show.y, shore = -1.0, water = u_ways.z, foam = 0.0, wetted = 0.0;
   if (k < 1e4 && water > 0.5) {
     if (water < 1.5) { float n = textureLod(u_grain, g.xz * 0.006, 0.0).b - 0.5, run = sin(eye.w * 0.42 + 7.0 * n) * 1.6 + sin(eye.w * 0.27 + 2.0) * 1.0; shore = -g.z * 0.80 + g.x * 0.46 - 53.0 + 16.0 * n; wetted = smoothstep(-6.5, -1.0, shore); shore += run; }
     else shore = length(vec2(g.x, (g.z + 14.0) * 1.04)) - 53.0;  // (a round deck)
@@ -613,7 +613,7 @@ void main() {
       else if (kind > 4.5) {                                                                // a ship's deck: plates with seams and bolts, worn lanes, lines of light that run to the stage
         vec2 q = g.xz * vec2(0.25, 0.166), id = floor(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))), f = fract(q + vec2(0.0, 0.5 * mod(floor(q.x), 2.0))); vec2 e = min(f, 1.0 - f) * vec2(4.0, 6.0), w = vec2(spread * 1.2 + 0.018), bolt = abs(e - 0.22); float seam = smoothstep(0.0, 1.0, min(e.x / w.x, e.y / w.y)), h = hash(id), sub_ = h > 0.55 ? smoothstep(0.0, 1.0, abs(f.y - 0.5) * 6.0 / w.y) : 1.0;
         root *= (0.72 + 0.5 * h) * mix(1.0, (0.35 + 0.65 * seam) * (0.6 + 0.4 * sub_) * (1.0 - 0.5 * smoothstep(0.05, 0.03, max(bolt.x, bolt.y))), near_ + 0.25) * (0.8 + 0.4 * g2.b);
-        puddle = 0.42 + 0.35 * h * smoothstep(0.42, 0.60, g1.b); slope *= 0.10 + 0.10 * h;
+        puddle = 0.42 + 0.35 * h * smoothstep(0.42, 0.60, g1.b) + 0.20 * show.y; slope *= 0.10 + 0.10 * h;
         float lane = min(abs(abs(g.x) - 13.0), abs(bow(g.z) - 3.0 - abs(g.x))), run = fract(g.z * 0.045 + beat.x * 0.25); // painted marks: a round landing field, lifts with striped edges, a striped rim, all of it worn
         float w_ = spread * 0.8 + 0.03, far_ = length(vec2(g.x, g.z - 24.0)), a_ = atan(g.x, g.z - 24.0), old = 0.55 + 0.45 * smoothstep(0.25, 0.55, g2.b), edge_ = bow(g.z) - abs(g.x), run2 = fract(g.z * 0.028 - beat.x * 0.125); vec2 lift = abs(vec2(abs(g.x) - 33.0, g.z + 6.0)) - vec2(8.5, 11.0); float box_ = max(lift.x, lift.y), slant = smoothstep(-w_, w_, abs(fract((g.x + g.z) * 0.42) - 0.5) * 2.4 - 0.6);
         float mark = max(smoothstep(0.35 + w_, 0.35, abs(far_ - 19.0)) * step(0.10, fract(a_ * 3.8197 + 0.05)), max(smoothstep(0.14 + w_, 0.14, abs(far_ - 17.8)), smoothstep(0.22 + w_, 0.22, abs(far_ - 8.0)) * step(0.25, fract(a_ * 1.2732 + 0.125))));

@@ -466,7 +466,7 @@ const HAULER = () => {
 
 // ---- the programs. SHIP paints. CAST only takes depths, seen from a light. OPEN asks for each corner whether a light
 // far off reaches it: over many of them, that is how open it lies
-const WIDE = 1024, LOOKS = 72, TALL = 640;  // (corners in a row of the picture that keeps it, lights asked, rows)
+const WIDE = 1024, LOOKS = 72, TALL = 640, LOOK = 1024;  // (corners in a row of the picture that keeps it, lights asked, rows, how fine a light sees)
 const IN = `layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_norm;
 layout(location = 2) in vec4 a_skin;
@@ -506,9 +506,8 @@ flat in vec2 v_kind;
 out vec4 o;
 vec3 dyed(float k) { return k < 1.02 ? shade(k) : k < 1.075 ? hot.rgb : k < 1.125 ? vec3(0.62, 0.80, 1.0) : k < 1.175 ? vec3(1.0, 0.70, 0.38) : vec3(1.0, 0.07, 0.03); }
 float reached(highp sampler2DShadow map, mat4 seen, vec3 at) {
-  vec3 q = (seen * vec4(at, 1.0)).xyz * 0.5 + 0.5; float sum = 0.0; const float d = 0.8 / 2048.0;
-  for (int i = 0; i < 4; i++) sum += textureLod(map, vec3(q.xy + d * vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0), q.z), 0.0);
-  return sum * 0.25;
+  vec3 q = (seen * vec4(at, 1.0)).xyz * 0.5 + 0.5; const vec3 d = vec3(0.8 / 2048.0, -0.8 / 2048.0, 0.0);
+  return 0.25 * (textureLod(map, q + d.xxz, 0.0) + textureLod(map, q + d.yxz, 0.0) + textureLod(map, q + d.xyz, 0.0) + textureLod(map, q + d.yyz, 0.0));
 }
 vec3 around(vec3 d) { float e = asin(clamp(d.y, -1.0, 1.0)); return textureLod(u_heaven, vec2(atan(d.x, -d.z) / ${(2 * ROUND).toFixed(3)} + 0.5, clamp((e - u_low) / (${ROOF.toFixed(3)} - u_low), 0.01, 0.99)), 0.0).rgb; }
 void main() {
@@ -582,11 +581,15 @@ ${IN}
 uniform mat4 u_from;
 uniform vec3 u_key;
 uniform int u_first;
-uniform highp sampler2DShadow u_shade;
+uniform highp sampler2D u_shade;
 flat out float v_much;
+// (compared by hand: Direct3D has no shadow samplers in a vertex shader)
+float clear_(ivec2 p, float z) { return z <= texelFetch(u_shade, clamp(p, ivec2(0), ivec2(${LOOK - 1})), 0).r ? 1.0 : 0.0; }
 void main() {
   int id = gl_VertexID + u_first; vec3 q = (u_from * vec4(a_pos + a_norm * 0.9, 1.0)).xyz * 0.5 + 0.5;
-  v_much = max(dot(a_norm, u_key), 0.0) * textureLod(u_shade, vec3(q.xy, q.z - 0.0012), 0.0);
+  vec2 at = q.xy * ${LOOK}.0 - 0.5, part = fract(at); ivec2 p = ivec2(floor(at)); float z = q.z - 0.0012;
+  float upper = mix(clear_(p, z), clear_(p + ivec2(1, 0), z), part.x), lower = mix(clear_(p + ivec2(0, 1), z), clear_(p + ivec2(1, 1), z), part.x);
+  v_much = max(dot(a_norm, u_key), 0.0) * mix(upper, lower, part.y);
   gl_Position = vec4((vec2(id % ${WIDE}, id / ${WIDE}) + 0.5) / vec2(${WIDE}.0, ${TALL}.0) * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0;
 }`, OPEN_LIGHT = `#version 300 es
 precision highp float;
@@ -608,9 +611,9 @@ export const fleet = (kit, program, SHADERS) => {
     for (const [at, size, kind, exact, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 3, gl.UNSIGNED_SHORT, true, 24]]) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, kind, exact, BYTES, offset); }
     gl.bindVertexArray(null); return { vao, n: data.length / BYTES };
   };
-  const depth = (size) => {
+  const depth = (size, compared = true) => {
     const texture = gl.createTexture(), buffer = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
-    for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+    for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, compared ? gl.LINEAR : gl.NEAREST], [gl.TEXTURE_MAG_FILTER, compared ? gl.LINEAR : gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, compared ? gl.COMPARE_REF_TO_TEXTURE : gl.NONE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
     gl.bindFramebuffer(gl.FRAMEBUFFER, buffer); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
     return { texture, buffer, size, seen: new Float32Array(16) };
   };
@@ -636,7 +639,7 @@ export const fleet = (kit, program, SHADERS) => {
   const begin = () => {
     const texture = gl.createTexture(), buffer = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, WIDE, TALL); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, buffer); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-    maps = { open: { texture, buffer }, look: depth(1024), sun: depth(2048), key: depth(2048) };
+    maps = { open: { texture, buffer }, look: depth(LOOK, false), sun: depth(2048), key: depth(2048) };
   };
   const SHUTTLE = () => { const y = yard(89, true); shuttle_(y, [0, -2.4, 0], 0, 1); y.pipe([[0, 0.2, -6], [0, 0.2, -6.3]], 1.0, PALE, { make: LIGHT, dye: 0.1 }); y.pipe([[0, 0.2, -6.3], [0, 0.2, -19]], (k) => 0.95 * (1 - k), PALE, { make: FLAME, dye: 0.1, glows: [1, 0], caps: false }); return y.done(); };
   const FAR = [["wheel", WHEEL], ["axle", AXLE], ["escort", ESCORT], ["hauler", HAULER], ["shuttle", SHUTTLE]];
@@ -679,7 +682,7 @@ export const fleet = (kit, program, SHADERS) => {
       gl.uniform3f(at.u_grown, grown, -90, 240);
       gl.colorMask(false, false, false, false); draw(deck, still, 0, 1, 0);
       if (grown >= 1) {                                                          // (first only how far away it is, so that nothing hidden is painted)
-        gl.useProgram(D.cast.p); gl.uniformMatrix4fv(D.cast.at.u_from, false, view); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0.5, 2);
+        gl.useProgram(D.cast.p); gl.uniformMatrix4fv(D.cast.at.u_from, false, view); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0.5, 16);
         for (const part of parts) { gl.bindVertexArray(part.vao); gl.drawArrays(gl.TRIANGLES, 0, part.n); }
         gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(p);
       }
