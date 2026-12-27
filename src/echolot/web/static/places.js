@@ -802,11 +802,12 @@ export const scenery = (kit, program, SHADERS) => {
   const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   let light = false;
   const lands = {}, landed = (id) => (lands[id] ??= (() => { const code = landing(id); if (!kit.begin(...code)) return null; return program(...code); })() || undefined);  // (each land's program is built when it is needed, beside the picture)
-  const sheet = (unit, w, h, { wide = false, mips = false, depth = false, repeat = false, full: exact = false } = {}) => {
+  // (round: beyond its left and right end, seen only aslant in a very wide window, a picture goes on mirrored)
+  const sheet = (unit, w, h, { wide = false, mips = false, depth = false, repeat = false, round = false, full: exact = false } = {}) => {
     const s = { unit, w, h, texture: gl.createTexture(), buffer: gl.createFramebuffer(), depth: null };
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, s.texture);
     gl.texStorage2D(gl.TEXTURE_2D, mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, exact ? gl.RGBA32F : wide && kit.wide() ? gl.RGBA16F : gl.RGBA8, w, h);
-    for (const [key, value] of exact ? [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]] : [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+    for (const [key, value] of exact ? [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]] : [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : round ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.buffer); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, s.texture, 0);
     if (depth) { s.depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, s.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, s.depth); }
     return s;
@@ -817,12 +818,12 @@ export const scenery = (kit, program, SHADERS) => {
   const away = (s) => { if (!s) return; gl.deleteTexture(s.texture); gl.deleteFramebuffer(s.buffer); if (s.depth) gl.deleteRenderbuffer(s.depth); };
   const bind = (s, t = s.texture) => { gl.activeTexture(gl.TEXTURE0 + s.unit); gl.bindTexture(gl.TEXTURE_2D, t); };
   const full = () => { gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-  const fall = sheet(17, 256, 96, { wide: true, mips: true }), heaven = sheet(18, 1024, 320, { wide: true }), grain = sheet(23, 512, 512, { mips: true, repeat: true });
+  const fall = sheet(17, 256, 96, { wide: true, mips: true }), heaven = sheet(18, 1024, 320, { wide: true, round: true }), grain = sheet(23, 512, 512, { mips: true, repeat: true });
   let far = null, near = null, before = null;  // (each three pictures. The last: what was seen of the place before)
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, grain.buffer); gl.viewport(0, 0, 512, 512); gl.useProgram(D.grain.p); full(); bind(grain); gl.generateMipmap(gl.TEXTURE_2D);
   const sheets = () => {
-    const across = Math.min(light ? 2048 : WIDE, MOST), tall = across / 4, both = [[19, 20, 27], [21, 22, 28]].map((units) => units.map((unit) => sheet(unit, across, tall, { mips: true })));
+    const across = Math.min(light ? 2048 : WIDE, MOST), tall = across / 4, both = [[19, 20, 27], [21, 22, 28]].map((units) => units.map((unit) => sheet(unit, across, tall, { mips: true, round: true })));
     for (const all of both) { onto(all); gl.viewport(0, 0, across, tall); wipe(all); }
     return both;
   };
