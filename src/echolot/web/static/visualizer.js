@@ -535,7 +535,7 @@ export function create(canvas, ears, parts) {
   let twinkle = 0, airy = 0;
   // the levels, the wave, the peak, the lows and the drop as the style shows them: smoothed further in a calm one
   const levels = new Float32Array(COLS), loudest = new Float32Array(COLS), hardest = new Float32Array(COLS), waved = new Float32Array(2 * WAVE);
-  let peaked = 0, glowing = 0, dropping = 0;
+  let peaked = 0, glowing = 0, dropping = 0, beating = 0;
   const eye = [0, 0, 0], AIM = [0, 1.05, 0], ink = [1, 1, 1, 3];
   // a colour between the song's two, brighter and whiter: into one of a few arrays in turn (a frame uses three)
   const shades = Array.from({ length: 4 }, () => new Float32Array(3));
@@ -822,6 +822,7 @@ export function create(canvas, ears, parts) {
     peaked = follow(peaked, heard.peak, dt, 0.02 * lag, 0.15 * lag);
     glowing = follow(glowing, low, dt, 0.05 * lag, 0.3 * lag);
     dropping = follow(dropping, now.drop, dt, 0.05 * Math.max(lag, 0.75), 0.3);
+    beating = follow(beating, heard.kick, dt, 0.05, 0.1);
 
     // the view circles slowly at the part's pace and sways with the mids, as fast as asked (turn: 0 still, 1 the
     // song's, 2 twice)
@@ -914,7 +915,7 @@ export function create(canvas, ears, parts) {
     gl.drawArrays(gl.POINTS, 0, SPECKS);
     u = use(draws.waves, draws.waveShape);
     gl.uniform1i(u.u_wave, 1);
-    gl.uniform4f(u.u_ringed, set.waveR + 0.14 * close, set.waveSwing * (0.2 + 0.8 * Math.min(peaked * 1.6, 1)), set.waveY, now.eggs.heart ? 0.85 * (0.6 + 0.4 * heard.kick) : 0);
+    gl.uniform4f(u.u_ringed, set.waveR + 0.14 * close, set.waveSwing * (0.2 + 0.8 * Math.min(peaked * 1.6, 1)), set.waveY, now.eggs.heart ? 0.85 * (0.6 + 0.4 * beating) : 0);
     gl.uniform1f(u.u_face, around);
     gl.uniform3fv(u.u_tone, toned(0.9, (0.25 + 0.6 * peaked) * set.waveLit * glow, 0.3 * peaked * set.waveLit));
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 2 * WAVE);
