@@ -1008,7 +1008,7 @@ function deep() {
       for (let i = 0; i < 256; i++) ruffle[i] = follow(ruffle[i], heard.wave[2 * i] || 0, dt, 0.04 * lag);
       const X = 0.35 * Math.sin(drift), Z = 0.35 * Math.cos(drift * 0.8), Y = 2.25 + 0.22 * Math.sin(drift * 1.3) + 0.12 * c;
       const Rb = 1.05 * (1 - 0.24 * c), H = 0.72 + 0.18 * c, M = 28;
-      const rim = (a) => Rb * (1 + 0.07 * swing * ruffle[Math.floor((a / TAU) * 255) & 255]);
+      const rim = (a) => Rb * (1 + 0.07 * swing * ruffle[Math.round(255 * (1 - Math.abs(1 - a / Math.PI)))]);  // (the wave there and back, so the rim closes)
       for (let m = 0; m < M; m++) {
         const shown = m & 1 ? clamp((detail - 1) / 0.25) * 0.6 : m & 2 ? clamp((detail - 0.7) / 0.2) : 1;
         if (shown < 0.01) continue;
@@ -1028,11 +1028,14 @@ function deep() {
       if (heard.sparked && glints.length < 6) glints.push({ t: Math.floor(Math.random() * 8), at: 0 });
       for (let t = 0; t < 8; t++) {
         const a = ((t + 0.5) / 8) * TAU, level = bands[t], sn = Math.sin(a), cs = Math.cos(a);
-        let x = X + sn * Rb, y = Y, z = Z + cs * Rb;
+        // (it bends link by link, so it waves wide without stretching)
+        const wave = Math.min(0.5 + 0.6 * level * swing, 1.1), long = (0.185 * 11 * (1 - 0.12 * c)) / 18;
+        let x = X + sn * Rb, y = Y, z = Z + cs * Rb, sway = 0;
         pen.at(x, y, z);
-        for (let j = 1; j <= 11; j++) {
-          const sway = Math.sin(swim * 1.3 - j * 0.55 + t) * 0.045 * j ** 0.9 * (1 + 2 * level * swing), inwards = 1 - 0.035 * j - 0.02 * c * j;
-          x = X + sn * Rb * inwards + cs * sway; y = Y - 0.185 * j * (1 - 0.12 * c); z = Z + cs * Rb * inwards - sn * sway;
+        for (let n = 1; n <= 18; n++) {
+          const j = (n * 11) / 18, bent = wave * Math.sqrt(n / 18) * Math.sin(swim * 1.3 - j * 0.55 + t), inwards = 1 - 0.035 * j - 0.02 * c * j;
+          sway += long * Math.sin(bent); y -= long * Math.cos(bent);
+          x = X + sn * Rb * inwards + cs * sway; z = Z + cs * Rb * inwards - sn * sway;
           const glint = glints.reduce((sum, g) => sum + (g.t === t ? Math.exp(-((j - g.at) ** 2)) : 0), 0) * Math.min(hits, 1.2);
           pen.ink(blend(p.a, p.hot, clamp(glint)), (0.3 + 1.1 * level) * (1 - j / 15) + 1.2 * glint, 2.2);
           pen.to(x, y, z);
