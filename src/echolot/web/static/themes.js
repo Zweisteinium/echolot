@@ -195,7 +195,16 @@ void main() {
 function fluid(kit) {
   const { gl, heard, now } = kit;
   if (!kit.wide()) throw new Error("fluid needs sheets that hold light past full");
-  const pair = () => { const a = sheet(kit, gl.LINEAR), b = sheet(kit, gl.LINEAR); return { a, b, size(w, h) { a.size(w, h); b.size(w, h); }, swap() { [this.a, this.b] = [this.b, this.a]; } }; };
+  const pair = () => ({
+    a: sheet(kit, gl.LINEAR), b: sheet(kit, gl.LINEAR),
+    size(w, h) {  // (another size, as while the window is dragged: what is there is stretched into it)
+      if (this.a.w === w && this.a.h === h) return;
+      this.b.size(w, h);
+      if (this.a.w) { run(P.carry, this.b, { u_vel: this.a, u_src: this.a }, (u) => { gl.uniform1f(u.u_dt, 0); gl.uniform1f(u.u_fade, 0); }); this.swap(); }
+      this.a.size(w, h); this.b.size(w, h);
+    },
+    swap() { [this.a, this.b] = [this.b, this.a]; },
+  });
   const P = Object.fromEntries(Object.entries({ splat: SPLAT, stir: STIR, curl: CURL, swirl: SWIRL, spread: SPREAD, press: PRESS, settle: SETTLE, carry: CARRY, ink: INK }).map(([k, v]) => [k, kit.program(FULL, v)]));
   const vel = pair(), dye = pair(), press = pair(), div = sheet(kit, gl.NEAREST), curl = sheet(kit, gl.NEAREST);
   const at = new Float32Array(4 * MOST), add = new Float32Array(3 * MOST), pushes = [], inks = [];
@@ -233,6 +242,7 @@ function fluid(kit) {
       const { W, H, still } = f, spiral = f.spiral ?? 1, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
       const { speed, swing, lag, hits, glow, detail } = now.temper;  // (the style: a calm one pushes softly and wide, an intense one hard)
       const [sw, sh] = windowed(kit, SIM);
+      gl.disable(gl.BLEND);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
       dye.size(...windowed(kit, small || f.light ? 512 : 720));
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
@@ -338,7 +348,6 @@ function fluid(kit) {
       flashed = follow(flashed, flash * Math.min(hits, 1.5), dt, 0.04 * Math.max(lag, 0.75));
       turn = follow(turn, 0.45 * now.tension * still, dt, 0.3 * lag);
 
-      gl.disable(gl.BLEND);
       if (pushes.length) splats(vel, pushes.splice(0));
       if (inks.length) splats(dye, inks.splice(0));
       const middle = (u) => gl.uniform2f(u.u_scale, sw / SIM, sh / SIM);
