@@ -1447,6 +1447,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return { vao, first, indices: skin.n, count: n };
     };
     const bodies = skins.map((skin, i) => group(skin, 0, i ? 0 : count));
+    const mirrored_ = group(skins[2], 0, count);  // (all of them, plain, as the floor mirrors them)
     // who gets which body, by how high they stand in the picture (each body's own way is handed over anew only when needed)
     const share = (tall) => {
       let i = 0;
@@ -1489,7 +1490,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return vao;
     };
     gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW);
-    return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: bodies, share }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
+    return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: bodies, share, mirrored: mirrored_ }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
   };
   // (light needs no alpha in the large pictures: half the memory to move, which counts most on a phone)
   const slim_ = !!gl.getExtension("EXT_color_buffer_float");
@@ -1544,6 +1545,14 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   gl.enableVertexAttribArray(gl.getAttribLocation(D.swarm.p, "a_seed"));
   gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
+  const deep = (s) => {  // (gives a sheet a depth of its own)
+    if (s.deep?.w !== s.w || s.deep.h !== s.h) {
+      s.deep ??= { at: gl.createRenderbuffer() }; s.deep.w = s.w; s.deep.h = s.h;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, s.deep.at); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, s.w, s.h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, s.deep.at);
+    }
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+  };
   const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false, true), blooms = Array.from({ length: 6 }, () => sheet(11, false, true));
   texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, early.take("smoke", true)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -2409,6 +2418,13 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       use(D.beam); put(D.beam);
       if (!light_) swarm(0.8);
       lanterns();
+      if (!light_ && fine > 0.8) {  // (whoever dances stands in the wet floor too, upside down: the faces turn the other way)
+        deep(mirror);
+        gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+        scene_.set(use(D.crowd));
+        const { vao, indices, count } = D.crowd.mirrored; gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count);
+        gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
+      }
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
       read(12, mirror.texture);
       gl.generateMipmap(gl.TEXTURE_2D);
