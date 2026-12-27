@@ -674,6 +674,7 @@ function dancers() {
       pen.at(bx + ex * 0.1 * size, by + ey * 0.1 * size, bz + ez * 0.1 * size).to(lx + ex * 0.12 * size, ly + ey * 0.12 * size, lz + ez * 0.12 * size);
       loop(pen, bx, by, bz, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.115 * size, 10);
       loop(pen, bx - ex * 0.15 * size, by - ey * 0.15 * size, bz - ez * 0.15 * size, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.15 * size, 12);
+      pen.ink(colour, bright, 3.8);
     }
     // the head: a ring facing the view
     let nx = dx + 0.6 * Math.sin(P.tilt), ny = dy, nz = dz + Math.sin(P.nod);
