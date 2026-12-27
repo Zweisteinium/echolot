@@ -306,6 +306,7 @@ function fluid(kit) {
       }
       let l2 = 0, r2 = 0;
       for (let i = 0; i < heard.left.length; i += 4) { l2 += heard.left[i] * heard.left[i]; r2 += heard.right[i] * heard.right[i]; }
+      if (!(l2 + r2 >= 0)) l2 = r2 = 0;  // (a broken sample would stay in the water for good)
       const both = l2 + r2 || 1;
       sides = [follow(sides[0], l2 / both, dt, 0.3), follow(sides[1], r2 / both, dt, 0.3)];
       // held notes and the voice's body: a current on each side, as loud as that side
@@ -514,6 +515,7 @@ function lab(kit) {
       let l2 = 0, r2 = 0, lr = 0, pl = 0, pr = 0;
       const n = heard.left.length;
       for (let i = 0; i < n; i++) { const a = heard.left[i], b = heard.right[i]; l2 += a * a; r2 += b * b; lr += a * b; pl = Math.max(pl, Math.abs(a)); pr = Math.max(pr, Math.abs(b)); }
+      if (!(l2 + r2 >= 0)) l2 = r2 = 0;  // (a broken sample)
       powerL = follow(powerL, l2 / n, dt, 0.15); powerR = follow(powerR, r2 / n, dt, 0.15);
       // (means are of the power, not of its decibels: those read a beat's gaps far too quiet)
       lately.push([f.time, (l2 + r2) / (2 * n)]);
