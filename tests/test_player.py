@@ -171,6 +171,19 @@ def test_pages_carry_the_player(client: TestClient) -> None:
     assert 'id="playbar"' not in login_page and "window.top.location.replace(location.href)" in login_page
 
 
+def test_the_stage_offers_every_choice_the_player_keeps(client: TestClient) -> None:
+    """player.js keeps a choice only if the stage's form offers it, so a field it asks for must be there."""
+    page, script = client.get("/").text, client.get("/static/player.js").text
+    for form, asked in (
+        ("stage-visual", script.split("const visuals =")[1]),
+        ("stage-settings", script.split("const setup =")[1]),
+    ):
+        names = set(re.findall(r'\bone\("(\w+)"', asked.split("  };")[0]))
+        fields = set(re.findall(r'name="(\w+)"', page.split(f'id="{form}"')[1].split("</form>")[0]))
+        assert len(names) >= 3 and names <= fields, form
+    assert 'offered("stage-visual", "look"' in script and '<select name="look">' in page
+
+
 def test_a_kept_queue_knows_its_user(settings: Settings, login: Callable[..., TestClient]) -> None:
     """The queue kept in the browser names its user: the page tells the player who that is, and the script in the
     head leaves room for the line only for them."""

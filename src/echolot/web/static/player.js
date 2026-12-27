@@ -34,7 +34,16 @@
   const read = (store, key) => { try { return JSON.parse(store.getItem(key) || "null"); } catch (e) { return null; } };
   const write = (store, key, value) => { try { value === null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; } };
   const csrf = () => { try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (e) { return ""; } };
-  const visuals = () => { const v = read(localStorage, VISUAL) || {}; const now = { telemetry: "lab", pulse: "fluid" }[v.theme]; return now ? { ...v, theme: now } : v; };  // (former theme names)
+  // what is kept, as far as the stage's forms (_player.html) still offer it: a later version may have dropped a choice
+  const offered = (form, name, value, usual = "") => ([...(document.getElementById(form)?.elements[name] || [])].some((el) => el.value === value) ? value : usual);
+  const between = (value, least, most, usual) => (Number.isFinite(value) ? Math.min(Math.max(value, least), most) : usual);
+  const visuals = () => {
+    const v = read(localStorage, VISUAL) || {}, one = (name, usual) => offered("stage-visual", name, v[name], usual);
+    const theme = { telemetry: "lab", pulse: "fluid" }[v.theme] || one("theme");  // (former names)
+    const own = (Array.isArray(v.own) ? v.own : []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 3);
+    return { theme, place: one("place"), scene: one("scene"), style: one("style"), colour: one("colour", "cover"), own: own.length ? own : ["#6aa9f2", "#e05cff"], hour: between(v.hour, 0, 21, 0), turn: between(v.turn, 0, 2, 1), spiral: between(v.spiral, 0, 2, 1) };
+  };
+  const seen = () => offered("stage-visual", "look", read(localStorage, LOOK));
   // where covers, waveforms and so on come from (the website's demo serves them as files, tools/site)
   const address = (song, what) => song.files?.[what] || `/player/${what}?song=${encodeURIComponent(song.key)}&v=${song.v}`;
   const by = (song) => (song.credit ? song.credit.map(([text]) => text).join("") : song.artist);
@@ -45,7 +54,10 @@
   const opus = ["ogg", "webm"].every((kind) => !!document.createElement("audio").canPlayType?.(`audio/${kind}; codecs="opus"`));
   const atHome = document.getElementById("playbar")?.dataset.home === "1";
   const user = document.getElementById("playbar")?.dataset.user;
-  const setup = () => ({ idle: "hide", after: 5, announce: true, details: true, bar: "plain", quality: "auto", even: true, ...(read(localStorage, SETUP) || {}) });
+  const setup = () => {
+    const t = { announce: true, details: true, quality: "auto", even: true, ...(read(localStorage, SETUP) || {}) }, one = (name, usual) => offered("stage-settings", name, String(t[name]), usual);
+    return { ...t, idle: one("idle", "hide"), after: Number(one("after", "5")), bar: one("bar", "plain") };
+  };
   const chosen = () => { const q = read(localStorage, SETUP)?.quality; return q in RATES ? q : "auto"; };
   const rate = () => {
     if (!opus) return "";
@@ -125,7 +137,7 @@
     const sc = soundcloud();
     const heard = new Set();
     let songs = [], order = [], at = -1, from = "", list = "", shuffle = false, repeat = "", media = audio;
-    let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, looked = 0, making = null;
+    let level = 1, muted = false, failed = 0, graph = null, view = null, frame = null, framed = false, waiting = 0, making = null;
     let asked = { play: false, time: 0 };
     let broke = 0;
     let settle = 0, pending = false, chose = -1e9, tries = 0, retry = 0, stall = 0, starving = false, lost = null, cut = false, good = { name: "", time: 0 };
@@ -603,6 +615,7 @@
       if (!name || falls.filter((f) => f.name === name && now - f.at < 180000).length < 2) return;
       falls.length = 0;
       player.visual({ ...visuals(), theme: "" });
+      tell("chosen");
       tell("word", `${name[0].toUpperCase()}${name.slice(1)} is too much for this graphics card right now, so Fountain plays instead.`);
     };
     const gone = () => {
@@ -628,7 +641,7 @@
       write(localStorage, LIGHT, { on: true, until: Date.now() + 7 * 86400000 });
       const more = navigator.userAgent.includes("Firefox/") ? " Chrome, Edge or Brave may draw it faster." : "";
       tell("word", `Low performance mode is on, because the visualizer was slow here. You can turn it off under Visualization.${more}`);
-      tell("light");
+      tell("chosen");
       return true;
     };
     const draw = async () => {
@@ -639,8 +652,7 @@
           const ear = () => import(dialog.dataset.ear).catch(() => null);
           making ??= Promise.all([...["visualizer", "feel", "figures"].map((name) => import(dialog.dataset[name])), ear()]).then(([visualizer, feeling, figures, hearing]) => {
             view = visualizer.create(dialog.querySelector("canvas"), ears, { feel: feeling, figures, ear: hearing, fallen, gone, slow: slowed, light: light(), scale: renewed ? 0.7 : undefined });
-            const kept = view ? view.looks().indexOf(read(localStorage, LOOK)) : -1;
-            if (kept > 0) { looked = kept; view.force(view.looks()[kept]); }
+            view?.force(seen());
             if (view?.soft && !light() && slowed()) view.light(true);
             view?.want(visuals());
             themed(visuals().theme);
@@ -651,7 +663,7 @@
         }
         if (view && dialog.open) view.start();
         else if (ears && !view && renewed && dialog.open) gone();
-        else if (ears && !view) tell("word", "This browser can't draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
+        else if (ears && !view) tell("word", "This browser can’t draw the visualizer. Turn on its graphics acceleration (WebGL 2). The music plays on.");
       } catch (e) { making = null; console.error(e); }
     };
 
@@ -861,24 +873,21 @@
       },
       stage(open, panel = "") {
         const dialog = stage(), show = open ?? !dialog.open;
-        if (show && !dialog.open && media === audio) { dialog.showModal(); draw(); tell(); }
+        if (show && !dialog.open && media === audio) { dialog.showModal(); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
         else if (!show && dialog.open) dialog.close();
         if (panel && dialog.open) tell("panel", panel);
       },
       drawn: () => view?.stats() ?? null,
       feel: () => (song() ? feel(song()) : Promise.resolve({})),
       look(name) {
-        if (!view) return "";
-        const all = view.looks();
-        looked = name === undefined ? (looked + 1) % all.length : Math.max(all.indexOf(name), 0);
-        write(localStorage, LOOK, all[looked] || null);
-        return view.force(all[looked]);
+        write(localStorage, LOOK, name || null);
+        return view ? view.force(name) : "";
       },
       visual(choice) {
         if (choice) write(localStorage, VISUAL, choice);
         const kept = visuals();
         if (choice && view) { view.want(kept); themed(kept.theme); }
-        return { ...kept, look: view ? view.looks()[looked] || "" : read(localStorage, LOOK) || "" };
+        return { ...kept, look: seen() };
       },
       light(on) {
         if (on !== undefined) { write(localStorage, LIGHT, { on }); view?.light(on); }
@@ -1008,6 +1017,13 @@
 
     addEventListener("echolot:liked", (e) => { if (e.detail?.song) player.liked(e.detail.song, !!e.detail.liked, true); });
 
+    // chosen in another tab
+    addEventListener("storage", (e) => {
+      if (![VISUAL, LOOK, LIGHT].includes(e.key)) return;
+      if (view) { view.want(visuals()); view.force(seen()); view.light(light()); if (visuals().theme !== themeWanted) themed(visuals().theme); }
+      tell("chosen");
+    });
+
     const volume = read(localStorage, VOLUME);
     if (volume) { level = Math.min(Math.max(Number(volume.level) || 0, 0), 1); muted = !!volume.muted; }
     loud();
@@ -1089,6 +1105,7 @@
       if (!framed || !frame) return;
       let there = "";
       try { there = frame.contentWindow.location.href; } catch (e) {}
+      stage()?.close();  // (or the page changes unseen under it)
       if (there !== location.href) frame.contentWindow.location.replace(location.href);
     });
     stage()?.addEventListener("close", () => {
@@ -1110,7 +1127,6 @@
   const stage = document.getElementById("stage");
   const wide = matchMedia("(min-width: 721px)");
   const others = new Set();
-  const LOOKS = { "": "Song’s own look", gyro: "Gyroscope", dancers: "Dancers", chains: "Chains", mandala: "Mandala", deep: "Deep sea", cubes: "Cubes", bloom: "Flower", orbit: "Orbits", speaker: "Speaker" };
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
   // rows of the playing song (style.css .row-play, .discover-play)
@@ -1154,18 +1170,11 @@
   };
   const fill = () => {
     if (!visual || visual.hidden) return;
-    const v = P.visual(), own = v.own?.length ? v.own : null;
-    pick(visual.elements.theme, v.theme || "");  // (an unknown theme: the fountain)
-    visual.elements.look.value = v.look || "";
-    visual.elements.place.value = v.place || "";
-    visual.elements.scene.value = v.scene || "";
-    pick(visual.elements.style, v.style || "");
-    pick(visual.elements.colour, v.colour || "cover");
-    visual.elements.hour.value = v.hour ?? 0;
-    visual.elements.turn.value = v.turn ?? 1;
-    visual.elements.spiral.value = v.spiral ?? 1;
+    const v = P.visual();
+    for (const name of ["theme", "style", "colour"]) pick(visual.elements[name], v[name]);
+    for (const name of ["look", "place", "scene", "hour", "turn", "spiral"]) visual.elements[name].value = v[name];
     visual.elements.light.checked = !!P.light?.();
-    colours().forEach((el, i) => { if (own?.[i]) el.value = own[i]; el.hidden = i >= (own ? own.length : 2); });
+    colours().forEach((el, i) => { if (v.own[i]) el.value = v.own[i]; el.hidden = !v.own[i]; });
     shades();
   };
   const choose = () => {
@@ -1225,6 +1234,7 @@
     settings.querySelector('[data-show="quality-hint"]').textContent = hint;
   };
   settings?.addEventListener("submit", (e) => e.preventDefault());
+  addEventListener("storage", (e) => { if (e.key === SETUP) { tune(); paint(); if (!above) P.even(); } });
   const retune = (t) => {
     const was = rate();
     write(localStorage, SETUP, t);
@@ -1667,7 +1677,7 @@
     if (stage?.classList.contains("idle") && P.state().paused) wake();
     if (what === "song") told();
     if (what === "panel") return above ? undefined : open(detail);
-    if (what === "light") return fill();
+    if (what === "chosen") return fill();
     if (what === "word") return stage?.open ? say(detail, 15000) : undefined;
     if (what !== "error") return paint(what);
     if (stage?.open) say(detail, 6000);
@@ -1876,18 +1886,15 @@
     if (!staged) return;
     if (key === "f") full();
     else if (key === "y" && s.song.key) lyrics.toggle();
-    else if (key === "l" && P.visual().theme === "festival") {
-      const places = [...visual.elements.place.options], to = places[(places.findIndex((o) => o.value === (P.visual().place || "")) + 1) % places.length];
-      changed({ place: to.value });
-      say(to.textContent);
-    }
-    else if (key === "l") {
-      if (P.visual().theme) changed({ theme: "" });
-      say(LOOKS[P.look()] || "");
-      fill();
+    else if (key === "l" && visual) {  // the festival's places, else the fountain's looks
+      const kept = P.visual(), name = kept.theme === "festival" ? "place" : "look", all = [...visual.elements[name].options];
+      const to = all[(all.findIndex((o) => o.value === kept[name]) + 1) % all.length];
+      if (name === "place") changed({ place: to.value });
+      else { P.look(to.value); changed({ theme: "" }); }
+      say(to.value ? to.textContent : `${name === "place" ? "Place" : "Look"}: Auto`);
     }
     else if (key === "t" && visual) {
-      const themes = [...visual.elements.theme], at = themes.findIndex((r) => r.value === (P.visual().theme || "")), to = themes[(at + 1) % themes.length];
+      const themes = [...visual.elements.theme], at = themes.findIndex((r) => r.value === P.visual().theme), to = themes[(at + 1) % themes.length];
       changed({ theme: to.value });
       say(to.closest("label").textContent.trim());
     }
@@ -1908,7 +1915,7 @@
   const pointing = matchMedia("(hover: hover)");
   const rest = () => {
     const on = (pointing.matches ? ".stage-ui :is(button, input, select):not(.lyric):hover, " : "") + ".stage-ui :focus-visible, .song-menu:popover-open";
-    if (!stage.open || P.state().paused || opened() || stage.querySelector(on)) return wake();
+    if (!stage.open || P.state().paused || opened() || !P.drawn() || stage.querySelector(on)) return wake();  // (without a picture they are all there is)
     stage.classList.add("idle");
   };
   function wake() {
@@ -1916,7 +1923,7 @@
     stage.classList.remove("idle");
     clearTimeout(idle);
     const t = setup();
-    if (t.idle !== "show") idle = setTimeout(rest, 1000 * (Number(t.after) || 5));
+    if (t.idle !== "show") idle = setTimeout(rest, 1000 * t.after);
   }
   let telling = 0;
   function told() {  // show the new title while the controls rest
@@ -1926,30 +1933,43 @@
     telling = setTimeout(() => stage.classList.remove("telling"), 6000);
   }
   if (stage && !above) {
-    stage.addEventListener("pointerdown", () => {
-      if (!stage.classList.contains("idle")) return;
-      const swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
-      stage.addEventListener("click", swallow, { capture: true, once: true });
-      setTimeout(() => stage.removeEventListener("click", swallow, { capture: true }), 800);
-    }, { capture: true });
-    for (const e of ["pointermove", "pointerdown", "keydown", "focusin"]) stage.addEventListener(e, wake);
+    const swallow = (ms) => stage.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); }, { capture: true, once: true, signal: AbortSignal.timeout(ms) });
+    stage.addEventListener("pointerdown", () => { if (stage.classList.contains("idle")) swallow(800); }, { capture: true });
+    for (const e of ["pointermove", "pointerdown", "focusin"]) stage.addEventListener(e, wake);
+    document.addEventListener("keydown", () => { if (stage.open) wake(); });  // (after a click the focus is on no part of the stage)
     settings?.addEventListener("input", wake);
-    // the festival's view follows a drag and the wheel (festival.js, steer)
-    const bare = (e) => !e.target.closest?.("a, button, input, select, label, form, section, .song-menu, .stage-now"), turns = () => visual?.elements.theme.value === "festival" || P.drawn()?.theme === "festival";
+    // the festival's view follows a drag, the wheel and two fingers (festival.js, steer)
+    const bare = (e) => !e.target.closest?.("a, button, input, select, label, form, section, .song-menu, .stage-now"), turns = () => P.drawn()?.theme === "festival";
     let drag = null;
-    const let_go = () => { if (!drag) return; drag = null; stage.classList.remove("steering"); P.steer(0, 0, 0, false); };
+    const fingers = new Map(), spread = () => { const [a, b] = fingers.values(); return Math.max(Math.hypot(a.x - b.x, a.y - b.y), 20); };
+    const let_go = (e) => {
+      if (!drag) return;
+      drag = null;
+      if (e.type === "pointerup" && stage.classList.contains("steering")) swallow(50);  // (a look around leaves the open panel)
+      stage.classList.remove("steering");
+      P.steer(0, 0, 0, false);
+    };
     stage.addEventListener("pointerdown", (e) => { if (e.isPrimary && e.button === 0 && bare(e) && turns()) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    stage.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && bare(e)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+    for (const e of ["pointerup", "pointercancel", "close"]) stage.addEventListener(e, (e) => (e.pointerId === undefined ? fingers.clear() : fingers.delete(e.pointerId)));
+    P.on(() => { if (stage.open) stage.classList.toggle("turns", turns()); });  // (before the first touch: style.css touch-action)
     stage.addEventListener("pointermove", (e) => {
-      if (!drag) stage.classList.toggle("turns", turns());
+      if (fingers.has(e.pointerId)) {
+        const was = fingers.size === 2 ? spread() : 0;
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (was && turns()) P.steer(0, 0, Math.log(spread() / was) / 1.5, !!drag);
+        if (fingers.size > 1) { if (e.pointerId === drag?.id) Object.assign(drag, { x: e.clientX, y: e.clientY }); return; }
+      }
       if (!drag || e.pointerId !== drag.id) return;
       const x = (e.clientX - drag.x) / innerHeight, y = (e.clientY - drag.y) / innerHeight;
       if (!stage.classList.contains("steering")) { if (Math.hypot(x, y) * innerHeight < 4) return; stage.setPointerCapture(drag.id); stage.classList.add("steering"); }
       Object.assign(drag, { x: e.clientX, y: e.clientY });
       P.steer(-1.7 * x, 1.2 * y, 0, true);
     });
-    for (const e of ["pointerup", "pointercancel", "lostpointercapture", "close"]) stage.addEventListener(e, let_go);
+    for (const e of ["pointerup", "pointercancel", "close"]) stage.addEventListener(e, let_go);
+    stage.addEventListener("lostpointercapture", (e) => { if (e.target === stage) let_go(e); });  // (a finger's first belongs to what it touched, and goes as the stage takes it)
     stage.addEventListener("wheel", (e) => { if (bare(e) && !e.ctrlKey && turns()) P.steer(0, 0, -0.0009 * Math.max(-120, Math.min(120, e.deltaMode ? 40 * e.deltaY : e.deltaY)), !!drag); }, { passive: true });
-    stage.addEventListener("keydown", (e) => { if (e.key === "Escape" && opened()) { e.preventDefault(); open(""); } });
+    stage.addEventListener("keydown", (e) => { if (e.key === "Escape" && opened() && !e.defaultPrevented && !stage.querySelector(":popover-open")) { e.preventDefault(); open(""); } });
     stage.addEventListener("cancel", (e) => { if (opened()) { e.preventDefault(); open(""); } });
     stage.addEventListener("close", () => { open(""); stage.classList.remove("telling"); });
     if (!document.fullscreenEnabled || !html.requestFullscreen) stage.querySelector('[data-player="full"]').hidden = true;
