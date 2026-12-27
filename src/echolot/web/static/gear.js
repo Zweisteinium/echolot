@@ -273,18 +273,26 @@ const CELL = [512, 384], PEN = '"Marker Felt", "Chalkboard SE", "Comic Sans MS",
 const CUTS = {
   poster: { size: 1.62, box: [470, 330], room: [420, 280, 0] }, card: { size: 1.45, box: [470, 360], room: [396, 296, 0] }, round: { size: 1.45, box: [372, 372], room: [270, 220, 0] }, bubble: { size: 1.45, box: [470, 340], room: [410, 220, -28] },
   arrow: { size: 1.40, box: [490, 250], room: [350, 170, 0] }, torn: { size: 1.35, box: [450, 290], room: [390, 230, 0] }, tall: { size: 1.30, box: [300, 372], room: [222, 300, 0] },
-  planks: { size: 1.45, box: [470, 270], room: [420, 226, 0] }, neon: { size: 1.40, box: [480, 250], room: [410, 180, 0] }, heart: { size: 1.75, box: [430, 372], room: [300, 170, -22] },
+  planks: { size: 1.45, box: [470, 270], room: [384, 226, 0] }, neon: { size: 1.40, box: [480, 250], room: [410, 180, 0] }, heart: { size: 1.75, box: [430, 372], room: [300, 170, -22] },
 };
 // draws the boards of a song. Gives the picture, and for each board its size over its holder and how much it glows
 export const signs = (artist, seed, colours, gentle = false) => {
-  const box = Object.assign(document.createElement("canvas"), { width: CELL[0], height: CELL[1] * SIGNS }), g = box.getContext("2d"), whole = (artist || "").split(/ feat\.? | ft\.? /i)[0].trim(), name = (whole.length > 24 ? whole.split(/,|&| x /i)[0].trim() : whole) || "ALL", texts = [...(gentle ? GENTLE : LOUD)];
+  const box = Object.assign(document.createElement("canvas"), { width: CELL[0], height: CELL[1] * SIGNS }), g = box.getContext("2d"), whole = (artist || "").split(/ feat\.? | ft\.? /i)[0].trim(), name = ((whole.length > 24 ? whole.split(/,|&| x /i)[0].trim() : whole) || "ALL").normalize("NFC"), texts = [...(gentle ? GENTLE : LOUD)];
   const css = (c, k = 1) => `rgba(${c.map((v) => Math.round(255 * clamp(v))).join()},${k})`, INK = ["#17141c", "#17141c", "#8f1230", "#14306e", "#1d5a36"], sizes = new Float32Array(4 * SIGNS), kinds = Object.keys(CUTS).filter((k) => !["poster", "heart"].includes(k)), chance = lot(seed | 0), draw = (list) => list.splice(Math.floor(chance() * list.length), 1)[0], up = gentle ? 2 + Math.floor(3 * chance()) : SIGNS;  // (up: how many of them. A calm song has one less on average)
-  const fits = (lines, [w, h], high) => { let size = high; for (; size > 22; size -= 3) { g.font = `900 ${size}px ${PEN}`; if (Math.max(...lines.map((l) => g.measureText(l).width)) < w && lines.length * size * 1.02 < h) break; } return size; };
+  const fits = (lines, [w, h], high) => { let size = high; for (; size > 14; size -= 3) { g.font = `900 ${size}px ${PEN}`; if (Math.max(...lines.map((l) => g.measureText(l).width)) < w && lines.length * size * 1.02 < h) break; } return size; };
   const heart = (x, y, s) => { g.beginPath(); g.moveTo(x, y + s * 0.42); g.bezierCurveTo(x - s * 0.75, y - s * 0.12, x - s * 0.38, y - s * 0.62, x, y - s * 0.24); g.bezierCurveTo(x + s * 0.38, y - s * 0.62, x + s * 0.75, y - s * 0.12, x, y + s * 0.42); };
-  // written by hand: each letter a little off its line
+  // a long name on two lines, broken nearest its middle, if it gets larger that way
+  const broken = (text, room, high) => {
+    const letters = [...text], ends = letters.flatMap((c, i) => (c === " " ? [i] : [])), half = letters.length / 2, at = ends.length ? ends.reduce((p, q) => (Math.abs(q - half) < Math.abs(p - half) ? q : p)) : letters.length > 24 ? Math.ceil(half) : 0;
+    const two = [letters.slice(0, at).join("").trim(), letters.slice(at).join("").trim()];
+    return at && fits(two, room, high) > 1.2 * fits([text], room, high) ? two : [text];
+  };
+  // written by hand: each letter a little off its line. Scripts that join their letters, run from right to left or build
+  // signs of several are written in one go
+  const APART = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{N}\p{P}\p{Sm}\p{Sc}\p{Zs}ー]*$/u;
   const write = (text, x, y, size, ink) => {
     g.fillStyle = g.strokeStyle = ink; g.lineWidth = size * 0.035; g.textAlign = "left"; let at = x - g.measureText(text).width / 2;
-    for (const c of text) { const w = g.measureText(c).width; g.save(); g.translate(at + w / 2, y + (chance() - 0.5) * size * 0.07); g.rotate((chance() - 0.5) * 0.09); g.fillText(c, -w / 2, 0); g.strokeText(c, -w / 2, 0); g.restore(); at += w; }
+    for (const c of APART.test(text) ? text : [text]) { const w = g.measureText(c).width; g.save(); g.translate(at + w / 2, y + (chance() - 0.5) * size * 0.07); g.rotate((chance() - 0.5) * 0.09); g.fillText(c, -w / 2, 0); g.strokeText(c, -w / 2, 0); g.restore(); at += w; }
   };
   const cut = (kind, w, h) => {  // the outline around the middle
     const x = -w / 2, y = -h / 2; g.beginPath();
@@ -310,9 +318,9 @@ export const signs = (artist, seed, colours, gentle = false) => {
     if (["poster", "card", "round", "tall", "neon", "heart"].includes(kind)) { g.strokeStyle = neon ? ink : love ? "#e0123c" : ink; g.lineWidth = neon ? 7 : 9; g.save(); g.scale((w - 44) / w, (h - 48) / h); cut(kind, w - 8, h - 12); g.stroke(); g.restore(); }
     if (wood || kind === "torn" || kind === "tall") for (const x of [-1, 1]) { g.fillStyle = wood ? "#3b3630" : "rgba(222,214,190,0.85)"; if (wood) for (const y of [-0.3, 0.3]) { g.beginPath(); g.arc(x * (w / 2 - (kind === "arrow" ? 70 : 26)), y * h, 5, 0, TAU); g.fill(); } else { g.save(); g.translate(x * (w / 2 - 30), -h / 2 + 22); g.rotate(x * 0.7); g.fillRect(-34, -10, 68, 20); g.restore(); } }  // (nails, or tape)
     if (love) {
-      const narrow = kind === "heart", y1 = narrow ? -44 : -72, y2 = narrow ? 42 : 56, big = narrow ? 50 : 78; g.font = `900 ${big}px ${PEN}`;
+      const narrow = kind === "heart", y1 = narrow ? -44 : -72, y2 = narrow ? 34 : 56, big = fits(["WE YOU"], narrow ? [172, 60] : [336, 90], narrow ? 50 : 78);
       const we = g.measureText("WE").width, you = g.measureText("YOU").width, gap = big * 1.05, x = -(we + gap + you) / 2; write("WE", x + we / 2, y1, big, "#17141c"); write("YOU", x + we + gap + you / 2, y1, big, "#17141c"); g.fillStyle = "#e0123c"; heart(x + we + gap / 2, y1, big * 0.92); g.fill();
-      const high = fits([name], [narrow ? 230 : 390, 130], narrow ? 80 : 116); write(name, 0, y2, high, "#17141c");
+      const room_ = narrow ? [176, 104] : [390, 130], lines = broken(name, room_, narrow ? 80 : 116), high = fits(lines, room_, narrow ? 80 : 116); lines.forEach((l, i) => write(l, 0, y2 + (i - (lines.length - 1) / 2) * high * 1.02, high, "#17141c"));
     } else {
       let lines = says; if (!long && (["tall", "round"].includes(kind) || (kind === "planks" && lines.length < 2))) lines = lines.flatMap((l) => { const words = l.split(" "); return words.length < 2 || l.length < 9 ? [l] : words.length === 2 ? words : [words.slice(0, (words.length + 1) >> 1).join(" "), words.slice((words.length + 1) >> 1).join(" ")]; });
       const high = fits(lines, room, kind === "tall" ? 104 : kind === "planks" ? 96 : 132), x = kind === "arrow" ? -34 : 0, step = kind === "planks" ? h / 2 : high * 1.02;
