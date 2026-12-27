@@ -80,9 +80,10 @@ vec4 ribbon(vec3 a, vec3 b, float width) {
   float len = length(d);
   vec2 n = len > 1e-4 ? vec2(-d.y, d.x) / len : vec2(0.0, 1.0);
   vec4 P = mix(A, B, a_corner.x);
-  P.xy += n * a_corner.y * width * u_px * clamp(7.0 / P.w, 0.5, 2.2) * 2.0 / u_res * P.w;
+  float w = width * u_px * clamp(7.0 / P.w, 0.5, 2.2), thin = min(w / 1.7, 1.0);  // (thinner than a pixel it would break into dashes: dimmer instead)
+  P.xy += n * a_corner.y * max(w, 1.7) * 2.0 / u_res * P.w;
   v_across = a_corner.y;
-  v_near = smoothstep(0.8, 3.2, P.w);
+  v_near = smoothstep(0.8, 3.2, P.w) * thin;
   return P;
 }`;
 const LINE_LIGHT = `#version 300 es
@@ -195,11 +196,11 @@ void main() {
   float len = length(d);
   vec2 t = len > 1e-4 ? d / len : vec2(1.0, 0.0), n = vec2(-t.y, t.x);
   vec4 P = mix(A, B, a_corner.x);
-  float w = a_light.a * u_px * clamp(7.0 / P.w, 0.5, 2.2), end = a_corner.x * 2.0 - 1.0;
+  float wide = a_light.a * u_px * clamp(7.0 / P.w, 0.5, 2.2), w = max(wide, 1.7), end = a_corner.x * 2.0 - 1.0;
   P.xy += (t * end + n * a_corner.y) * w * 2.0 / u_res * P.w;
   v_at = vec2(a_corner.x * len / w + end, a_corner.y);
   v_long = len / w;
-  v_near = smoothstep(0.8, 3.2, P.w);
+  v_near = smoothstep(0.8, 3.2, P.w) * min(wide / 1.7, 1.0);
   v_light = a_light.rgb;
   gl_Position = P;
 }`;
