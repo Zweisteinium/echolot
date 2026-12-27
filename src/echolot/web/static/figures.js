@@ -42,7 +42,7 @@ const steady = () => {
     return at;
   };
 };
-// a change of shape waits for a new song or a quiet second, then the piece dims, changes and comes back
+// a change of shape waits for a new song or a quiet second, then the piece fades out, changes unseen and comes back
 const morph = () => {
   const m = { shown: null, fade: 1, going: false, seed: null, age: 0 };
   m.step = (wanted, s, tau) => {
@@ -53,7 +53,7 @@ const morph = () => {
     const fresh = m.age < 3;
     m.going = wanted !== m.shown && (m.going || fresh || quiet || s.clock.paused);
     if (!m.going) m.fade = follow(m.fade, 1, dt, tau);
-    else if ((m.fade = follow(m.fade, 0.5, dt, tau)) < 0.68) { m.shown = wanted; m.going = false; }
+    else if ((m.fade = follow(m.fade, 0, dt, tau)) < 0.06) { m.shown = wanted; m.going = false; }
     return m.shown;
   };
   return m;
