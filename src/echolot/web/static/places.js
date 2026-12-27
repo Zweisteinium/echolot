@@ -473,7 +473,7 @@ vec3 faced(vec4 lie, float t) {  // the way a surface of the pictures looks: the
 float sunny(vec4 lie, vec3 n) { float f = dot(n, u_sun.xyz); return max(f, 0.0) + 0.55 * lie.z * max(-f, 0.0); }  // (leaves glow with the light behind them)
 vec3 filled() { return dome() * 1.3 + above.rgb * 1.6 + below.rgb * 0.6 + lead.rgb * 0.012 * sound.w; }
 vec3 shone() { return u_day.rgb * mix(3.0, 2.3, u_day.w); }
-float foot = 0.0;               // (above 0: only the painted land's tone is wanted, blurred, without what grows)
+float foot = 0.0;               // (above 0: only the painted land's tone is wanted, blurred)
 float fineness() { return foot + max(log2(float(textureSize(u_far, 0).x) * 2.0 * up.w / (${(2 * ROUND).toFixed(2)} * size.y)) - 0.35, 0.0); }  // (which picture size: chosen here as neighbouring pixels may see other things)
 vec3 hazy(vec3 d, float t) { return mix(air(t, 0.05), air(t, 0.22), 0.35) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x + u_day.rgb * vec3(0.55, 0.85, 1.20) * u_day.w * (0.07 + 0.34 * pow(max(dot(d, u_sun.xyz), 0.0), 9.0)); }
 // what grows near by, before what is behind it
@@ -493,8 +493,9 @@ vec3 grown(vec3 c, vec3 d, vec3 from) {
   }
   return c;
 }
-// all that is above the ground in a direction
-vec3 world(vec3 d, vec3 from) {
+// all that is above the ground in a direction, without what grows near by. (Windows' compiler copies a function to every
+// place that calls it: this one and grown() are called once, and what differs is worked out before)
+vec3 world(vec3 d) {
   float t = atan(d.x, -d.z), flat_ = max(length(d.xz), 1e-4), e = asin(clamp(d.y, -1.0, 1.0)), night = exp(-28.0 * dot(textureLod(u_fall, vec2(t / 6.2832 + 0.5, 0.5), 3.0).rgb, vec3(0.3, 0.6, 0.1)));
   vec3 c = air(t, e) + mix(above.rgb * 1.2, below.rgb * 0.6, smoothstep(0.0, 0.6, d.y)) * (0.35 + 0.65 * night), haze = hazy(d, t);
   float stars = u_ways.w * night * mix(0.45, 1.3, max(max(show.x, show.y), mood.w)) * (1.0 - 0.5 * mood.x * (1.0 - show.x)), orb = 0.0;
@@ -545,7 +546,6 @@ vec3 world(vec3 d, vec3 from) {
       c = mix(c, mix(lands, haze, lit.a * (1.0 - 0.45 * show.z)), skin.a * shown);
     }
   }
-  if (foot <= 0.0) c = grown(c, d, from);
   return mix(c, mix(c, haze, exp(-max(e, 0.0) * 7.0)), u_ways.x);
 }
 float spread;                   // (how many metres of ground a pixel covers)
@@ -582,8 +582,10 @@ void main() {
   bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0 + off_by);
   // (the painted land begins a little below the horizon: from high up the floor goes on to there)
   float steep = u_low < 0.0 ? 0.0 : smoothstep(-0.045, -0.098, d.y / max(length(d.xz), 1e-4)) * smoothstep(10.0, 22.0, eye.y), begun = smoothstep(62.0, 150.0, k - off_by) * (1.0 - steep);
-  if (off_ || k > 190.0 + off_by && !wet_ && steep <= 0.0) c = world(d, eye.xyz);
-  else {
+  // what of the world above shows here, in which direction, and what grows before it
+  vec3 way = d; float shows = 1.0, grows = 1.0, rough_ = 1.0; c = vec3(0.0);
+  if (!(off_ || k > 190.0 + off_by && !wet_ && steep <= 0.0)) {
+    shows = grows = 0.0;
     vec4 g1 = grains(g.xz * 0.043, 0.043), g2 = grains(g.xz * vec2(0.29, 0.31) + 0.37, 0.29);
     float flood = wet_ ? 1.0 : smoothstep(0.0, 0.14, calm * 2.2 + mix(g1.b, 0.51, smoothstep(90.0, 300.0, k)) - 1.2), s = wavy(k);  // (in a calm part water rises over the floor, out of its puddles)
     vec2 uv = gl_FragCoord.xy / size.xy, slope;
@@ -604,8 +606,6 @@ void main() {
         c = mix(seen * 0.6 + u_soil.rgb * 0.25 * sky_, c, smoothstep(0.0, 3.5, shore) * 0.75 + 0.25);
       }
       if (wet_ && water > 1.5) { float lip = smoothstep(0.9, 0.0, shore); c *= 1.0 - 0.85 * lip * (1.0 - calm); c += stagelight(g.x * 0.09) * 0.9 * (1.0 - calm) * exp(-pow((shore - 0.25) * 6.0, 2.0)); }
-      c = mix(c, world(vec3(d.x, 0.004, d.z), eye.xyz), smoothstep(250.0, 1500.0, k) * 0.85);
-      if (k > 66.0 && wet_ && water < 1.5) c = grown(c, d, eye.xyz);  // (the palms on the beach stand before the water)
     }
     if (flood < 1.0) {
       vec3 over = c;
@@ -642,13 +642,15 @@ void main() {
       if (begun <= 0.0 || u_low < 0.0) c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-(u_low < 0.0 ? k : min(k, 62.0 + off_by)) * 0.0035));
       c = mix(c, over, flood);
     }
-    if (begun > 0.0 && !wet_ && u_low > -0.01) c = mix(c, world(d, eye.xyz), begun);
-    if (steep > 0.0 && k > 62.0 && !wet_) {
-      foot = 6.0; vec3 tone = world(normalize(vec3(d.x, -0.09 * length(d.xz), d.z)), eye.xyz); foot = 0.0;
-      c = mix(c, tone * (0.72 + 0.56 * g2.b), 0.9 * steep * smoothstep(50.0, 220.0, k - off_by));
-      c = mix(c, grown(c, d, eye.xyz), steep);
+    if (wet_) { way = vec3(d.x, 0.004, d.z); shows = smoothstep(250.0, 1500.0, k) * 0.85; grows = k > 66.0 && water < 1.5 ? 1.0 : 0.0; }  // (the palms on the beach stand before the water)
+    else if (u_low > -0.01 && k > 62.0) {  // (seen steeply the land goes on in the tone of its foot)
+      way = mix(d, normalize(vec3(d.x, -0.09 * length(d.xz), d.z)), steep); foot = 6.0 * steep;
+      shows = mix(begun, 0.9 * smoothstep(50.0, 220.0, k - off_by), steep); grows = max(begun, steep); rough_ = mix(1.0, 0.72 + 0.56 * g2.b, steep);
     }
   }
+  if (shows > 0.0) c = mix(c, world(way) * rough_, shows);
+  foot = 0.0;
+  if (grows > 0.0) c = mix(c, grown(c, d, eye.xyz), grows);
   if (come < 1.0 || crest > 0.0) c = mix(before, max(c, 0.0) + shade(tint) * crest * (0.16 + 0.10 * beat.y) * (1.0 - 0.5 * show.z), come);
   o = vec4(max(c, 0.0), 1.0);
 }`;
@@ -802,7 +804,7 @@ export const landing = (id) => [FULL, LAND(id)];
 // the scenery: it makes the places' pictures and hands them to the shaders. program: the festival's own
 export const scenery = (kit, program, SHADERS, beside) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => { const d = program(...code); for (const [u, unit] of Object.entries(UNITS)) if (d.at[u]) gl.uniform1i(d.at[u], unit); return [name, d]; }));
-  const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const WIDE = kit.canvas.clientWidth * Math.min(Math.max(globalThis.devicePixelRatio || 1, 1.4), 2) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   let light = false;
   const lands = {}, landed = (id) => (lands[id] ??= (() => { const code = landing(id); if (!kit.begin(...code)) return null; return program(...code); })() || undefined);  // (each land's program is built when it is needed, beside the picture)
   // (round: beyond its left and right end, seen only aslant in a very wide window, a picture goes on mirrored)

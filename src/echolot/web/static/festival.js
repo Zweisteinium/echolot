@@ -1024,12 +1024,22 @@ void main() {
 const FILM = `#version 300 es
 precision highp float;
 uniform sampler2D u_src, u_bloom;
-uniform vec2 u_sheet;
+uniform vec2 u_sheet, u_from;   // (the size of the canvas and of the picture)
 uniform vec3 u_look, u_grade;   // (grade: contrast, colour, how much its edges darken)
 out vec4 o;
+vec3 seen(vec2 p) { vec3 c = textureLod(u_src, p / u_from, 0.0).rgb; return c / (1.0 + max(c.r, max(c.g, c.b))); }
+// a smaller picture enlarged with sharp edges: Catmull and Rom's curve in five looks, kept within what is around
+vec3 enlarged(vec2 uv) {
+  vec2 p = uv * u_from, m = floor(p - 0.5) + 0.5, f = p - m, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2, at = m + w2 / w;
+  vec3 mid = seen(at), l = seen(vec2(m.x - 1.0, at.y)), r = seen(vec2(m.x + 2.0, at.y)), d = seen(vec2(at.x, m.y - 1.0)), u = seen(vec2(at.x, m.y + 2.0));
+  float a_ = w.x * w.y, b_ = w0.x * w.y, c_ = w3.x * w.y, d_ = w.x * w0.y, e_ = w.x * w3.y;
+  vec3 c = (mid * a_ + l * b_ + r * c_ + d * d_ + u * e_) / (a_ + b_ + c_ + d_ + e_), p0 = seen(m), p1 = seen(m + vec2(1.0, 0.0)), p2 = seen(m + vec2(0.0, 1.0)), p3 = seen(m + 1.0);
+  c = clamp(c, min(min(p0, p1), min(p2, p3)), max(max(p0, p1), max(p2, p3)));
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.01);
+}
 void main() {
   vec2 uv = gl_FragCoord.xy / u_sheet;
-  vec3 c = (textureLod(u_src, uv, 0.0).rgb + textureLod(u_bloom, uv, 0.0).rgb * u_look.y) * u_look.x;
+  vec3 c = ((u_from.x < u_sheet.x - 0.5 ? enlarged(uv) : textureLod(u_src, uv, 0.0).rgb) + textureLod(u_bloom, uv, 0.0).rgb * u_look.y) * u_look.x;
   c *= 1.0 - u_grade.z * dot(uv - 0.5, uv - 0.5);
   float most = max(c.r, max(c.g, c.b));
   c = mix(c, vec3(most), 0.45 * smoothstep(2.5, 12.0, most));
@@ -1481,6 +1491,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW);
     return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: bodies, share }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
   };
+  // (light needs no alpha in the large pictures: half the memory to move, which counts most on a phone)
+  const slim_ = !!gl.getExtension("EXT_color_buffer_float");
   const texture = (unit_, kind, make, filter, wrap) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit_);
@@ -1490,14 +1502,15 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     for (const key of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, ...(kind === gl.TEXTURE_3D ? [gl.TEXTURE_WRAP_R] : [])]) gl.texParameteri(kind, key, wrap);
     return t;
   };
-  const sheet = (unit_, mips) => {
+  const sheet = (unit_, mips, slim = false) => {
     const s = { texture: gl.createTexture(), buffer: gl.createFramebuffer(), unit: unit_, w: 0, h: 0 };
     s.size = (w, h) => {
       if (s.w === w && s.h === h) return;
       Object.assign(s, { w, h });
       gl.activeTexture(gl.TEXTURE0 + unit_);
       gl.bindTexture(gl.TEXTURE_2D, s.texture);
-      if (kit.wide()) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      if (slim_ && slim) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R11F_G11F_B10F, w, h, 0, gl.RGB, gl.HALF_FLOAT, null);
+      else if (kit.wide()) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.buffer);
@@ -1531,7 +1544,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   gl.enableVertexAttribArray(gl.getAttribLocation(D.swarm.p, "a_seed"));
   gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
-  const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false), blooms = Array.from({ length: 6 }, () => sheet(11, false));
+  const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false, true), blooms = Array.from({ length: 6 }, () => sheet(11, false, true));
   texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, early.take("smoke", true)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
   const waveSheet = texture(8, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 256, 1, 0, gl.RG, gl.FLOAT, null), gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -1565,13 +1578,13 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     if (whole.w === w && whole.h === h && whole.samples === samples) return;
     Object.assign(whole, { w, h, samples });
     gl.bindFramebuffer(gl.FRAMEBUFFER, whole.buffer);
-    for (const [part, format, at] of [[whole.light, kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.COLOR_ATTACHMENT0], [whole.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+    for (const [part, format, at] of [[whole.light, slim_ ? gl.R11F_G11F_B10F : kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.COLOR_ATTACHMENT0], [whole.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, part);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
     }
   };
-  const most = Math.min(4, gl.getParameter(gl.MAX_SAMPLES), ...(gl.getInternalformatParameter(gl.RENDERBUFFER, kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) || [4]).slice(0, 1));
+  const most = Math.min(4, gl.getParameter(gl.MAX_SAMPLES), ...(gl.getInternalformatParameter(gl.RENDERBUFFER, slim_ ? gl.R11F_G11F_B10F : kit.wide() ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) || [4]).slice(0, 1));
 
   const rows = new Float32Array(4 * WIDTH), show = Object.fromEntries(KNOBS.map((k) => [k, 0]));
   const way = new Float32Array(3 * LAMPS), speed = new Float32Array(3 * LAMPS), lit = new Float32Array(LAMPS), power = new Float32Array(4), laserLit = new Float32Array(LASERS);
@@ -2353,7 +2366,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       const haze = hazes[turnAbout], lately = hazes[1 - turnAbout];
       if (haze.w !== small[0] || haze.h !== small[1]) fresh = true;
       haze.size(...small); lately.size(...small); air.size(across, up); mirror.size(...under); scene.size(W, H);
-      whole.size(W, H, fine > 0.8 ? (W * H > 2.8e6 ? Math.min(most, 2) : most) : fine > 0.65 ? Math.min(most, 2) : 0);
+      whole.size(W, H, globalThis.MS !== undefined ? globalThis.MS : fine > 0.8 ? (W * H > 2.8e6 ? Math.min(most, 2) : most) : fine > 0.65 ? Math.min(most, 2) : 0);
       read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
       gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
@@ -2452,7 +2465,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       u = use(D.crowd);
       scene_.set(u);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
-      D.crowd.share((z) => (1.75 * H) / (2 * frame[slot.up + 3] * Math.max((z - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 1)));
+      const points = kit.canvas.clientHeight * clamp(globalThis.devicePixelRatio || 1, 1, 1.5);
+      D.crowd.share((z) => (1.75 * points * mix(0.6, 1, fine)) / (2 * frame[slot.up + 3] * Math.max((z - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 1)));
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); D.crowd.groups.forEach(each); gl.cullFace(gl.BACK); gl.disable(gl.CULL_FACE);  // (their faces wind the other way)
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
       gl.bindBuffer(gl.ARRAY_BUFFER, wear.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wear.moving);
@@ -2471,6 +2485,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, whole.buffer);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.buffer);
       gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);  // (a phone need not write it out)
       gl.disable(gl.BLEND);
       u = use(D.shrink);
       gl.bindVertexArray(null);
@@ -2494,9 +2509,9 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.disable(gl.BLEND);
       read(11, scene.texture); read(14, blooms[0].texture);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, W, H);
+      gl.viewport(0, 0, kit.canvas.width, kit.canvas.height);
       u = use(D.film);
-      gl.uniform2f(u.u_sheet, W, H); gl.uniform3f(u.u_look, 0.92 * now.temper.glow ** 0.5, 0.05, 17 * (frames % 8)); gl.uniform3f(u.u_grade, mix(0, 0.20, wildness), mix(0.88, 1.10, wildness), mix(0.35, 0.80, wildness));
+      gl.uniform2f(u.u_sheet, kit.canvas.width, kit.canvas.height); gl.uniform2f(u.u_from, W, H); gl.uniform3f(u.u_look, 0.92 * now.temper.glow ** 0.5, 0.05, 17 * (frames % 8)); gl.uniform3f(u.u_grade, mix(0, 0.20, wildness), mix(0.88, 1.10, wildness), mix(0.35, 0.80, wildness));
       full();
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
