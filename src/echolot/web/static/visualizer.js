@@ -28,9 +28,9 @@ const FLOOR = -70, RANGE = 50;
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
 const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canvas
 const QUALITY = { late: 22, fine: 17.5, least: 0.4, step: 0.85, pixels: 3.7e6 };
-// Low performance mode: a capped scale and pixel ratio, and every other frame of a usual screen
-// ms, a little less than two of its frames). It is asked for (parts.slow) where the scale falls to `from`
-const LIGHT = { most: 0.6, dpr: 1.25, gap: 25, late: 45, fine: 36, from: 0.62, settled: 3 };
+// Low performance mode: a capped scale and pixel ratio, and every other frame of a usual screen (gap: ms, less than two
+// of its frames, three at 120 Hz or one at 40). It is asked for (parts.slow) where the scale falls to `from`
+const LIGHT = { most: 0.6, dpr: 1.25, gap: 23, late: 45, fine: 36, from: 0.62, settled: 3 };
 // what the picture is made of, per piece in the middle (LOOKS: what differs from BASE). Values follow their aim over a
 // second or two
 const BASE = {
