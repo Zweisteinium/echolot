@@ -400,7 +400,11 @@ export function create(rate) {
   };
   return {
     pulse, hits,
-    told(period) { tempo = period; track.start(period * RATE, 0); },
+    told(period) {
+      while (period * RATE > SLOW) period /= 2;  // (a tempo it cannot follow: its half or double)
+      while (period * RATE < FAST) period *= 2;
+      tempo = period; track.start(period * RATE, 0);
+    },
     reset() { ears.reset(); drums.reset(); bars.reset(); bars.turn(0, 0); track.start(0, 0); Object.assign(pulse, { period: 0, sure: 0, placed: 0, bar: 4 }); hits.length = 0; shift = NaN; passed = 0; held = 0; quiet = 0; home = null; tempo = 0; },
     listen(tape, at, t, playing) {
       hits.length = 0;

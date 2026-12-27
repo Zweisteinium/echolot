@@ -127,7 +127,20 @@ function* colours(px) {  // (SIDE x SIDE pixels, RGBA)
 }
 
 const hash = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
-const bytes = (text) => Uint8Array.from(atob(text || ""), (c) => c.charCodeAt(0));
+const bytes = (text) => { try { return Uint8Array.from(atob(text || ""), (c) => c.charCodeAt(0)); } catch (e) { return new Uint8Array(0); } };
+
+// a feel file made whole: what is missing or no number gets a neutral value, so that it cannot reach the picture
+const number = (x, lo, hi) => (typeof x === "number" && x >= lo && x <= hi ? x : null);
+const whole = (feel, length) => {
+  if (!feel?.moods || !feel.curves) return null;
+  const moods = Object.fromEntries(MOODS.map((name) => [name, clamp(number(feel.moods[name], -9, 9) ?? 0.3)]));
+  const kinds = Object.fromEntries(Object.entries(feel.kinds || {}).map(([name, v]) => [name, clamp(number(v, -9, 9) ?? 0)]));
+  const parts = (Array.isArray(feel.parts) ? feel.parts : []).filter((p) => number(p?.[0], 0, 1e6) != null).sort((x, y) => x[0] - y[0]);
+  if (!parts.length) parts.push([0, 0.5]);
+  const bpm = number(feel.bpm, 20, 400), beat = bpm && number(feel.beat, -10, 1e6), down = beat != null ? number(feel.down, -10, 1e6) : null;
+  const genre = typeof feel.genre === "string" ? feel.genre : "", bar = Math.round(number(feel.bar, 2, 12) ?? 4);
+  return { ...feel, moods, kinds, parts, genre, bpm, beat, down, bar, length: number(feel.length, 0.1, 1e6) ?? (length || 0) };
+};
 
 // what a genre's name says beyond its families: sung songs (pop, soul, reggae…), bass music, the hypnotic kinds of
 // techno and house, the hard ones, rock
@@ -193,7 +206,7 @@ export function plan(saved, lean = {}) {
   const looks = (saved.parts || []).map(([at], i, parts) => {
     const end = i + 1 < parts.length ? parts[i + 1][0] : saved.length, m = {};
     const a = Math.max(Math.floor(at), 0), b = Math.max(Math.min(Math.ceil(end), curves.energy.length), a + 1);
-    for (const name of MOODS) { let sum = 0; for (let s = a; s < b; s++) sum += curves[name][s] || 0; m[name] = 0.3 * saved.moods[name] + (0.7 * sum) / (b - a) / 255; }
+    for (const name of MOODS) { let sum = 0; for (let s = a; s < b; s++) sum += curves[name][s] || 0; m[name] = curves[name].length ? 0.3 * saved.moods[name] + (0.7 * sum) / (b - a) / 255 : saved.moods[name]; }
     const scores = fits(m, kinds, genre), here = best(scores, main, lean);
     return { look: end - at >= 12 ? here : main, lasers: scores.lasers + (lean.lasers || 0) };
   });
@@ -279,18 +292,18 @@ export function create(heard, style) {
     if (score) Object.assign(beat, { fixed: true, lock: 1, placed: 1, bar: 4, bpm: beat.bpm || 60 / piece(0)[2] });
   };
   const take = (feel) => {
-    saved = feel && feel.moods && feel.curves ? feel : null;
+    saved = whole(feel, song?.length);
     now.saved = !!saved;
     curves = null; parts = []; looks = []; score = null; now.scored = false; zero = NaN;
     now.info = saved; now.curves = null;
-    now.kinds = saved ? saved.kinds || {} : {};
+    now.kinds = saved ? saved.kinds : {};
     now.genre = saved ? saved.genre || "" : "";
     if (!saved) return void (feel && song && counted(song.length));
-    parts = saved.parts || [];
+    parts = saved.parts;
     ({ curves, looks } = plan(saved, lean()));
     now.curves = curves;
     if (saved.bpm) {
-      Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar || 4 });
+      Object.assign(beat, { bpm: saved.bpm, period: 60 / saved.bpm, known: true, bar: saved.bar });
       if (saved.beat != null) Object.assign(beat, { fixed: true, lock: 1, placed: saved.down != null ? 1 : 0 });
       heard.ear?.told(beat.period);
     }
@@ -563,9 +576,10 @@ export function create(heard, style) {
 
     // the moods right now
     let quiet = 0, ahead = 0, near = false;
+    const drawn = curves?.energy.length > 0;
     if (saved) {
-      for (const name of MOODS) aimed[name] = 0.35 * saved.moods[name] + 0.65 * at(curves[name], t);
-      aimed.energy = 0.6 * at(curves.energy, t) + 0.4 * heard.loud;
+      for (const name of MOODS) aimed[name] = curves[name].length ? 0.35 * saved.moods[name] + 0.65 * at(curves[name], t) : saved.moods[name];
+      aimed.energy = drawn ? 0.6 * at(curves.energy, t) + 0.4 * heard.loud : heard.loud;
       let i = 0;
       while (i + 1 < parts.length && parts[i + 1][0] <= t) i += 1;
       now.part = i;
@@ -643,7 +657,7 @@ export function create(heard, style) {
     loudness.low = loud < loudness.low ? follow(loudness.low, loud, dt, 2) : loudness.low + (loud - loudness.low) * drift;
     loudness.high = loud > loudness.high ? follow(loudness.high, loud, dt, 0.5) : loudness.high + (loud - loudness.high) * drift;
     const sounds = clamp((loud - loudness.low) / Math.max(loudness.high - loudness.low, 0.12));
-    const strength = saved ? 0.6 * clamp((at(curves.energy, t) - calmest) / Math.max(loudest - calmest, 0.08)) + 0.4 * sounds : 0.7 * sounds + 0.3 * clamp(live.kicks / 2);
+    const strength = drawn ? 0.6 * clamp((at(curves.energy, t) - calmest) / Math.max(loudest - calmest, 0.08)) + 0.4 * sounds : 0.7 * sounds + 0.3 * clamp(live.kicks / 2);
     const intensity = clamp(Math.max(strength, now.drop) * (1 - 0.6 * now.hush) + 0.25 * now.tension), slow = Math.sqrt(now.temper.lag);
     now.intensity = follow(now.intensity, playing ? intensity : 0.2, dt, (intensity > now.intensity ? 0.3 : 1.4) * slow);
     // how lively the picture is and its temper: the song's own (a party, a dance, its anger, against its calm), or the style's
