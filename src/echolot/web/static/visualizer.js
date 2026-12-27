@@ -836,7 +836,7 @@ export function create(canvas, ears, parts) {
       kit.screen();
       let much = null;
       try {
-        much = made[theme].draw({ dt: dt * still, real: dt, time, W, H, clock, still, spiral, turn, place, stage, hour, fine: Math.min(scale, 1), light, room: cost ? Math.max(target() - cost, 0) : undefined });
+        much = made[theme].draw({ dt: dt * still, real: dt, time, W, H, clock, still, spiral, turn, place, stage, hour, fine: Math.min(scale, 1), light, cost, room: cost ? Math.max(target() - cost, 0) : undefined });
         faults = 0;
       } catch (e) {
         if (gl.isContextLost()) return;

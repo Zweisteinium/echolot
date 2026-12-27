@@ -2292,6 +2292,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     if (homeOf !== now.song || !home) { const all = LAND.SUITS[lead], first = all[now.seed % all.length]; home = first === scene_.name && homeOf ? all[(now.seed + 1) % all.length] : first; homeOf = now.song; }
     return home;
   };
+  // the time a new place's pictures may take in a frame: what this card has left, the slower it is the less it does in it
+  const painting = ({ room, cost }) => (room === undefined || !scene_.shown ? undefined : clamp((0.7 * room) / clamp(cost / (8 * Math.max(fine, 0.5) ** 1.5), 0.4, 4), 1, 16));
   const which = (f) => (f.stage in GEAR.STAGES ? f.stage : STAGES[(now.seed >>> 2) % STAGES.length]);
   // what stands or moves around, by place: a rover on its round, the ship and its company
   const matrix = new Float32Array(16);
@@ -2352,7 +2354,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, blocks[0]);
 
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
-      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.6 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
+      scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.6 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour, room: painting(f) });
 
       if ([scene_.place, scene_.left, scene_.next].some((place) => place?.things === "ship")) (fleet ??= SHIPS.fleet(kit, program, HULLS, beside(SHIPS, SHIPS.BUILT), ship())).prepare(scene_.sun, light_);
 
