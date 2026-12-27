@@ -897,6 +897,8 @@ export function create(canvas, ears, parts) {
     gl.uniform1i(draws.show.at.u_glow, 3);
     gl.uniform1f(draws.show.at.u_much, much);
     pass(draws.show, null, draws.whole);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);  // (another theme reads a depth picture there, and must not find this one)
   };
   // what a theme (themes.js, festival.js) draws with
   const flush = (matrix, W, H) => {
