@@ -1568,7 +1568,6 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     standing = name; S = stage(name);
     if (gone) [D.panel.vao, D.panel.buffer, D.panel.vao2, D.panel.buffer2, D.panel.count2] = [D.panel.vao2, D.panel.buffer2, D.panel.vao, D.panel.buffer, D.panel.count];
     gl.bindBuffer(gl.ARRAY_BUFFER, D.panel.buffer); gl.bufferData(gl.ARRAY_BUFFER, S.panels, gl.STATIC_DRAW); D.panel.count = S.panels.length / 12;
-    for (let i = 0; i < JETS; i++) for (const set of jets) set.set([...S.jets[i], -1], 4 * i);
     shapeB = S.shapes[now.seed % S.shapes.length]; if (!gone) shapeA = shapeB; reshape = 0; stood_ = 0;
     if (gone) between();
   };
@@ -1702,7 +1701,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     if (newBar && bar % 8 === 0 && I > 0.72 && fx.rest <= 0 && !fx.main && !still && T < 0.2) begin(now.seed + bar + section * 7, n, 16);
     if (fx.main && (n >= fx.until || n < fx.from || building > 0.3 || I < 0.35)) Object.assign(fx, { main: "", second: "", rest: 48 - Math.round(24 * wildness) });
     if (n - fx.from > fx.done && !still) { fx.done = n - fx.from; for (const name of [fx.main, fx.second]) {
-      const b = fx.done, jet = (k, i) => { jets[k][4 * i + 3] = 0; };
+      const b = fx.done, jet = (k, i) => { jets[k].set([...S.jets[i], 0], 4 * i); };
       if (name === "flames") { const at = b % 8; if (at === 0) for (let i = 0; i < JETS; i++) jet(1, i); else if (at > 1 && at < 7) { const i = [0, 2, 1, 3][at & 3]; jet(1, i); jet(1, 7 - i); } }  // (a jet needs a second to burn out)
       if (name === "smoke" && b % 4 === 0) for (let i = 0; i < JETS; i++) if (b % 32 === 0 || (i + (b >> 2)) % 2 === 0) jet(0, i);
       if (name === "paper" && b % 32 === 0) paperAge = 0;
