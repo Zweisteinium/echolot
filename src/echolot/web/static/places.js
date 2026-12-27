@@ -473,7 +473,8 @@ vec3 faced(vec4 lie, float t) {  // the way a surface of the pictures looks: the
 float sunny(vec4 lie, vec3 n) { float f = dot(n, u_sun.xyz); return max(f, 0.0) + 0.55 * lie.z * max(-f, 0.0); }  // (leaves glow with the light behind them)
 vec3 filled() { return dome() * 1.3 + above.rgb * 1.6 + below.rgb * 0.6 + lead.rgb * 0.012 * sound.w; }
 vec3 shone() { return u_day.rgb * mix(3.0, 2.3, u_day.w); }
-float fineness() { return max(log2(float(textureSize(u_far, 0).x) * 2.0 * up.w / (${(2 * ROUND).toFixed(2)} * size.y)) - 0.35, 0.0); }  // (which picture size: chosen here as neighbouring pixels may see other things)
+float foot = 0.0;               // (above 0: only the painted land's tone is wanted, blurred, without what grows)
+float fineness() { return foot + max(log2(float(textureSize(u_far, 0).x) * 2.0 * up.w / (${(2 * ROUND).toFixed(2)} * size.y)) - 0.35, 0.0); }  // (which picture size: chosen here as neighbouring pixels may see other things)
 vec3 hazy(vec3 d, float t) { return mix(air(t, 0.05), air(t, 0.22), 0.35) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x + u_day.rgb * vec3(0.55, 0.85, 1.20) * u_day.w * (0.07 + 0.34 * pow(max(dot(d, u_sun.xyz), 0.0), 9.0)); }
 // what grows near by, before what is behind it
 vec3 grown(vec3 c, vec3 d, vec3 from) {
@@ -544,7 +545,7 @@ vec3 world(vec3 d, vec3 from) {
       c = mix(c, mix(lands, haze, lit.a * (1.0 - 0.45 * show.z)), skin.a * shown);
     }
   }
-  c = grown(c, d, from);
+  if (foot <= 0.0) c = grown(c, d, from);
   return mix(c, mix(c, haze, exp(-max(e, 0.0) * 7.0)), u_ways.x);
 }
 float spread;                   // (how many metres of ground a pixel covers)
@@ -579,10 +580,12 @@ void main() {
   }
   float off_by = max(length(eye.xz - vec2(0.0, -20.0)) - 42.0, 0.0);                       // (seen from far off the floor reaches as far as from near by)
   bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0 + off_by);
-  if (off_ || k > 190.0 + off_by && !wet_) c = world(d, eye.xyz);
+  // (the painted land begins a little below the horizon: from high up the floor goes on to there)
+  float steep = u_low < 0.0 ? 0.0 : smoothstep(-0.045, -0.098, d.y / max(length(d.xz), 1e-4)) * smoothstep(10.0, 22.0, eye.y), begun = smoothstep(62.0, 150.0, k - off_by) * (1.0 - steep);
+  if (off_ || k > 190.0 + off_by && !wet_ && steep <= 0.0) c = world(d, eye.xyz);
   else {
     vec4 g1 = grains(g.xz * 0.043, 0.043), g2 = grains(g.xz * vec2(0.29, 0.31) + 0.37, 0.29);
-    float flood = wet_ ? 1.0 : smoothstep(0.0, 0.14, calm * 2.2 + g1.b - 1.2), s = wavy(k);  // (in a calm part water rises over the floor, out of its puddles)
+    float flood = wet_ ? 1.0 : smoothstep(0.0, 0.14, calm * 2.2 + mix(g1.b, 0.51, smoothstep(90.0, 300.0, k)) - 1.2), s = wavy(k);  // (in a calm part water rises over the floor, out of its puddles)
     vec2 uv = gl_FragCoord.xy / size.xy, slope;
     if (flood > 0.0) {                                                                      // (water: three sizes of waves that cross)
       float rough = wet_ ? u_deep.w : 0.25 + 0.5 * sound.x;
@@ -603,7 +606,7 @@ void main() {
       if (wet_ && water > 1.5) { float lip = smoothstep(0.9, 0.0, shore); c *= 1.0 - 0.85 * lip * (1.0 - calm); c += stagelight(g.x * 0.09) * 0.9 * (1.0 - calm) * exp(-pow((shore - 0.25) * 6.0, 2.0)); }
       c = mix(c, world(vec3(d.x, 0.004, d.z), eye.xyz), smoothstep(250.0, 1500.0, k) * 0.85);
       if (k > 66.0 && wet_ && water < 1.5) c = grown(c, d, eye.xyz);  // (the palms on the beach stand before the water)
-      if (!wet_ && k > 62.0 + off_by) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k - off_by));
+      if (!wet_ && begun > 0.0) c = mix(c, world(d, eye.xyz), begun);
     }
     if (flood < 1.0) {
       vec3 over = c;
@@ -637,9 +640,14 @@ void main() {
       float pale_ = smoothstep(0.08, 0.30, u_soil.g); vec3 wash_ = stagelight(g.x * 0.09); wash_ = mix(wash_, vec3(dot(wash_, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.92), 0.38 * pale_);
       vec3 lit = wash_ * front * lies * mix(0.27, 0.13, pale_) + pooled(g, n) * mix(2.2, 0.60, pale_) + sky_ * (0.6 + 0.4 * n.y) + sunlit;
       c = root * (1.0 - 0.45 * puddle) * lit + seen * grazing * mix(0.5 * (0.4 + u_soil.w) * (1.0 - 0.85 * show.z), mix(1.6, 0.95, pale_), puddle) + spark * (stagelight(g.x * 0.09) + sky_ * 6.0 + u_day.rgb) * 1.5 + lamps_;
-      if (k > 62.0 + off_by && u_low > -0.01) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k - off_by));
-      else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-k * 0.0035));
+      if (begun > 0.0 && u_low > -0.01) c = mix(c, world(d, eye.xyz), begun);
+      else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-(u_low < 0.0 ? k : min(k, 62.0 + off_by)) * 0.0035));
       c = mix(c, over, flood);
+    }
+    if (steep > 0.0 && k > 62.0 && !wet_) {
+      foot = 6.0; vec3 tone = world(normalize(vec3(d.x, -0.09 * length(d.xz), d.z)), eye.xyz); foot = 0.0;
+      c = mix(c, tone * (0.72 + 0.56 * g2.b), 0.9 * steep * smoothstep(50.0, 220.0, k - off_by));
+      c = mix(c, grown(c, d, eye.xyz), steep);
     }
   }
   if (come < 1.0 || crest > 0.0) c = mix(before, max(c, 0.0) + shade(tint) * crest * (0.16 + 0.10 * beat.y) * (1.0 - 0.5 * show.z), come);
