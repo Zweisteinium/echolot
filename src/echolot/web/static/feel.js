@@ -251,7 +251,7 @@ export function create(heard, style) {
   const loudness = { low: 0.3, high: 0.6 };
   let astray = 0, slip = 0, sinceKick = 9, kickless = 0, build = 0, fired = -9, moved = 0, lastCount = null, struck = -9, decided = 0, unlike = 0;
   const live = { loud: 0, kicks: 0, sparks: 0, before: 0, sub: 0, settled: 0 }, glided = {};
-  const aimed = {}, its = {};
+  const aimed = {}, its = {}, fitted = {};  // (fitted: how well each piece fits by ear, of late)
   // what a build and a drop are heard by (step): the bass and the floor (the bass in the song's full parts), how long
   // the floor or the kick has been gone and the bass's lowest since, and the signs of a build (the highs rising, all
   // of it louder, a roll of hats or kicks)
@@ -272,6 +272,7 @@ export function create(heard, style) {
     Object.assign(loudness, { low: 0.3, high: 0.6 });
     for (const r of RISES) Object.assign(r, { was: 0, before: 0, level: 0, top: 0, far: 0 });
     accented = -9;
+    for (const name in fitted) delete fitted[name];
   };
   const seeked = () => {
     accented = -9;
@@ -633,12 +634,16 @@ export function create(heard, style) {
       aimed.energy = clamp(0.55 * live.loud + 0.2 * live.kicks);
       k.calm = aimed.relaxed;
       decided += playing ? dt : 0;
+      const scores = fits(aimed, k);
+      for (const name of CENTRES) fitted[name] = follow(fitted[name] ?? scores[name], scores[name], playing ? dt : 0, clamp(0.35 * age, 1, 9));
       if (age > 7 && decided > (now.look === "gyro" ? 1.5 : 12)) {  // (it listens a while before it decides, and stays with it)
-        const scores = fits(aimed, k), here = asked || best(scores, now.look, lean());
+        const here = asked || best(fitted, now.look, lean());
         if (here !== now.look) { now.look = here; decided = 0; }
         now.lasers = follow(now.lasers, clamp((scores.lasers + (lean().lasers || 0) - 0.45) * 4) * strong(), dt, 3);
-        now.style = manner(k, "", now.eggs);
-        now.pair = paired() || aimed.party > 0.85;
+        const manners = manner(k, "", now.eggs);  // (the dancers' steps change once others fit for a while)
+        unlike = manners === now.style ? 0 : unlike + (playing ? dt : 0);
+        if (unlike > 8) { now.style = manners; unlike = 0; }
+        now.pair = paired() || traits.party > (now.pair ? 0.5 : 0.85);
       }
     }
     const pull = 1 - Math.exp(-dt / (age < 1.5 ? 0.1 : 2));
