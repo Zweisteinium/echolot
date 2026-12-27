@@ -793,10 +793,14 @@ export const SUITS = {
 
 export const dressed = (HEAD, SOUND, POOLED, STAGE) => { const { heaven, sky, mote } = live(HEAD, SOUND, POOLED, STAGE); return { heaven, sky, mote, grain: [FULL, GRAIN], slope: [FULL, SLOPE], vista: [FULL, VISTA], plant: [PLANT, PLANT_LIGHT], halve: [FULL, HALVE], fall: [FULL, FALL] }; };
 
+// a place's garden, for a worker to grow beside the picture (beside.js)
+export const HOME = import.meta.url;
+export const grown = (name, much) => { const g = garden(Math.random); for (const _ of PLACES[name].grow(g, much)); return [new Float32Array(g.long_), new Float32Array(g.small)]; };
+const GROWN = { HOME, grown }, WAIT = Infinity, FINE = 16, MANY = [2000, 8000];  // (how much smaller the tiny picture is, how many long and small blades a step plants)
 const UNITS = { u_land_: 16, u_fall: 17, u_heaven: 18, u_far: 19, u_farlit: 20, u_near: 21, u_nearlit: 22, u_grain: 23, u_one: 24, u_two: 25, u_three: 26, u_farlie: 27, u_nearlie: 28, u_before: 30 };
 export const landing = (id) => [FULL, LAND(id)];
 // the scenery: it makes the places' pictures and hands them to the shaders. program: the festival's own
-export const scenery = (kit, program, SHADERS) => {
+export const scenery = (kit, program, SHADERS, beside) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => { const d = program(...code); for (const [u, unit] of Object.entries(UNITS)) if (d.at[u]) gl.uniform1i(d.at[u], unit); return [name, d]; }));
   const WIDE = kit.canvas.width * (globalThis.devicePixelRatio > 1.4 ? 1 : 1.4) > 1500 ? 4096 : 2048, MOST = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   let light = false;
@@ -821,64 +825,71 @@ export const scenery = (kit, program, SHADERS) => {
   let far = null, near = null, before = null;  // (each three pictures. The last: what was seen of the place before)
   gl.disable(gl.BLEND);
   gl.bindFramebuffer(gl.FRAMEBUFFER, grain.buffer); gl.viewport(0, 0, 512, 512); gl.useProgram(D.grain.p); full(); bind(grain); gl.generateMipmap(gl.TEXTURE_2D);
-  const sheets = () => {
-    const across = Math.min(light ? 2048 : WIDE, MOST), tall = across / 4, both = [[19, 20, 27], [21, 22, 28]].map((units) => units.map((unit) => sheet(unit, across, tall, { mips: true, round: true })));
-    for (const all of both) { onto(all); gl.viewport(0, 0, across, tall); wipe(all); }
-    return both;
-  };
   const grids = {}, corners = (n) => (grids[n] ??= (() => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW); return { buffer, n: 6 * n }; })());
   const planted = (list, pieces) => {
     const vao = gl.createVertexArray(), buffer = gl.createBuffer(), shape = corners(pieces), p = D.plant.p;
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, shape.buffer); const at = gl.getAttribLocation(p, "a_corner"); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-    ["a_root", "a_way", "a_skin", "a_out"].forEach((name, k) => { const loc = gl.getAttribLocation(p, name); if (loc < 0) return; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, 16 * k); gl.vertexAttribDivisor(loc, 1); });
-    gl.bindVertexArray(null);
-    return { vao, buffer, n: shape.n, count: list.length / 16 };
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
+    const from = (first) => { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); ["a_root", "a_way", "a_skin", "a_out"].forEach((name, k) => { const loc = gl.getAttribLocation(p, name); if (loc < 0) return; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, 64 * first + 16 * k); gl.vertexAttribDivisor(loc, 1); }); };
+    from(0); gl.bindVertexArray(null);
+    return { vao, buffer, from, n: shape.n, count: list.length / 16 };
   };
-  // makes a place's pictures: one step per call, none longer than a few ms. The ones you see stay as they are
+  // makes a place's pictures: one step per call, none longer than a few ms. The ones you see stay as they are. A step tells
+  // about how many ms a middling graphics card takes for it, or that there is something to WAIT for
   function* make(place, much, made) {
     const { mist, sun, land } = place, id = LANDS[land], ways = [sun.way, noon(sun.way)].flatMap((a) => [Math.sin(a), -Math.cos(a)]);
-    const { brief } = made, [far, near] = (made.both = sheets()), across = far[0].w, tall = far[0].h;
-    yield;
-    let land_; while (!(land_ = landed(id))) yield;
+    const { brief } = made, [far, near] = (made.both = [[], []]), empty = land === "none", across = empty ? 4 : Math.min(light ? 2048 : WIDE, MOST), tall = across / 4;
+    for (const [all, units] of [[far, [19, 20, 27]], [near, [21, 22, 28]]]) for (const unit of units) {
+      all.push(sheet(unit, across, tall, { mips: true, round: true })); gl.viewport(0, 0, across, tall); wipe([0]);
+      if (!empty) yield 2;
+    }
+    if (empty) return;
+    const work = place.grow && (made.work = beside(GROWN, [["", "grown", made.name, much]]));
+    let land_; while (!(land_ = landed(id))) yield WAIT;
     const heights = brief[0] = sheet(24, across / 2, 1024, { full: !!gl.getExtension("EXT_color_buffer_float"), wide: true }), relief = brief[1] = sheet(16, across / 2, 1024, { wide: true }), ROWS = 64;
-    for (let y = 0; y < 1024; y += ROWS) { gl.bindFramebuffer(gl.FRAMEBUFFER, heights.buffer); gl.viewport(0, y, relief.w, ROWS); gl.useProgram(land_.p); gl.uniform4f(land_.at.u_tile, 0, 0, relief.w, 1024); full(); yield; }
-    bind(heights); gl.bindFramebuffer(gl.FRAMEBUFFER, relief.buffer); gl.viewport(0, 0, relief.w, 1024); gl.useProgram(D.slope.p); gl.uniform3f(D.slope.at.u_carved, ...(place.carved || [0, 1, 0])); full(); yield;
+    yield 1;
+    for (let y = 0; y < 1024; y += ROWS) { gl.bindFramebuffer(gl.FRAMEBUFFER, heights.buffer); gl.viewport(0, y, relief.w, ROWS); gl.useProgram(land_.p); gl.uniform4f(land_.at.u_tile, 0, 0, relief.w, 1024); full(); yield 1; }
+    bind(heights); for (const x of [0, 1]) { gl.bindFramebuffer(gl.FRAMEBUFFER, relief.buffer); gl.viewport(x * relief.w / 2, 0, relief.w / 2, 1024); gl.useProgram(D.slope.p); gl.uniform3f(D.slope.at.u_carved, ...(place.carved || [0, 1, 0])); full(); yield 1.5; }
     away(heights);
     bind(relief);
-    const COLS = across / 32;
-    for (let x = 0; x < across; x += COLS) for (let y = 0; y < 2; y++) {
-      onto(far); gl.viewport(x, y * tall / 2, COLS, tall / 2); gl.useProgram(D.vista.p); bind(relief);
-      gl.uniform1f(D.vista.at.u_land, id); gl.uniform4f(D.vista.at.u_tile, 0, 0, across, tall); gl.uniform4f(D.vista.at.u_mist, ...mist, 0); gl.uniform4f(D.vista.at.u_ways, ...ways);
-      full(); yield;
+    const vista = (x, y, w, h, W, H) => { gl.viewport(x, y, w, h); gl.useProgram(D.vista.p); bind(relief); gl.uniform1f(D.vista.at.u_land, id); gl.uniform4f(D.vista.at.u_tile, 0, 0, W, H); gl.uniform4f(D.vista.at.u_mist, ...mist, 0); gl.uniform4f(D.vista.at.u_ways, ...ways); full(); };
+    // a tiny one first: most of the picture is sky, which costs the most to look through and stays as empty as it is
+    const [w, h] = [across / FINE, tall / FINE], tiny = brief[2] = sheet(24, w, h), pack = made.pack = gl.createBuffer(), seen = new Uint8Array(4 * w * h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tiny.buffer); vista(0, 0, w, h, w, h);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack); gl.bufferData(gl.PIXEL_PACK_BUFFER, seen.length, gl.STREAM_READ); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const read = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+    do yield WAIT; while (gl.clientWaitSync(read, 0, 0) === gl.TIMEOUT_EXPIRED);
+    gl.deleteSync(read); away(tiny); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, seen); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const TILE = across / 32, n = TILE / FINE, land_at = (x, y) => { for (let j = Math.max(y * n - 1, 0); j < (y + 1) * n; j++) for (let i = x * n - 1; i <= (x + 1) * n; i++) if (i >= 0 && i < w && seen[4 * (j * w + i) + 3]) return true; return false; };
+    for (let x = 0; x < 32; x++) for (let y = 0; y < 8; y++) {
+      if (y && !land_at(x, y)) continue;                      // (the lowest hold the horizon, where a flat shore could be missed)
+      onto(far); vista(x * TILE, y * TILE, TILE, TILE, across, tall); yield 1;
     }
     away(relief);
-    onto(near); gl.viewport(0, 0, across, tall); wipe(near);
-    if (place.grow) {
-      const g = garden(Math.random);
-      for (const _ of place.grow(g, much)) yield;
-      const parts = [planted(g.long_, PIECES)]; yield; parts.push(planted(g.small, 2)); yield;
+    if (work) {
+      let grown_; while (!(grown_ = work.take(""))) yield WAIT;
+      const parts = []; for (const [k, list] of grown_.entries()) { parts.push(planted(list, k ? 2 : PIECES)); yield 1; }
       const TILE = tall, big = [];
-      for (const [i, unit] of [24, 25, 26].entries()) { big.push(brief[2 + i] = sheet(unit, 2 * TILE, 2 * TILE, { depth: !i })); yield; }
+      for (const [i, unit] of [24, 25, 26].entries()) { big.push(brief[3 + i] = sheet(unit, 2 * TILE, 2 * TILE, { depth: !i })); yield 1.5; }
       for (let i = 0; i < 4; i++) {
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < 2; k++) for (let first = 0; first < Math.max(parts[k].count, 1); first += MANY[k]) {
           onto(big); gl.viewport(0, 0, 2 * TILE, 2 * TILE);
-          if (!k) { wipe(big); gl.clearBufferfv(gl.DEPTH, 0, [1]); }
+          if (!k && !first) { wipe(big); gl.clearBufferfv(gl.DEPTH, 0, [1]); }
           gl.enable(gl.DEPTH_TEST); gl.useProgram(D.plant.p); gl.uniform4f(D.plant.at.u_part, i / 4, 0, 1 / 4, 1); gl.uniform1f(D.plant.at.u_aired, place.air);
-          gl.bindVertexArray(parts[k].vao); if (parts[k].count) gl.drawArraysInstanced(gl.TRIANGLES, 0, parts[k].n, parts[k].count);
-          gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(null); yield;
+          parts[k].from(first); gl.drawArraysInstanced(gl.TRIANGLES, 0, parts[k].n, Math.min(MANY[k], parts[k].count - first));
+          gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(null); yield 1.2;
         }
-        onto(near); gl.viewport(i * TILE, 0, TILE, TILE); gl.useProgram(D.halve.p); big.forEach((s) => bind(s)); gl.uniform4f(D.halve.at.u_tile, i * TILE, 0, TILE, TILE); full(); yield;
+        onto(near); gl.viewport(i * TILE, 0, TILE, TILE); gl.useProgram(D.halve.p); big.forEach((s) => bind(s)); gl.uniform4f(D.halve.at.u_tile, i * TILE, 0, TILE, TILE); full(); yield 1;
       }
       big.forEach(away); for (const part of parts) { gl.deleteVertexArray(part.vao); gl.deleteBuffer(part.buffer); }
     }
-    for (const s of [...far, ...near]) { bind(s); gl.generateMipmap(gl.TEXTURE_2D); yield; }
+    for (const s of [...far, ...near]) { bind(s); gl.generateMipmap(gl.TEXTURE_2D); yield 1; }
   }
   // `has`: whose pictures stand. ready: the next ones, waiting to be shown. came: how far the last change has come
   let part = 0, name = "", place = PLACES.meadow, next = "", has = "", making = null, ready = null, came = 1, left = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
   const sun = new Float32Array(4), day = new Float32Array(4), own = new Float32Array(4), over = new Float32Array(4), last = [99, "", 0, 0];
   let hour = null, sky_ = null, round_ = 0, bright = 0;
-  const drop = (made) => { if (made) for (const s of [...(made.both || []).flat(), ...made.brief]) away(s); };
+  const drop = (made) => { made?.work?.stop(); if (made?.pack) { gl.deleteBuffer(made.pack); made.pack = null; } if (made) for (const s of [...(made.both || []).flat(), ...made.brief]) away(s); };
   const hold = () => { if (far) for (const s of [...far, ...near]) bind(s); };
   const seen_ = new Float32Array(9), span = [1, 1], dayWas = new Float32Array(3); let brightWas = 0, goal_ = 0;
   const enter = (to) => { name = to; place = PLACES[to]; last[0] = 99; sky_ = null; high = goal_; };
@@ -897,7 +908,7 @@ export const scenery = (kit, program, SHADERS) => {
     D, sun, day, set,
     get name() { return name; }, get place() { return place; }, get shown() { return 1 - ease(veil); }, get bright() { return bright; }, get busy() { return !!making || !!ready || came < 1 || next !== name; },
     get came() { return came; }, get left() { return left; }, get ready() { return !!ready && came >= 1; },
-    want(to) { if (PLACES[to]) next = to; },
+    want(to) { if (PLACES[to]) next = to; }, get next() { return PLACES[next]; },
     rest() { drop({ both: far && [far, near], brief: [] }); drop(making); drop(ready); away(before); far = near = making = ready = before = left = null; name = has = ""; veil = came = 1; },  // (the large pictures' memory, while another theme shows)
     // the next place comes: `paint` draws the one that stands once more, to be kept while the new one spreads over it
     change(w, h, eyes, paint) {
@@ -906,8 +917,8 @@ export const scenery = (kit, program, SHADERS) => {
       seen_.set([...eyes.right.slice(0, 3), ...eyes.up.slice(0, 3), ...eyes.ahead.slice(0, 3)]); span[0] = eyes.right[3]; span[1] = eyes.up[3];
       left = place; came = 0; dayWas.set(day.subarray(0, 3)); brightWas = bright; take();
     },
-    // a step of all that. done: the song's progress (0 to 1)
-    step(dt, { done, lights, much, still, light: low, hour: to = null }) {
+    // a step of all that. done: the song's progress (0 to 1). room: how many ms a frame has for a place's pictures
+    step(dt, { done, lights, much, still, light: low, hour: to = null, room = has ? (much < 1 ? 4 : 8) : 16 }) {
       light = !!low; hour = to;
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
       goal_ = done;
@@ -915,7 +926,7 @@ export const scenery = (kit, program, SHADERS) => {
       if (making && making.name !== next) { drop(making); making = null; hold(); }
       if (ready && ready.name !== next) { drop(ready); ready = null; }
       if (!making && !ready && next !== has) { making = { name: next, both: null, brief: [] }; making.run = kit.wide() ? make(PLACES[next], much, making) : [].values(); }
-      if (making) { for (let n = has ? (much < 1 ? 1 : 3) : 5; making && n > 0; n--) if (making.run.next().done) { ready = making; making = null; } hold(); }
+      if (making) { while (making && room > 0) { const { done: whole, value } = making.run.next(); room -= value; if (whole) { ready = making; making = null; gl.deleteBuffer(ready.pack); } } hold(); }
       if (ready && !has) take();
       if (has) veil = Math.max(veil - dt / 1.0, 0);
       if (came < 1) { came = Math.min(came + dt / 1.8, 1); if (came >= 1) { away(before); before = left = null; } }

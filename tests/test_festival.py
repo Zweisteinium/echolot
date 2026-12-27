@@ -122,6 +122,29 @@ def test_every_place_can_be_chosen_and_has_its_land(festival: dict) -> None:
     assert re.findall(r'value="(\w*)"', select) == ["", *read["places"]]
 
 
+def test_the_ships_light_fits_its_shape() -> None:
+    # static/ships.bin holds how open each corner lies. When this fails, make it again with tools/ship_light.py
+    told = """
+    import { readFileSync } from "node:fs";
+    const data = readFileSync(process.argv[1]), file = data.buffer.slice(data.byteOffset, data.byteOffset + data.length);
+    const parts = [...PARTS.keys()].slice(1).map((k) => built(k)).map(([list, mark]) => ({ n: list.length / BYTES, mark }));
+    const moved = parts.map((part, i) => (i ? part : { ...part, mark: part.mark + 1 })), short = file.slice(0, -1);
+    console.log(JSON.stringify([file, short, null].map((f) => !!fits(f, parts)).concat(!!fits(file, moved))));
+    """
+    asked = ["node", "--input-type=module", "-e", SHIPS.read_text() + told, str(STATIC / "ships.bin")]
+    ran = subprocess.run(asked, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) == [True, False, False, False]
+
+
+def test_a_worker_finds_what_it_is_asked_for() -> None:
+    # (beside.js calls the modules' functions by name, a missing one would only show as a slow start)
+    named = {FESTIVAL: ["lesson", "figures", "crowd", "smoke"], PLACES: ["grown"], SHIPS: ["built"]}
+    for script, names in named.items():
+        for name in ["HOME", *names]:
+            assert f"export const {name} = " in script.read_text(), (script.name, name)
+
+
 def test_no_joint_is_chosen_inside_its_call() -> None:
     # Direct3D's shader compiler crashed on joint(toy ? 19.0 : 6.0), and Windows browsers lost the whole drawing
     for script in (FESTIVAL, GEAR, SHIPS):
