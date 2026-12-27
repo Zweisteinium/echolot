@@ -655,7 +655,7 @@ void main() {
   one = place(v_now.x, v_now.w - ago); two = place(v_now.y, v_next - ago);
   o = ivec4(round(clamp(joint(j), -3.99, 3.99) * ${FINE}.0), 0);
 }`;
-const CROWD = `${HEAD}
+const CROWD = `${HEAD}${POOLED}
 in vec4 a_bone;
 in vec3 a_off;
 in vec3 a_norm;
@@ -664,8 +664,16 @@ in vec2 a_turn;
 in vec4 a_move;
 uniform highp isampler2D u_pose;
 in float a_row;
-out vec3 v_norm, v_at, v_own;
-flat out vec3 v_is;
+uniform vec4 u_sun, u_day;
+uniform sampler2D u_fall;
+out vec3 v_norm, v_look, v_own, v_lit, v_rim;
+out vec4 v_air;                 // (the haze before them, and how much is seen through it)
+flat out vec4 v_one, v_two;     // (the two colours of a piece, what it is, whether it is striped)
+vec3 pure(vec3 t) { return t / max(max(t.r, max(t.g, t.b)), 0.02); }
+vec3 dyed(float k) { vec3 t = pure(shade(k)); return mix(vec3(dot(t, vec3(0.3, 0.55, 0.15))), t, 0.62) * 0.42; }
+vec3 made(float cloth) {        // (gear.js, CLOTHS)
+  return cloth < 2.5 ? pure(shade(cloth * 0.5)) * 0.50 : cloth < 3.5 ? pure(hot.rgb) * 0.62 : cloth < 4.5 ? vec3(0.62) : cloth < 5.5 ? vec3(0.025) : cloth < 6.5 ? vec3(0.72, 0.50, 0.05) : cloth < 7.5 ? vec3(0.65, 0.22, 0.36) : cloth < 8.5 ? vec3(0.11, 0.06, 0.03) : vec3(0.40);
+}
 vec3 joint(float j) { return vec3(texelFetch(u_pose, ivec2(int(j), int(a_row)), 0).xyz) / ${FINE}.0; }
 vec3 trailed(float j, float ago) {
   float k = ago / ${LAG}, at = ${JOINTS}.0 + (j > 17.5 ? ${LAGS}.0 : 0.0) + floor(k);
@@ -695,61 +703,70 @@ void main() {
   at.xz += at.y * at.y * (0.045 * vec2(fract(s * 31.7) - 0.5, fract(s * 57.1) - 0.45) + 0.012 * sin(eye.w * vec2(0.53, 0.41) + s * 60.0));
   float c = cos(a_turn.x), d = sin(a_turn.x);
   at = vec3(c * at.x + d * at.z, at.y, -d * at.x + c * at.z) * a_who.z + vec3(a_who.x + a_move.x, a_turn.y, a_who.y + a_move.y);
-  v_norm = vec3(c * n.x + d * n.z, n.y, -d * n.x + c * n.z);
-  v_at = at;
-  v_own = vec3(a_norm.yz, kind == ${CLOTH}.0 ? length(a_off.xy) / 0.37 : a_bone.z);
-  v_is = vec3(kind, s, a_turn.y);
+  n = normalize(vec3(c * n.x + d * n.z, n.y, -d * n.x + c * n.z));
+  if (a_turn.y > 3.0 && at.y < 5.35) at = vec3(a_who.x + a_move.x, 5.35, a_who.y + a_move.y);  // (who plays stands behind a desk)
   gl_Position = view * vec4(at, 1.0);
+  v_norm = n; v_own = vec3(a_norm.yz, kind == ${CLOTH}.0 ? length(a_off.xy) / 0.37 : a_bone.z);
+  // what they have on. Most wear plain things, the rest the show's own colours, washed out: nothing fights the lights
+  float r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1), high = at.y - a_turn.y;
+  vec3 skin = mix(vec3(0.62, 0.36, 0.23), vec3(0.13, 0.06, 0.035), r1 * r1), hair = mix(vec3(0.02, 0.013, 0.01), vec3(0.32, 0.17, 0.06), step(0.72, r2) * r3), one = skin, two = vec3(0.0);
+  vec3 plain = r4 < 0.30 ? vec3(0.50, 0.49, 0.47) : r4 < 0.62 ? vec3(0.028, 0.028, 0.034) : r4 < 0.80 ? vec3(0.20, 0.20, 0.21) : vec3(0.36, 0.29, 0.21), top_ = r3 < 0.62 ? plain : dyed(r4), legs = r4 < 0.45 ? vec3(0.050, 0.068, 0.115) : r4 < 0.8 ? vec3(0.036) : vec3(0.30, 0.27, 0.22);
+  float how = 0.0;  // (1 striped, 2 a face, 3 it shines, 4 a toy's cloth, 5 a trail)
+  if (kind == ${TOP}.0) { one = top_; how = r2 > 0.7 ? 1.0 : 0.0; }
+  else if (kind == ${LEGS}.0) one = legs;
+  else if (kind == ${SHOES}.0) one = r1 > 0.5 ? vec3(0.6) : vec3(0.05);
+  else if (kind == ${FACE}.0) { two = hair; how = 2.0; }
+  else if (kind == ${HAIR}.0) one = hair;
+  else if (kind == ${HAT}.0) one = r1 < 0.5 ? plain : dyed(r1);
+  else if (kind == ${SLEEVE}.0) one = r2 < 0.35 ? top_ : skin;
+  else if (kind == ${SHIN}.0) one = r2 < 0.45 ? skin : legs;
+  else if (kind >= ${WORN}.0) one = made(floor(fract(kind) * 16.0 + 0.5));
+  // the light, per corner: a dancer's triangles are only a few pixels large
+  vec3 look = eye.xyz - at, stage_ = normalize(vec3(-at.x * 0.6, 11.0, -${STAGE}.0 - at.z));
+  float far = length(look), near = clamp(1.0 - (at.z + ${STAGE}.0) / 60.0, 0.15, 1.0), low = smoothstep(0.0, 1.1, high), faces = max(dot(n, look) / far, 0.0), to_ = dot(n, stage_);
+  v_look = look;
+  vec3 tint_ = mix(a.rgb, b.rgb, 0.5), wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
+  vec3 light = wash * near * max(to_ * 0.85 + 0.15, 0.0) * 1.5 + (tint_ * 0.10 + hot.rgb * 0.045) * rig.x * (0.4 + 0.6 * faces) + pooled(at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
+  vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
+  light += open_ * (1.7 + 0.9 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + tint_ * 0.14 * rig.x * faces;
+  v_lit = light * mix(0.35, 1.0, low);
+  v_rim = (wash * near + sun_ * 1.6) * smoothstep(-0.3, 0.5, to_ + 0.4 * n.y) * 1.1;
+  if (kind == ${BAND}.0) { one = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y); how = 3.0; }
+  if (kind == ${STICK}.0) { one = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y); how = 3.0; }
+  if (kind >= ${WORN + 1}.0) { two = one * (1.5 + 1.8 * beat.y); one *= 0.4; how = 6.0; }
+  else if (toy) {
+    vec3 own_ = mix(pure(shade(r3)), pure(hot.rgb), 0.12);
+    if (kind == ${GLOW}.0) { one = own_ * (2.4 + 1.6 * beat.y) + 0.35; how = 3.0; }
+    else if (kind == ${TRAIL}.0) { one = own_ * 1.9; two = wash * near * 0.25; how = 5.0; }
+    else if (kind == ${CLOTH}.0) { how = 4.0; }
+    else { one = vec3(0.35) * light + 0.05 * own_; how = 3.0; }
+  }
+  v_one = vec4(one, how); v_two = vec4(two, r3);
+  float thick = exp(-far * 0.010);
+  v_air = vec4((below.rgb + tint_ * 0.015 * rig.x) * (1.0 - thick), thick);
+  if (show.w > 0.01) {
+    float fog_ = clamp(show.w * 0.85 * exp(-max(high, 0.0) * 1.7) * (1.0 - exp(-far * 0.035)) * smoothstep(20.0 + 60.0 * show.w, 10.0, at.z + ${STAGE}.0), 0.0, 0.9);
+    v_air = vec4(mix(v_air.rgb, mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(at.x * 0.07 + beat.x * 0.1)) * (0.10 + 0.14 * beat.y + 0.12 * sound.x) * rig.x * near + above.rgb * 0.7, fog_), v_air.a * (1.0 - fog_));
+  }
 }`;
-const CROWD_LIGHT = `${HEAD}${POOLED}
-in vec3 v_norm, v_at, v_own;
-flat in vec3 v_is;
-uniform vec4 u_sun, u_day;
-uniform sampler2D u_fall;
+const CROWD_LIGHT = `${HEAD}
+in vec3 v_norm, v_look, v_own, v_lit, v_rim;
+in vec4 v_air;
+flat in vec4 v_one, v_two;
 out vec4 o;
 vec3 pure(vec3 t) { return t / max(max(t.r, max(t.g, t.b)), 0.02); }
-vec3 dyed(float k) { vec3 t = pure(shade(k)); return mix(vec3(dot(t, vec3(0.3, 0.55, 0.15))), t, 0.62) * 0.42; }
-vec3 made(float cloth) {        // (gear.js, CLOTHS)
-  return cloth < 2.5 ? pure(shade(cloth * 0.5)) * 0.50 : cloth < 3.5 ? pure(hot.rgb) * 0.62 : cloth < 4.5 ? vec3(0.62) : cloth < 5.5 ? vec3(0.025) : cloth < 6.5 ? vec3(0.72, 0.50, 0.05) : cloth < 7.5 ? vec3(0.65, 0.22, 0.36) : cloth < 8.5 ? vec3(0.11, 0.06, 0.03) : vec3(0.40);
-}
 void main() {
-  if (v_is.z > 3.0 && v_at.y < 5.35) discard;
-  float s = v_is.y, r1 = fract(s * 17.31), r2 = fract(s * 91.7), r3 = fract(s * 47.93), r4 = fract(s * 133.1);
-  vec3 skin = mix(vec3(0.62, 0.36, 0.23), vec3(0.13, 0.06, 0.035), r1 * r1), hair = mix(vec3(0.02, 0.013, 0.01), vec3(0.32, 0.17, 0.06), step(0.72, r2) * r3), albedo = skin;
-  // most wear plain things, the rest the show's own colours, washed out: nothing in the crowd fights the lights
-  vec3 plain = r4 < 0.30 ? vec3(0.50, 0.49, 0.47) : r4 < 0.62 ? vec3(0.028, 0.028, 0.034) : r4 < 0.80 ? vec3(0.20, 0.20, 0.21) : vec3(0.36, 0.29, 0.21), top_ = r3 < 0.62 ? plain : dyed(r4), legs = r4 < 0.45 ? vec3(0.050, 0.068, 0.115) : r4 < 0.8 ? vec3(0.036) : vec3(0.30, 0.27, 0.22);
-  float kind = v_is.x;
-  if (kind == ${TOP}.0) albedo = top_ * (r2 > 0.7 && fract(v_own.z * 3.5) > 0.5 ? 0.35 : 1.0);
-  else if (kind == ${LEGS}.0) albedo = legs;
-  else if (kind == ${SHOES}.0) albedo = r1 > 0.5 ? vec3(0.6) : vec3(0.05);
-  else if (kind == ${FACE}.0) albedo = v_own.x > 0.30 && v_own.y < 0.62 ? skin : hair;
-  else if (kind == ${HAIR}.0) albedo = hair;
-  else if (kind == ${HAT}.0) albedo = r1 < 0.5 ? plain : dyed(r1);
-  else if (kind == ${SLEEVE}.0) albedo = r2 < 0.35 ? top_ : skin;
-  else if (kind == ${SHIN}.0) albedo = r2 < 0.45 ? skin : legs;
-  else if (kind >= ${WORN}.0) albedo = made(floor(fract(kind) * 16.0 + 0.5));
-  vec3 n = normalize(v_norm), look = eye.xyz - v_at, stage_ = normalize(vec3(-v_at.x * 0.6, 11.0, -${STAGE}.0 - v_at.z));
-  float far = length(look), near = clamp(1.0 - (v_at.z + ${STAGE}.0) / 60.0, 0.15, 1.0), low = smoothstep(0.0, 1.1, v_at.y - v_is.z);
-  look /= far;
-  float back = max(dot(n, stage_) * 0.85 + 0.15, 0.0), rim = pow(1.0 - max(dot(n, look), 0.0), 3.0) * smoothstep(-0.3, 0.5, dot(n, stage_) + 0.4 * n.y);
-  vec3 wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.09 + beat.x * 0.2)) * (0.5 + 1.3 * beat.y + 0.8 * sound.x) + hot.rgb * 0.12) * rig.x + hot.rgb * rig.y * 2.0;
-  vec3 light = wash * near * back * 1.5 + (mix(a.rgb, b.rgb, 0.5) * 0.10 + hot.rgb * 0.045) * rig.x * (0.4 + 0.6 * max(dot(n, look), 0.0)) + pooled(v_at, n) + (below.rgb * 2.0 + above.rgb) * (0.35 + 0.35 * n.y) + lead.rgb * 0.05 * max(n.y, 0.0) * sound.w;
-  vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
-  light += open_ * (1.7 + 0.9 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + mix(a.rgb, b.rgb, 0.5) * 0.14 * rig.x * max(dot(n, look), 0.0);
-  vec3 c = albedo * light * mix(0.35, 1.0, low) + (0.25 + 0.75 * albedo) * (wash * near + sun_ * 1.6) * rim * 1.1;
-  if (kind == ${BAND}.0) c = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y);
-  if (kind == ${STICK}.0) c = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y);
-  if (kind >= ${WORN + 1}.0) c = albedo * (1.5 + 1.8 * beat.y) + c * 0.4;
-  else if (kind > ${STICK}.5 && kind < ${WORN}.0) {
-    vec3 tone = pure(shade(fract(r3 + 0.33 * floor(v_own.z * 3.0)))), one = mix(pure(shade(r3)), pure(hot.rgb), 0.12);
-    if (kind == ${GLOW}.0) c = one * (2.4 + 1.6 * beat.y) + 0.35;
-    else if (kind == ${TRAIL}.0) c = one * 1.9 * pow(max(1.0 - v_own.z / 0.62, 0.0), 1.4) + wash * near * 0.25;
-    else if (kind == ${CLOTH}.0) c = tone * (0.75 + 0.5 * beat.y) * (0.6 + 0.4 * abs(n.y)) * (fract(v_own.z * 6.0) < 0.22 ? 0.25 : 1.0) + tone * light;
-    else c = vec3(0.35) * light + 0.05 * one;
-  }
-  c = mix(c, (below.rgb + mix(a.rgb, b.rgb, 0.5) * 0.015 * rig.x), 1.0 - exp(-far * 0.010));
-  if (show.w > 0.01) c = mix(c, (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.07 + beat.x * 0.1)) * (0.10 + 0.14 * beat.y + 0.12 * sound.x) * rig.x * near + above.rgb * 0.7), clamp(show.w * 0.85 * exp(-max(v_at.y - v_is.z, 0.0) * 1.7) * (1.0 - exp(-far * 0.035)) * smoothstep(20.0 + 60.0 * show.w, 10.0, v_at.z + ${STAGE}.0), 0.0, 0.9));
-  o = vec4(c, 1.0);
+  vec3 c = v_one.rgb; float how = v_one.a, face_ = max(dot(normalize(v_norm), normalize(v_look)), 0.0), rim = 1.0 - face_;
+  if (how < 2.5 || how > 5.5) {
+    if (how == 1.0) { if (fract(v_own.z * 3.5) > 0.5) c *= 0.35; }
+    else if (how == 2.0 && !(v_own.x > 0.30 && v_own.y < 0.62)) c = v_two.rgb;
+    c = c * v_lit + (0.25 + 0.75 * c) * v_rim * rim * rim * rim;
+    if (how > 5.5) c += v_two.rgb;
+  } else if (how == 4.0) {
+    vec3 tone = pure(shade(fract(v_two.a + 0.33 * floor(v_own.z * 3.0))));
+    c = tone * (0.75 + 0.5 * beat.y) * (0.6 + 0.4 * abs(normalize(v_norm).y)) * (fract(v_own.z * 6.0) < 0.22 ? 0.25 : 1.0) + tone * v_lit;
+  } else if (how == 5.0) c = c * pow(max(1.0 - v_own.z / 0.62, 0.0), 1.4) + v_two.rgb;
+  o = vec4(c * v_air.a + v_air.rgb, 1.0);
 }`;
 // the dark each leaves on the floor
 const SHADOW = `${HEAD}
@@ -860,7 +877,7 @@ const toys = {
   },
   hoop: () => { const { loft, done } = skin(28); loft(17, 18, GLOW, [[0, -0.022, 0.45, 0.45], [0, 0, 0.472, 0.472], [0, 0.022, 0.45, 0.45], [0, 0, 0.428, 0.428], [0, -0.022, 0.45, 0.45]]); return done(); },
 };
-// where they stand, farthest first, closer together up front. The first plays
+// where they stand, nearest first (they hide the ones behind), closer together up front. The first plays
 export const crowd = () => {
   // Everyone keeps as far from the others as people do there: close before the stage, looser to the sides and the back,
   // in groups of friends with room between them, and two ways that nobody closes. The edge is ragged
@@ -882,7 +899,7 @@ export const crowd = () => {
     const one = [x, z, 0.92 + 0.15 * Math.random(), Math.random(), 1, near ? near[5] : i]; if (near) near[4] += 1;
     list.push(one); const at = key(x, z); if (!cells.has(at)) cells.set(at, []); cells.get(at).push(one);
   }
-  list.sort((p, q) => p[1] - q[1]);
+  list.sort((p, q) => q[1] - p[1]);
   return new Float32Array([0.3, -STAGE + 6.2, 1.05, 0.62, ...list.flatMap((p) => p.slice(0, 4))]);
 };
 // ---- smoke and flame jets, sparks, fireworks, confetti
@@ -1392,13 +1409,12 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     gl.bindVertexArray(null);
     return { vao, data, buffer: buffers[1], corners: 6 * n, count: data.length / size };
   };
-  // the crowd: two bodies (a plain one far away) and per-frame data for each
-  const EACH = 11, SAIL = 1.93, people = () => {
+  // the crowd: bodies plainer with the distance (BODIES: sides, whether plain, from how many pixels of height on) and
+  // per-frame data for each
+  const EACH = 11, SAIL = 1.93, BODIES = [[8, false, 190], [6, false, 90], [4, true, 26], [3, true, 0]], people = () => {
     const who = early.take("crowd", true), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
     for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
-    let far = 1;
-    while (far < count && who[4 * far + 1] < -16) far += 1;
     const point = (p, name, size, stride, offset, each) => { const loc = gl.getAttribLocation(p, name); if (loc < 0) return; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 4 * stride, 4 * offset); gl.vertexAttribDivisor(loc, each); };
     const theirs = (p, first, stands = still, moves = live) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, stands); point(p, "a_who", 4, 4, 4 * first, 1);
@@ -1409,7 +1425,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindBuffer(gl.ARRAY_BUFFER, corners); gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, order); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
       return { corners, order, n: index.length };
-    }, skins = [body(4, true), body(8, false)].map(made);
+    }, skins = BODIES.map(([sides, plain]) => made(body(sides, plain)));
     const group = (skin, first, n, stands, moves) => {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
@@ -1418,7 +1434,17 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, skin.order);
       theirs(prog.p, first, stands, moves);
       gl.bindVertexArray(null);
-      return { vao, indices: skin.n, count: n };
+      return { vao, first, indices: skin.n, count: n };
+    };
+    const bodies = skins.map((skin, i) => group(skin, 0, i ? 0 : count));
+    // who gets which body, by how high they stand in the picture (each body's own way is handed over anew only when needed)
+    const share = (tall) => {
+      let i = 0;
+      bodies.forEach((g, k) => {
+        const from_ = i, least = BODIES[k][2]; if (k === bodies.length - 1) i = count; else while (i < count && (i === 0 || tall(who[4 * i + 1]) >= least)) i += 8;
+        i = Math.min(i, count); g.count = i - from_;
+        if (g.count && g.first !== from_) { g.first = from_; gl.bindVertexArray(g.vao); theirs(prog.p, from_); gl.bindVertexArray(null); }
+      });
     };
     // who has a toy: more of those near you, each with room around
     const kinds_ = Object.keys(TOYS), has = new Map();
@@ -1453,7 +1479,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return vao;
     };
     gl.bindBuffer(gl.ARRAY_BUFFER, corner); gl.bufferData(gl.ARRAY_BUFFER, grid(1), gl.STATIC_DRAW);
-    return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: [group(skins[0], 0, far), group(skins[1], far, count - far)] }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
+    return { crowd: { ...prog, who, moving, live, count, props, wear, signs, groups: bodies, share }, shadow: { ...shade_, vao: flat(shade_.p), corners: 6, count }, pose: { ...posed, vao: flat(posed.p), corners: 6, count } };
   };
   const texture = (unit_, kind, make, filter, wrap) => {
     const t = gl.createTexture();
@@ -2426,7 +2452,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       u = use(D.crowd);
       scene_.set(u);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
-      D.crowd.groups.forEach(each);
+      D.crowd.share((z) => (1.75 * H) / (2 * frame[slot.up + 3] * Math.max((z - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 1)));
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); D.crowd.groups.forEach(each); gl.cullFace(gl.BACK); gl.disable(gl.CULL_FACE);  // (their faces wind the other way)
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
       gl.bindBuffer(gl.ARRAY_BUFFER, wear.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wear.moving);
       if (!light_) wear.groups.forEach(each);
