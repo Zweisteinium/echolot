@@ -1,6 +1,7 @@
 // Out in space: the ship on whose deck the crowd dances, a station and two ships that keep it company. They are built
-// here from armoured blades, layered plates and lit machinery, and painted by a program of their own. Shadows and how
-// open each corner lies (its ambient light) are worked out on the graphics card once a ship stands
+// here from armoured blades, layered plates and lit machinery, and painted by a program of their own. Shadows are worked
+// out on the graphics card once a ship stands. How open each corner lies (its ambient light) comes with the page, as
+// ships.bin
 
 const TAU = 2 * Math.PI, clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi), mix = (a, b, f) => a + (b - a) * f;
 const add = (p, q, k = 1) => [p[0] + k * q[0], p[1] + k * q[1], p[2] + k * q[2]], from = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
@@ -464,6 +465,26 @@ const HAULER = () => {
   return done();
 };
 
+const SHUTTLE = () => { const y = yard(89, true); shuttle_(y, [0, -2.4, 0], 0, 1); y.pipe([[0, 0.2, -6], [0, 0.2, -6.3]], 1.0, PALE, { make: LIGHT, dye: 0.1 }); y.pipe([[0, 0.2, -6.3], [0, 0.2, -19]], (k) => 0.95 * (1 - k), PALE, { make: FLAME, dye: 0.1, glows: [1, 0], caps: false }); return y.done(); };
+
+// ---- what a worker builds beside the picture (beside.js), in this order: the deck, the ship's parts, its gun, then the
+// others
+export const HOME = import.meta.url;
+const FAR = { wheel: WHEEL, axle: AXLE, escort: ESCORT, hauler: HAULER, shuttle: SHUTTLE };
+// tells whether ships.bin fits a part: a sum over its corners. Browsers differ in the last digit of a sine, which stays
+// far below what fits() lets pass
+const marked = (data) => { const at = new Float32Array(data.buffer), n = data.length / BYTES; let sum = 0; for (let i = 0; i < n; i++) sum += (1 + (i % 61)) * (at[8 * i] + 1.7 * at[8 * i + 1] + 0.6 * at[8 * i + 2]); return sum; };
+export const built = (name) => { const data = name === "gun" ? turret() : name in FAR ? FAR[name]() : PARTS[name](); return [data, name > 0 ? marked(data) : 0]; };
+export const BUILT = [...PARTS.keys(), "gun", ...Object.keys(FAR)].map((name) => [name, "built", name]);
+// ships.bin: how many parts, for each its corners and its mark (as 64 bit numbers), then a byte for each corner
+export const fits = (file, parts) => {
+  const head = 8 * (1 + 2 * parts.length), corners = parts.reduce((sum, { n }) => sum + n, 0);
+  if (file?.byteLength !== head + corners) return null;
+  const told = new Float64Array(file, 0, head / 8);
+  return told[0] === parts.length && parts.every(({ n, mark }, i) => told[1 + 2 * i] === n && Math.abs(told[2 + 2 * i] - mark) < 0.05) ? new Uint8Array(file, head) : null;
+};
+export const packed = (open, parts) => { const head = new Float64Array([parts.length, ...parts.flatMap(({ n, mark }) => [n, mark])]), file = new Uint8Array(head.byteLength + open.length); file.set(new Uint8Array(head.buffer)); file.set(open, head.byteLength); return file; };
+
 // ---- the programs. SHIP paints. CAST only takes depths, seen from a light. OPEN asks for each corner whether a light
 // far off reaches it: over many of them, that is how open it lies
 const WIDE = 1024, LOOKS = 72, TALL = 640, LOOK = 1024;  // (corners in a row of the picture that keeps it, lights asked, rows, how fine a light sees)
@@ -599,17 +620,17 @@ void main() { o = vec4(v_much * ${(2 / LOOKS).toFixed(6)}); }`;  // (a corner th
   return { ship: [SHIP, SHIP_LIGHT], cast: [CAST, CAST_LIGHT], open: [OPEN, OPEN_LIGHT] };
 };
 
-// ---- what is out there: builds a part each frame, then works out the shadows, then draws. prepare() has to come before
-// the picture is begun, for it paints pictures of its own
-const HEART = [0, 8, -72], REACH = 262, KEY = one([-0.62, 0.60, 0.50]);
-export const fleet = (kit, program, SHADERS) => {
+// ---- what is out there: takes in what the worker builds, a slice each frame, then works out the shadows, then draws.
+// prepare() has to come before the picture is begun, for it paints pictures of its own
+const HEART = [0, 8, -72], REACH = 262, KEY = one([-0.62, 0.60, 0.50]), SLICE = 1 << 19;
+export const fleet = (kit, program, SHADERS, yard_, file) => {
   const { gl } = kit, D = Object.fromEntries(Object.entries(SHADERS).map(([name, code]) => [name, program(...code)])), still = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), matrix = new Float32Array(16);
   gl.useProgram(D.ship.p); for (const [name, unit] of [["u_open", 2], ["u_shade", 3], ["u_shade2", 4], ["u_grain", 23], ["u_heaven", 18], ["u_fall", 17]]) gl.uniform1i(D.ship.at[name], unit);
   gl.useProgram(D.open.p); gl.uniform1i(D.open.at.u_shade, 3);
-  const mesh = (data) => {
-    const vao = gl.createVertexArray(), buffer = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  const mesh = (data) => {                                   // (its corners follow in slices)
+    const vao = gl.createVertexArray(), buffer = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data.length, gl.STATIC_DRAW);
     for (const [at, size, kind, exact, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20], [4, 3, gl.UNSIGNED_SHORT, true, 24]]) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, kind, exact, BYTES, offset); }
-    gl.bindVertexArray(null); return { vao, n: data.length / BYTES };
+    gl.bindVertexArray(null); return { vao, buffer, n: data.length / BYTES };
   };
   const depth = (size, compared = true) => {
     const texture = gl.createTexture(), buffer = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
@@ -618,8 +639,11 @@ export const fleet = (kit, program, SHADERS) => {
     return { texture, buffer, size, seen: new Float32Array(16) };
   };
   const use = (unit, texture) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texture); };
-  const parts = [], things = {}, sunWas = [0, 0, 0];
-  let deck = null, gun = null, built = 0, asked = 0, opened = 0, corners = 0, maps = null, roam = 0;
+  const parts = [], things = {}, sunWas = [0, 0, 0], waiting = BUILT.map(([name]) => name);
+  // lies: how open each corner lies (look: what a light sees, while that has to be worked out here). stands, others: how
+  // far the ship and the rest have grown
+  let deck = null, gun = null, coming = null, told, asked = 0, opened = 0, corners = 0, shades = null, lies = null, roam = 0, stands = null, others = null;
+  file.then((data) => { told = data; }, () => { told = null; });
   // the ship as a light far off along `d` sees it
   const cast = (map, d) => {
     const r = one(cross(Math.abs(d[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], d)), u = cross(d, r), k = 1 / REACH;
@@ -631,18 +655,31 @@ export const fleet = (kit, program, SHADERS) => {
   };
   const ask = () => {                                        // (one light of many, evenly over a sphere)
     const y = 1 - (2 * (asked + 0.5)) / LOOKS, a = asked * 2.39996, w = Math.sqrt(1 - y * y), d = [w * Math.cos(a), y, w * Math.sin(a)];
-    cast(maps.look, d); use(3, maps.look.texture);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, maps.open.buffer); gl.viewport(0, 0, WIDE, TALL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(D.open.p); gl.uniformMatrix4fv(D.open.at.u_from, false, maps.look.seen); gl.uniform3f(D.open.at.u_key, ...d);
+    cast(lies.look, d); use(3, lies.look.texture);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lies.buffer); gl.viewport(0, 0, WIDE, TALL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(D.open.p); gl.uniformMatrix4fv(D.open.at.u_from, false, lies.look.seen); gl.uniform3f(D.open.at.u_key, ...d);
     for (const part of parts) { gl.uniform1i(D.open.at.u_first, part.first); gl.bindVertexArray(part.vao); gl.drawArrays(gl.POINTS, 0, part.n); }
-    asked += 1;
+    if ((asked += 1) === LOOKS) { gl.deleteTexture(lies.look.texture); gl.deleteFramebuffer(lies.look.buffer); }
   };
   const begin = () => {
-    const texture = gl.createTexture(), buffer = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, WIDE, TALL); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const texture = gl.createTexture(), buffer = gl.createFramebuffer(), known = fits(told, parts); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, known ? gl.R8 : gl.RGBA8, WIDE, TALL); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    lies = { texture, buffer }; told = null;
+    if (known) { const rows = Math.ceil(corners / WIDE), all = new Uint8Array(WIDE * rows); all.set(known); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDE, rows, gl.RED, gl.UNSIGNED_BYTE, all); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); asked = LOOKS; return; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, buffer); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-    maps = { open: { texture, buffer }, look: depth(LOOK, false), sun: depth(2048), key: depth(2048) };
+    lies.look = depth(LOOK, false);
   };
-  const SHUTTLE = () => { const y = yard(89, true); shuttle_(y, [0, -2.4, 0], 0, 1); y.pipe([[0, 0.2, -6], [0, 0.2, -6.3]], 1.0, PALE, { make: LIGHT, dye: 0.1 }); y.pipe([[0, 0.2, -6.3], [0, 0.2, -19]], (k) => 0.95 * (1 - k), PALE, { make: FLAME, dye: 0.1, glows: [1, 0], caps: false }); return y.done(); };
-  const FAR = [["wheel", WHEEL], ["axle", AXLE], ["escort", ESCORT], ["hauler", HAULER], ["shuttle", SHUTTLE]];
+  // takes in the next slice of what was built
+  const load = () => {
+    if (!coming) {
+      const name = waiting[0], made = yard_.take(name); if (!made) return;
+      const [data, mark] = made, m = mesh(data); waiting.shift(); coming = { m, data, at: 0, name };
+      if (name > 0) Object.assign(m, { first: corners, mark });
+    }
+    const { m, data, at, name } = coming;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, at, data, at, Math.min(SLICE, data.length - at)); coming.at += SLICE;
+    if (coming.at < data.length) return;
+    if (name === "gun") gun = m; else if (name in FAR) things[name] = m; else if (name) { corners += m.n; parts.push(m); } else deck = m;
+    coming = null;
+  };
   // a thing far off: where it is seen from the middle of the floor, and how much of your own way it goes along with
   const set_ = (at, turn, pitch, roll, spin, size, eye) => {
     const [a, b, c, d, e, f, g, h] = [Math.cos(turn), Math.sin(turn), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll), Math.cos(spin), Math.sin(spin)];
@@ -651,25 +688,37 @@ export const fleet = (kit, program, SHADERS) => {
   };
   return {
     D,
-    get whole() { return built > PARTS.length + FAR.length; },
+    // ships.bin as this graphics card works it out (tools/ship_light.py), once it has
+    get packed() {
+      if (asked < LOOKS) return null;
+      const all = new Uint8Array(4 * WIDE * TALL); gl.bindFramebuffer(gl.FRAMEBUFFER, lies.buffer); gl.readPixels(0, 0, WIDE, TALL, gl.RGBA, gl.UNSIGNED_BYTE, all);
+      return packed(Uint8Array.from({ length: corners }, (_, i) => all[4 * i]), parts);
+    },
+    // one step of all that, the ship first and the others last
     prepare(sun, light) {
-      const done = built;
-      if (built < PARTS.length) { const part = mesh(PARTS[built]()); if (built) { part.first = corners; corners += part.n; parts.push(part); } else deck = part; built += 1; }
-      else if (built < PARTS.length + FAR.length) { const [name, make] = FAR[built - PARTS.length]; things[name] = mesh(make()); built += 1; }
-      else if (built === PARTS.length + FAR.length) { gun = mesh(turret()); begin(); built += 1; }
-      if (built !== done || !maps) return;
-      if (asked < LOOKS) { for (let i = light ? 1 : 3; i > 0 && asked < LOOKS; i--) ask(); if (asked === LOOKS) { cast(maps.key, KEY); gl.deleteTexture(maps.look.texture); gl.deleteFramebuffer(maps.look.buffer); } return; }
-      if (Math.hypot(sun[0] - sunWas[0], sun[1] - sunWas[1], sun[2] - sunWas[2]) > 0.004) { cast(maps.sun, sun); sunWas.splice(0, 3, sun[0], sun[1], sun[2]); }
+      if (!gun) return load();
+      if (!shades) return void (shades = { sun: depth(2048), key: depth(2048) });
+      if (!shades.keyed) { shades.keyed = true; return cast(shades.key, KEY); }
+      if (Math.hypot(sun[0] - sunWas[0], sun[1] - sunWas[1], sun[2] - sunWas[2]) > 0.004) { sunWas.splice(0, 3, ...sun.slice(0, 3)); return cast(shades.sun, sun); }
+      if (!lies && told !== undefined) begin();
+      else if (waiting.length) load();
+      else if (lies) for (let i = light ? 1 : 3; i > 0 && asked < LOOKS; i--) ask();
     },
     draw(set, dt, eye, view, { there = 1, grown = 1, light = false } = {}) {
       if (!deck) return;
-      const { p, at } = D.ship, ready = maps && asked >= LOOKS && sunWas[1] !== 0;
-      roam += dt; if (ready) opened = Math.min(opened + dt * 1.2, 1);
+      // (what comes too late to grow with the place grows by itself)
+      const { p, at } = D.ship, shaded = sunWas[1] !== 0, known = asked >= LOOKS, whole = !waiting.length && !coming;
+      const rises = (was, here) => (was === null ? +here : here ? Math.min(was + dt / 1.2, 1) : 0);
+      if (known) opened = stands ? Math.min(opened + dt * 1.2, 1) : 1;
+      stands = rises(stands, shaded); others = rises(others, whole && shaded); roam += dt;
       gl.useProgram(p); set(at); gl.uniform3f(at.u_key, ...KEY); gl.uniform1f(at.u_opened, opened);
-      if (maps) { gl.uniformMatrix4fv(at.u_from, false, maps.sun.seen); gl.uniformMatrix4fv(at.u_from2, false, maps.key.seen); use(2, maps.open.texture); use(3, maps.sun.texture); use(4, maps.key.texture); }
-      const draw = (m, where, shadows, stage, air) => { gl.uniform4f(at.u_how, there, shadows, stage, air); gl.uniform2i(at.u_first, m.first ?? 0, m.first === undefined || !ready ? 0 : 1); gl.uniformMatrix4fv(at.u_at, false, where); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); };
+      if (lies) use(2, lies.texture);
+      if (shades) { gl.uniformMatrix4fv(at.u_from, false, shades.sun.seen); gl.uniformMatrix4fv(at.u_from2, false, shades.key.seen); use(3, shades.sun.texture); use(4, shades.key.texture); }
+      const draw = (m, where, shadows, stage, air) => { gl.uniform4f(at.u_how, there, shadows, stage, air); gl.uniform2i(at.u_first, m.first ?? 0, m.first === undefined || !known ? 0 : 1); gl.uniformMatrix4fv(at.u_at, false, where); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); };
+      // (before it grows only the deck, unseen: some drivers take their time with a program's first drawing)
+      if (grown <= 0) { gl.uniform3f(at.u_grown, 0, -90, 240); gl.colorMask(false, false, false, false); draw(deck, still, 0, 1, 0); gl.colorMask(true, true, true, true); gl.bindVertexArray(null); return; }
       // the station and the others
-      gl.uniform3f(at.u_grown, grown, -200, 600);
+      gl.uniform3f(at.u_grown, Math.min(grown, others), -200, 600);
       if (things.axle) { const w = [-172, 92, -270]; draw(things.wheel, set_(w, 0.5, 0.42, 0.20, roam * 0.035, 0.72, eye), 0, 0, 0.0012); draw(things.axle, set_(w, 0.5, 0.42, 0.20, 0, 0.72, eye), 0, 0, 0.0012); }
       if (things.escort) { const s = 6 * Math.sin(roam * 0.021); draw(things.escort, set_([122 + s, 92 + 1.5 * Math.sin(roam * 0.05), -250 + s], -0.75, 0.05, 0.10 + 0.02 * Math.sin(roam * 0.07), 0, 0.42, eye), 0, 0, 0.0010); }
       // (it comes from far away and is lost there again, before its way starts over)
@@ -682,14 +731,15 @@ export const fleet = (kit, program, SHADERS) => {
       // the ship: its deck only hides what is below it (the sky's program paints it)
       gl.uniform3f(at.u_grown, grown, -90, 240);
       gl.colorMask(false, false, false, false); draw(deck, still, 0, 1, 0);
+      grown = Math.min(grown, stands); gl.uniform3f(at.u_grown, grown, -90, 240);
       if (grown >= 1) {                                                          // (first only how far away it is, so that nothing hidden is painted)
         gl.useProgram(D.cast.p); gl.uniformMatrix4fv(D.cast.at.u_from, false, view); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0.5, 16);
         for (const part of parts) { gl.bindVertexArray(part.vao); gl.drawArrays(gl.TRIANGLES, 0, part.n); }
         gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(p);
       }
       gl.colorMask(true, true, true, true);
-      for (const part of parts) draw(part, still, ready && !light ? 1 : 0, 1, 0.0007);
-      if (gun && !light) GUNS.forEach(([x, y, z, size], i) => { for (const m of [1, -1]) { const turn = m * (0.55 + 0.30 * Math.sin(roam * 0.13 + 1.7 * i + m)), c = Math.cos(turn) * size, s = Math.sin(turn) * size, up = 0.10 + 0.06 * Math.sin(roam * 0.09 + i), a = Math.cos(up), b = Math.sin(up); matrix.set([c, 0, -s, 0, -s * b, a * size, -c * b, 0, s * a, b * size, c * a, 0, m * x, y, z, 1]); draw(gun, matrix, 0, 1, 0.0007); } });  // (they look out into space, never at the crowd)
+      if (stands) for (const part of parts) draw(part, still, light ? 0 : 1, 1, 0.0007);
+      if (stands && !light) GUNS.forEach(([x, y, z, size], i) => { for (const m of [1, -1]) { const turn = m * (0.55 + 0.30 * Math.sin(roam * 0.13 + 1.7 * i + m)), c = Math.cos(turn) * size, s = Math.sin(turn) * size, up = 0.10 + 0.06 * Math.sin(roam * 0.09 + i), a = Math.cos(up), b = Math.sin(up); matrix.set([c, 0, -s, 0, -s * b, a * size, -c * b, 0, s * a, b * size, c * a, 0, m * x, y, z, 1]); draw(gun, matrix, 0, 1, 0.0007); } });  // (they look out into space, never at the crowd)
       gl.bindVertexArray(null);
     },
   };

@@ -861,7 +861,7 @@ const toys = {
   hoop: () => { const { loft, done } = skin(28); loft(17, 18, GLOW, [[0, -0.022, 0.45, 0.45], [0, 0, 0.472, 0.472], [0, 0.022, 0.45, 0.45], [0, 0, 0.428, 0.428], [0, -0.022, 0.45, 0.45]]); return done(); },
 };
 // where they stand, farthest first, closer together up front. The first plays
-const crowd = () => {
+export const crowd = () => {
   // Everyone keeps as far from the others as people do there: close before the stage, looser to the sides and the back,
   // in groups of friends with room between them, and two ways that nobody closes. The edge is ragged
   const list = [], cells = new Map(), key = (x, z) => 1000 * Math.floor(x / 4) + Math.floor(z / 4), waves = Array.from({ length: 4 }, (_, k) => [Math.random() * TAU, 0.13 / (1 + 0.5 * k)]);
@@ -1359,7 +1359,7 @@ const CUES = {
   high: { aims: [AIM.wave, AIM.roll, AIM.cross, AIM.crowd, AIM.fan, AIM.split], gates: [GATE.pump, GATE.run, GATE.odds, GATE.sides, GATE.out, GATE.chance], lasers: [0, 1, 2, 4, 1] },
 };
 
-function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
+function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, ship) {
   const { gl, heard, now } = kit;
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];
@@ -1394,7 +1394,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   };
   // the crowd: two bodies (a plain one far away) and per-frame data for each
   const EACH = 11, SAIL = 1.93, people = () => {
-    const who = crowd(), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
+    const who = early.take("crowd", true), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
     for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
     let far = 1;
@@ -1497,7 +1497,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     paper: mesh(PAPER, PAPER_LIGHT, 1, [["a_seed", 4]], seeds(CONFETTI, () => [chance(), chance(), chance(), chance()])),
   };
   { const { vao, buffer } = laid(D.panel, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], S.panels, true); Object.assign(D.panel, { vao2: vao, buffer2: buffer, count2: 0 }); }  // (for the stage that leaves)
-  const scene_ = LAND.scenery(kit, program, SHADES);
+  const scene_ = LAND.scenery(kit, program, SHADES, beside);
   D.swarm = { ...program(SWARM, SWARM_LIGHT), vao: gl.createVertexArray() };
   gl.bindVertexArray(D.swarm.vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -1506,31 +1506,29 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
   const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false), blooms = Array.from({ length: 6 }, () => sheet(11, false));
-  texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, smoke()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
+  texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, early.take("smoke", true)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
   const waveSheet = texture(8, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 256, 1, 0, gl.RG, gl.FLOAT, null), gl.NEAREST, gl.CLAMP_TO_EDGE);
-  const names = Object.keys(FIGURES), counts = [], cells = new Float32Array(4 * EDGES * 2 * names.length);
-  names.forEach((name, k) => { const pairs = FIGURES[name](); counts.push(pairs.length); pairs.forEach(([p, q], e) => { cells.set(p, 4 * (2 * k * EDGES + e)); cells.set(q, 4 * ((2 * k + 1) * EDGES + e)); }); });
+  const names = Object.keys(FIGURES), [counts, cells] = early.take("figures", true);
   texture(9, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, EDGES, 2 * names.length, 0, gl.RGBA, gl.FLOAT, cells), gl.NEAREST, gl.CLAMP_TO_EDGE);
 
-  // the sheet of all dances, mirrored above: the first few at once, the rest over the next frames so the start does not
-  // stutter. Another tempo bakes them anew
-  const dances = Object.keys(DANCES), OTHER = [0, 1, 2, 6, 7, 8, 3, 4, 5, 12, 13, 14, 9, 10, 11, 16, 15, 17, 18, 19, 20], column = new Float32Array(4 * JOINTS * (FRAMES + 1)), mirrored = new Float32Array(column.length);
+  // the sheet of all dances, mirrored above: the first few at once, the rest over the next frames. Another tempo bakes
+  // them anew
+  const dances = Object.keys(DANCES);
   const sheetOfDances = texture(13, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, JOINTS * dances.length, 2 * (FRAMES + 1), 0, gl.RGBA, gl.FLOAT, null), gl.LINEAR, gl.CLAMP_TO_EDGE);
   const rates = new Float32Array(dances.length).fill(1);
-  let ready = 0, known_ = 0, taught = 0.47;
-  const learn = (n) => {
+  let ready = 0, known_ = 0, taught = TAUGHT, lessons = early;
+  const learn = (n, must) => {
     gl.activeTexture(gl.TEXTURE13);
     gl.bindTexture(gl.TEXTURE_2D, sheetOfDances);
     for (; n > 0 && ready < dances.length; n--, ready++) {
-      const name = dances[ready];
-      rates[ready] = GAITS[name]?.beat ? 1 : rate(name, taught, rates[ready]);
-      bake(name, GAITS[name]?.beat ?? taught / rates[ready]).forEach((pose, f) => pose.forEach((p, j) => { column.set(p, 4 * (f * JOINTS + j)); mirrored.set([-p[0], p[1], p[2]], 4 * (f * JOINTS + OTHER[j])); }));
-      [column, mirrored].forEach((data, k) => gl.texSubImage2D(gl.TEXTURE_2D, 0, JOINTS * ready, k * (FRAMES + 1), JOINTS, FRAMES + 1, gl.RGBA, gl.FLOAT, data));
+      const lesson = lessons.take(dances[ready], must); if (!lesson) break;
+      const [fast, ...both] = lesson; rates[ready] = fast;
+      both.forEach((data, k) => gl.texSubImage2D(gl.TEXTURE_2D, 0, JOINTS * ready, k * (FRAMES + 1), JOINTS, FRAMES + 1, gl.RGBA, gl.FLOAT, data));
     }
     known_ = Math.max(known_, ready);
   };
-  learn(8);
+  learn(8, true);
   const poses = { buffer: gl.createFramebuffer(), w: POINTS, h: D.pose.count };
   const poseSheet = texture(15, gl.TEXTURE_2D, () => gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16I, poses.w, poses.h), gl.NEAREST, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, poses.buffer);
@@ -2024,7 +2022,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     const beats = dt * stepping, off = pos * fold + 0.035 * stepping - danced;  // (a pose lands as its beat sounds: feel.js, LAG)
     danced += beats + (paused ? 0 : clamp((off - Math.round(off)) * (1 - Math.exp(-dt / 0.2)), -0.35 * beats, 0.35 * beats));
     if (!paused) bars = ((Math.round(off) % 16) + 16) % 16;
-    if (held && ready >= dances.length && Math.abs(step_s * taught - 1) > 0.05) { taught = 1 / step_s; ready = 0; }
+    if (held && ready >= dances.length && Math.abs(step_s * taught - 1) > 0.05) { taught = 1 / step_s; ready = 0; lessons.stop(); lessons = beside(FESTIVAL, dances.map((name, i) => [name, "lesson", name, taught, rates[i]])); }
     const heard_ = paused || still ? "low" : wildness < 0.15 ? (I < 0.5 || now.hush > 0.4 ? "low" : "mid") : now.dropped || (sinceDrop < 7 && show.jump > 0.1) ? "drop" : T > (called === "build" ? 0.2 : 0.35) ? "build" : I < (called === "low" ? 0.34 : 0.28) || now.hush > (called === "low" ? 0.42 : 0.55) || show.water > 0.5 ? "low" : mood === "mid" ? "mid" : "high";
     if (heard_ !== meant) { meant = heard_; meantAt = danced; }
     const call = !called || heard_ === "drop" || heard_ === "build" || paused || still || Math.abs(danced - meantAt) > 4 ? heard_ : called;  // (one loud bar in a quiet part changes nobody's mind)
@@ -2262,7 +2260,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     if (scene_.name) stands(dt, set, scene_.place.things, scene_.came < 1 ? clamp(scene_.came * 1.5 - 0.5) : 1, scene_.shown);
   };
   const stands = (dt, set, things, grown, there = 1) => {
-    if (!things || there <= 0.01 || grown <= 0) return;
+    if (!things || there <= 0.01 || (grown <= 0 && things !== "ship")) return;
     if (things === "moon") {
       store.solids(set, 1, 0, there, 1, grown, -1, 16);
       store.draw(store.mesh("moonbase", GEAR.moonbase));
@@ -2316,7 +2314,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       const length = f.clock.length || 0, melody = (0.55 + 0.45 * Math.min(show.aurora, 1)) * (1 - 0.6 * black) * (0.80 + 0.6 * Math.max(now.hush, show.water, inside)) * (1 - 0.3 * T);
       scene_.want(where(f)); scene_.step(dt, { done: length > 1 ? clamp((f.clock.time || 0) / length) : 0.4, lights: melody, much: fine > 0.8 ? 1 : 0.6, light: light_, still: s.still, hour: f.hour });
 
-      if ([scene_.place, scene_.left].some((place) => place?.things === "ship")) (fleet ??= SHIPS.fleet(kit, program, HULLS)).prepare(scene_.sun, light_);
+      if ([scene_.place, scene_.left, scene_.next].some((place) => place?.things === "ship")) (fleet ??= SHIPS.fleet(kit, program, HULLS, beside(SHIPS, SHIPS.BUILT), ship())).prepare(scene_.sun, light_);
 
       const g = (k, x, y, z, reach, tone, much) => { from[4 * k] = x; from[4 * k + 1] = y; from[4 * k + 2] = z; from[4 * k + 3] = reach; for (let i = 0; i < 3; i++) glow[4 * k + i] = tone[i] * much; };
       const wash = 0.6 * (1 - black) * (1 - 0.85 * inside) * now.temper.glow, bass = heard.bands[1] * heard.low;
@@ -2482,9 +2480,23 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   };
 }
 
+// what a worker works out beside the picture (beside.js), for its textures: how fast a dance goes at a tempo with all its
+// poses and those mirrored, and the figures' edges, with how many each has
+export const HOME = import.meta.url;
+const TAUGHT = 0.47, OTHER = [0, 1, 2, 6, 7, 8, 3, 4, 5, 12, 13, 14, 9, 10, 11, 16, 15, 17, 18, 19, 20];
+export const lesson = (name, taught, was) => {
+  const fast = GAITS[name]?.beat ? 1 : rate(name, taught, was), column = new Float32Array(4 * JOINTS * (FRAMES + 1)), mirrored = new Float32Array(column.length);
+  bake(name, GAITS[name]?.beat ?? taught / fast).forEach((pose, f) => pose.forEach((p, j) => { column.set(p, 4 * (f * JOINTS + j)); mirrored.set([-p[0], p[1], p[2]], 4 * (f * JOINTS + OTHER[j])); }));
+  return [fast, column, mirrored];
+};
+export const figures = () => {
+  const names = Object.keys(FIGURES), counts = [], cells = new Float32Array(4 * EDGES * 2 * names.length);
+  names.forEach((name, k) => { const pairs = FIGURES[name](); counts.push(pairs.length); pairs.forEach(([p, q], e) => { cells.set(p, 4 * (2 * k * EDGES + e)); cells.set(q, 4 * ((2 * k + 1) * EDGES + e)); }); });
+  return [counts, cells];
+};
 const SMOKE = 32;
 // the haze's grain: a tiling cube of smooth noise in four sizes
-const smoke = () => {
+export const smoke = () => {
   const n = SMOKE, out = new Uint8Array(n ** 3), sum = new Float32Array(n ** 3);
   for (const [cells, much] of [[4, 0.5], [8, 0.27], [16, 0.15], [32, 0.08]]) {
     const grid = Float32Array.from({ length: cells ** 3 }, Math.random), at = (x, y, z) => grid[((z % cells) * cells + (y % cells)) * cells + (x % cells)], by = cells / n;
@@ -2500,10 +2512,40 @@ const smoke = () => {
   return out;
 };
 
-// the theme with its places and programs, for visualizer.js to build before it opens
-export const dressed = (places, gear, ships) => {
+// Has a worker do `jobs` of a module, in their order: [key, function, what it is given]. take() hands a result over once,
+// and nothing while it is not there. If the worker does not start, fails or falls silent (or `must`), it is worked out here
+const SILENT = 300;  // (asked in vain so many frames in a row)
+const helper = (address) => (home, jobs) => {
+  const made = new Map(); let worker = null, vain = 0;
+  const stop = () => { worker?.terminate(); worker = null; };
+  try {
+    worker = new Worker(address, { type: "module" });
+    worker.onmessage = ({ data }) => { vain = 0; if (data.failed) return stop(); made.set(data.key, data.made); if (made.size === jobs.length) stop(); };
+    worker.onerror = worker.onmessageerror = stop;
+    worker.postMessage({ home: home.HOME, jobs });
+  } catch (e) { stop(); }
+  return {
+    stop,
+    take(key, must = false) {
+      let found = made.get(key);
+      if (!found && worker && (vain += 1) > SILENT) stop();
+      if (!found && (must || !worker)) { const [, name, ...given] = jobs.find(([own]) => own === key); found = home[name](...given); }
+      if (found) made.set(key, null);
+      return found;
+    },
+  };
+};
+const FESTIVAL = { HOME, lesson, figures, crowd, smoke };
+let early;  // (worked out while the programs are built, for the first time it opens)
+// the theme with its places and programs, for visualizer.js to build before it opens. files: the addresses of beside.js
+// and ships.bin
+export const dressed = (places, gear, ships, files = {}) => {
+  const near = (name) => new URL(name, HOME).href, beside = helper(files.beside || near("beside.js"));
+  const begin = () => beside(FESTIVAL, [["smoke", "smoke"], ["figures", "figures"], ["crowd", "crowd"], ...Object.keys(DANCES).map((name) => [name, "lesson", name, TAUGHT, 1])]);
+  const ship = () => fetch(files.ship || near("ships.bin")).then((answer) => (answer.ok ? answer.arrayBuffer() : null));
+  if (early === undefined) early = begin();
   const shades = places.dressed(HEAD, SOUND, POOLED, STAGE), made = gear.dressed(HEAD, SOUND, POOLED, RIBBON, STAGE, { fine: FINE }), hulls = ships.dressed(HEAD, STAGE, places.SKY);
-  return { THEMES: { festival: (kit) => festival(kit, places, shades, gear, made, ships, hulls) }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made), ...Object.values(hulls)] };
+  return { THEMES: { festival: (kit) => { const first = early || begin(); early = null; return festival(kit, places, shades, gear, made, ships, hulls, beside, first, ship); } }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made), ...Object.values(hulls)] };
 };
 const SHADERS = [
   [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],

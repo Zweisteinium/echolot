@@ -96,8 +96,8 @@ def packed(path: str, coding: str) -> bytes:
 
 
 class Assets(StaticFiles):
-    """A hashed address never changes: cached a year. Scripts and styles go out compressed, Brotli (15 % smaller than
-    gzip) where the browser takes it, which is only over https."""
+    """A hashed address never changes: cached a year. Scripts, styles and data go out compressed, Brotli (15 % smaller
+    than gzip) where the browser takes it, which is only over https."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
@@ -106,7 +106,7 @@ class Assets(StaticFiles):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         taken = Headers(scope=scope).get("accept-encoding", "")
         coding = next((c for c in ("br", "gzip") if c in taken), None)
-        if coding is None or scope["method"] != "GET" or not path.endswith((".js", ".css")):
+        if coding is None or scope["method"] != "GET" or not path.endswith((".js", ".css", ".bin")):
             return response
         data = await run_in_threadpool(packed, str(response.path), coding)
         kept = {name: response.headers[name] for name in ("cache-control", "etag", "last-modified")}
