@@ -19,6 +19,7 @@ const FULL = `#version 300 es
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
 const BARE = `#version 300 es
 precision highp float;
+precision highp sampler2D;  // (the heights need it: phones read coarsely by default, in steps)
 precision highp sampler3D;
 const float ROUND = ${ROUND}, LOW = ${LOW.toFixed(3)}, HIGH = ${HIGH.toFixed(3)}, NEAR = ${NEAR}.0, SPAN = ${Math.log(FAR / NEAR).toFixed(5)};
 `;
