@@ -846,7 +846,7 @@ function chains() {
       slam = follow(slam, felt.drop * Math.min(hits, 1.2), dt, 0.05 * felt.quick);
       shove *= Math.exp(-dt / 1.2);
       lift = follow(lift, 1.5 * now.tension, dt, 0.4);
-      const rest = 2 + lift - (0.3 + 0.4 * strong) * knock - 1.1 * slam * swing + 0.05 * Math.sin(s.time * 1.1) * (1 - strong);
+      const rest = Math.max(2 + lift - (0.3 + 0.4 * strong) * knock - 1.1 * slam * swing + 0.05 * Math.sin(s.time * 1.1) * (1 - strong), 0.35);  // (a drop slams it onto the floor, not through)
       const stiff = 300 / Math.max(lag, 1), damp = 26 / Math.sqrt(Math.max(lag, 1));  // (a calm style's spring is softer, and as damped)
       for (let n = Math.ceil(dt / 0.008), h = dt / n, i = 0; i < n; i++) { v += (stiff * (rest - y) - damp * v) * h; y += v * h; }  // (a spring that sways once and stops)
       whirl = follow(whirl, (0.15 + 0.7 * mid + 0.5 * strong + 2.6 * slam + 3 * shove) * speed, dt, 0.35 * lag);
