@@ -367,7 +367,7 @@ void main() {
   vec3 tone = v_skin.r > -0.5 ? v_skin.rgb : v_skin.r < -2.5 ? hot.rgb : shade(-1.0 - v_skin.r), look = eye.xyz - v_at, n = normalize(v_norm);
   float far = length(look), own = u_how.y; look /= far;
   if (dot(n, look) < 0.0) n = -n;
-  if (make > 3.5 && make < 4.5) { o = vec4(tone * u_how.x * (v_skin.r > -0.5 ? 1.6 : 1.2 + 1.1 * beat.y + 0.6 * sound.x) * exp(-far * 0.003) + shade(0.2) * fresh * 0.5, 1.0); return; }
+  if (make > 3.5 && make < 4.5) { o = vec4(tone * u_how.x * (v_skin.r > -0.5 ? 1.6 : 1.2 + 1.1 * beat.y + 0.6 * sound.x) * exp(-far * 0.003) + shade(0.2) * fresh * 0.5, 1.0) * u_how.z; return; }
   bool facet = make > 4.5, metal = make > 0.5 && make < 1.5, rubber = make > 1.5 && make < 2.5, glass = make > 2.5 && make < 3.5;
   vec3 skin = facet ? vec3(0.035, 0.036, 0.044) : tone * (v_skin.r > -0.5 ? 1.0 : 0.6);
   float gloss = glass ? 90.0 : rubber ? 26.0 : metal ? 22.0 : 9.0, shine = glass ? 1.2 : rubber ? 0.55 : metal || facet ? 0.45 : 0.06;
