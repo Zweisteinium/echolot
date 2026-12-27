@@ -606,7 +606,6 @@ void main() {
       if (wet_ && water > 1.5) { float lip = smoothstep(0.9, 0.0, shore); c *= 1.0 - 0.85 * lip * (1.0 - calm); c += stagelight(g.x * 0.09) * 0.9 * (1.0 - calm) * exp(-pow((shore - 0.25) * 6.0, 2.0)); }
       c = mix(c, world(vec3(d.x, 0.004, d.z), eye.xyz), smoothstep(250.0, 1500.0, k) * 0.85);
       if (k > 66.0 && wet_ && water < 1.5) c = grown(c, d, eye.xyz);  // (the palms on the beach stand before the water)
-      if (!wet_ && begun > 0.0) c = mix(c, world(d, eye.xyz), begun);
     }
     if (flood < 1.0) {
       vec3 over = c;
@@ -640,10 +639,10 @@ void main() {
       float pale_ = smoothstep(0.08, 0.30, u_soil.g); vec3 wash_ = stagelight(g.x * 0.09); wash_ = mix(wash_, vec3(dot(wash_, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.92), 0.38 * pale_);
       vec3 lit = wash_ * front * lies * mix(0.27, 0.13, pale_) + pooled(g, n) * mix(2.2, 0.60, pale_) + sky_ * (0.6 + 0.4 * n.y) + sunlit;
       c = root * (1.0 - 0.45 * puddle) * lit + seen * grazing * mix(0.5 * (0.4 + u_soil.w) * (1.0 - 0.85 * show.z), mix(1.6, 0.95, pale_), puddle) + spark * (stagelight(g.x * 0.09) + sky_ * 6.0 + u_day.rgb) * 1.5 + lamps_;
-      if (begun > 0.0 && u_low > -0.01) c = mix(c, world(d, eye.xyz), begun);
-      else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-(u_low < 0.0 ? k : min(k, 62.0 + off_by)) * 0.0035));
+      if (begun <= 0.0 || u_low < 0.0) c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-(u_low < 0.0 ? k : min(k, 62.0 + off_by)) * 0.0035));
       c = mix(c, over, flood);
     }
+    if (begun > 0.0 && !wet_ && u_low > -0.01) c = mix(c, world(d, eye.xyz), begun);
     if (steep > 0.0 && k > 62.0 && !wet_) {
       foot = 6.0; vec3 tone = world(normalize(vec3(d.x, -0.09 * length(d.xz), d.z)), eye.xyz); foot = 0.0;
       c = mix(c, tone * (0.72 + 0.56 * g2.b), 0.9 * steep * smoothstep(50.0, 220.0, k - off_by));
