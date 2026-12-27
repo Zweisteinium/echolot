@@ -1824,7 +1824,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   // as to the other. Left alone it glides back
   const AROUND_ = [0, 8, -24], SIDE = 0.95, HIGH = 0.80, BACK_S = 5, HOME_S = 4.5, hand = { mode: 0, t: 0, alone: 0, held: false, far: 0, goal: [0, 0], at: [0, 0], mid: [0, 0], aim: [0, 0, 0], eye: [0, 0, 0], look: [0, 0, 0] };  // (mode: 0 by itself, 1 in your hand, 2 on its way back)
   // The wheel's distance is yours alone and stays: 0 (near) to 1 (as far as it goes), kept from place to place
-  const zoom = { on: false, goal: 0, mid: 0, at: 0 }, reach_ = () => (scene_.place?.from ? [38, 165] : [18, 92]);
+  // (wide: 0 on the ground to 1 out in space, where you may be farther off. It glides, as the place changes at once)
+  const zoom = { on: false, goal: 0, mid: 0, at: 0 }, wide = [0, 0, 0], reach_ = () => [mix(18, 38, wide[2]), mix(92, 165, wide[2])];
   const steer = (around_, up_, near_, holding) => {
     const h = hand, v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), far = Math.hypot(...v), [near, most] = reach_();
     if (near_) {
@@ -1843,14 +1844,14 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   };
   const apart = (own) => { const [near, most] = reach_(); return zoom.on ? near * (most / near) ** zoom.at : own; };
   // (within the ring of land that is painted around you)
-  const within = () => { if (scene_.place?.from) return; const x = eye[0], z = eye[2] + 12, out = Math.hypot(x, z); if (out > 73) { eye[0] = (x * 73) / out; eye[2] = (z * 73) / out - 12; } };
+  const within = () => { const x = eye[0], z = eye[2] + 12, k = mix(73, 180, wide[2]) / Math.hypot(x, z); if (k < 1) { eye[0] = x * k; eye[2] = z * k - 12; } };
   const steered = (dt) => {
     const h = hand;
     if (zoom.on) {
       zoom.mid = follow(zoom.mid, zoom.goal, dt, 0.08); zoom.at = follow(zoom.at, zoom.mid, dt, 0.08);
       const v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), k = apart(0) / Math.hypot(...v);
       for (let i = 0; i < 3; i++) eye[i] = AROUND_[i] + v[i] * k;
-      const out = apart(0); if (!scene_.place?.from) eye[1] += 0.36 * Math.max(out - 42, 0) * ease((out - 42) / 30);  // (from far off you look down on the crowd)
+      const out = apart(0); eye[1] += (1 - wide[2]) * 0.36 * Math.max(out - 42, 0) * ease((out - 42) / 30);  // (from far off you look down on the crowd)
       eye[1] = Math.max(eye[1], 2.6); within();
     }
     if (!h.mode) return;
@@ -1875,6 +1876,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     const X = back ? back.x * x : 0.9 * x, Y = back ? back.y[0] + back.y[1] * y : y + 1.8, Z = back ? back.z[0] + back.z[1] * z : 0.8 * z + 10, up_ = back ? back.up + 0.3 * (ay - 16) : ay;
     wanted.set([X, mix(Y, 4.2 + 0.2 * y, shore), mix(Z, 1.5 + 0.2 * z, shore) - 1.8 * close + mix(4, -3, wildness), ax, mix(up_, 0.62 * ay, shore) + 2 * inside + 2.5 * tall + (rockets.length > 2 ? 3 : 0)]);
     for (let k = 0; k < 3; k++) for (let i = 0; i < 5; i++) steps[k][i] = arrived ? follow(steps[k][i], k ? steps[k - 1][i] : wanted[i], dt, 2.6) : wanted[i];
+    for (let k = 0; k < 3; k++) { const to = k ? wide[k - 1] : back ? 1 : 0; wide[k] = arrived ? follow(wide[k], to, dt, 1.2) : to; }
     arrived ||= !!scene_.name;  // (it stands where the first place wants it from the start)
     roaming = follow(roaming, still ? 0 : f.turn * (f.clock.paused ? 0.3 : 1), dt, 2);
     roam += dt * roaming * mix(0.65, 1.3, wildness);
