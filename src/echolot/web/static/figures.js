@@ -668,8 +668,8 @@ function dancers() {
       pen.ink(colour, bright, 3.8);
     }
     if (P.guitar > 0.5) {
-      W(cx + 0.1, cy - 0.3, cz + 0.2);
-      const bx = W.x, by = W.y, bz = W.z, [lx, ly, lz] = d.handL, far = Math.hypot(lx - bx, ly - by, lz - bz) || 1, ex = (lx - bx) / far, ey = (ly - by) / far, ez = (lz - bz) / far;
+      W(cx + (d.mirrored ? -0.1 : 0.1), cy - 0.3, cz + 0.2);
+      const bx = W.x, by = W.y, bz = W.z, [lx, ly, lz] = d.mirrored ? d.handR : d.handL, far = Math.hypot(lx - bx, ly - by, lz - bz) || 1, ex = (lx - bx) / far, ey = (ly - by) / far, ez = (lz - bz) / far;
       pen.ink(s.now.palette.warm, bright * (P.guitar - 0.5) * 2, 2.6);
       pen.at(bx + ex * 0.1 * size, by + ey * 0.1 * size, bz + ez * 0.1 * size).to(lx + ex * 0.12 * size, ly + ey * 0.12 * size, lz + ez * 0.12 * size);
       loop(pen, bx, by, bz, view.rx, 0, view.rz, view.ux, view.uy, view.uz, 0.115 * size, 10);
@@ -774,7 +774,8 @@ function dancers() {
         if (listening > 0.01) { T.hrx = mix(T.hrx, 0.2, listening); T.hry = mix(T.hry, 0.22, listening); T.hrz = mix(T.hrz, 0.03, listening); T.tilt = mix(T.tilt, -0.15, listening); T.nod *= 1 - listening; }
         // the second dancer mirrored. A song's own dance both do alike: its moves name the dancer's right hand, which
         // is on the picture's left (a pose's +x is the picture's right)
-        if (egg ? true : side < 0) {
+        d.mirrored = !!egg || side < 0;
+        if (d.mirrored) {
           for (const k of ["hx", "tilt", "twist", ...(egg ? ["yaw"] : [])]) T[k] = -T[k];
           [T.flx, T.frx, T.hlx, T.hrx] = [-T.frx, -T.flx, -T.hrx, -T.hlx];
           [T.fly, T.fry, T.flz, T.frz, T.hly, T.hry, T.hlz, T.hrz, T.ell, T.elr, T.pl, T.pr] = [T.fry, T.fly, T.frz, T.flz, T.hry, T.hly, T.hrz, T.hlz, T.elr, T.ell, T.pr, T.pl];
