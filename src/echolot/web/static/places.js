@@ -571,7 +571,7 @@ void main() {
   float k = d.y < -1e-3 ? eye.y / -d.y : 1e5;
   vec3 g = eye.xyz + d * k;
   spread = k * 2.0 * up.w / size.y / sqrt(max(abs(d.y), 0.03));
-  float kind = u_ways.y, calm = kind > 4.5 ? 0.0 : show.y, shore = -1.0, water = u_ways.z, foam = 0.0, wetted = 0.0;
+  float kind = u_ways.y, calm = kind > 4.5 || kind > 2.5 && kind < 3.5 ? 0.0 : show.y, shore = -1.0, water = u_ways.z, foam = 0.0, wetted = 0.0;
   if (k < 1e4 && water > 0.5) {
     if (water < 1.5) { float n = textureLod(u_grain, g.xz * 0.006, 0.0).b - 0.5, run = sin(eye.w * 0.42 + 7.0 * n) * 1.6 + sin(eye.w * 0.27 + 2.0) * 1.0; shore = -g.z * 0.80 + g.x * 0.46 - 53.0 + 16.0 * n; wetted = smoothstep(-6.5, -1.0, shore); shore += run; }
     else shore = length(vec2(g.x, (g.z + 14.0) * 1.04)) - 53.0;  // (a round deck)
@@ -581,10 +581,10 @@ void main() {
   bool wet_ = shore > 0.0, off_ = u_low < 0.0 && (abs(g.x) > bow(g.z) || g.z < -60.0 || g.z > 62.0 || k > 190.0 + off_by);
   if (off_ || k > 190.0 + off_by && !wet_) c = world(d, eye.xyz);
   else {
-    float mask = wet_ ? 1.0 : calm, s = wavy(k);
     vec4 g1 = grains(g.xz * 0.043, 0.043), g2 = grains(g.xz * vec2(0.29, 0.31) + 0.37, 0.29);
+    float flood = wet_ ? 1.0 : smoothstep(0.0, 0.14, calm * 2.2 + g1.b - 1.2), s = wavy(k);  // (in a calm part water rises over the floor, out of its puddles)
     vec2 uv = gl_FragCoord.xy / size.xy, slope;
-    if (mask > 0.5) {                                                                       // (water: three sizes of waves that cross)
+    if (flood > 0.0) {                                                                      // (water: three sizes of waves that cross)
       float rough = wet_ ? u_deep.w : 0.25 + 0.5 * sound.x;
       slope = (grains(g.xz * 0.021 + vec2(eye.w * 0.0065, eye.w * 0.004), 0.021).rg + grains(g.zx * 0.067 + vec2(-eye.w * 0.012, eye.w * 0.009), 0.067).rg + 0.8 * grains(g.xz * 0.23 + vec2(eye.w * 0.031, -eye.w * 0.024), 0.23).rg - 1.4) * rough;
       vec2 bend = slope * vec2(0.05, 0.16) * smoothstep(0.0, 0.10, -d.y) * mix(1.0, 0.35, 1.0 - s);
@@ -603,7 +603,10 @@ void main() {
       if (wet_ && water > 1.5) { float lip = smoothstep(0.9, 0.0, shore); c *= 1.0 - 0.85 * lip * (1.0 - calm); c += stagelight(g.x * 0.09) * 0.9 * (1.0 - calm) * exp(-pow((shore - 0.25) * 6.0, 2.0)); }
       c = mix(c, world(vec3(d.x, 0.004, d.z), eye.xyz), smoothstep(250.0, 1500.0, k) * 0.85);
       if (k > 66.0 && wet_ && water < 1.5) c = grown(c, d, eye.xyz);  // (the palms on the beach stand before the water)
-    } else {
+      if (!wet_ && k > 62.0 + off_by) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k - off_by));
+    }
+    if (flood < 1.0) {
+      vec3 over = c;
       // the ground, by its kind: how it lies, what it is like, where it is wet
       float near_ = exp(-k * 0.03), puddle, bump = 0.5, spark = 0.0; vec3 root = u_soil.rgb, lamps_ = vec3(0.0);
       slope = (g1.rg + 0.7 * near_ * g2.rg - 0.5 - 0.35 * near_) * 1.6;
@@ -636,6 +639,7 @@ void main() {
       c = root * (1.0 - 0.45 * puddle) * lit + seen * grazing * mix(0.5 * (0.4 + u_soil.w) * (1.0 - 0.85 * show.z), mix(1.6, 0.95, pale_), puddle) + spark * (stagelight(g.x * 0.09) + sky_ * 6.0 + u_day.rgb) * 1.5 + lamps_;
       if (k > 62.0 + off_by && u_low > -0.01) c = mix(c, world(d, eye.xyz), smoothstep(62.0, 150.0, k - off_by));
       else c = mix(c, air(atan(d.x, -d.z), 0.08) + above.rgb * 0.7 + a.rgb * 0.006 * rig.x, 1.0 - exp(-k * 0.0035));
+      c = mix(c, over, flood);
     }
   }
   if (come < 1.0 || crest > 0.0) c = mix(before, max(c, 0.0) + shade(tint) * crest * (0.16 + 0.10 * beat.y) * (1.0 - 0.5 * show.z), come);
