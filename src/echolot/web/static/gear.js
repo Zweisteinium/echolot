@@ -32,19 +32,19 @@ export const forge = () => {
       for (const [a, b] of four) corner(rows[a][b], normals[a][b], paint, make, [a * 0.3, b * 0.3], [9, 9, 9]);
     }
   };
-  // a tube along points, as thick as `r` says, closed at both ends
+  // a tube along points, as thick as `r` says, closed at both ends. One that ends where it began is a ring
   const tube = (points, r, skin, make = METAL, sides = 10) => {
-    const wide = (i) => (typeof r === "function" ? r(i / (points.length - 1)) : r), rows = [], normals = [];
+    const wide = (i) => (typeof r === "function" ? r(i / (points.length - 1)) : r), rows = [], normals = [], last = points.length - 1, ring = last > 2 && Math.hypot(...from(points[0], points[last])) < 1e-6;
     let side = null;
     points.forEach((p, i) => {
-      const way = one(from(points[Math.min(i + 1, points.length - 1)], points[Math.max(i - 1, 0)]));
+      const way = one(from(points[i < last ? i + 1 : ring ? 1 : last], points[i ? i - 1 : ring ? last - 1 : 0]));
       side = one(side ? from(side, way.map((x) => x * inner(side, way))) : cross(way, Math.abs(way[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
       const up = cross(way, side), row = [], out = [];
       for (let k = 0; k <= sides; k++) { const a = (k / sides) * TAU, n = add(side.map((x) => x * Math.cos(a)), up, Math.sin(a)); row.push(add(p, n, wide(i))); out.push(n); }
       rows.push(row); normals.push(out);
     });
     wrap(rows, normals, skin, make);
-    for (const i of [0, rows.length - 1]) if (wide(i) > 0.01) face(rows[i].slice(0, -1), typeof skin === "function" ? skin(i ? 1 : 0, 0) : skin, make);
+    if (!ring) for (const i of [0, last]) if (wide(i) > 0.01) face(rows[i].slice(0, -1), typeof skin === "function" ? skin(i ? 1 : 0, 0) : skin, make);
   };
   const ball = (c, size, skin, make = PAINT, n = 12) => {
     const rows = [], normals = [], s = Array.isArray(size) ? size : [size, size, size];
