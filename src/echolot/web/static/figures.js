@@ -787,8 +787,8 @@ function dancers() {
         if (eggs.walk) { const a = (b * TAU) / 12 + n * Math.PI; X = Math.sin(a) * 1.15; Z = Math.cos(a) * 1.15; facing = a + Math.PI / 2; }
         figure(pen, s, d, X, Z, facing, 1.35, n ? p.b : p.hot, lit);
         if (move === "lighter" && d.handR) {
-          const [x, y, z] = d.handR, f = 0.07 + 0.03 * Math.sin(s.time * 23 + n);
-          pen.ink(p.warm, 1.3, 2.6).at(x - 0.02, y + 0.03, z).to(x, y + 0.03 + f, z).to(x + 0.02, y + 0.03, z);
+          const [x, y, z] = d.mirrored ? d.handL : d.handR, f = 0.07 + 0.03 * Math.sin(s.time * 23 + n);
+          pen.ink(p.warm, 1.3 * ease(2 * d.blend - 1) * show, 2.6).at(x - 0.02, y + 0.03, z).to(x, y + 0.03 + f, z).to(x + 0.02, y + 0.03, z);
         }
         if (move === "sleep" && n === 0) {
           sinceZ += dt;
