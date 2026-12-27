@@ -35,7 +35,7 @@ const WORDS = {
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 const follow = (now, to, dt, tau) => now + (to - now) * (1 - Math.exp(-dt / tau));
 const wrap = (x) => x - Math.round(x);
-const turn = (a, b) => ((b - a + 540) % 360) - 180;
+const turn = (a, b) => ((((b - a + 180) % 360) + 360) % 360) - 180;
 
 // colours: OKLCH (even steps for the eye) to and from the screen's
 const lit = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055), unlit = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
@@ -44,9 +44,11 @@ const linear = (L, C, h) => {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 };
-const shown = (L, C, h) => linear(L, C, h).every((v) => v > -0.002 && v < 1.002);
+const shown = (L, C, h) => { const [r, g, b] = linear(L, C, h); return r > -0.002 && r < 1.002 && g > -0.002 && g < 1.002 && b > -0.002 && b < 1.002; };
 export function colour(L, C, h) {  // (as much of the chroma as the screen can show)
-  for (let c = C; ; c *= 0.92) if (c < 0.004 || shown(L, c, h)) return linear(L, c, h).map((v) => lit(clamp(v)));
+  let c = C;
+  if (!shown(L, C, h)) { c = 0; for (let k = 0, by = C / 2; k < 10; k++, by /= 2) if (shown(L, c + by, h)) c += by; }  // (no steps: a hue gliding along the edge would twitch)
+  return linear(L, c, h).map((v) => lit(clamp(v)));
 }
 function lab(r, g, b) {
   r = unlit(r); g = unlit(g); b = unlit(b);
@@ -462,6 +464,7 @@ export function create(heard, style) {
     const rate = age < 1.5 ? 0.05 : 2.5;
     let la = 0.74 + 0.03 * t.happy - 0.05 * t.sad - 0.06 * dark, ca = (0.15 + 0.03 * t.aggressive + 0.04 * dark - 0.05 * t.sad - 0.02 * t.relaxed) * vivid;
     let lb = 0.8 + 0.06 * dark, cb = (0.13 - 0.04 * t.sad - 0.08 * dark) * vivid;  // (a hard song: its colour against steel)
+    let rich = pale;
     const own = wish.colour === "own" ? wish.own : [];
     if (own.length) {  // their own colours, light enough to shine on the dark
       const n = own.length, stop = (x) => { const i = Math.floor(x), f = x - i, p = own[((i % n) + n) % n], q = own[(((i + 1) % n) + n) % n]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + turn(p[2], q[2]) * f]; };
@@ -469,12 +472,13 @@ export function create(heard, style) {
       const first = n > 2 ? stop(along * n) : own[0], second = n > 2 ? stop(along * n + 1) : n > 1 ? own[1] : [own[0][0] + 0.06, own[0][1] * 0.8, own[0][2] + (sun(own[0][2]) > 0.3 ? -35 : 35)];
       [la, ca, a] = [clamp(first[0], 0.62, 0.9), Math.min(first[1], 0.3), first[2]];
       [lb, cb, b] = [clamp(second[0], 0.62, 0.92), Math.min(second[1], 0.3), second[2]];
+      rich = clamp(Math.max(ca, cb) / 0.1, 0.1, 1);
     }
     // (dark yellow is a mud: lighter there, the dark around it more amber)
     const aim = pictured ? painted(wanted, mood, VIVID[wish.style] || 1, pale) : {
-      a: [la + 0.12 * sun(a), ca, a], b: [lb + 0.08 * sun(b), cb, b], hot: [0.95, 0.045 * pale, b],
-      lead: [0.85, 0.16 * pale, b + clamp(0.8 * turn(a, b), -60, 60)],  // (the melody: one step on from the first colour past the second)
-      below: [0.11, 0.03 * pale * (1 - 0.4 * sun(a)), a - 40 * sun(a)], above: [0.185, 0.045 * pale * (1 - 0.4 * sun(a)), a - 40 * sun(a)], shares: [0.5, 0.5, 0], mixed: 0,
+      a: [Math.min(la + 0.12 * sun(a), 0.9), ca, a], b: [Math.min(lb + 0.08 * sun(b), 0.92), cb, b], hot: [0.95, 0.045 * rich, b],
+      lead: [0.85, 0.16 * rich, b + clamp(0.8 * turn(a, b), -60, 60)],  // (the melody: one step on from the first colour past the second)
+      below: [0.11, 0.03 * rich * (1 - 0.4 * sun(a)), a - 40 * sun(a)], above: [0.185, 0.045 * rich * (1 - 0.4 * sun(a)), a - 40 * sun(a)], shares: [0.5, 0.5, 0], mixed: 0,
     };
     if (pictured && named != null) {  // (a colour in the title leads, the picture's first follows)
       const first = aim.a[2];
@@ -712,6 +716,8 @@ export function create(heard, style) {
   const want = (choice) => {
     const style = choice.style in STYLES ? choice.style : "", colour = ["mood", "own"].includes(choice.colour) ? choice.colour : "cover";
     const own = (choice.own || []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 3).map((c) => lch(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)));
+    const hue = own.find((c) => c[1] > 0.02)?.[2] ?? BLUE;
+    for (const c of own) if (c[1] <= 0.02) c[2] = hue;  // (black, grey and white have no hue of their own)
     const restyled = style !== wish.style;
     Object.assign(wish, { style, colour: colour === "own" && !own.length ? "cover" : colour, own });
     if (restyled) replan();
