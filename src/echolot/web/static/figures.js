@@ -1131,7 +1131,7 @@ function flower() {
 function orbits() {
   const rings = [[0.6, 0.35, 0.2, 1, 1], [0.86, -0.55, 1.4, 1, -1], [1.14, 0.75, 2.6, 2, 1], [1.44, -0.25, 3.9, 2, -1], [1.72, 0.5, 5.1, 4, 1]];  // radius, tilt, node, bars a lap, direction
   const beats = steady(), flaring = smooth(), behind = new Float32Array(rings.length);
-  let ahead = 0, spread = 1, flare = 0, drift = 0, core = 0, slow = 1, bar = 0;
+  let ahead = 0, spread = 1, flare = 0, drift = 0, core = 0, slow = 1, bar = 0, tail = 1;
   return {
     poke() { flare = 1; },
     draw(pen, s) {
@@ -1148,7 +1148,8 @@ function orbits() {
       for (let i = 0; i < rings.length; i++) { if (off) behind[i] = bearing(0, behind[i] + (TAU * off) / rings[i][3]); behind[i] *= Math.exp(-dt / 3); }
       slow = laps; bar = beat.bar;
       // (three orbits when calm, five when livelier, two moons each when intense)
-      const tail = (0.5 + 1.9 * strong + 1.2 * flared) * Math.min(swing, 1.2), many = 3 + ((detail - 0.7) / 0.3) * 2, twin = clamp((detail - 1) / 0.25);
+      tail = follow(tail, (0.5 + 1.9 * strong + 1.2 * flared) * Math.min(swing, 1.2), dt, 0.15);
+      const many = 3 + ((detail - 0.7) / 0.3) * 2, twin = clamp((detail - 1) / 0.25);
       for (let i = 0; i < rings.length; i++) {
         const shown = clamp(many - i);
         if (shown < 0.01) continue;
