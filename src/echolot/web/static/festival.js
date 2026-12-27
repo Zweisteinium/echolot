@@ -1902,7 +1902,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     const x = D.crowd.who[4 * i], z = D.crowd.who[4 * i + 1], toy = D.crowd.props.has.get(i), face = i ? (chance() < 0.16 ? chance() * TAU : Math.atan2(-0.8 * x, -STAGE - z) + (chance() - 0.5) * 1.3) : 0;
     return { from: 0, to: 0, on: 1, rate: [1, 1], shift_: [0, 0], walked: 0, walks: false, next: 0, face, at: face, late: (chance() - 0.5) * 0.10, own: chance() * 60, shift: Math.floor(chance() * 16), room: null, home: { x: 0, z: 0 }, hand: i && toy === undefined && chance() < 0.5 ? -1 : 1,
       wild: i > 0 && (z < -33.5 || (z > -11 && chance() < 0.45) || chance() < 0.06), toy: toy === undefined ? null : Object.values(TOYS)[toy][1].map((name) => dances.indexOf(name)), out: 0, stays: frac(0.618034 * i),
-      x: 0, z: 0, vx: 0, vz: 0, high: 0, band: null, role: null, want: -1, sign: signs.signers.indexOf(i) + 1 };
+      x: 0, z: 0, vx: 0, vz: 0, high: 0, behind: 0, tied: 0, band: null, role: null, want: -1, sign: signs.signers.indexOf(i) + 1 };
   });
   const numbered = Object.fromEntries(Object.entries(STEPS).map(([name, list]) => [name, list.map((step_) => dances.indexOf(step_))])), known = (name) => dances.indexOf(name), MIX = known("mix"), WALK = known("walk"), DASH = known("dash"), STAGGER = known("stagger"), GAIT = { [WALK]: GAITS.walk, [DASH]: GAITS.dash, [STAGGER]: GAITS.stagger }, SWING = known("swing"), LONG = ["flip", "spin", "headspin"].map(known);
   const { who, moving, props } = D.crowd, any = (list) => list[Math.floor(chance() * list.length)], turnBy = (from_, to) => { const d = (to - from_) / TAU; return (d - Math.round(d)) * TAU; };
@@ -1918,13 +1918,15 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     swing: { most: 2, reach: 3.0, beats: 16, role: (k, n, beat) => { const a = (TAU * beat) / 4 + k * Math.PI; return { x: 0.27 * Math.cos(a), z: -0.27 * Math.sin(a), face: a + Math.PI, dance: "swing", hand: 1, tied: true }; } },
     ring: { most: 9, least: 5, reach: 5.2, beats: 32, role: (k, n, beat) => { const a = (TAU * (k - 1)) / (n - 1); return k ? { x: 1.75 * Math.sin(a), z: 1.75 * Math.cos(a), face: a + Math.PI, dance: "cheer" } : { x: 0, z: 0, face: Math.PI + 0.5 * Math.sin(beat * 0.2), list: "solo" }; } },
     crew: { most: 5, least: 3, reach: 3.8, beats: 32, role: (k) => ({ x: [0, -1.1, 1.1, -2.1, 2.1][k], z: [0, 0.7, 0.7, 1.4, 1.4][k], face: Math.PI, list: "crew", hand: 1, same: true }) },
-    // (row: whoever stands beside them decides how they hold on. on: what carries them, so their height follows its size)
+    // (row: whoever stands beside them decides how they hold on. on: what carries them, so their height follows its size.
+    // behind: how far behind their place they climb up and get down)
     arms: { most: 6, least: 3, reach: 4.2, beats: 30, row: true, role: (k, n, beat, age, sails, own) => { const u = k - (n - 1) / 2; return { x: 0.60 * u + 0.02 * Math.sin(own * 9 + k * 2.3), z: 0.10 * Math.sin(own * 40) * u * u * (4 / n) + 0.04 * Math.sin(own * 7 + k * 1.9), face: Math.PI + 0.06 * Math.sin(own * 5 + k * 3.1), hand: 1 }; } },
-    ride: { most: 2, least: 2, reach: 3.0, beats: 44, top: 1, role: (k) => ({ x: 0, z: k ? 0.10 : 0, face: Math.PI, dance: k ? "ride" : "bear", hand: 1, on: k ? "shoulders" : "", same: true }) },
+    ride: { most: 2, least: 2, reach: 3.0, beats: 44, top: 1, role: (k) => ({ x: 0, z: k ? 0.10 : 0, face: Math.PI, dance: k ? "ride" : "bear", hand: 1, on: k ? "shoulders" : "", behind: k ? 0.6 : 0, same: true }) },
     surf: { most: 7, least: 7, reach: 6.0, beats: 32, top: 0, role: (k, n, beat, age) => (k ? { x: (k % 2 ? -1 : 1) * 0.40, z: 0.72 - 0.72 * Math.floor((k - 1) / 2), face: Math.PI, dance: "carry", same: true } : { x: 0, z: 0.05 + 0.22 * Math.sin(age * 0.22), face: 0, dance: "surf", hand: 1, on: "hands", same: true }) },
     // (someone in a blown-up boat or on a unicorn, over the others' hands)
-    sail: { most: 7, least: 7, reach: 7.5, beats: 56, top: 0, role: (k, n, beat, age, sails) => (k ? { x: (k % 2 ? -1 : 1) * 0.52, z: 1.05 - 1.05 * Math.floor((k - 1) / 2), face: Math.PI, dance: "carry" } : { x: 0, z: 0.25, face: Math.PI, dance: sails === "unicorn" ? "ride" : "sit", hand: 1, high: sails === "unicorn" ? SAIL + 0.02 : SAIL - 0.42 }) },
+    sail: { most: 7, least: 7, reach: 7.5, beats: 56, top: 0, role: (k, n, beat, age, sails) => (k ? { x: (k % 2 ? -1 : 1) * 0.52, z: 1.05 - 1.05 * Math.floor((k - 1) / 2), face: Math.PI, dance: "carry" } : { x: 0, z: sails === "unicorn" ? 0.85 : 0.25, face: Math.PI, dance: sails === "unicorn" ? "ride" : "sit", hand: 1, high: SAIL - (sails === "unicorn" ? 0.03 : 0.42) }) },
   };
+  const near_ = (spots, x, z, reach) => spots.some((spot) => Math.hypot(spot[0] - x, spot[1] - z) < reach);
   const together = (call) => {
     if (danced < nextBand) return;
     nextBand = danced + 1;
@@ -1938,23 +1940,25 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     if (list.length < (kind.least || 2)) return;
     if (sails) nextSail = danced + 260 + 200 * chance();
     const band = { kind, list, x: list.reduce((sum, m) => sum + px(m), 0) / list.length, z: list.reduce((sum, m) => sum + pz(m), 0) / list.length, from: danced, until: danced + kind.beats * (sails ? 1 : 0.75 + 0.5 * chance()), own: chance(), hold: known(any(lively ? ["arms", "armskick", "armsway"] : ["armsway"])), turn: name === "five" || name === "swing" ? Math.atan2(px(list[1]) - px(list[0]), pz(list[1]) - pz(list[0])) : 0, step: -1, next: 0, sails: sails ? (chance() < 0.5 ? "unicorn" : "dinghy") : "" };
+    const c = Math.cos(band.turn), d = Math.sin(band.turn), spots = list.map((_, k) => { const { x, z, behind = 0 } = kind.role(k, list.length, 0, 0, "", band.own); return [band.x + c * x + d * (z + behind), band.z - d * x + c * (z + behind)]; });
+    if (bands.some((other) => other.spots.some((spot) => near_(spots, ...spot, 0.8))) || dancers.some((_, j) => j && !dancers[j].band && !free(j) && near_(spots, px(j), pz(j), 0.8))) return;  // (no group dances in another, nor around a sign)
+    band.spots = spots;
     if (name === "arms") list.sort((p, q) => px(p) - px(q));
     list.forEach((m, k) => { Object.assign(dancers[m], { band, role: k, next: danced }); });
     bands.push(band);
-    const c = Math.cos(band.turn), d = Math.sin(band.turn);
-    for (let i = 1; i < dancers.length; i++) if (free(i)) for (let k = 0; k < list.length; k++) {  // (whoever stands where they will dance makes room)
-      const at = kind.role(k, list.length, 0, 0, "", band.own), ex = px(i) - band.x - c * at.x - d * at.z, ez = pz(i) - band.z + d * at.x - c * at.z, off = Math.hypot(ex, ez) || 0.1;
+    for (let i = 1; i < dancers.length; i++) if (free(i)) for (const [x, z] of spots) {  // (whoever stands where they will dance makes room)
+      const ex = px(i) - x, ez = pz(i) - z, off = Math.hypot(ex, ez) || 0.1;
       if (off < 0.85) { dancers[i].room = { x: dancers[i].x + ex * (0.95 / off - 1), z: dancers[i].z + ez * (0.95 / off - 1), until: band.until }; break; }
     }
   };
   // Nobody leaves on a common beat: each lets go in their own time, dances on where they are and walks home later. A row
   // opens from its ends, who is carried comes down first
-  const let_go = (i, stay) => { const p = dancers[i]; Object.assign(p, { band: null, role: null, there: false, next: danced + 0.4 * chance(), room: { x: p.x, z: p.z, until: danced + stay } }); };
+  const let_go = (i, stay) => { const p = dancers[i]; Object.assign(p, { band: null, role: null, there: false, tied: 0, next: danced + 0.4 * chance(), room: { x: p.x, z: p.z + p.behind, until: danced + stay } }); };
   const leave = (band) => { for (const i of band.list) if (dancers[i].band === band) let_go(i, 0.5 + 9 * chance()); };
   const ending = (band, soon) => {
     const { kind, list } = band, pace_ = soon ? 0.4 : 1;
     if (!band.goes) {
-      band.goes = new Map(); let at = danced;
+      band.goes = new Map(); let at = danced; if (band.up) band.until = Math.min(band.until, danced + 3);  // (the boat sinks as they get out)
       if (kind.row) { let a = 0, b = list.length - 1; while (b - a > 1) { band.goes.set(chance() < 0.5 ? list[a++] : list[b--], at); at += (0.8 + 3.2 * chance()) * pace_; } for (; a <= b; a++) band.goes.set(list[a], at); }
       else if (kind.top !== undefined) list.forEach((m, k) => band.goes.set(m, k === kind.top ? at : at + 3.6 + 5 * chance() * pace_));
       else { const both = list.length < 3 ? 0.3 : 7; for (const m of list) band.goes.set(m, at + both * chance() * pace_); }
@@ -1965,10 +1969,13 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   // the pit: a hard build makes room, a drop as hard as promised sends them into each other and round in a circle
   const PIT = 3.5, HELD = 1.97;  // (metres. HELD: how high hands hold someone)
   const open_ = () => {
-    const z = clamp(Math.min(eye[2], 16) - 17 - 5 * chance(), -30, -8), x = clamp(eye[0] + ((look[0] - eye[0]) * (eye[2] - z)) / Math.max(eye[2] - look[2], 1) + (chance() - 0.5) * 8, -20, 20);
+    const place_ = () => { const z = clamp(Math.min(eye[2], 16) - 17 - 5 * chance(), -30, -8); return [clamp(eye[0] + ((look[0] - eye[0]) * (eye[2] - z)) / Math.max(eye[2] - look[2], 1) + (chance() - 0.5) * 8, -18, 18), z]; };
+    const at = Array.from({ length: 12 }, place_).find(([x, z]) => signs.signers.every((i) => Math.hypot(px(i) - x, pz(i) - z) > PIT + 1.2) && bands.every((band) => !band.sails || Math.hypot(band.x - x, band.z - z) > 12));  // (not around a sign, nor under a boat)
+    if (!at) return;
+    const [x, z] = at;
+    for (const band of bands) if (band.list.some((i) => Math.hypot(px(i) - x, pz(i) - z) < 10)) { leave(band); band.until = 0; }
     const list = nearest(x, z, 11, 52);
     if (list.length < 24) return;
-    for (const band of bands) if (band.list.some((i) => Math.hypot(px(i) - x, pz(i) - z) < 10)) { leave(band); band.until = 0; }
     pit = { list, x, z, inner: Math.min(24, Math.round(list.length * 0.5)), rage: false, until: danced + 40, way: chance() < 0.5 ? -1 : 1 };
     list.forEach((m, k) => { Object.assign(dancers[m], { band: pit, role: k, next: danced, goal: 0, gx: 0, gz: 0 }); });
   };
@@ -2035,7 +2042,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       }
     }
     if (pit && (danced > pit.until || pit.until - danced > 60 || call === "low" || turnOff || (!pit.rage && sinceDrop > 1.5 && call === "drop"))) { leave(pit); pitAgain = danced + 160; pit = null; }
-    bands = bands.filter((band) => (band.goes || danced >= band.until || band.until - danced > 60 || squat ? ending(band, squat) : true));
+    bands = bands.filter((band) => (band.goes || danced >= band.until - (band.up ? 3 : 0) || band.until - danced > 60 || squat ? ending(band, squat) : true));
     for (const band of bands) if (danced >= band.next) { band.next = (Math.floor(danced / 8) + 1) * 8; band.step = any(numbered.crew); band.solo = any(numbered.solo); }
     if (pit) collide();
     if (fine < 0.8) thin = Math.min(thin + dt * 0.03, Math.max(thin, light_ ? 0.5 : 0.33));  // (on a slow card some leave, one by one. They do not come back, or the crowd would blink with its speed)
@@ -2055,7 +2062,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
         const v = Math.hypot(p.vx, p.vz);
         if (runs || v > (inner ? 0.6 : 0.35) * (p.walks ? 0.6 : 1)) { step_ = !inner ? WALK : v > (p.want % dances.length === DASH ? 1.9 : 2.4) ? DASH : STAGGER; p.walks = true; } else if (over || p.want < 0 || p.walks) { step_ = any(numbered[inner ? "pit" : "rim"]); p.walks = false; }
       } else {
-        if (p.room && (danced > p.room.until || p.room.until - danced > 60)) p.room = null;
+        if (p.room && (danced > p.room.until || p.room.until - danced > 60)) { const taken = band ? null : bands.find((other) => danced < other.until && near_(other.spots, who[4 * i], who[4 * i + 1], 0.7)); if (taken) p.room.until = taken.until; else p.room = null; }  // (who comes home to a group waits)
         let { x: gx, z: gz } = p.room || p.home;
         if (band) {
           const { kind, list } = band, role = kind.role(p.role, list.length, (danced - band.from) * rates[SWING], danced - band.from, band.sails, band.own), c = Math.cos(band.turn), d = Math.sin(band.turn);
@@ -2071,8 +2078,17 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
           }
           if (role.on === "hands") { let sum = 0; for (const m of list) if (m !== i) sum += who[4 * m + 2]; high = (HELD * sum) / (list.length - 1) - 0.81 * who[4 * i + 2]; }
           else if (role.on) high = 1.435 * who[4 * list[0] + 2] + 0.10 - 0.885 * who[4 * i + 2];
-          if (role.tied && Math.hypot(gx - p.x, gz - p.z) < 0.5) { p.x = follow(p.x, gx, dt, 0.06); p.z = follow(p.z, gz, dt, 0.06); }
+          if (role.tied) {  // (they take each other by the arm, then hold on)
+            p.tied = Math.hypot(gx - p.x, gz - p.z) < 0.5 ? Math.min(p.tied + dt / 1.2, 1) : 0;
+            if (p.tied) { const slow = 0.06 / ease(0.3 + 0.7 * p.tied); p.x = follow(p.x, gx, dt, slow); p.z = follow(p.z, gz, dt, slow); }
+          }
+          if (high) {  // (who is carried walks there, climbs up once the others stand, and only then takes the pose)
+            const up_ = clamp(p.high / high) ** 2; p.behind = role.behind || 0;
+            gx += d * p.behind * (1 - up_); gz += c * p.behind * (1 - up_);
+            if (p.high < 0.02 && (Math.hypot(gx - p.x, gz - p.z) > 0.3 || (band.sails ? !(danced > band.up + 3) : list.some((m) => m !== i && !dancers[m].there)))) { high = 0; step_ = known("cheer"); }
+          }
         } else if (over) step_ = i === 0 ? MIX : toyful ? any(p.toy) : any(squat ? numbered.crouch : call === "build" || call === "drop" || call === "low" ? (own_ && call === "drop" ? numbered.wild : numbered[call]) : own_ ? numbered.wild : own && (call === "high" || chance() < 0.5) ? own : numbered[call]);
+        if (!band && p.behind) { if (p.high < 0.02) p.behind = 0; else if (Math.hypot(gx - p.x, gz - p.z) > 0.25) high = p.high; }  // (off the shoulders to behind them, then down)
         // they walk and look where they go
         const dx = gx - p.x, dz = gz - p.z, far = Math.hypot(dx, dz), walks = i > 0 && far > (p.walks ? 0.06 : 0.3) && p.high < 0.02 && !high, go = walks || high || p.high > 0.02 ? Math.min(far * 2.2 + (walks ? 0.15 : 0), 1.5) : 0;  // (nobody slides: a small side step is not worth it)
         let tx = far > 1e-3 ? (dx / far) * go : 0, tz = far > 1e-3 ? (dz / far) * go : 0;
@@ -2088,8 +2104,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
         p.x += p.vx * dt; p.z += p.vz * dt;
         if (walks) { step_ = WALK; quickly = true; p.walks = true; }
         else if (p.walks) { p.walks = false; if (step_ < 0) step_ = any(numbered[call] || numbered.mid); }
-        if (band?.sails) { if (!band.up && (danced - band.from > 14 || (danced - band.from > 2 && band.list.every((m) => m === i || !dancers[m].walks)))) { band.up = danced; band.until = danced + 52; } if (!(danced > band.up + 3)) high = 0; }
-        else if (high && p.high < 0.02) for (const m of band.list) if (m !== i && dancers[m].walks) high = 0;  // (nobody climbs up before the others are there)
+        if (band?.sails) { if (!band.up && (danced - band.from > 14 || (danced - band.from > 2 && band.list.every((m) => m === i || !dancers[m].walks)))) { band.up = danced; band.until = danced + 52; } }
       }
       if (p.sign && sizes[4 * p.sign - 4] > 0) step_ = known("sign");
       if (step_ >= 0) { p.want = (step_ < known_ ? step_ : Math.floor(chance() * 8)) + (hand < 0 ? dances.length : 0); if (own_ && over && LONG.includes(step_)) p.next += 4; }
