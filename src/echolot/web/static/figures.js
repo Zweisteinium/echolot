@@ -1343,11 +1343,11 @@ function lasers() {
       gate = fire(0, RIG[kind][1], sure, hit);
     }
   };
-  return (pen, s) => {
-    const { now, dt, felt, view } = s, { speed, lag } = now.temper, p = now.palette, calm = s.still < 1;
-    if (s.time - seen > 0.5) { rig = 0; shown = -1; }  // (after a piece without lasers they come in anew)
+  return (pen, s, on) => {
+    const { now, dt, felt, view } = s, { speed, lag } = now.temper, p = now.palette, calm = s.still < 1, wants = on ? now.lasers : 0;
+    if (s.time - seen > 0.5) { rig = 0; shown = -1; }  // (after another theme they come in anew)
     seen = s.time;
-    rig = follow(rig, now.lasers * (1 - 0.5 * now.hush), dt, now.lasers > rig ? 0.3 : 1.2 * lag);
+    rig = follow(rig, wants * (1 - 0.5 * now.hush), dt, on ? (wants > rig ? 0.3 : 1.2 * lag) : 0.5);
     if (rig < 0.02) { shown = -1; return; }
     const was = pos;
     pos = beats(now.beat, now.beat.lock > 0.5, 2, s);
@@ -1409,7 +1409,7 @@ function guests() {
     poke(what) { if (what === "cubes") typed = !typed; if (what === "whale") whale = 0; return typed; },
     draw(pen, s) {
       const { now, dt, heard, look } = s, p = now.palette, eggs = now.eggs;
-      if (["gyro", "dancers", "cubes", "orbit", "speaker"].includes(look)) beams(pen, s);
+      beams(pen, s, ["gyro", "dancers", "cubes", "orbit", "speaker"].includes(look));
       if (typed && look !== "cubes") cube.draw(pen, s, true);
       // a whale passes far behind, now and then or for a title about the sea
       since += s.clock.paused ? 0 : dt;

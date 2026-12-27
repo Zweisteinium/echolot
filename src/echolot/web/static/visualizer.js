@@ -47,7 +47,7 @@ const LOOKS = {
   mandala: { twist: 0.6, jet: 0.4, start: 2.2, waveLit: 0.25, waveY: 0.06, waveR: 2.1, waveSwing: 0.25, camH: 4.05, camFar: 9.7, aimY: 1.4 },
   deep: { rate: 16, gain: 0.8, spread: 0.3, ringLit: 2.2, jet: 0.58, start: 2, reach: 0.13, waveY: 0.06, waveR: 2.4, waveSwing: 0.14, waveLit: 0.5, rise: 0.02, swirl: 0.02,
     hollow: 1, size: 1.7, lit: 0.2, glitter: 0.5, camH: 3.9, camFar: 9.9, camSpeed: 0.025, aimY: 1.4 },
-  cubes: { steps: 7, sides: 4, poly: 0.6 },
+  cubes: { steps: 1 / 7, sides: 4, poly: 0.6 },
   bloom: { rate: 18, gain: 0.9, jet: 0.33, start: 2.2, reach: 0.11, ringLit: 1.4, waveY: 0.06, waveR: 2.05, waveSwing: 0.2, waveLit: 0.6, size: 1.3, lit: 0.1, glitter: 0.6,
     camH: 3.4, camFar: 8.6, aimY: 1.5 },
   orbit: { twist: 0.3, jet: 0.4, start: 2, waveY: 0.06, waveR: 2.7, waveSwing: 0.2, waveLit: 0.5, rise: 0.006, swirl: 0.09, glitter: 1.2, camH: 4.4, camFar: 10, aimY: 1.75 },
@@ -731,7 +731,10 @@ export function create(canvas, ears, parts) {
     aim.camH += 0.3 * hush - 0.6 * now.tension;
     aim.camSpeed *= (0.55 + 0.6 * t.energy + 0.5 * strong) * (0.6 + 0.6 * lively);
     if (!now.weather) { aim.rise *= (0.5 + 0.9 * t.energy + 0.6 * strong) * lift * (0.4 + 0.6 * fast); aim.wobble += 0.25 * t.relaxed; aim.lit += 0.1 * hush; }
-    for (const key in set) set[key] = key === "sides" || key === "steps" ? aim[key] : follow(set[key], aim[key], dt, 1.4, 1.4);
+    // (rings with other sides are round on the way, so they never snap)
+    const reshaped = set.sides !== aim.sides;
+    for (const key in set) if (key !== "sides") set[key] = follow(set[key], reshaped && key === "poly" ? 0 : aim[key], dt, reshaped && key === "poly" ? 0.5 : 1.4, 1.4);
+    if (set.poly < 0.02) set.sides = aim.sides;
   };
 
   const draw = (at) => {
@@ -887,7 +890,7 @@ export function create(canvas, ears, parts) {
     gl.uniform1f(u.u_scroll, scroll);
     gl.uniform1f(u.u_bright, clamp((heard.bright - 0.3) * 2.5, 0, 0.6));
     gl.uniform4f(u.u_form, set.sides, set.poly, set.twist * still * spiral, set.bowl);
-    gl.uniform4f(u.u_ring, set.spread, set.gain, set.steps, set.sharp);
+    gl.uniform4f(u.u_ring, set.spread, set.gain, set.steps > 0.02 ? 1 / set.steps : 0, set.sharp);
     gl.uniform1f(u.u_much, set.ringLit);
     gl.uniform1f(u.u_start, set.start);
     gl.uniform3f(u.u_sweep, swept, Math.max(sweep, searching ? 0.35 : 0), 7);
