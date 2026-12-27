@@ -456,10 +456,10 @@ out vec4 o;
 float told_(float k) { return 0.5 * (sound.x + (k > 0.5 ? sound.z : sound.y)); }
 float starry(vec3 d, float n, float much) {
   vec2 q = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0))) * n, id = floor(q), f = fract(q) - 0.5;
-  float h = hash(id), own = hash(id + 7.3);
-  if (h > much) return 0.0;
+  float h = hash(id), own = hash(id + 7.3), round_ = max(length(d.xz), 0.2);           // (high up the cells grow narrow: fewer of them hold a star, and it stays round)
+  if (h > much * round_) return 0.0;
   vec2 off = f - 0.7 * (vec2(hash(id + 1.7), hash(id + 3.1)) - 0.5);
-  float px = max(n * up.w * 2.0 / size.y * 0.9, 0.022);
+  off.x *= round_; float px = max(n * up.w * 2.0 / size.y * 0.9, 0.022);
   return exp(-dot(off, off) / (px * px)) * (0.15 + 1.6 * own * own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
 }
 vec3 rich(vec3 c) { return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c * vec3(1.02, 0.92, 1.16), 1.24), 0.0); }  // (the eye sees a low sun's colours stronger than they are)
