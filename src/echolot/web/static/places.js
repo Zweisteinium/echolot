@@ -877,7 +877,7 @@ export const scenery = (kit, program, SHADERS) => {
   }
   // `has`: whose pictures stand. ready: the next ones, waiting to be shown. came: how far the last change has come
   let part = 0, name = "", place = PLACES.meadow, next = "", has = "", making = null, ready = null, came = 1, left = null, veil = 1, high = 0, fell = -9, fellAt = [0, 0, 1], nextFall = 6, aurora = 0;
-  const sun = new Float32Array(4), day = new Float32Array(4), over = new Float32Array(4), last = [99, "", 0, 0];
+  const sun = new Float32Array(4), day = new Float32Array(4), own = new Float32Array(4), over = new Float32Array(4), last = [99, "", 0, 0];
   let hour = null, sky_ = null, round_ = 0, bright = 0;
   const drop = (made) => { if (made) for (const s of [...(made.both || []).flat(), ...made.brief]) away(s); };
   const hold = () => { if (far) for (const s of [...far, ...near]) bind(s); };
@@ -886,7 +886,7 @@ export const scenery = (kit, program, SHADERS) => {
   const take = () => { drop({ both: far && [far, near], brief: [] }); [far, near] = ready.both || [null, null]; has = ready.name; if (name !== has) enter(has); ready = null; hold(); };
   const set = (at) => {
     const p = place, soil = p.soil, deep = p.deep || [0.01, 0.02, 0.03, 0.5], orb = p.orb;
-    if (at.u_round) gl.uniform1f(at.u_round, round_); if (at.u_sun) gl.uniform4fv(at.u_sun, sun); if (at.u_day) gl.uniform4fv(at.u_day, day);
+    if (at.u_round) gl.uniform1f(at.u_round, round_); if (at.u_sun) gl.uniform4fv(at.u_sun, sun); if (at.u_day) gl.uniform4fv(at.u_day, at === D.sky.at || at === D.heaven.at ? own : day);
     if (at.u_ways) gl.uniform4f(at.u_ways, far ? ease(veil) : 1, p.ground || 0, p.water || 0, p.stars);
     if (at.u_low) gl.uniform1f(at.u_low, p.low || 0);
     if (at.u_turn) { gl.uniform4f(at.u_turn, before ? came : 1, ...span, 0); gl.uniformMatrix3fv(at.u_seen, false, seen_); }
@@ -932,7 +932,7 @@ export const scenery = (kit, program, SHADERS) => {
       // its light once it is through the air: redder the lower it stands, and none from below the earth's edge
       const mass = 1 / (Math.sin(Math.max(e, 0)) + 0.15 * (Math.max(deg, 0) + 3.885) ** -1.253), up = thick ? ease((deg + 2.2) / 3.4) : ease((deg + 1) / 2), day_ = s.moon ? DAY : place.sky, white = s.moon ? [1, 0.94, 0.86] : s.light, cold = s.moon ? s.light : MOON;
       [0.049, 0.112, 0.275].forEach((k, i) => { day[i] = moon ? cold[i] * moonlit * wanes : white[i] * up * (thick ? Math.exp(-(k * day_[i] * 0.62 + 0.012 * day_[4]) * mass) * 0.75 : 1 - 0.45 * bright); });
-      day[3] = moon ? 1 : 0;
+      day[3] = moon ? 1 : 0; own.set(day);  // (the new land has its own light at once, stage and crowd come over to it)
       if (came < 1) { const k = ease(came); for (let i = 0; i < 3; i++) day[i] = mix(dayWas[i], day[i], k); bright = mix(brightWas, bright, k); }
       if (Math.abs(deg - last[0]) > 0.04 || Math.abs(up_ - last[2]) > 0.04 || Math.abs(moonlit - last[3]) > 0.01 || last[1] !== name) {
         last.splice(0, 4, deg, name, up_, moonlit);
