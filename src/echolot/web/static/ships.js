@@ -495,7 +495,12 @@ layout(location = 3) in vec4 a_more;
 layout(location = 4) in vec3 a_rim;
 `;
 export const dressed = (HEAD, STAGE, [ROUND, ROOF]) => {
-  const SHIP = `${HEAD}${IN}
+  // the sky as something out there mirrors it
+  const AROUND = `uniform sampler2D u_heaven, u_fall;
+uniform float u_low;
+vec3 around(vec3 d) { float e = asin(clamp(d.y, -1.0, 1.0)); return textureLod(u_heaven, vec2(atan(d.x, -d.z) / ${(2 * ROUND).toFixed(3)} + 0.5, clamp((e - u_low) / (${ROOF.toFixed(3)} - u_low), 0.01, 0.99)), 0.0).rgb; }
+`;
+  const SHIP = `${HEAD}${IN}${AROUND}
 uniform mat4 u_at;
 uniform highp sampler2D u_open;
 uniform ivec2 u_first;          // (where this mesh's corners begin in u_open, whether they are there)
@@ -504,19 +509,28 @@ out vec3 v_at, v_own, v_norm, v_rim, v_way;
 out vec2 v_lit;                 // (light from its lamps, how open it lies)
 flat out vec4 v_skin;
 flat out vec2 v_kind;           // (make, dye)
+uniform vec3 u_key;
+uniform vec4 u_how;
+out vec3 v_all, v_wash;         // (what comes from everywhere, what comes from the stage. Per corner: it changes slowly)
+out vec4 v_far;                 // (the haze before it, and how much of it there is)
+flat out vec3 v_key;            // (the light of the nebula)
 void main() {
   float size_ = length(u_at[0].xyz); vec4 at = u_at * vec4(a_pos, 1.0); int id = gl_VertexID + u_first.x;
   v_at = at.xyz; v_own = a_pos * size_; v_way = a_norm; v_norm = mat3(u_at) * a_norm; v_rim = a_rim * 65.535 * size_; v_skin = vec4(a_skin.rgb * a_skin.rgb, a_skin.a); v_kind = vec2(floor(a_more.x * 255.0 + 0.5), a_more.z * 1.275);
   float open = u_first.y > 0 ? texelFetch(u_open, ivec2(id % ${WIDE}, id / ${WIDE}), 0).r * 2.0 : 1.0;
   v_lit = vec2(a_more.y, mix(1.0, open, u_opened));
   gl_Position = view * at;
+  vec3 look = eye.xyz - at.xyz, n = normalize(v_norm); float far = length(look), away = length(vec3(0.0, 24.0, -${STAGE}.0) - at.xyz); if (dot(n, look) < 0.0) n = -n;
+  v_key = mix(vec3(0.50, 0.62, 0.90), shade(0.35), 0.45) * 0.46 + around(u_key) * 0.6;
+  v_wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(at.x * 0.035 + at.y * 0.02 + beat.x * 0.1)) * (0.65 + 0.35 * beat.y + 0.45 * sound.x) + hot.rgb * 0.08) * rig.x * u_how.z * (0.12 + 1.5 * exp(-away * 0.017)) + hot.rgb * rig.y * 0.25 * u_how.z * exp(-away * 0.02);
+  v_all = (0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb) * 1.2 + above.rgb * 0.8 + below.rgb * 1.2 + around(normalize(n + vec3(0.0, 0.05, 0.0))) * 0.55 + vec3(0.012, 0.015, 0.024);
+  v_far = vec4(around(-look / far) * 0.8 + below.rgb * 0.5, 1.0 - exp(-far * u_how.w));
 }`;
   const SHIP_LIGHT = `${HEAD}
 uniform vec4 u_sun, u_day;
-uniform sampler2D u_grain, u_heaven, u_fall;
+uniform sampler2D u_grain;
 uniform highp sampler2DShadow u_shade, u_shade2;
 uniform mat4 u_from, u_from2;   // (what the sun sees, and what the light of the nebula sees)
-uniform float u_low;
 uniform vec3 u_key;
 uniform vec4 u_how;             // (how far it has faded in, 1 with shadows, how strong the stage's light on it is, how far off its air is)
 uniform vec3 u_grown;           // (how far it has grown, its foot and its height)
@@ -524,14 +538,16 @@ in vec3 v_at, v_own, v_norm, v_rim, v_way;
 in vec2 v_lit;
 flat in vec4 v_skin;
 flat in vec2 v_kind;
+in vec3 v_all, v_wash;
+in vec4 v_far;
+flat in vec3 v_key;
 out vec4 o;
 vec3 dyed(float k) { return k < 1.02 ? shade(k) : k < 1.075 ? hot.rgb : k < 1.125 ? vec3(0.62, 0.80, 1.0) : k < 1.175 ? vec3(1.0, 0.70, 0.38) : vec3(1.0, 0.07, 0.03); }
 float reached(highp sampler2DShadow map, mat4 seen, vec3 at) {
   vec3 q = (seen * vec4(at, 1.0)).xyz * 0.5 + 0.5; const vec3 d = vec3(0.8 / 2048.0, -0.8 / 2048.0, 0.0);
   return 0.25 * (textureLod(map, q + d.xxz, 0.0) + textureLod(map, q + d.yxz, 0.0) + textureLod(map, q + d.xyz, 0.0) + textureLod(map, q + d.yyz, 0.0));
 }
-vec3 around(vec3 d) { float e = asin(clamp(d.y, -1.0, 1.0)); return textureLod(u_heaven, vec2(atan(d.x, -d.z) / ${(2 * ROUND).toFixed(3)} + 0.5, clamp((e - u_low) / (${ROOF.toFixed(3)} - u_low), 0.01, 0.99)), 0.0).rgb; }
-void main() {
+${AROUND}void main() {
   float make = v_kind.x, fresh = 0.0;
   if (u_grown.x < 1.0) {
     float n = sin(v_at.x * 0.31 + 2.0 * sin(v_at.z * 0.17 + v_at.y * 0.12)) * sin(v_at.y * 0.23 + 1.7 * sin(v_at.x * 0.14)), over = u_grown.x * 1.3 - 0.13 - (v_at.y - u_grown.y) / u_grown.z - 0.10 * n;
@@ -575,17 +591,19 @@ void main() {
   }
   n = normalize(n - mat3(1.0) * (T * tilt.x + B * tilt.y) * 0.55 * u_how.y);
   // the light: the sun, the nebula's from the other side, the stage's, what comes from everywhere, and its own lamps
-  vec3 p = v_at + normalize(v_norm) * (dot(v_norm, look) < 0.0 ? -0.45 : 0.45); float sunny = u_how.y > 0.5 ? reached(u_shade, u_from, p) : open * open, clear_ = sunny; if (u_how.y > 0.5) { vec3 q2 = (u_from2 * vec4(p, 1.0)).xyz * 0.5 + 0.5; clear_ = textureLod(u_shade2, q2, 0.0); }
-  vec3 heart = vec3(0.0, 24.0, -${STAGE}.0), to = heart - v_at; float away = length(to); to /= away; to = normalize(to + vec3(0.0, 0.25, 0.35));
-  vec3 sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y) * 1.25 * sunny, key_ = (mix(vec3(0.50, 0.62, 0.90), shade(0.35), 0.45) * 0.46 + around(u_key) * 0.6) * clear_, wash = (mix(a.rgb, b.rgb, 0.5 + 0.5 * sin(v_at.x * 0.035 + v_at.y * 0.02 + beat.x * 0.1)) * (0.65 + 0.35 * beat.y + 0.45 * sound.x) + hot.rgb * 0.08) * rig.x * u_how.z * (0.12 + 1.5 * exp(-away * 0.017)) + hot.rgb * rig.y * 0.25 * u_how.z * exp(-away * 0.02);
-  vec3 all_ = (0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb) * 1.2 + above.rgb * 0.8 + below.rgb * 1.2 + around(normalize(n + vec3(0.0, 0.05, 0.0))) * 0.55 + vec3(0.012, 0.015, 0.024);
+  vec3 p = v_at + normalize(v_norm) * (dot(v_norm, look) < 0.0 ? -0.45 : 0.45), all_ = v_all, wash = v_wash; float sunny = open * open, clear_ = sunny, to_sun = dot(n, u_sun.xyz), to_key = dot(n, u_key);
+  if (u_how.y > 0.5) {  // (no shadow is looked up where a face turns away from the light)
+    sunny = to_sun > -0.2 && u_sun.y > -0.02 ? reached(u_shade, u_from, p) : 0.0;
+    clear_ = to_key > -0.2 ? textureLod(u_shade2, (u_from2 * vec4(p, 1.0)).xyz * 0.5 + 0.5, 0.0) : 0.0;
+  }
+  vec3 to = normalize(normalize(vec3(0.0, 24.0, -${STAGE}.0) - v_at) + vec3(0.0, 0.25, 0.35)), sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y) * 1.25 * sunny, key_ = v_key * clear_;
   float shut = open * open, power = 2.0 / (rough * rough * rough * rough + 0.002), strong = min((power + 2.0) * 0.10, 14.0);
-  vec3 light = sun_ * max(dot(n, u_sun.xyz), 0.0) + key_ * max(dot(n, u_key), 0.0) + wash * max(dot(n, to) * 0.8 + 0.2, 0.0) * mix(0.35, 1.0, open) + all_ * shut;
+  vec3 light = sun_ * max(to_sun, 0.0) + key_ * max(to_key, 0.0) + wash * max(dot(n, to) * 0.8 + 0.2, 0.0) * mix(0.35, 1.0, open) + all_ * shut;
   vec3 metal = mix(vec3(0.05), skin * 1.6 + 0.02, 0.6), edge = metal + (1.0 - metal) * pow(1.0 - max(dot(n, look), 0.0), 5.0) * (1.0 - rough);
   vec3 shine = sun_ * pow(max(dot(n, normalize(u_sun.xyz + look)), 0.0), power) * strong + key_ * pow(max(dot(n, normalize(u_key + look)), 0.0), power) * strong + wash * pow(max(dot(n, normalize(to + look)), 0.0), power) * strong * 0.6;
   vec3 c = skin * light + edge * (min(shine, vec3(4.0)) * mix(0.4, 1.0, open) + (around(reflect(-look, n)) * 1.3 + all_ * 0.5) * shut * (1.1 - rough)) * (glass ? 1.8 : 1.0);
   c += (skin * 1.5 + 0.012) * tone * glow * glow * (1.1 + 0.55 * beat.y + 0.45 * sound.x) * (v_kind.y > 1.08 ? 1.5 : 0.5 + 0.7 * rig.x) * (0.75 + 0.25 * n.y * n.y);
-  c = mix(c, around(-look) * 0.8 + below.rgb * 0.5, 1.0 - exp(-far * u_how.w)) + lamps_;
+  c = mix(c, v_far.rgb, v_far.a) + lamps_;
   c += shade(fract(v_at.y * 0.02 + 0.1)) * fresh * 0.7;
   o = vec4(c * u_how.x, u_how.x);
 }`;
