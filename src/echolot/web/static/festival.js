@@ -1945,9 +1945,10 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     if (name === "arms") list.sort((p, q) => px(p) - px(q));
     list.forEach((m, k) => { Object.assign(dancers[m], { band, role: k, next: danced }); });
     bands.push(band);
-    for (let i = 1; i < dancers.length; i++) if (free(i)) for (const [x, z] of spots) {  // (whoever stands where they will dance makes room)
-      const ex = px(i) - x, ez = pz(i) - z, off = Math.hypot(ex, ez) || 0.1;
-      if (off < 0.85) { dancers[i].room = { x: dancers[i].x + ex * (0.95 / off - 1), z: dancers[i].z + ez * (0.95 / off - 1), until: band.until }; break; }
+    for (let i = 1; i < dancers.length; i++) if (free(i) && near_(spots, px(i), pz(i), 0.85)) {  // (whoever stands where they will dance makes room)
+      const away = Math.atan2(px(i) - band.x, pz(i) - band.z), ex = Math.sin(away), ez = Math.cos(away); let out = 0.1;
+      while (near_(spots, px(i) + ex * out, pz(i) + ez * out, 0.9)) out += 0.1;
+      dancers[i].room = { x: dancers[i].x + ex * out, z: dancers[i].z + ez * out, until: band.until };
     }
   };
   // Nobody leaves on a common beat: each lets go in their own time, dances on where they are and walks home later. A row
