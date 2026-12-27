@@ -1944,7 +1944,9 @@
     const fingers = new Map(), spread = () => { const [a, b] = fingers.values(); return Math.max(Math.hypot(a.x - b.x, a.y - b.y), 20); };
     const let_go = (e) => {
       if (!drag) return;
-      drag = null;
+      const [left] = e.type === "pointerup" ? fingers : [];
+      drag = left ? { id: left[0], ...left[1] } : null;  // (after a pinch the finger still down turns the view on)
+      if (drag) return void (stage.classList.contains("steering") && stage.setPointerCapture(drag.id));
       if (e.type === "pointerup" && stage.classList.contains("steering")) swallow(50);  // (a look around leaves the open panel)
       stage.classList.remove("steering");
       P.steer(0, 0, 0, false);
@@ -1961,13 +1963,13 @@
         if (fingers.size > 1) { if (e.pointerId === drag?.id) Object.assign(drag, { x: e.clientX, y: e.clientY }); return; }
       }
       if (!drag || e.pointerId !== drag.id) return;
-      const x = (e.clientX - drag.x) / innerHeight, y = (e.clientY - drag.y) / innerHeight;
-      if (!stage.classList.contains("steering")) { if (Math.hypot(x, y) * innerHeight < 4) return; stage.setPointerCapture(drag.id); stage.classList.add("steering"); }
+      const side = Math.min(innerWidth, innerHeight), x = (e.clientX - drag.x) / side, y = (e.clientY - drag.y) / side;
+      if (!stage.classList.contains("steering")) { if (Math.hypot(x, y) * side < 4) return; stage.setPointerCapture(drag.id); stage.classList.add("steering"); }
       Object.assign(drag, { x: e.clientX, y: e.clientY });
       P.steer(-1.7 * x, 1.2 * y, 0, true);
     });
     for (const e of ["pointerup", "pointercancel", "close"]) stage.addEventListener(e, let_go);
-    stage.addEventListener("lostpointercapture", (e) => { if (e.target === stage) let_go(e); });  // (a finger's first belongs to what it touched, and goes as the stage takes it)
+    stage.addEventListener("lostpointercapture", (e) => { if (e.target === stage && e.pointerId === drag?.id) let_go(e); });  // (a finger's first belongs to what it touched, and goes as the stage takes it)
     stage.addEventListener("wheel", (e) => { if (bare(e) && !e.ctrlKey && turns()) P.steer(0, 0, -0.0009 * Math.max(-120, Math.min(120, e.deltaMode ? 40 * e.deltaY : e.deltaY)), !!drag); }, { passive: true });
     // (heard on the page: after a click the focus is on no part of the stage, and Chrome lets a cancel be held back only now and then)
     const covered = () => document.querySelector("dialog[open]:not(#stage), :popover-open");
