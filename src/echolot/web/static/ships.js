@@ -672,7 +672,8 @@ export const fleet = (kit, program, SHADERS) => {
       gl.uniform3f(at.u_grown, grown, -200, 600);
       if (things.axle) { const w = [-172, 92, -270]; draw(things.wheel, set_(w, 0.5, 0.42, 0.20, roam * 0.035, 0.72, eye), 0, 0, 0.0012); draw(things.axle, set_(w, 0.5, 0.42, 0.20, 0, 0.72, eye), 0, 0, 0.0012); }
       if (things.escort) { const s = 6 * Math.sin(roam * 0.021); draw(things.escort, set_([122 + s, 92 + 1.5 * Math.sin(roam * 0.05), -250 + s], -0.75, 0.05, 0.10 + 0.02 * Math.sin(roam * 0.07), 0, 0.42, eye), 0, 0, 0.0010); }
-      if (things.hauler) { const s = ((roam * 1.1 + 140) % 420) - 210; draw(things.hauler, set_([s, 122 + 0.03 * s, -330], Math.PI / 2 - 0.2, 0, -0.05, 0, 0.26, eye), 0, 0, 0.0016); }
+      // (it comes from far away and is lost there again, before its way starts over)
+      if (things.hauler) { const s = ((roam * 1.1 + 140) % 420) - 210; draw(things.hauler, set_([s, 122 + 0.03 * s, -330], Math.PI / 2 - 0.2, 0, -0.05, 0, 0.26 * Math.min(1, (210.2 - Math.abs(s)) / 40), eye), 0, 0, 0.0016); }
       // shuttles on their way between the station and the hangars, one after another
       if (things.shuttle && !light) for (let i = 0; i < 5; i++) {
         const back = i % 2, k = (roam * 0.011 + i * 0.2) % 1, way = (t) => { const f = back ? t : 1 - t, g = 1 - f, m = i < 3 ? -1 : 1; return [m * (g * g * 60 + 2 * f * g * (118 + 9 * i) + f * f * 150), g * g * 14 + 2 * f * g * (46 + 7 * i) + f * f * 92, g * g * -52 + 2 * f * g * (-20 - 12 * i) + f * f * -262]; }, p_ = way(k), q_ = way(k + 0.004), d = from(q_, p_), turn = Math.atan2(d[0], d[2]), size = 0.52 * Math.min(1, 14 * k, 14 * (1 - k));
