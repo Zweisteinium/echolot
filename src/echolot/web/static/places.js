@@ -925,13 +925,13 @@ export const scenery = (kit, program, SHADERS) => {
       // land the same way, and the light of one is gone before the other's comes
       const s = place.sun, goal = hour === null ? (s.moon ? [-20, mix(s.from, s.to, high), 1, 0] : [mix(s.from, s.to, high), s.from, 0, 0]) : [...at_(hour, s), 1], fast = 1 - Math.exp(-dt * 2.2);
       if (veil >= 1 || !sky_) sky_ = goal; else sky_ = sky_.map((v, i) => (Math.abs(goal[i] - v) < 0.003 ? goal[i] : v + (goal[i] - v) * fast));
-      const [deg, up_, moonlit, chosen] = sky_, moon = moonlit > 0 && deg < -3, stands = moon ? up_ : deg, e = (stands * Math.PI) / 180, thick = place.sky[3] > 0;
+      const [deg, up_, moonlit, chosen] = sky_, moon = moonlit > 0 && deg < -3, wanes = ease((-3 - deg) / 6), stands = moon ? up_ : deg, e = (stands * Math.PI) / 180, thick = place.sky[3] > 0;
       round_ = moon ? 0 : chosen * ease((deg - 6) / 32); bright = (thick ? 1 : chosen) * ease((deg - 5) / 22);
       const way = mix(s.way, noon(s.way), round_);
       sun.set([Math.sin(way) * Math.cos(e), Math.sin(e), -Math.cos(way) * Math.cos(e), moon ? (s.moon ? s.size : 0.022) : s.moon ? 0.011 : s.size]);
       // its light once it is through the air: redder the lower it stands, and none from below the earth's edge
       const mass = 1 / (Math.sin(Math.max(e, 0)) + 0.15 * (Math.max(deg, 0) + 3.885) ** -1.253), up = thick ? ease((deg + 2.2) / 3.4) : ease((deg + 1) / 2), day_ = s.moon ? DAY : place.sky, white = s.moon ? [1, 0.94, 0.86] : s.light, cold = s.moon ? s.light : MOON;
-      [0.049, 0.112, 0.275].forEach((k, i) => { day[i] = moon ? cold[i] * moonlit : white[i] * up * (thick ? Math.exp(-(k * day_[i] * 0.62 + 0.012 * day_[4]) * mass) * 0.75 : 1 - 0.45 * bright); });
+      [0.049, 0.112, 0.275].forEach((k, i) => { day[i] = moon ? cold[i] * moonlit * wanes : white[i] * up * (thick ? Math.exp(-(k * day_[i] * 0.62 + 0.012 * day_[4]) * mass) * 0.75 : 1 - 0.45 * bright); });
       day[3] = moon ? 1 : 0;
       if (came < 1) { const k = ease(came); for (let i = 0; i < 3; i++) day[i] = mix(dayWas[i], day[i], k); bright = mix(brightWas, bright, k); }
       if (Math.abs(deg - last[0]) > 0.04 || Math.abs(up_ - last[2]) > 0.04 || Math.abs(moonlit - last[3]) > 0.01 || last[1] !== name) {
