@@ -1261,7 +1261,7 @@ function speaker() {
 
 const EDGES = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
 function cubes() {
-  const turn = [0.4, 0, 0.2], inner = [0, 0.7, 0], spot = new Float32Array(24);
+  const turn = [0.4, 0, 0.2], inner = [0, 0.7, 0], spot = new Float32Array(24), popping = smooth();
   let orbit = 0, pop = 0, own = 0;
   const box = (pen, x, y, z, rx, ry, rz, size) => {
     const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
@@ -1278,6 +1278,7 @@ function cubes() {
     draw(pen, s, small) {
       const { dt, felt } = s, { low, mid, high, bands, hit } = felt, p = s.now.palette, { speed, swing } = s.now.temper, Y = 1.75;
       pop *= Math.exp(-dt / 0.4);
+      const popped = popping(pop, dt, 0.06, 0.1);
       const spin = (0.16 + 1.5 * mid) * dt * speed, whirl = (0.3 + 2.8 * high) * dt * speed;
       turn[0] += spin * 0.7; turn[1] += spin + 0.4 * low * dt * speed; turn[2] += spin * 0.3;
       inner[0] -= whirl * 0.8; inner[1] -= whirl * 1.1; inner[2] -= whirl * 0.5;
@@ -1285,7 +1286,7 @@ function cubes() {
       own += dt * speed;
       if (!small) {
         pen.ink(blend(p.a, p.b, 0.8), 0.3 + 0.7 * low + 0.6 * hit, 3.4 + 1.2 * hit);
-        box(pen, 0, Y, 0, turn[0], turn[1], turn[2], 0.5 * (1 + 0.34 * low * swing + 0.2 * hit + 0.4 * pop));
+        box(pen, 0, Y, 0, turn[0], turn[1], turn[2], 0.5 * (1 + 0.34 * low * swing + 0.2 * hit + 0.5 * popped));
         pen.ink(p.a, 0.25 + 1.4 * high, 2.8);
         box(pen, 0, Y, 0, inner[0], inner[1], inner[2], 0.23 * (1 + (0.5 * high + 0.12 * low) * swing));
       }
