@@ -1825,7 +1825,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
   const AROUND_ = [0, 8, -24], SIDE = 0.95, HIGH = 0.80, BACK_S = 5, HOME_S = 4.5, hand = { mode: 0, t: 0, alone: 0, held: false, far: 0, goal: [0, 0], at: [0, 0], mid: [0, 0], aim: [0, 0, 0], eye: [0, 0, 0], look: [0, 0, 0] };  // (mode: 0 by itself, 1 in your hand, 2 on its way back)
   // The wheel's distance is yours alone and stays: 0 (near) to 1 (as far as it goes), kept from place to place
   // (wide: 0 on the ground to 1 out in space, where you may be farther off. It glides, as the place changes at once)
-  const zoom = { on: false, goal: 0, mid: 0, at: 0 }, wide = [0, 0, 0], reach_ = () => [mix(18, 38, wide[2]), mix(92, 165, wide[2])];
+  const zoom = { on: false, goal: 0, mid: 0, at: 0 }, wide = [0, 0, 0], reach_ = () => [mix(18, 38, wide[2]), mix(92, 165, wide[2])], lowest = () => mix(2.6, 8, wide[2]);  // (over the heads, and over the ship's claws)
   const steer = (around_, up_, near_, holding) => {
     const h = hand, v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), far = Math.hypot(...v), [near, most] = reach_();
     if (near_) {
@@ -1838,7 +1838,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       Object.assign(h, { mode: 1, t: 0, far, goal: [...now_], mid: [...now_], at: [...now_], look: Array.from(look), aim: [0, clamp(look[1], 9, 20), -STAGE + 6] });
     }
     const g = h.goal;
-    g[0] = clamp(g[0] + around_, -SIDE, SIDE); g[1] = clamp(g[1] + up_, Math.asin(clamp((3 - AROUND_[1]) / apart(h.far), -1, 1)), HIGH);
+    g[0] = clamp(g[0] + around_, -SIDE, SIDE); g[1] = clamp(g[1] + up_, Math.asin(clamp((lowest() + 0.4 - AROUND_[1]) / apart(h.far), -1, 1)), HIGH);
     h.held = holding; h.alone = 0;
     return true;
   };
@@ -1852,14 +1852,14 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       const v = [0, 1, 2].map((k) => eye[k] - AROUND_[k]), k = apart(0) / Math.hypot(...v);
       for (let i = 0; i < 3; i++) eye[i] = AROUND_[i] + v[i] * k;
       const out = apart(0); eye[1] += (1 - wide[2]) * 0.36 * Math.max(out - 42, 0) * ease((out - 42) / 30);  // (from far off you look down on the crowd)
-      eye[1] = Math.max(eye[1], 2.6); within();
+      eye[1] = Math.max(eye[1], lowest()); within();
     }
     if (!h.mode) return;
     h.t += dt;
     if (h.mode === 1) {
       h.goal.forEach((v, k) => { h.mid[k] = follow(h.mid[k], v, dt, 0.08); h.at[k] = follow(h.at[k], h.mid[k], dt, 0.08); });
       const [a, b] = h.at, far = apart(h.far), k = ease(h.t / 0.9);
-      eye[0] = AROUND_[0] + far * Math.sin(a) * Math.cos(b); eye[1] = Math.max(AROUND_[1] + far * Math.sin(b), 2.6); eye[2] = AROUND_[2] + far * Math.cos(a) * Math.cos(b); within();
+      eye[0] = AROUND_[0] + far * Math.sin(a) * Math.cos(b); eye[1] = Math.max(AROUND_[1] + far * Math.sin(b), lowest()); eye[2] = AROUND_[2] + far * Math.cos(a) * Math.cos(b); within();
       for (let i = 0; i < 3; i++) look[i] = mix(h.look[i], h.aim[i], k);
       h.alone = h.held ? 0 : h.alone + dt;
       if (h.alone > BACK_S) Object.assign(h, { mode: 2, t: 0, eye: Array.from(eye), look: Array.from(look) });
