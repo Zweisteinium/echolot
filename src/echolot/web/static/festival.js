@@ -1622,7 +1622,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
     if (sure) { const first = beat.pos - beat.inBar - beat.phase, on = beat.pos - first, off = on - (pos % beat.bar); pos += (off - beat.bar * Math.round(off / beat.bar)) * (1 - Math.exp(-dt / 0.15)); }
     const passed = clamp(pos - was, 0, 0.5), newBar = Math.floor(pos / 4) !== Math.floor(was / 4);
     if (newBar) bar += 1;
-    if (song !== now.song) { song = now.song; held = sure ? held : 0; bar = 0; section = 0; part = now.part; cue = ""; sinceDrop = 99; paperAge = 99; Object.assign(fx, { main: "", second: "", until: 0, rest: 24, gala: 0 }); rockets.length = 0; signed(); kindA = kindB = names.indexOf(SHOWS[lead].figures[now.seed % 3]); morph = 0; seen = false; }
+    if (song !== now.song) { song = now.song; held = sure ? held : 0; bar = 0; section = 0; part = now.part; cue = ""; sinceDrop = 99; Object.assign(fx, { main: "", second: "", until: 0, rest: 24, gala: 0 }); signed(); kindA = kindB = names.indexOf(SHOWS[lead].figures[now.seed % 3]); morph = 0; seen = false; }
     if (now.part !== part) { part = now.part; section += 1; bar = 0; }
     if (now.dropped) { section += 1; bar = 0; }
     const I = now.intensity, T = building, phrase = Math.floor(bar / 8), mood = now.hush > 0.5 || I < 0.34 ? "low" : I < 0.72 && sinceDrop > 32 ? "mid" : "high";
@@ -2437,7 +2437,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS) {
       gl.blendFunc(gl.ONE, gl.ONE);
       scene_.motes(scene_.shown * ease(scene_.came * 2 - 1) * f.still * (1 - 0.7 * black));
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      if (paperAge < 14 && !s.still) { u = use(D.paper); gl.uniform1f(u.u_age, paperAge); put(D.paper); }
+      if (paperAge < 21 && !s.still) { u = use(D.paper); gl.uniform1f(u.u_age, paperAge); put(D.paper); }
 
       read(11, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, whole.buffer);
