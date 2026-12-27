@@ -500,7 +500,7 @@ vec3 world(vec3 d, vec3 from) {
   if (u_orb.w > 0.0) {
     float b_ = dot(d, u_orb.xyz), q = b_ * b_ - 1.0 + u_orb.w * u_orb.w; vec3 pole = normalize(vec3(0.34, 0.90, 0.26));
     if (b_ > 0.0 && q > 0.0) {
-      vec3 n = (d * (b_ - sqrt(q)) - u_orb.xyz) / u_orb.w, x_ = normalize(cross(pole, u_orb.xyz)); float lat = dot(n, pole), lon = atan(dot(n, x_), dot(n, cross(x_, pole))) + eye.w * 0.004, edge = smoothstep(0.0, 0.0012, q);
+      vec3 n = (d * (b_ - sqrt(q)) - u_orb.xyz) / u_orb.w, x_ = normalize(cross(pole, u_orb.xyz)); float lat = dot(n, pole), lon = atan(dot(n, x_), dot(n, cross(pole, x_))) + eye.w * 0.004, edge = smoothstep(0.0, 0.0012, q);
       vec2 w = textureLod(u_grain, vec2(lon * 0.16, lat * 0.5), 1.0).ba - 0.5; float bands = textureLod(u_grain, vec2(lon * 0.02 + w.x * 0.06, lat * 0.62 + w.y * 0.05), 0.0).b, storm = textureLod(u_grain, vec2(lon * 0.32, lat * 1.4) + w * 0.12, 0.0).a;
       float day_ = dot(n, u_sun.xyz), shade_ = smoothstep(-0.10, 0.55, day_), rim = pow(1.0 - max(-dot(n, d), 0.0), 3.0);
       vec3 skin = mix(u_orblit.rgb, mix(vec3(0.95, 0.85, 0.72), a.rgb, 0.35), smoothstep(0.30, 0.68, bands * 0.75 + storm * 0.25)) * (0.55 + 0.9 * storm);
