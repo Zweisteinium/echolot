@@ -1969,7 +1969,9 @@
     for (const e of ["pointerup", "pointercancel", "close"]) stage.addEventListener(e, let_go);
     stage.addEventListener("lostpointercapture", (e) => { if (e.target === stage) let_go(e); });  // (a finger's first belongs to what it touched, and goes as the stage takes it)
     stage.addEventListener("wheel", (e) => { if (bare(e) && !e.ctrlKey && turns()) P.steer(0, 0, -0.0009 * Math.max(-120, Math.min(120, e.deltaMode ? 40 * e.deltaY : e.deltaY)), !!drag); }, { passive: true });
-    stage.addEventListener("keydown", (e) => { if (e.key === "Escape" && opened() && !e.defaultPrevented && !stage.querySelector(":popover-open")) { e.preventDefault(); open(""); } });
+    // (heard on the page: after a click the focus is on no part of the stage, and Chrome lets a cancel be held back only now and then)
+    const covered = () => document.querySelector("dialog[open]:not(#stage), :popover-open");
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && stage.open && opened() && !e.defaultPrevented && !covered()) { e.preventDefault(); open(""); } });
     stage.addEventListener("cancel", (e) => { if (opened()) { e.preventDefault(); open(""); } });
     stage.addEventListener("close", () => { open(""); stage.classList.remove("telling"); });
     if (!document.fullscreenEnabled || !html.requestFullscreen) stage.querySelector('[data-player="full"]').hidden = true;
