@@ -30,9 +30,12 @@ const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canva
 // The drawing's quality: 1 is a picture of up to two pixels per point, `least` the lowest. It follows the time a frame
 // takes (part: how much of it the drawing may use, up: below which share it may get better)
 const QUALITY = { least: 0.4, step: 0.85, pixels: 3.7e6, sharp: 3, part: 0.78, up: 0.62 };
+// Where that time is not known (phones, Firefox, Safari) the quality moves along these steps, dearest first: the scale,
+// and of how many frames one is drawn. Fewer frames come before a coarse picture
+const STEPS = [[1.5, 1], [1.25, 1], [1, 1], [0.85, 1], [0.7, 1], [1, 2], [0.85, 2], [0.7, 2], [0.55, 2]], DIM = [[0.75, 1], [0.6, 1], [0.45, 1]];
 // Low performance mode: a capped scale and pixel ratio, and every other frame of a usual screen (gap: ms between two
-// drawings). It is asked for (parts.slow) where the scale falls to `from`
-const LIGHT = { most: 0.6, dpr: 1.25, gap: 23, from: 0.55, settled: 3 };
+// drawings). It is asked for (parts.slow) where the scale falls to `from`, on a phone where nothing else helps
+const LIGHT = { gap: 23, from: 0.55, settled: 3, ...(matchMedia("(pointer: coarse)").matches ? { most: 0.75, dpr: 2 } : { most: 0.6, dpr: 1.25 }) };
 // what the picture is made of, per piece in the middle (LOOKS: what differs from BASE). Values follow their aim over a
 // second or two
 const BASE = {
@@ -629,7 +632,7 @@ export function create(canvas, ears, parts) {
       for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
       return t;
     };
-    timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    timer = matchMedia("(pointer: coarse)").matches ? null : gl.getExtension("EXT_disjoint_timer_query_webgl2");  // (a phone's card slows down until a drawing just fits, so its time tells nothing)
     wide = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");  // (sheets that hold light past full)
     const rings = program(RINGS, LINE_LIGHT), waves = program(WAVES, LINE_LIGHT), stroke = program(STROKE, STROKE_LIGHT);
     const specks = program(SPECK, SPECK_LIGHT), water = program(WATER, WATER_LIGHT);
@@ -690,15 +693,15 @@ export function create(canvas, ears, parts) {
     if (prog.at.u_step) gl.uniform2f(prog.at.u_step, stepX / w, stepY / h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-  // ---- the pace. What a drawing costs the graphics card is measured where the browser tells it (timer), else judged by
-  // how late frames come. Late frames: first fewer of a quick screen's frames, evenly (every: 2 is each other one),
-  // then a lower quality. Without a timer the first steps down are a test: if frames come no quicker, the screen itself
-  // is slow (30 Hz, a phone saving power) and the quality comes back
+  // ---- the pace. What a drawing costs the graphics card is measured where the browser tells it (timer). Late frames:
+  // first fewer of a quick screen's frames, evenly (every: 2 is each other one), then a lower quality. Else it is judged
+  // by how late frames come (guess)
   const USUAL = 16.7, WINDOW = 40;
-  let timer = null, period = USUAL, every = 1, finest = 1, cost = 0, uneven = 0, asking = null, blank = 0, rest = 1800, rose = 9999, calmly = 0, refused = false, test = null;
+  let timer = null, period = USUAL, every = 1, half = 1, finest = 1.5, cost = 0, uneven = 0, asking = null, blank = 0, rest = 1800, rose = 9999, calmly = 0, refused = false, test = null;
+  let frames = 0, sum = 0, tardy = 0, noise = 0, usual = 1, doubt = null;
   const gaps_ = [], late_ = [];
-  const target = () => (light ? Math.max(Math.ceil(LIGHT.gap / period - 0.05), 1) : every) * period;
-  const forget = () => { gaps_.length = late_.length = 0; calmly = uneven = 0; };
+  const target = () => (light ? Math.max(Math.ceil(LIGHT.gap / period - 0.05), 1) : every * half) * period;
+  const forget = () => { gaps_.length = late_.length = 0; calmly = uneven = 0; frames = sum = tardy = 0; };
   const measure = () => {  // (one question at a time, its answer comes some frames later)
     if (!timer || blank > 20) return false;
     if (asking) {
@@ -710,11 +713,14 @@ export function create(canvas, ears, parts) {
     return true;
   };
   const better = (to) => { scale = clamp(to, QUALITY.least, light ? LIGHT.most : finest); rose = 0; forget(); };
+  const strained = () => {
+    if (light || refused || settled <= LIGHT.settled) return false;
+    refused = !parts.slow?.();
+    if (!refused) lighten(true);
+    return !refused;
+  };
   const lower = (by) => {
-    if (!light && !refused && !test && scale <= LIGHT.from && settled > LIGHT.settled) {
-      if (parts.slow?.()) return lighten(true);
-      refused = true;
-    }
+    if (scale <= LIGHT.from && strained()) return;
     if (scale <= QUALITY.least) {  // (nothing left to leave out: half the frames, but evenly)
       if (!light && period > 14 && every < 2 && spent > 1.15 * period) { every = 2; hold = 3600; forget(); }
       return;
@@ -724,50 +730,82 @@ export function create(canvas, ears, parts) {
     rest = rose < 900 ? Math.min(2 * rest, 28800) : 1800; hold = rest;
     forget();
   };
+  const blind = () => !timer || blank > 20, steps = () => (light ? DIM : STEPS), stepped = (size) => { const k = steps().findIndex(([s, h]) => s / h <= size + 0.01); return k < 0 ? steps().length - 1 : k; };
+  // the quality as one number that is kept per theme: the scale, halved where only half the frames are drawn
+  const size = () => scale / half, sized_ = (to) => { if (blind()) [scale, half] = steps()[stepped(Math.min(to, light ? LIGHT.most : finest))]; else { scale = clamp(to, QUALITY.least, 1.5); half = 1; } };
+  // Without a timer: frames may come late for many reasons (the page, the sound, a screen that is slow itself). So a step
+  // down is a test. If frames come no better after two, the quality comes back, and that much lateness is what is usual
+  // here. A step up that makes frames late is taken back, and the next is tried later and later
+  const guess = (ms, aim_) => {
+    if (settled < 1.5 || (frames += 1) < 1) return;
+    sum += ms; if (ms > Math.max(aim_, USUAL) + 0.45 * Math.min(period, USUAL)) tardy += 1;
+    if (frames < 90 && (frames < 12 || sum < 1500)) return;
+    let slow = sum / frames / aim_, late = tardy / frames;
+    const at = stepped(size()), list = steps(), low = list.length - 1, calm_ = calmly;
+    const go = (k) => { [scale, half] = list[k]; forget(); frames = -6; };
+    frames = sum = tardy = 0;
+    if (test && slow > 0.9 * test.slow && late > 0.45 * test.late) {
+      if (test.steps < 2 && at < low) { test.steps += 1; return go(at + 1); }
+      noise = late; usual = Math.max(slow, 1); hold = 3600; go(test.at); test = null;
+      return;
+    }
+    if (test) hold = rest;
+    test = null; if (late < noise) noise += (late - noise) * 0.1; if (slow < usual) usual += (Math.max(slow, 1) - usual) * 0.1;
+    if (late > noise + 0.12 || slow > 1.25 * usual) {
+      calmly = 0;
+      if (!doubt && slow < 2) return void (doubt = { slow, late });  // (once may be chance)
+      if (doubt) { slow = (slow + doubt.slow) / 2; late = (late + doubt.late) / 2; }
+      doubt = null;
+      if (at === low) return void strained();
+      if (rose < 900) { rest = Math.min(2 * rest, 28800); hold = rest; return go(at + 1); }
+      const cost_ = ([s, h]) => (s * s) / h, next_ = list.findIndex((one, k) => k > at && cost_(one) * slow <= cost_(list[at]));
+      test = { slow, late, at, steps: 1 };
+      return go(next_ < 0 ? low : next_);
+    }
+    doubt = null; calmly = calm_ + 1;
+    if (!hold && calmly > 2 && at > 0 && list[at - 1][0] <= (light ? LIGHT.most : finest) + 0.01) { go(at - 1); rose = 0; }
+  };
   const pace = (ms) => {
     spent += (ms - spent) * 0.05; hold = Math.max(0, hold - 1); rose += 1;
+    const aim_ = target();
+    if (blind()) return guess(ms, aim_);
     late_.push(ms); if (late_.length > WINDOW) late_.shift();
-    const aim_ = target(), missed = late_.filter((x) => x > aim_ + 0.45 * Math.min(period, USUAL)).length / WINDOW, timed = cost > 0 && blank <= 20, mean = late_.reduce((sum, x) => sum + x, 0) / late_.length;
-    if (test && late_.length >= WINDOW) {
-      if (mean < 0.93 * test.ms) test = null;
-      else if (++test.steps > 2) { period = clamp(mean / every, USUAL, 50); scale = test.scale; test = null; hold = 3600; forget(); return; }
-      else return lower(QUALITY.step);
-    }
+    if (!cost) return;
+    const missed = late_.filter((x) => x > aim_ + 0.45 * Math.min(period, USUAL)).length / WINDOW, mean = late_.reduce((sum_, x) => sum_ + x, 0) / late_.length;
     if (missed > 0.2 && late_.length >= 12) {
       calmly = 0;
-      if (timed && cost < 0.5 * aim_) { if (late_.length >= WINDOW && mean > 1.3 * aim_ && !light) { period = clamp(mean / every, period, 50); forget(); } return; }  // (not the card's fault: a slow screen, or something else keeps the browser busy)
+      if (cost < 0.5 * aim_) { if (late_.length >= WINDOW && mean > 1.3 * aim_ && !light) { period = clamp(mean / every, period, 50); forget(); } return; }  // (not the card's fault: a slow screen, or something else keeps the browser busy)
       if (!light && (every + 1) * period <= 17.5) { every += 1; hold = Math.max(hold, 600); return forget(); }
       if (late_.length < 24) return;
-      if (!timed && !test && !light && mean > 1.6 * aim_) test = { ms: mean, scale, steps: 0 };
-      return lower(timed ? clamp(Math.sqrt((QUALITY.part * aim_) / cost), 0.6, 0.93) : clamp((aim_ / mean) ** 0.5, 0.72, QUALITY.step));
+      return lower(clamp(Math.sqrt((QUALITY.part * aim_) / cost), 0.6, 0.93));
     }
     uneven = missed > 0.04 ? uneven + 1 : Math.max(0, uneven - 1);  // (a few too late, but all the time)
-    if (uneven > 200 && !test && (!timed || cost > 0.8 * aim_)) return lower(0.93);
+    if (uneven > 200 && cost > 0.8 * aim_) return lower(0.93);
     calmly = missed < 0.03 ? calmly + 1 : 0;
     if (hold || calmly < 240) return;
     const top = light ? LIGHT.most : finest;
-    if (scale < top) {  // (what it will cost is known beforehand, or it is a try)
+    if (scale < top) {  // (what it will cost is known beforehand)
       const to = Math.min(top, scale / QUALITY.step), more = (to / scale) ** 1.6;
-      if (timed ? cost * more < QUALITY.up * aim_ : calmly > 300) better(to);
-    } else if (every > 1 && (every - 1) * period < 17.5 && timed && cost < 0.5 * (every - 1) * period) { every -= 1; forget(); }
+      if (cost * more < QUALITY.up * aim_) better(to);
+    } else if (every > 1 && (every - 1) * period < 17.5 && cost < 0.5 * (every - 1) * period) { every -= 1; forget(); }
   };
   // how long a frame of the screen itself is: the browser calls that often as long as nothing holds it up
   const tick = (gap) => {
     if (!(gap > 2 && gap < 60)) return;
     gaps_.push(gap); if (gaps_.length < 32) return;
     const quick = gaps_.sort((a, b) => a - b)[6]; gaps_.length = 0;
-    if (quick < 0.9 * period) { period = quick; every = Math.max(1, Math.min(every, Math.floor(17.5 / period))); test = null; }
+    if (quick < 0.9 * period) { period = quick; const most = Math.max(1, Math.floor(17.5 / period)); every = blind() ? most : Math.min(every, most); }
   };
 
   const lighten = (on) => {
     if (on === light) return;
     light = on;
-    scale = first = on ? LIGHT.most : 1; sizes = {}; refused = false; test = null;
-    hold = cost = 0; every = 1; spent = on ? 33 : 16; forget();
+    first = on ? LIGHT.most : 1; sizes = {}; refused = false; test = null; sized_(first);
+    hold = cost = noise = 0; usual = 1; every = blind() ? Math.max(1, Math.floor(17.5 / period)) : 1; spent = on ? 33 : 16; forget();
   };
   // each theme keeps the size that suits it: a light one is not blurred by a heavy one before it
   const turnTo = (name) => {
-    sizes[theme] = scale; scale = sizes[name] ?? (light ? first : clamp(parts.pace?.(name) || first, QUALITY.least, 1.5));
+    sizes[theme] = size(); sized_(sizes[name] ?? ((!light && parts.pace?.(name)) || first));
     theme = name; settled = cost = 0; test = null; spent = light ? 33 : 16; forget();
   };
 
@@ -812,7 +850,7 @@ export function create(canvas, ears, parts) {
       else if (!drawn) return;
     }
     drawn = true;
-    if (settled < 20 && settled + dt >= 20 && !light) parts.pace?.(theme, scale);  // (what suited this device last time is where it begins the next time)
+    if (settled < 20 && settled + dt >= 20 && !light) parts.pace?.(theme, size());  // (what suited this device last time is where it begins the next time)
     settled = made[theme]?.busy ? 0 : settled + dt;
     gaps = ms < 250 ? gaps * Math.exp(-ms / 3000) : gaps + 1;
     if (next === theme && !made[theme]?.busy && (ms < 250 || gaps > 2)) pace(Math.min(ms, 250));  // (a single long gap is a hidden tab or a stall, several within seconds are a slow drawing)
@@ -1079,7 +1117,7 @@ export function create(canvas, ears, parts) {
     begun.clear();
     for (const m of Object.values(made)) try { m.hide?.(); } catch (e2) {}
     made = {}; theme = "";
-    scale = first = Math.max(QUALITY.least, scale * 0.7); hold = 3600; sizes = {}; asking = test = null; cost = 0; forget();
+    first = size() * 0.7; sized_(first); hold = 3600; sizes = {}; asking = test = null; cost = 0; forget();
     if (wanted) { await_(); parts.fallen?.(next); }
   });
   canvas.addEventListener("webglcontextrestored", () => {
@@ -1115,6 +1153,6 @@ export function create(canvas, ears, parts) {
     poke: (what) => figures.poke(what),
     // turns the view by hand (parts of the picture's height, how much nearer, whether a hand still holds it). Only some themes can
     steer: (x, y, near, held) => made[theme]?.steer?.(x, y, near, held) || false,
-    stats: () => ({ scale, ms: spent, cost, every, period, width: W, height: H, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
+    stats: () => ({ scale, half, light, ms: spent, cost, every, period, width: W, height: H, heard, now, look, theme, strokes, wide, clock: ears.clock ? ears.clock().time : 0 }),
   };
 }

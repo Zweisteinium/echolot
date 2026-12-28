@@ -2073,7 +2073,7 @@ dialog.stage::backdrop { background: #04070d; }
 /* controls rest while nothing moves (player.js wake), .keep-title keeps the title. The first tap only wakes them */
 .stage-top, .stage-top > *, .stage-foot, .stage-foot > * { transition: opacity 0.5s; }
 .stage.turns { cursor: grab; }  /* (the festival's view follows a drag) */
-.stage.turns :is(.stage-canvas, .stage-ui) { touch-action: none; }
+.stage-canvas, .stage-ui { touch-action: none; }  /* (always: the browser reads it before the first touch) */
 .stage.steering, .stage.steering * { cursor: grabbing; user-select: none; }
 .stage.idle:not(.steering) { cursor: none; }
 .stage.idle .stage-ui { pointer-events: none; }
@@ -2679,7 +2679,7 @@ table.artist-rows td.artist-name .show-narrow { font-weight: 400; }
 .stage.idle .stage-now .player-heart { opacity: 0; }
 
 /* ==== streaming ==== */
-.stage-settings .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
+:is(.stage-settings, .stage-visual) .stage-hint { margin: -0.35rem 0 0; font-size: var(--fs-xs); }
 
 /* ==== covers and tabs ==== */
 :is(.mix-cover, .lib-cover) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--track)),

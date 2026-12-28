@@ -603,7 +603,7 @@
     };
     // the quality that suited this device, per theme: the next time begins with it
     const pace = (name, scale) => {
-      const kept = read(localStorage, PACE) || {}, key = name || "fountain";
+      const version = stage()?.dataset.festival, was = read(localStorage, PACE), kept = was?.version === version ? was : { version }, key = name || "fountain";  // (a new version may draw faster)
       if (scale) write(localStorage, PACE, { ...kept, [key]: Math.round(scale * 100) / 100 });
       return kept[key];
     };
@@ -627,7 +627,7 @@
       if (!view) return;
       if (!name) return view.theme("");
       view.theme(name);
-      scripts(name).then((module) => themeWanted === name && view?.theme(name, module)).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
+      scripts(name).then((module) => { if (themeWanted === name) { view?.theme(name, module); tell(); } }).catch((e) => { console.error(e); if (themeWanted === name) view?.theme(""); });
     };
     // a theme that loses the graphics context twice within minutes is replaced by the fountain
     const falls = [], RENEW_MS = [0, 5000, 20000, 60000];
@@ -1993,7 +1993,12 @@
     stage.addEventListener("pointerdown", (e) => { if (e.isPrimary && e.button === 0 && bare(e) && turns()) drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
     stage.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && bare(e)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
     for (const e of ["pointerup", "pointercancel", "close"]) stage.addEventListener(e, (e) => (e.pointerId === undefined ? fingers.clear() : fingers.delete(e.pointerId)));
-    P.on(() => { if (stage.open) stage.classList.toggle("turns", turns()); });  // (before the first touch: style.css touch-action)
+    P.on(() => {
+      if (!stage.open) return;
+      const s = P.drawn(), canvas = stage.querySelector("canvas");
+      stage.classList.toggle("turns", turns());
+      if (s && !visual.hidden) visual.querySelector('[data-show="drawn"]').textContent = `${Math.round((100 * s.width) / (canvas.clientWidth * (devicePixelRatio || 1)))}% sharpness, ${Math.round(1000 / s.ms)} frames a second`;
+    });
     stage.addEventListener("pointermove", (e) => {
       if (fingers.has(e.pointerId)) {
         const was = fingers.size === 2 ? spread() : 0;
