@@ -459,8 +459,8 @@ float starry(vec3 d, float n, float much) {
   float h = hash(id), own = hash(id + 7.3), round_ = max(length(d.xz), 0.2);           // (high up the cells grow narrow: fewer of them hold a star, and it stays round)
   if (h > much * round_) return 0.0;
   vec2 off = f - 0.7 * (vec2(hash(id + 1.7), hash(id + 3.1)) - 0.5);
-  off.x *= round_; float px = max(n * up.w * 2.0 / size.y * 0.9, 0.022);
-  return exp(-dot(off, off) / (px * px)) * (0.15 + 1.6 * own * own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
+  off.x *= round_; float wide = up.w * 2.0 / size.y, px = max(n * wide * 0.8, 0.022);  // (a pixel wide. Where pixels are coarse it is fainter for that)
+  return exp(-dot(off, off) / (px * px)) * clamp(0.0012 / wide, 0.3, 1.0) * (0.15 + 1.6 * own * own * own * own) * (0.75 + 0.25 * sin(eye.w * (0.5 + own) + h * 90.0));
 }
 vec3 rich(vec3 c) { return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c * vec3(1.02, 0.92, 1.16), 1.24), 0.0); }  // (the eye sees a low sun's colours stronger than they are)
 vec3 air(float t, float e) { return rich(textureLod(u_fall, vec2(t / 6.2832 + 0.5, sqrt(clamp(e, 0.0, 1.5708) / 1.5708)), 0.0).rgb); }

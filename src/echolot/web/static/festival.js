@@ -799,7 +799,8 @@ const skin = (sides, plain) => {
   const list = [], index = [];
   let n = 0;
   const loft = (from, to, kind, all) => {
-    const rings = plain && all.length > 4 ? all.filter((_, i) => i === 0 || i === all.length - 1 || i % 2 === (all.length > 6 ? 0 : 1)) : all;
+    const ends = [all[1], all[all.length >> 1], all[all.length - 2]], bulge = Math.abs(ends[1][2] - (ends[0][2] + ends[2][2]) / 2) > 0.02;  // (the plainest: open tubes, bent only where they bulge)
+    const rings = plain > 1 && all.length > 4 ? ends.filter((_, i) => i !== 1 || bulge) : plain && all.length > 4 ? all.filter((_, i) => i === 0 || i === all.length - 1 || i % 2 === (all.length > 6 ? 0 : 1)) : all;
     rings.forEach(([t, past, wide, deep, ahead = 0, aside = 0], r) => {
       const [, p0, w0] = rings[Math.max(r - 1, 0)], [, p1, w1] = rings[Math.min(r + 1, rings.length - 1)], along = (rings[Math.min(r + 1, rings.length - 1)][0] - rings[Math.max(r - 1, 0)][0]) * 0.4 + p1 - p0;
       const slope = r === 0 ? -1 : r === rings.length - 1 ? 1 : clamp((w0 - w1) / Math.max(Math.hypot(along, w0 - w1), 1e-3), -1, 1), flat_ = Math.sqrt(1 - slope * slope * 0.98);
@@ -1432,7 +1433,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   };
   // the crowd: bodies plainer with the distance (BODIES: sides, whether plain, from how many pixels of height on) and
   // per-frame data for each
-  const EACH = 11, SAIL = 1.93, BODIES = [[12, false, 300], [8, false, 190], [6, false, 90], [4, true, 26], [3, true, 0]], people = () => {
+  const EACH = 11, SAIL = 1.93, BODIES = [[12, 0, 300], [8, 0, 190], [6, 0, 90], [4, 1, 26], [3, 1, 18], [3, 2, 0]], people = () => {
     const who = early.take("crowd", true), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
     for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
@@ -1458,13 +1459,14 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return { vao, first, indices: skin.n, count: n };
     };
     const bodies = skins.map((skin, i) => group(skin, 0, i ? 0 : count));
-    const mirrored_ = group(skins[3], 0, count);  // (all of them, plain, as the floor mirrors them)
+    const mirrored_ = group(skins[4], 0, count);  // (those near enough, plain, as the floor mirrors them)
     // who gets which body, by how high they stand in the picture (each body's own way is handed over anew only when needed)
     const share = (tall) => {
       let i = 0;
       bodies.forEach((g, k) => {
         const from_ = i, least = BODIES[k][2]; if (k === bodies.length - 1) i = count; else while (i < count && (i === 0 || tall(who[4 * i + 1]) >= least)) i += 8;
         i = Math.min(i, count); g.count = i - from_;
+        if (k === 3) mirrored_.count = i;
         if (g.count && g.first !== from_) { g.first = from_; gl.bindVertexArray(g.vao); theirs(prog.p, from_); gl.bindVertexArray(null); }
       });
     };
@@ -1481,7 +1483,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     };
     const props = { ...carriers(kinds_.map((name, k) => [name, toys[name](), [...has].filter(([, kind]) => kind === k).map(([i]) => i)])), has };
     // some hold up a sign, near enough to be read and, on a phone held upright, closer together. The rest may wear something (gear.js, WEAR: how many of a hundred)
-    const taken = new Set([0, ...has.keys()]), signers = (kit.canvas.clientHeight > kit.canvas.clientWidth ? [[1.2, -8], [-3.8, -5.5], [5, -13], [-4.6, -17], [6.5, -22], [0, -26]] : [[2.5, -11], [-10, -5], [10, -6], [-5, -18], [13, -17], [-16, -14]]).map(([x, z]) => { let best = 1; for (let i = 1; i < count; i++) if (!taken.has(i) && Math.hypot(who[4 * i] - x, who[4 * i + 1] - z) < Math.hypot(who[4 * best] - x, who[4 * best + 1] - z)) best = i; taken.add(best); return best; });
+    const taken = new Set([0, ...has.keys()]), signers = (kit.canvas.clientHeight > kit.canvas.clientWidth ? [[2.2, -9.5], [-4, -6.5], [7, -13.5], [-8.4, -17], [-2, -22], [7.2, -27]] : [[2.5, -11], [-10, -5], [10, -6], [-5, -18], [13, -17], [-16, -14]]).map(([x, z]) => { let best = 1; for (let i = 1; i < count; i++) if (!taken.has(i) && Math.hypot(who[4 * i] - x, who[4 * i + 1] - z) < Math.hypot(who[4 * best] - x, who[4 * best + 1] - z)) best = i; taken.add(best); return best; });
     const bare = (i) => { const own = frac(who[4 * i + 3] * 41.3); return own > 0.4 && own < 0.8; }, order_ = Array.from({ length: count - 1 }, (_, i) => i + 1).map((i) => [chance(), i]).sort((p, q) => p[0] - q[0]).map(([, i]) => i);
     const wear = carriers(Object.entries(GEAR.WEAR).map(([name, [share, make]]) => {
       const { loft, wings, cape, done } = skin(8), list = [];
@@ -1659,7 +1661,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     held_.set(sizes);
     D.crowd.signs.signers.forEach((i, k) => {
       const across = 2 * frame[slot.right + 3] * Math.max((D.crowd.who[4 * i + 1] - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 3);
-      held_[4 * k] *= clamp((mix(0.07, 0.19, upright) * across) / Math.max(sizes[4 * k], 0.1), 1, 1.8);
+      held_[4 * k] *= clamp((mix(0.07, 0.155, upright) * across) / Math.max(sizes[4 * k], 0.1), 1, mix(1.8, 2.8, upright));
     });
     return held_;
   };
