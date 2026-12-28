@@ -88,6 +88,12 @@ def asset_urls(folder: Path) -> Callable[[str], str]:
     return lambda name: f"/static/{name}?v={versions[name]}"
 
 
+def build_of(*folders: Path) -> str:
+    """What a browser holds of Echolot, scripts and pages, as one hash. An open app compares it (static/player.js)."""
+    files = sorted(p for folder in folders for p in folder.iterdir() if p.is_file())
+    return hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()[:10]
+
+
 @functools.cache
 def packed(path: str, coding: str) -> bytes:
     """0.3 s for the largest, so once."""

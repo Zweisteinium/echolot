@@ -2,4 +2,5 @@
 <div class="toasts" data-toasts aria-live="polite">
   {% if ok %}<div class="toast ok" role="status" data-toast>{{ ok }}</div>{% endif %}
   {% if error %}<div class="toast error" role="alert" data-toast>{{ error }}</div>{% endif %}
+  <div class="toast ok in" id="renew" hidden><span class="toast-text">A new version of Echolot is ready.</span><button type="button" class="link-button">Reload</button></div>
 </div>

@@ -29,7 +29,11 @@ def client(settings: Settings, login: Callable[..., TestClient]) -> TestClient:
 def test_healthz(client: TestClient) -> None:
     response = client.get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": __version__, "commit": "", "worker": "down"}  # (not started)
+    page = client.get("/")
+    build = re.search(r'data-build="(\w{10})"', page.text)
+    assert build and page.headers["cache-control"] == "no-cache"  # (an open app compares the two: static/player.js)
+    state = {"status": "ok", "version": __version__, "commit": "", "build": build[1], "worker": "down"}  # (not started)
+    assert response.json() == state
     assert response.headers["server-timing"].startswith("app;dur=")  # (web/timing.py)
 
 

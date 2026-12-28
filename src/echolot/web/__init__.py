@@ -56,7 +56,7 @@ from echolot.web import (
     upload,
     users,
 )
-from echolot.web.common import Assets, asset_urls, came_from, page
+from echolot.web.common import Assets, asset_urls, build_of, came_from, page
 from echolot.web.format import FILTERS, credit, pct, share
 from echolot.web.pictures import in_file, thumb
 from echolot.web.timing import Timing
@@ -160,6 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates.env.globals.update(version=__version__, commit=COMMIT)
     templates.env.globals["credit"] = credit
     templates.env.globals["asset"] = asset_urls(HERE / "static")
+    build = templates.env.globals["build"] = build_of(HERE / "static", HERE / "templates")
     templates.env.globals["at_home"] = player.at_home  # Automatic streaming quality: original files at home
     app.state.templates = templates
     for module in ROUTERS:
@@ -208,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         """The web server's health, the worker's state beside it."""
-        return {"status": "ok", "version": __version__, "commit": COMMIT, "worker": worker.health().word}
+        state = {"status": "ok", "version": __version__, "commit": COMMIT, "build": build}
+        return state | {"worker": worker.health().word}
 
     return app

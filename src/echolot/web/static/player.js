@@ -4,7 +4,7 @@
 // one tab plays at a time.
 (() => {
   "use strict";
-  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", LIGHT = "echolot:light", VISUAL = "echolot:visual", EQ = "echolot:eq", PACE = "echolot:pace", BUILT = "echolot:built", FRAME = "page-frame";
+  const SONGS = "echolot:player", AT = "echolot:player:at", VOLUME = "echolot:volume", LOOK = "echolot:look", LIGHT = "echolot:light", VISUAL = "echolot:visual", EQ = "echolot:eq", PACE = "echolot:pace", BUILT = "echolot:built", RENEWED = "echolot:renewed", FRAME = "page-frame";
   const SETUP = "echolot:stage";
   const KEPT = "echolot:player:kept", KEPT_AT = "echolot:player:kept:at", KEPT_MS = 30 * 86400000;
   const WAIT_MS = 8000;      // a framed page that has not answered by then is opened the old way
@@ -1145,6 +1145,20 @@
   const P = above || engine();
   window.EcholotPlayer = P;
 
+  // The first page, the engine, stays for days in an installed app. Once the server has a newer build (data-build) the
+  // whole window loads anew: by itself (once per build) if nothing plays or is typed, else whoever comes back is told
+  const newer = (build, tell) => {
+    const top_ = above ? window.top : window, box = document.getElementById("renew"), typed = [...document.querySelectorAll(":read-write")].some((el) => el.value !== el.defaultValue);
+    if (!build || build === top_.document.body.dataset.build || read(sessionStorage, RENEWED) === build) return;
+    const renew = () => { write(sessionStorage, RENEWED, build); top_.location.reload(); };
+    if (P.state().paused && !typed && !P.state().staged && !document.querySelector("dialog[open], .upload-row.working")) return renew();
+    box.hidden = !tell;
+    box.querySelector("button").onclick = renew;
+  };
+  const ask = () => { if (!document.hidden && (above || !P.state().framed)) fetch("/healthz", { cache: "no-store" }).then((r) => r.json()).then((now) => newer(now.build, true)).catch(() => {}); };
+  document.addEventListener("visibilitychange", ask);
+  setInterval(ask, 600000);
+
   // ---- this page's line, stage and rows, drawn from the engine's state
   const all = (selector) => document.querySelectorAll(selector);
   const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
@@ -1714,6 +1728,7 @@
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
   document.addEventListener("htmx:afterSwap", () => rows(P.state()));
   above?.shown(window);
+  newer(document.body.dataset.build);
   for (const [on, name] of [[document, "htmx:replacedInHistory"], [window, "hashchange"]]) on.addEventListener(name, () => above?.shown(window));  // (keeps the address for reload and copy)
   paint();
 

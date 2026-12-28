@@ -212,6 +212,8 @@ async def secure_headers(request: Request, call_next: Callable[[Request], Awaita
     response = await call_next(request)
     for name, value in SECURE_HEADERS.items():
         response.headers.setdefault(name, value)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers.setdefault("Cache-Control", "no-cache")  # a page names the newest scripts
     return _out_of_frame(request, response)
 
 
