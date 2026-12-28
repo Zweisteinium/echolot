@@ -25,6 +25,7 @@ const STAGE = 46;                    // metres
 const ROWS = 128, WIDTH = 66;        // the last two seconds of sound: a row each 1/60 s, 64 columns plus two for hits and melody
 const RINGS = 7, BLADES = 34;
 const EDGES = 1200, PIECES = 10, ECHOES = 10;  // the figure's edges, pieces per edge, moments of echo
+const SOFT = 1.6;  // the sky's and the far land's pixels per point of the screen, at most
 const DRONES = 4608, CONFETTI = 1100, SPARKS = 1152, SPOTS = 12, JETS = 8, PUFFS = 26;
 const LAMPS = 48, LASERS = 72, SHEETS = 6, POOLS = 8;  // (lamps wandering over the crowd)
 const JOINTS = 21, FRAMES = 128, COUNT = 8;  // (a dance: its points, 17 of the body and 4 of a toy, how finely its beats are cut, and how many there are)
@@ -666,8 +667,9 @@ uniform highp isampler2D u_pose;
 in float a_row;
 uniform vec4 u_sun, u_day;
 uniform sampler2D u_fall;
-out vec3 v_norm, v_look, v_own, v_lit, v_rim;
-out vec4 v_air;                 // (the haze before them, and how much is seen through it)
+centroid out vec3 v_norm, v_look, v_own, v_lit;  // (centroid: never worked out beside the triangle, which made dots of light along the edges)
+centroid out vec4 v_rim;        // (the light from behind, and how much of its line the picture can show)
+centroid out vec4 v_air;                 // (the haze before them, and how much is seen through it)
 flat out vec4 v_one, v_two;     // (the two colours of a piece, what it is, whether it is striped)
 vec3 pure(vec3 t) { return t / max(max(t.r, max(t.g, t.b)), 0.02); }
 vec3 dyed(float k) { vec3 t = pure(shade(k)); return mix(vec3(dot(t, vec3(0.3, 0.55, 0.15))), t, 0.62) * 0.42; }
@@ -730,7 +732,7 @@ void main() {
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb + 0.30 * textureLod(u_fall, vec2(0.5, 0.45), 6.0).rgb, sun_ = u_day.rgb * smoothstep(-0.02, 0.05, u_sun.y);
   light += open_ * (1.7 + 0.9 * n.y) + sun_ * (1.0 + 1.2 * show.z) * max(dot(n, u_sun.xyz) * 0.8 + 0.2, 0.0) * low + tint_ * 0.14 * rig.x * faces;
   v_lit = light * mix(0.35, 1.0, low);
-  v_rim = (wash * near + sun_ * 1.6) * smoothstep(-0.3, 0.5, to_ + 0.4 * n.y) * 1.1;
+  v_rim = vec4((wash * near + sun_ * 1.6) * smoothstep(-0.3, 0.5, to_ + 0.4 * n.y) * 1.1, smoothstep(3.0, 14.0, 0.05 * size.y / (up.w * gl_Position.w)));
   if (kind == ${BAND}.0) { one = shade(fract(r1 * 3.7)) * (0.5 + 5.0 * beat.w * step(0.5, fract(r4 * 9.0 + floor(beat.x * 2.0) * 0.37)) + 2.5 * beat.y); how = 3.0; }
   if (kind == ${STICK}.0) { one = mix(shade(r3), hot.rgb, 0.25) * (1.6 + 2.2 * beat.y); how = 3.0; }
   if (kind >= ${WORN + 1}.0) { two = one * (1.5 + 1.8 * beat.y); one *= 0.4; how = 6.0; }
@@ -750,8 +752,8 @@ void main() {
   }
 }`;
 const CROWD_LIGHT = `${HEAD}
-in vec3 v_norm, v_look, v_own, v_lit, v_rim;
-in vec4 v_air;
+centroid in vec3 v_norm, v_look, v_own, v_lit;
+centroid in vec4 v_rim, v_air;
 flat in vec4 v_one, v_two;
 out vec4 o;
 vec3 pure(vec3 t) { return t / max(max(t.r, max(t.g, t.b)), 0.02); }
@@ -760,7 +762,7 @@ void main() {
   if (how < 2.5 || how > 5.5) {
     if (how == 1.0) { if (fract(v_own.z * 3.5) > 0.5) c *= 0.35; }
     else if (how == 2.0 && !(v_own.x > 0.30 && v_own.y < 0.62)) c = v_two.rgb;
-    c = c * v_lit + (0.25 + 0.75 * c) * v_rim * rim * rim * rim;
+    c = c * v_lit + (0.25 + 0.75 * c) * v_rim.rgb * mix(0.10, min(rim * rim * rim, 0.7), v_rim.a);  // (a line thinner than a pixel is spread over the whole)
     if (how > 5.5) c += v_two.rgb;
   } else if (how == 4.0) {
     vec3 tone = pure(shade(fract(v_two.a + 0.33 * floor(v_own.z * 3.0))));
@@ -1021,12 +1023,9 @@ void main() {
   c += textureLod(u_src, uv + d, 0.0).rgb + textureLod(u_src, uv - d, 0.0).rgb + textureLod(u_src, uv + vec2(d.x, -d.y), 0.0).rgb + textureLod(u_src, uv + vec2(-d.x, d.y), 0.0).rgb;
   o = vec4(c * u_much / 16.0, 1.0);
 }`;
-const FILM = `#version 300 es
-precision highp float;
-uniform sampler2D u_src, u_bloom;
-uniform vec2 u_sheet, u_from;   // (the size of the canvas and of the picture)
-uniform vec3 u_look, u_grade;   // (grade: contrast, colour, how much its edges darken)
-out vec4 o;
+// a smaller picture enlarged with sharp edges
+const ENLARGED = `uniform sampler2D u_src;
+uniform vec2 u_sheet, u_from;   // (the size it gets and the one it has)
 vec3 seen(vec2 p) { vec3 c = textureLod(u_src, p / u_from, 0.0).rgb; return c / (1.0 + max(c.r, max(c.g, c.b))); }
 // a smaller picture enlarged with sharp edges: Catmull and Rom's curve in five looks, kept within what is around
 vec3 enlarged(vec2 uv) {
@@ -1037,6 +1036,18 @@ vec3 enlarged(vec2 uv) {
   c = clamp(c, min(min(p0, p1), min(p2, p3)), max(max(p0, p1), max(p2, p3)));
   return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.01);
 }
+`;
+const LIFT = `#version 300 es
+precision highp float;
+${ENLARGED}
+out vec4 o;
+void main() { o = vec4(enlarged(gl_FragCoord.xy / u_sheet), 1.0); }`;
+const FILM = `#version 300 es
+precision highp float;
+${ENLARGED}
+uniform sampler2D u_bloom;
+uniform vec3 u_look, u_grade;   // (grade: contrast, colour, how much its edges darken)
+out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy / u_sheet;
   vec3 c = ((u_from.x < u_sheet.x - 0.5 ? enlarged(uv) : textureLod(u_src, uv, 0.0).rgb) + textureLod(u_bloom, uv, 0.0).rgb * u_look.y) * u_look.x;
@@ -1386,7 +1397,7 @@ const CUES = {
   high: { aims: [AIM.wave, AIM.roll, AIM.cross, AIM.crowd, AIM.fan, AIM.split], gates: [GATE.pump, GATE.run, GATE.odds, GATE.sides, GATE.out, GATE.chance], lasers: [0, 1, 2, 4, 1] },
 };
 
-function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, ship) {
+function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, ship, pen) {
   const { gl, heard, now } = kit;
   const grid = (n) => { const list = []; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; list.push(a, -1, b, -1, b, 1, a, -1, b, 1, a, 1); } return new Float32Array(list); };
   const slot = {}, frame = new Float32Array(4 * Object.entries(FRAME).reduce((at, [name, n]) => { slot[name] = 4 * at; return at + n; }, 0)), below = new Float32Array(frame.length), blocks = [gl.createBuffer(), gl.createBuffer()];
@@ -1421,7 +1432,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   };
   // the crowd: bodies plainer with the distance (BODIES: sides, whether plain, from how many pixels of height on) and
   // per-frame data for each
-  const EACH = 11, SAIL = 1.93, BODIES = [[8, false, 190], [6, false, 90], [4, true, 26], [3, true, 0]], people = () => {
+  const EACH = 11, SAIL = 1.93, BODIES = [[12, false, 300], [8, false, 190], [6, false, 90], [4, true, 26], [3, true, 0]], people = () => {
     const who = early.take("crowd", true), count = who.length / 4, moving = new Float32Array(EACH * count), prog = program(CROWD, CROWD_LIGHT), shade_ = program(SHADOW, SHADOW_LIGHT), posed = program(POSE, POSE_LIGHT);
     for (let i = 0; i < count; i++) moving[EACH * i + 10] = i;
     const [still, live] = [who, moving].map((data, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, i ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; });
@@ -1447,7 +1458,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return { vao, first, indices: skin.n, count: n };
     };
     const bodies = skins.map((skin, i) => group(skin, 0, i ? 0 : count));
-    const mirrored_ = group(skins[2], 0, count);  // (all of them, plain, as the floor mirrors them)
+    const mirrored_ = group(skins[3], 0, count);  // (all of them, plain, as the floor mirrors them)
     // who gets which body, by how high they stand in the picture (each body's own way is handed over anew only when needed)
     const share = (tall) => {
       let i = 0;
@@ -1469,8 +1480,8 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       return { holders: all_, moving: data, live: moves, places: places_, groups: things.map(([, shape, list]) => { const g = shape && list.length ? group(made(shape), first, list.length, places_, moves) : { count: 0 }; first += list.length; return g; }) };
     };
     const props = { ...carriers(kinds_.map((name, k) => [name, toys[name](), [...has].filter(([, kind]) => kind === k).map(([i]) => i)])), has };
-    // four hold up a sign, near enough to be read. The rest may wear something (gear.js, WEAR: how many of a hundred)
-    const taken = new Set([0, ...has.keys()]), signers = [[2.5, -11], [-10, -5], [10, -6], [-5, -18]].map(([x, z]) => { let best = 1; for (let i = 1; i < count; i++) if (!taken.has(i) && Math.hypot(who[4 * i] - x, who[4 * i + 1] - z) < Math.hypot(who[4 * best] - x, who[4 * best + 1] - z)) best = i; taken.add(best); return best; });
+    // some hold up a sign, near enough to be read and, on a phone held upright, closer together. The rest may wear something (gear.js, WEAR: how many of a hundred)
+    const taken = new Set([0, ...has.keys()]), signers = (kit.canvas.clientHeight > kit.canvas.clientWidth ? [[1.2, -8], [-3.8, -5.5], [5, -13], [-4.6, -17], [6.5, -22], [0, -26]] : [[2.5, -11], [-10, -5], [10, -6], [-5, -18], [13, -17], [-16, -14]]).map(([x, z]) => { let best = 1; for (let i = 1; i < count; i++) if (!taken.has(i) && Math.hypot(who[4 * i] - x, who[4 * i + 1] - z) < Math.hypot(who[4 * best] - x, who[4 * best + 1] - z)) best = i; taken.add(best); return best; });
     const bare = (i) => { const own = frac(who[4 * i + 3] * 41.3); return own > 0.4 && own < 0.8; }, order_ = Array.from({ length: count - 1 }, (_, i) => i + 1).map((i) => [chance(), i]).sort((p, q) => p[0] - q[0]).map(([, i]) => i);
     const wear = carriers(Object.entries(GEAR.WEAR).map(([name, [share, make]]) => {
       const { loft, wings, cape, done } = skin(8), list = [];
@@ -1527,7 +1538,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   const store = GEAR.store(kit, program, MADE), built = {}, stage = (name) => (built[name] ??= GEAR.STAGES[name](STAGE)), STAGES = Object.keys(GEAR.STAGES);
   let standing = "", S = stage(STAGES[0]), curtain = 0;  // (the stage that stands, and how far its lights are up)
   const D = {
-    haze: program(FULL, HAZE), copy: program(FULL, COPY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), film: program(FULL, FILM),
+    haze: program(FULL, HAZE), copy: program(FULL, COPY), shrink: program(FULL, SHRINK), grow: program(FULL, GROW), lift: program(FULL, LIFT), film: program(FULL, FILM),
     panel: mesh(PANEL, PANEL_LIGHT, 1, [["a_at", 4], ["a_u", 4], ["a_v", 4]], S.panels, true),
     beam: mesh(BEAM, BEAM_LIGHT, 10, HUNG, beams, true), lens: mesh(LENS, LENS_LIGHT, 1, HUNG, beams, true),
     laser: mesh(LASER, LASER_LIGHT, 1, HUNG, lines, true), sheet: mesh(SHEET, SHEET_LIGHT, 12, [["a_from", 4], ["a_one", 4], ["a_two", 4], ["a_light", 4]], fans, true),
@@ -1546,7 +1557,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
   gl.vertexAttribPointer(gl.getAttribLocation(D.swarm.p, "a_seed"), 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
   const deep = gl.createRenderbuffer(), under_ = [0, 0];  // (the mirror's depth)
-  const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false, true), blooms = Array.from({ length: 6 }, () => sheet(11, false, true));
+  const air = sheet(10, true), hazes = [sheet(5, false), sheet(5, false)], mirror = sheet(12, true), scene = sheet(11, false, true), distance = sheet(11, false, true), blooms = Array.from({ length: 6 }, () => sheet(11, false, true));
   texture(6, gl.TEXTURE_3D, () => { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, SMOKE, SMOKE, SMOKE, 0, gl.RED, gl.UNSIGNED_BYTE, early.take("smoke", true)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }, gl.LINEAR, gl.REPEAT);
   const soundSheet = texture(7, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, WIDTH, ROWS, 0, gl.RGBA, gl.FLOAT, new Float32Array(4 * WIDTH * ROWS)), gl.NEAREST, gl.CLAMP_TO_EDGE);
   const waveSheet = texture(8, gl.TEXTURE_2D, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 256, 1, 0, gl.RG, gl.FLOAT, null), gl.NEAREST, gl.CLAMP_TO_EDGE);
@@ -1641,6 +1652,17 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, drawn_.box); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D);
     for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   };
+  let written = true;
+  pen().then(() => { written = !song; }, () => {});  // (it comes a moment later: once more, then)
+  // how large they are held up: one far off is larger than it would be, so that it can be read (as part of the picture's width)
+  const held_ = new Float32Array(4 * GEAR.SIGNS), raised = () => {
+    held_.set(sizes);
+    D.crowd.signs.signers.forEach((i, k) => {
+      const across = 2 * frame[slot.right + 3] * Math.max((D.crowd.who[4 * i + 1] - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 3);
+      held_[4 * k] *= clamp((mix(0.07, 0.19, upright) * across) / Math.max(sizes[4 * k], 0.1), 1, 1.8);
+    });
+    return held_;
+  };
   const star = { figure: 1, wall: 1, swarm: 0.3, lasers: 1 }, BACK = { figure: 0.62, wall: 0.55, swarm: 0.20, lasers: 0.32 };
 
   // the song's show and the operator's next cue, one per phrase of eight bars, chosen by song and place
@@ -1660,6 +1682,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
     if (sure) { const first = beat.pos - beat.inBar - beat.phase, on = beat.pos - first, off = on - (pos % beat.bar); pos += (off - beat.bar * Math.round(off / beat.bar)) * (1 - Math.exp(-dt / 0.15)); }
     const passed = clamp(pos - was, 0, 0.5), newBar = Math.floor(pos / 4) !== Math.floor(was / 4);
     if (newBar) bar += 1;
+    if (!written) { written = true; signed(); }
     if (song !== now.song) { song = now.song; held = sure ? held : 0; bar = 0; section = 0; part = now.part; cue = ""; sinceDrop = 99; Object.assign(fx, { main: "", second: "", until: 0, rest: 24, gala: 0 }); signed(); kindA = kindB = names.indexOf(SHOWS[lead].figures[now.seed % 3]); morph = 0; seen = false; }
     if (now.part !== part) { part = now.part; section += 1; bar = 0; }
     if (now.dropped) { section += 1; bar = 0; }
@@ -2373,7 +2396,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
         under_.splice(0, 2, mirror.w, mirror.h); gl.bindRenderbuffer(gl.RENDERBUFFER, deep); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, mirror.w, mirror.h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, mirror.buffer); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep);
       }
-      whole.size(W, H, W * H > 2.8e6 || fine < 0.55 || light_ ? Math.min(most, 2) : most);
+      whole.size(W, H, W * H > 3.1e6 || fine < 0.55 || light_ ? Math.min(most, 2) : most);
       read(11, null); read(10, null); read(12, null); read(5, lately.texture);
       gl.disable(gl.BLEND);
       gl.bindBuffer(gl.ARRAY_BUFFER, D.crowd.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.crowd.moving);
@@ -2429,10 +2452,19 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
 
       // the next place's pictures are ready: this one is seen once more, then they come over it
       if (scene_.ready) { gl.disable(gl.BLEND); const own = (name) => Array.from(frame.subarray(slot[name], slot[name] + 4)); scene_.change(W, H, { right: own("right"), up: own("up"), ahead: own("ahead") }, sky); }
+      // what is far is soft and costs the most: on a fine screen it is drawn coarser than people, stage and signs
+      const dots = W / Math.max(kit.canvas.clientWidth, 1), coarse = Math.min(1, SOFT / dots), apart = coarse < 0.92;
+      gl.disable(gl.BLEND);
+      if (apart) {
+        distance.size(Math.ceil(W * coarse), Math.ceil(H * coarse));
+        const [w, h] = [distance.w, distance.h];
+        gl.bindBuffer(gl.UNIFORM_BUFFER, blocks[0]); gl.bufferSubData(gl.UNIFORM_BUFFER, 4 * slot.size, new Float32Array([w, h]));
+        read(11, null); into(distance); sky();
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 4 * slot.size, new Float32Array([W, H]));
+      }
       into(whole);
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.BLEND);
-      sky();
+      if (apart) { read(11, distance.texture); u = use(D.lift); gl.uniform2f(u.u_sheet, W, H); gl.uniform2f(u.u_from, distance.w, distance.h); full(); read(11, null); } else sky();
       gl.enable(gl.BLEND);
       if (rockets.length) store.fireworks(rockets, W, H, light_ ? 0.4 : mix(0.6, 1, fine));
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -2478,14 +2510,14 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       u = use(D.crowd);
       scene_.set(u);
       const each = ({ vao, indices, count }) => { if (count) { gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, count); } };
-      const points = kit.canvas.clientHeight * clamp(globalThis.devicePixelRatio || 1, 1, 1.5);
+      const points = kit.canvas.clientHeight * clamp(globalThis.devicePixelRatio || 1, 1, 2);
       D.crowd.share((z) => (1.75 * points * mix(0.6, 1, fine)) / (2 * frame[slot.up + 3] * Math.max((z - eye[2]) * frame[slot.ahead + 2] - eye[1] * frame[slot.ahead + 1], 1)));
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); D.crowd.groups.forEach(each); gl.cullFace(gl.BACK); gl.disable(gl.CULL_FACE);  // (their faces wind the other way)
       if (playing > 0) { const { props } = D.crowd; gl.bindBuffer(gl.ARRAY_BUFFER, props.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, props.moving); props.groups.forEach(each); }
       gl.bindBuffer(gl.ARRAY_BUFFER, wear.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, wear.moving);
       if (!light_) wear.groups.forEach(each);
       gl.bindBuffer(gl.ARRAY_BUFFER, signs.live); gl.bufferSubData(gl.ARRAY_BUFFER, 0, signs.moving);
-      gl.useProgram(store.D.sign.p); scene_.set(store.D.sign.at); gl.uniform4fv(store.D.sign.at.u_boards, sizes); gl.bindVertexArray(signs.vao);
+      gl.useProgram(store.D.sign.p); scene_.set(store.D.sign.at); gl.uniform4fv(store.D.sign.at.u_boards, raised()); gl.bindVertexArray(signs.vao);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, signs.holders.length); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);  // (smooth edges for boards cut out by their picture)
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
@@ -2531,7 +2563,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       gl.bindVertexArray(null);
       return null;
     },
-    hide() { for (const s of [...hazes, air, mirror, scene, ...blooms]) s.size(1, 1); whole.size(1, 1, 0); scene_.rest(); fresh = true; },
+    hide() { for (const s of [...hazes, air, mirror, scene, distance, ...blooms]) s.size(1, 1); whole.size(1, 1, 0); scene_.rest(); fresh = true; },
   };
 }
 
@@ -2597,12 +2629,13 @@ let early;  // (worked out while the programs are built, for the first time it o
 export const dressed = (places, gear, ships, files = {}) => {
   const near = (name) => new URL(name, HOME).href, beside = helper(files.beside || near("beside.js"));
   const begin = () => beside(FESTIVAL, [["smoke", "smoke"], ["figures", "figures"], ["crowd", "crowd"], ...Object.keys(DANCES).map((name) => [name, "lesson", name, TAUGHT, 1])]);
+  const pen = () => gear.pen(files.pen || near("marker.woff2"));
   const ship = () => fetch(files.ship || near("ships.bin")).then((answer) => (answer.ok ? answer.arrayBuffer() : null));
   if (early === undefined) early = begin();
   const shades = places.dressed(HEAD, SOUND, POOLED, STAGE), made = gear.dressed(HEAD, SOUND, POOLED, RIBBON, STAGE, { fine: FINE }), hulls = ships.dressed(HEAD, STAGE, places.SKY);
-  return { THEMES: { festival: (kit) => { const first = early || begin(); early = null; return festival(kit, places, shades, gear, made, ships, hulls, beside, first, ship); } }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made), ...Object.values(hulls)] };
+  return { THEMES: { festival: (kit) => { const first = early || begin(); early = null; return festival(kit, places, shades, gear, made, ships, hulls, beside, first, ship, pen); } }, SHADERS: [...SHADERS, ...Object.values(shades), ...Object.values(made), ...Object.values(hulls)] };
 };
 const SHADERS = [
-  [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
+  [FULL, HAZE], [FULL, COPY], [FULL, SHRINK], [FULL, GROW], [FULL, LIFT], [FULL, FILM], [PANEL, PANEL_LIGHT], [BEAM, BEAM_LIGHT], [LENS, LENS_LIGHT], [LASER, LASER_LIGHT],
   [SHEET, SHEET_LIGHT], [EDGE, EDGE_LIGHT], [CROWD, CROWD_LIGHT], [SHADOW, SHADOW_LIGHT], [PUFF, PUFF_LIGHT], [SPARK, EDGE_LIGHT], [PAPER, PAPER_LIGHT], [SWARM, SWARM_LIGHT], [POSE, POSE_LIGHT],
 ];

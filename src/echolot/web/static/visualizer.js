@@ -748,7 +748,7 @@ export function create(canvas, ears, parts) {
     const top = light ? LIGHT.most : finest;
     if (scale < top) {  // (what it will cost is known beforehand, or it is a try)
       const to = Math.min(top, scale / QUALITY.step), more = (to / scale) ** 1.6;
-      if (timed ? cost * more < QUALITY.up * aim_ : calmly > 600 && to <= 1) better(to);
+      if (timed ? cost * more < QUALITY.up * aim_ : calmly > 300) better(to);
     } else if (every > 1 && (every - 1) * period < 17.5 && timed && cost < 0.5 * (every - 1) * period) { every -= 1; forget(); }
   };
   // how long a frame of the screen itself is: the browser calls that often as long as nothing holds it up

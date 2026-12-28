@@ -598,8 +598,8 @@
     })().finally(() => { hearing = null; }));
     const stage = () => document.getElementById("stage");
     const scripts = (name) => {
-      const { festival, places, gear, ships, themes, beside, ship } = stage().dataset;
-      return name === "festival" ? Promise.all([festival, places, gear, ships].map((file) => import(file))).then(([module, ...rest]) => module.dressed(...rest, { beside, ship })) : import(themes);
+      const { festival, places, gear, ships, themes, beside, ship, pen } = stage().dataset;
+      return name === "festival" ? Promise.all([festival, places, gear, ships].map((file) => import(file))).then(([module, ...rest]) => module.dressed(...rest, { beside, ship, pen })) : import(themes);
     };
     // the quality that suited this device, per theme: the next time begins with it
     const pace = (name, scale) => {

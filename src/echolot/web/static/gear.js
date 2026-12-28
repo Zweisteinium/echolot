@@ -263,71 +263,88 @@ export const WEAR = {  // [how many of a hundred people, how]
 };
 
 // ---- the signs: one always loves the artist
-const CALM = ["ONE MORE SONG", "MOM, I'M FINE", "FREE HUGS", "LOST MY FRIENDS", "404: SLEEP\nNOT FOUND", "WHO BROUGHT\nTHE UNICORN?", "TODAY IS\nLEG DAY", "SEND WATER", "I WANNA\nLIVE HERE", "YOU CAN'T\nPARK HERE"];
-const LOUD = [...CALM, "I HOPE YOUR DAY\nIS AS NICE\nAS YOUR ASS", "FRAG NICHT\nWAS FÜR SAFT,\nEINFACH\nORANGENSAFT"];
-const GENTLE = [...CALM, "SO BEAUTIFUL", "PLAY IT\nAGAIN", "HOLD MY HAND", "I'M NOT CRYING,\nYOU ARE", "NO WORDS"];  // (for a calm song)
-export const SIGNS = 4;
-const CELL = [512, 384], PEN = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif';
-// what the boards are: how they are cut, what they are made of, how large (metres for a full cell) and the room for
-// words (its width and height, how far down). The first is the artist's
-const CUTS = {
-  poster: { size: 1.62, box: [470, 330], room: [420, 280, 0] }, card: { size: 1.45, box: [470, 360], room: [396, 296, 0] }, round: { size: 1.45, box: [372, 372], room: [270, 220, 0] }, bubble: { size: 1.45, box: [470, 340], room: [410, 220, -28] },
-  arrow: { size: 1.40, box: [490, 250], room: [350, 170, 0] }, torn: { size: 1.35, box: [450, 290], room: [390, 230, 0] }, tall: { size: 1.30, box: [300, 372], room: [222, 300, 0] },
-  planks: { size: 1.45, box: [470, 270], room: [384, 226, 0] }, neon: { size: 1.40, box: [480, 250], room: [410, 180, 0] }, heart: { size: 1.75, box: [430, 372], room: [300, 170, -22] },
+const CALM = ["ONE MORE SONG", "MOM, I'M FINE", "FREE HUGS", "LOST MY FRIENDS", "404: SLEEP NOT FOUND", "WHO BROUGHT THE UNICORN?", "TODAY IS LEG DAY", "SEND WATER", "I WANNA LIVE HERE", "YOU CAN'T PARK HERE"];
+const LOUD = [...CALM, "I HOPE YOUR DAY IS AS NICE AS YOUR ASS", "FRAG NICHT WAS FÜR SAFT, EINFACH ORANGENSAFT"];
+const GENTLE = [...CALM, "SO BEAUTIFUL", "PLAY IT AGAIN", "HOLD MY HAND", "I'M NOT CRYING, YOU ARE", "NO WORDS"];  // (for a calm song)
+export const SIGNS = 6;
+const CELL = [640, 480], MARKER = "Echolot Marker", PEN = `"${MARKER}", "Marker Felt", "Chalkboard SE", "Comic Sans MS", system-ui, sans-serif`;
+// the pen they are written with: the same everywhere, else a system's own is used
+export const pen = async (address) => { const face = await new FontFace(MARKER, `url(${address})`).load(); document.fonts.add(face); };
+// what people make them of, each simple and readable from afar: how large the board is, the room for words in it, metres
+// for a full cell, whether it glows (paint does under the lamps), and how long a text it takes. The first is the artist's
+const MAKES = {
+  love: { box: [620, 440], room: [540, 225], size: 1.95 }, card: { box: [600, 430], room: [530, 360], size: 1.80 }, neon: { box: [600, 430], room: [530, 355], size: 1.75, glows: 0.2 }, round: { box: [464, 464], room: [318, 270], size: 1.80, most: 16 },
+  lamps: { box: [620, 400], room: [510, 290], size: 1.80, glows: 0.65, most: 30 }, arrow: { box: [630, 330], room: [440, 230], size: 1.85, most: 16 }, cutout: { box: [630, 460], room: [560, 390], size: 1.85, glows: 0.3, most: 24 }, tape: { box: [610, 420], room: [510, 320], size: 1.75 },
 };
+const PAPER = ["#f3ff2e", "#ff5cab", "#58f56a", "#ff9526", "#3fe0ff"], INK = "#131116", HEART = "#e5122f";
 // draws the boards of a song. Gives the picture, and for each board its size over its holder and how much it glows
 export const signs = (artist, seed, colours, gentle = false) => {
-  const box = Object.assign(document.createElement("canvas"), { width: CELL[0], height: CELL[1] * SIGNS }), g = box.getContext("2d"), whole = (artist || "").split(/ feat\.? | ft\.? /i)[0].trim(), name = ((whole.length > 24 ? whole.split(/,|&| x /i)[0].trim() : whole) || "ALL").normalize("NFC"), texts = [...(gentle ? GENTLE : LOUD)];
-  const css = (c, k = 1) => `rgba(${c.map((v) => Math.round(255 * clamp(v))).join()},${k})`, INK = ["#17141c", "#17141c", "#8f1230", "#14306e", "#1d5a36"], sizes = new Float32Array(4 * SIGNS), kinds = Object.keys(CUTS).filter((k) => !["poster", "heart"].includes(k)), chance = lot(seed | 0), draw = (list) => list.splice(Math.floor(chance() * list.length), 1)[0], up = gentle ? 2 + Math.floor(3 * chance()) : SIGNS;  // (up: how many of them. A calm song has one less on average)
-  const fits = (lines, [w, h], high) => { let size = high; for (; size > 14; size -= 3) { g.font = `900 ${size}px ${PEN}`; if (Math.max(...lines.map((l) => g.measureText(l).width)) < w && lines.length * size * 1.02 < h) break; } return size; };
+  const box = Object.assign(document.createElement("canvas"), { width: CELL[0], height: CELL[1] * SIGNS }), g = box.getContext("2d"), whole = (artist || "").split(/ feat\.? | ft\.? /i)[0].trim(), name = ((whole.length > 24 ? whole.split(/,|&| x /i)[0].trim() : whole) || "ALL").normalize("NFC");
+  const chance = lot(seed | 0), draw = (list) => list.splice(Math.floor(chance() * list.length), 1)[0], sizes = new Float32Array(4 * SIGNS), texts = [...(gentle ? GENTLE : LOUD)], papers = [...PAPER], kinds = [...Object.keys(MAKES).slice(1), "neon"], up = gentle ? 3 + Math.floor(2 * chance()) : SIGNS;
+  const font = (size) => { g.font = `400 ${size}px ${PEN}`; }, wide = (text) => { font(100); return g.measureText(text).width / 100; };
+  const high = (line) => (/[ÄÖÜÀ-ÅÈ-ÏÑ-ÕÙ-Ý]/.test(line.toUpperCase()) ? 1.16 : 0.96);  // (a line's height, in letters: dots and accents need room)
+  // words on as many lines as make them largest, each line as large as its width allows, though none dwarfs another
+  const set = (text, [w, h]) => {
+    const words = text.split(/\s+/).flatMap((word) => (word.length > 14 && !text.includes(" ") ? [word.slice(0, Math.ceil(word.length / 2)), word.slice(Math.ceil(word.length / 2))] : [word])), n = words.length;
+    let best = null;
+    for (let cuts = 0; cuts < 1 << Math.min(n - 1, 9); cuts++) {
+      const lines = [[]]; words.forEach((word, i) => { lines.at(-1).push(word); if (cuts & (1 << i) && i < n - 1) lines.push([]); });
+      if (lines.length > 5) continue;
+      const said = lines.map((line) => line.join(" ")), most = said.map((line) => w / wide(line)), least = Math.min(...most, h / said.reduce((sum, line) => sum + high(line), 0));
+      const each = most.map((size) => Math.min(size, 1.45 * least)), tall = each.reduce((sum, size, i) => sum + size * high(said[i]), 0), fit = Math.min(1, h / tall), worth = Math.min(...each) * fit + 0.25 * (tall * fit) / said.length;
+      if (!best || worth > best.worth) best = { worth, lines: said.map((line, i) => [line, each[i] * fit]) };
+    }
+    return best.lines;
+  };
+  // hand(line, x, y, size) writes each of them, around the middle
+  const write = (lines, y0, hand) => { let y = y0 - lines.reduce((sum, [line, size]) => sum + size * high(line), 0) / 2; for (const [line, size] of lines) { font(size); y += size * high(line); hand(line, 0, y - size * 0.46, size); } };
+  const marker = (ink) => (line, x, y, size) => { g.save(); g.translate(x, y); g.rotate((chance() - 0.5) * 0.035); g.fillStyle = g.strokeStyle = ink; g.lineWidth = size * 0.045; g.fillText(line, 0, 0); g.strokeText(line, 0, 0); g.restore(); };
   const heart = (x, y, s) => { g.beginPath(); g.moveTo(x, y + s * 0.42); g.bezierCurveTo(x - s * 0.75, y - s * 0.12, x - s * 0.38, y - s * 0.62, x, y - s * 0.24); g.bezierCurveTo(x + s * 0.38, y - s * 0.62, x + s * 0.75, y - s * 0.12, x, y + s * 0.42); };
-  // a long name on two lines, broken nearest its middle, if it gets larger that way
-  const broken = (text, room, high) => {
-    const letters = [...text], ends = letters.flatMap((c, i) => (c === " " ? [i] : [])), half = letters.length / 2, at = ends.length ? ends.reduce((p, q) => (Math.abs(q - half) < Math.abs(p - half) ? q : p)) : letters.length > 24 ? Math.ceil(half) : 0;
-    const two = [letters.slice(0, at).join("").trim(), letters.slice(at).join("").trim()];
-    return at && fits(two, room, high) > 1.2 * fits([text], room, high) ? two : [text];
-  };
-  // written by hand: each letter a little off its line. Scripts that join their letters, run from right to left or build
-  // signs of several are written in one go
-  const APART = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{N}\p{P}\p{Sm}\p{Sc}\p{Zs}ー]*$/u;
-  const write = (text, x, y, size, ink) => {
-    g.fillStyle = g.strokeStyle = ink; g.lineWidth = size * 0.035; g.textAlign = "left"; let at = x - g.measureText(text).width / 2;
-    for (const c of APART.test(text) ? text : [text]) { const w = g.measureText(c).width; g.save(); g.translate(at + w / 2, y + (chance() - 0.5) * size * 0.07); g.rotate((chance() - 0.5) * 0.09); g.fillText(c, -w / 2, 0); g.strokeText(c, -w / 2, 0); g.restore(); at += w; }
-  };
-  const cut = (kind, w, h) => {  // the outline around the middle
-    const x = -w / 2, y = -h / 2; g.beginPath();
-    if (kind === "round") g.ellipse(0, 0, w / 2, h / 2, 0, 0, TAU);
-    else if (kind === "heart") heart(0, h * 0.04, h * 1.02);
-    else if (kind === "bubble") { g.roundRect(x, y, w, h - 58, 62); g.moveTo(-70, h / 2 - 66); g.lineTo(-6, h / 2 - 66); g.lineTo(-104, h / 2); }
-    else if (kind === "arrow") { const t = 92; g.moveTo(x + 22, y + 24); g.lineTo(w / 2 - t, y + 24); g.lineTo(w / 2 - t, y); g.lineTo(w / 2, 0); g.lineTo(w / 2 - t, h / 2); g.lineTo(w / 2 - t, h / 2 - 24); g.lineTo(x + 22, h / 2 - 24); g.quadraticCurveTo(x, h / 2 - 24, x, h / 2 - 46); g.lineTo(x, y + 46); g.quadraticCurveTo(x, y + 24, x + 22, y + 24); }
-    else if (kind === "torn") { const n = 13; for (let i = 0; i < 4 * n; i++) { const e = Math.floor(i / n), k = (i % n) / n, off = (chance() - 0.5) * (e % 2 ? 9 : 13), p = [[x + w * k, y + off], [x + w + off, y + h * k], [x + w - w * k, y + h + off], [x + off, y + h - h * k]][e]; g.lineTo(clamp(p[0], x + 2, -x - 2), clamp(p[1], y + 2, -y - 2)); } }
-    else if (kind === "planks") { for (const k of [0, 1]) g.roundRect(x + 14 * k, y + k * (h / 2 + 3), w - 22 * (1 - k), h / 2 - 5, 7); }
-    else g.roundRect(x, y, w, h, kind === "neon" ? 34 : kind === "tall" ? 26 : 40);
-    if (["heart", "bubble", "arrow", "torn"].includes(kind)) g.closePath();
+  // a sheet cut by hand: straight edges, no corner quite where it should be
+  const sheet = (w, h, off) => { const at = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [(x * w) / 2 - x * off * chance(), (y * h) / 2 - y * off * chance()]); g.beginPath(); at.forEach((p) => g.lineTo(...p)); g.closePath(); };
+  const strip = (x, y, w, h, turn, tone) => { g.save(); g.translate(x, y); g.rotate(turn); g.fillStyle = tone; g.fillRect(-w / 2, -h / 2, w, h); g.restore(); };
+  const make = {
+    love([w, h], room) {  // foam board with red tape around it
+      sheet(w, h, 12); g.fillStyle = "#fbf8f1"; g.fill(); g.lineWidth = 26; g.strokeStyle = HEART; g.save(); g.clip(); g.stroke(); g.restore();
+      const size = 112, y = -h / 2 + 100; font(size); const we = g.measureText("WE").width, you = g.measureText("YOU").width, gap = size * 1.25, x = -(we + gap + you) / 2, by = marker(INK);
+      by("WE", x + we / 2, y, size); by("YOU", x + we + gap + you / 2, y, size); g.fillStyle = HEART; heart(x + we + gap / 2, y, size * 1.08); g.fill();
+      write(set(name, room), 72, marker(INK));
+    },
+    card([w, h], room, text) {  // the side of a box, with its flutes and a fold
+      sheet(w, h, 26); g.fillStyle = "#c08d56"; g.fill(); g.save(); g.clip(); for (let x = -w / 2; x < w / 2; x += 11) { g.fillStyle = "rgba(74,44,16,0.10)"; g.fillRect(x, -h / 2, 4, h); } g.fillStyle = "rgba(74,44,16,0.30)"; g.fillRect(-w / 2, h * 0.33, w, 4); g.restore();
+      write(set(text, room), 0, marker(INK));
+    },
+    neon([w, h], room, text) { sheet(w, h, 14); g.fillStyle = draw(papers); g.fill(); write(set(text, room), 0, marker(INK)); },
+    round([w, h], room, text) {  // a road sign
+      g.beginPath(); g.ellipse(0, 0, w / 2, h / 2, 0, 0, TAU); g.fillStyle = HEART; g.fill(); g.beginPath(); g.ellipse(0, 0, w / 2 - 38, h / 2 - 38, 0, 0, TAU); g.fillStyle = "#fbfaf6"; g.fill();
+      write(set(text, room), 0, marker(INK));
+    },
+    lamps([w, h], room, text) {  // letters of light on black, with a chain of lamps around
+      const own = colours[Math.floor(chance() * colours.length)], top = Math.max(...own, 0.05), tone = (k) => `rgb(${own.map((v) => Math.round(255 * clamp(k + ((1 - k) * v) / top))).join()})`;
+      g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 14); g.fillStyle = "#08070b"; g.fill();
+      const nx = 15, ny = 9, dx = (w - 44) / nx, dy = (h - 44) / ny; g.fillStyle = tone(0.25); for (let i = 0; i <= nx; i++) for (let k = 0; k <= ny; k++) if (i % nx === 0 || k % ny === 0) { g.beginPath(); g.arc(22 - w / 2 + i * dx, 22 - h / 2 + k * dy, 8.5, 0, TAU); g.fill(); }
+      write(set(text, room), 0, (line, x, y, size) => { g.shadowColor = tone(0); g.shadowBlur = 20; g.lineWidth = size * 0.07; g.strokeStyle = g.fillStyle = tone(0.12); g.strokeText(line, x, y); g.shadowBlur = 0; g.fillStyle = tone(0.45); g.fillText(line, x, y); });
+    },
+    arrow([w, h], room, text) {  // a painted board that points the way
+      const t = 118, way = chance() < 0.5 ? -1 : 1; g.beginPath(); for (const [x, y] of [[-w / 2, -h / 2 + 34], [w / 2 - t, -h / 2 + 34], [w / 2 - t, -h / 2], [w / 2, 0], [w / 2 - t, h / 2], [w / 2 - t, h / 2 - 34], [-w / 2, h / 2 - 34]]) g.lineTo(way * x, y); g.closePath(); g.fillStyle = "#7b4f2a"; g.fill();
+      g.save(); g.clip(); for (let i = 0; i < 16; i++) { g.fillStyle = "rgba(38,20,6,0.16)"; g.fillRect(-w / 2, (chance() - 0.5) * h, w, 2 + 3 * chance()); } g.restore();
+      g.translate(way * -46, 0); write(set(text, room), 0, marker("#fbf6e8"));
+    },
+    cutout(_, room, text) {  // no board: letters cut out of foam, glued together
+      const lines = set(text, room), tone = draw(papers);
+      write(lines, 0, (line, x, y, size) => { g.lineWidth = Math.max(size * 0.34, 34); g.strokeStyle = INK; g.strokeText(line, x, y); });
+      write(lines, 0, (line, x, y, size) => { g.fillStyle = g.strokeStyle = tone; g.lineWidth = size * 0.04; g.strokeText(line, x, y); g.fillText(line, x, y); });
+    },
+    tape([w, h], room, text) {  // white card, held by strips of tape
+      sheet(w, h, 10); g.fillStyle = "#fbf8f1"; g.fill(); for (const [x, y, turn] of [[-1, -1, -0.75], [1, -1, 0.75], [-1, 1, 0.75], [1, 1, -0.75]]) strip(x * (w / 2 - 34), y * (h / 2 - 30), 130, 34, turn, draw([...PAPER])); write(set(text, room), 0, marker(INK));
+    },
   };
   for (let k = 0; k < up; k++) {
-    const love = k === 0, says = love ? [] : draw(texts).split("\n"), long = says.length > 2, kind = love ? (seed % 4 === 0 && name.length < 11 ? "heart" : "poster") : draw(long ? ["card", ...kinds.filter((it) => it === "torn")] : kinds.filter((it) => it !== "card")); if (!love && kinds.includes(kind)) kinds.splice(kinds.indexOf(kind), 1);
-    const { size, box: [w, h], room } = CUTS[kind], own = colours[Math.floor(chance() * colours.length)], top = Math.max(...own, 0.05), bright = own.map((v) => v / top), wood = kind === "planks" || (kind === "arrow" && chance() < 0.5), neon = kind === "neon";
-    const board = neon ? "#0b0a10" : wood ? "#b98a55" : kind === "torn" ? "#c49a68" : love ? "#f6f1e6" : chance() < 0.45 ? "#f3eee3" : css(bright.map((v) => 0.30 + 0.70 * v)), ink = neon ? css(bright.map((v) => 0.35 + 0.65 * v)) : INK[Math.floor(chance() * INK.length)];
-    sizes.set([size * (long ? 1.18 : 0.90 + 0.22 * chance()), (chance() - 0.5) * 0.16, h / CELL[1], neon ? 1 : 0], 4 * k);
-    g.save(); g.beginPath(); g.rect(0, k * CELL[1], ...CELL); g.clip(); g.translate(CELL[0] / 2, (k + 0.5) * CELL[1]); g.textBaseline = "middle"; g.lineJoin = g.lineCap = "round";
-    // its thickness, its face, its grain, and a painted border on some
-    g.save(); g.translate(0, 5); cut(kind, w - 8, h - 12); g.fillStyle = neon ? "#24222c" : wood || kind === "torn" ? "#6d4b28" : "#b9b2a4"; g.fill(); g.translate(0, -5); g.fillStyle = board; g.fill(); g.clip();
-    if (wood || kind === "torn") for (let i = 0; i < 34; i++) { g.fillStyle = `rgba(60,34,12,${0.05 + 0.10 * chance()})`; g.fillRect(-CELL[0] / 2, (chance() - 0.5) * CELL[1], CELL[0], 1 + 3 * chance()); }
-    const glow = g.createLinearGradient(0, -h / 2, 0, h / 2); glow.addColorStop(0, "rgba(255,255,255,0.10)"); glow.addColorStop(1, "rgba(0,0,0,0.16)"); g.fillStyle = glow; g.fillRect(-CELL[0] / 2, -CELL[1] / 2, ...CELL);
-    if (["poster", "card", "round", "tall", "neon", "heart"].includes(kind)) { g.strokeStyle = neon ? ink : love ? "#e0123c" : ink; g.lineWidth = neon ? 7 : 9; g.save(); g.scale((w - 44) / w, (h - 48) / h); cut(kind, w - 8, h - 12); g.stroke(); g.restore(); }
-    if (wood || kind === "torn" || kind === "tall") for (const x of [-1, 1]) { g.fillStyle = wood ? "#3b3630" : "rgba(222,214,190,0.85)"; if (wood) for (const y of [-0.3, 0.3]) { g.beginPath(); g.arc(x * (w / 2 - (kind === "arrow" ? 70 : 26)), y * h, 5, 0, TAU); g.fill(); } else { g.save(); g.translate(x * (w / 2 - 30), -h / 2 + 22); g.rotate(x * 0.7); g.fillRect(-34, -10, 68, 20); g.restore(); } }  // (nails, or tape)
-    if (love) {
-      const narrow = kind === "heart", y1 = narrow ? -44 : -72, y2 = narrow ? 34 : 56, big = fits(["WE YOU"], narrow ? [172, 60] : [336, 90], narrow ? 50 : 78);
-      const we = g.measureText("WE").width, you = g.measureText("YOU").width, gap = big * 1.05, x = -(we + gap + you) / 2; write("WE", x + we / 2, y1, big, "#17141c"); write("YOU", x + we + gap + you / 2, y1, big, "#17141c"); g.fillStyle = "#e0123c"; heart(x + we + gap / 2, y1, big * 0.92); g.fill();
-      const room_ = narrow ? [176, 104] : [390, 130], lines = broken(name, room_, narrow ? 80 : 116), high = fits(lines, room_, narrow ? 80 : 116); lines.forEach((l, i) => write(l, 0, y2 + (i - (lines.length - 1) / 2) * high * 1.02, high, "#17141c"));
-    } else {
-      let lines = says; if (!long && (["tall", "round"].includes(kind) || (kind === "planks" && lines.length < 2))) lines = lines.flatMap((l) => { const words = l.split(" "); return words.length < 2 || l.length < 9 ? [l] : words.length === 2 ? words : [words.slice(0, (words.length + 1) >> 1).join(" "), words.slice((words.length + 1) >> 1).join(" ")]; });
-      const high = fits(lines, room, kind === "tall" ? 104 : kind === "planks" ? 96 : 132), x = kind === "arrow" ? -34 : 0, step = kind === "planks" ? h / 2 : high * 1.02;
-      for (const pass of neon ? [1, 0] : [0]) { if (pass) { g.shadowColor = ink; g.shadowBlur = 22; } lines.forEach((l, i) => { if (neon) { g.textAlign = "center"; g.fillStyle = pass ? ink : "rgba(255,255,255,0.80)"; g.font = `900 ${pass ? high : high * 0.995}px ${PEN}`; g.fillText(l, x, room[2] + (i - (lines.length - 1) / 2) * step); } else write(l, x, room[2] + (i - (lines.length - 1) / 2) * step, high, ink); }); g.shadowBlur = 0; }
-      if (!neon && lines.length === 1 && chance() < 0.7) { const y = room[2] + high * 0.62, half = g.measureText(lines[0]).width / 2; g.strokeStyle = ink; g.lineWidth = 7; g.beginPath(); g.moveTo(x - half, y); g.quadraticCurveTo(x, y + 12 * (chance() < 0.5 ? 1 : -1), x + half, y - 4); g.stroke(); }
-    }
-    g.restore(); g.restore();
+    const text = k ? draw(texts) : "", fits = kinds.filter((it) => text.length <= (MAKES[it].most ?? 99)), kind = k ? fits[Math.floor(chance() * fits.length)] || "neon" : "love", { box: at, room, size, glows = 0 } = MAKES[kind];
+    if (kinds.includes(kind)) kinds.splice(kinds.indexOf(kind), 1);
+    sizes.set([size * (0.95 + 0.12 * chance()), (chance() - 0.5) * 0.14, at[1] / CELL[1], glows], 4 * k);
+    g.save(); g.beginPath(); g.rect(0, k * CELL[1], ...CELL); g.clip(); g.translate(CELL[0] / 2, (k + 0.5) * CELL[1]); g.textBaseline = "middle"; g.textAlign = "center"; g.lineJoin = g.lineCap = "round";
+    make[kind](at, room, text); g.restore();
   }
   return { box, sizes };
 };
@@ -341,7 +358,8 @@ in vec3 a_pos, a_norm, a_skin, a_rim;
 in vec2 a_uv;
 in float a_make;
 uniform mat4 u_at;
-out vec3 v_at, v_norm, v_rim;
+out vec3 v_at, v_rim;
+centroid out vec3 v_norm;
 out vec2 v_uv;
 flat out vec4 v_skin;           // (its colour and make)
 void main() {
@@ -353,7 +371,8 @@ void main() {
 uniform vec4 u_sun, u_day, u_how;   // (how: its lights' strength, 1 for a part of the stage, how far it has faded in, how much of its facets shows)
 uniform sampler2D u_fall;
 uniform vec3 u_grown;           // (how far it has grown out of the floor, 0 to 1, its foot and its height)
-in vec3 v_at, v_norm, v_rim;
+in vec3 v_at, v_rim;
+centroid in vec3 v_norm;
 in vec2 v_uv;
 flat in vec4 v_skin;
 out vec4 o;
@@ -422,11 +441,11 @@ in vec2 v_uv;
 flat in float v_cell;
 out vec4 o;
 void main() {
-  vec4 board = v_uv.x < -0.5 ? vec4(0.58, 0.48, 0.37, 1.0) : texture(u_signs, vec2(v_uv.x, (v_cell + 1.0 - v_uv.y) / ${SIGNS}.0));
+  vec4 board = v_uv.x < -0.5 ? vec4(0.58, 0.48, 0.37, 1.0) : texture(u_signs, vec2(v_uv.x, (v_cell + 1.0 - v_uv.y) / ${SIGNS}.0), -0.7);  // (sharper than usual: it is to be read)
   float edge = clamp((board.a - 0.5) / max(fwidth(board.a), 0.02) + 0.5, 0.0, 1.0), glows = v_uv.x < -0.5 ? 0.0 : u_boards[int(v_cell)].w; if (edge < 0.05) discard;
   vec3 skin = pow(board.rgb / max(board.a, 0.1), vec3(2.2)), n = normalize(vec3(0.35 * (v_uv.x - 0.5), 0.25, 1.0));  // (bent a little)
   vec3 open_ = 0.55 * textureLod(u_fall, vec2(0.5, 0.80), 5.0).rgb, wash = mix(mix(a.rgb, b.rgb, 0.5), vec3(dot(mix(a.rgb, b.rgb, 0.5), vec3(0.33))), 0.55) * rig.x * (0.45 + 0.35 * beat.y);
-  o = vec4(skin * (wash + 0.7 * pooled(v_at, n) + 0.09 + above.rgb * 2.0 + open_ * 1.6 + u_day.rgb * 0.8 * smoothstep(-0.02, 0.05, u_sun.y)) + skin * glows * (1.5 + 0.9 * beat.y), edge);
+  o = vec4(skin * (wash + 0.7 * pooled(v_at, n) + 0.15 + above.rgb * 2.0 + open_ * 1.6 + u_day.rgb * 0.8 * smoothstep(-0.02, 0.05, u_sun.y)) + skin * glows * (1.5 + 0.9 * beat.y), edge);
 }`;
   // fireworks: a comet climbs, and its stars burst as the beat falls. A star is drawn as the way it has just flown
   const SHELLS = `${HEAD}${RIBBON}
