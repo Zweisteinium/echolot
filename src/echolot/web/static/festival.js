@@ -2453,7 +2453,7 @@ function festival(kit, LAND, SHADES, GEAR, MADE, SHIPS, HULLS, beside, early, sh
       // the next place's pictures are ready: this one is seen once more, then they come over it
       if (scene_.ready) { gl.disable(gl.BLEND); const own = (name) => Array.from(frame.subarray(slot[name], slot[name] + 4)); scene_.change(W, H, { right: own("right"), up: own("up"), ahead: own("ahead") }, sky); }
       // what is far is soft and costs the most: on a fine screen it is drawn coarser than people, stage and signs
-      const dots = W / Math.max(kit.canvas.clientWidth, 1), coarse = Math.min(1, SOFT / dots), apart = coarse < 0.92;
+      const dots = W / Math.max(kit.canvas.clientWidth, 1), coarse = Math.min(globalThis.devicePixelRatio >= 2 ? 0.72 : 1, SOFT / dots), apart = coarse < 0.92;
       gl.disable(gl.BLEND);
       if (apart) {
         distance.size(Math.ceil(W * coarse), Math.ceil(H * coarse));
