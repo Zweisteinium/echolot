@@ -247,6 +247,7 @@ function fluid(kit) {
   };
   const scaled = (c, by) => [c[0] * by, c[1] * by, c[2] * by];
   return {
+    hide() { for (const s of [vel.a, vel.b, press.a, press.b, dye.a, dye.b, div, curl]) s.size(1, 1); song = null; },  // (their memory. Back again, it begins with fresh ink)
     draw(f) {
       // (paused, the water moves on slowly and keeps its ink)
       const { W, H, still } = f, spiral = f.spiral ?? 1, dt = Math.min(f.dt, 1 / 30) * (f.clock.paused ? 0.06 : 1), p = now.palette, I = now.intensity, lively = now.lively, aspect = W / H;
