@@ -1272,7 +1272,7 @@ dialog.modal[open] { animation: rise 0.18s ease-out; }
 }
 main.login { position: relative; z-index: 1; min-height: 100vh; min-height: 100dvh; max-width: none; margin: 0;
   padding: 1.5rem 1rem; display: grid; place-items: center; align-content: center; }
-html:has(.login-page) { scrollbar-gutter: auto; }
+html.bare { scrollbar-gutter: auto; }
 .sonar { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; }
 .sonar span { grid-area: 1 / 1; width: 24rem; height: 24rem; border-radius: 50%; border: 2px solid var(--ping);
   opacity: 0; animation: ping 8s cubic-bezier(0.2, 0.6, 0.35, 1) infinite; }
@@ -2034,13 +2034,15 @@ html.has-player .playbar { position: fixed; z-index: 40; left: calc(var(--side) 
 .row-play > * { grid-area: 1 / 1; }
 .row-play > :not(:first-child) { display: flex; visibility: hidden; color: var(--accent); }
 :is(tr:hover > td > .row-play, .row-play:focus-visible, .row-play.now) > span:first-child { visibility: hidden; }
-:is(tr:hover > td > .row-play, .row-play:focus-visible):not(.playing) > .mark-play,
-:is(tr:hover > td > .row-play, .row-play:focus-visible).playing > .mark-pause { visibility: visible; }
+.row-play::before { grid-area: 1 / 1; width: 14px; height: 14px; background: var(--accent); -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat;
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z'/%3E%3C/svg%3E"); }
+.row-play.playing::before { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5h3.5v14H7zm6.5 0H17v14h-3.5z'/%3E%3C/svg%3E"); }
+:is(tr:hover > td > .row-play, .row-play:focus-visible)::before { content: ""; }
 tr:not(:hover) > td > .row-play.now:not(:focus-visible) > .bars { visibility: visible; }
 tr.now > td:has(.song-more), tr.now > td:has(.song-more) > a { color: var(--accent); }
 @media (hover: none) {
   .row-play > span:first-child { visibility: hidden; }
-  .row-play:not(.now) > .mark-play { visibility: visible; }
+  .row-play:not(.now)::before { content: ""; }
 }
 @media (max-width: 720px) {
   html.has-player { --playbar: 4rem; }
@@ -2065,7 +2067,7 @@ dialog.stage { position: fixed; inset: 0; width: 100vw; max-width: none; height:
   --text: #e6e9ee; --muted: #9aa4b2; --accent-text: #0b0f15; --track: rgb(255 255 255 / 0.16);
   --border: rgb(255 255 255 / 0.18); --surface: rgb(255 255 255 / 0.08); }
 dialog.stage:not([open]) { display: none; }
-html:has(dialog.stage[open]) { overflow: hidden; scrollbar-gutter: auto; }
+html.stage-open { overflow: hidden; scrollbar-gutter: auto; }
 dialog.stage::backdrop { background: #04070d; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage-layer { pointer-events: none; }
@@ -2750,10 +2752,10 @@ html:is([data-keys="basic"], [data-keys="off"]) .song-menu kbd, html[data-keys="
 @container playbar (width <= 50rem) { .playbar-menu { display: none; } }
 @container playbar (width <= 42rem) { .playbar [data-player="up-next"] { display: none; } }
 /* ==== over the open stage: its menu, panels, a song's details and the shortcuts are dark glass, whatever the page's scheme ==== */
-.stage :is(.stage-panel, .song-menu[popover]), html:has(dialog.stage[open]) dialog:is(#song-panel, #shortcuts) { color-scheme: dark; --track: rgb(255 255 255 / 0.1);
+.stage :is(.stage-panel, .song-menu[popover]), html.stage-open dialog:is(#song-panel, #shortcuts) { color-scheme: dark; --track: rgb(255 255 255 / 0.1);
   --border: rgb(255 255 255 / 0.14); --surface: rgb(255 255 255 / 0.1); --raised: transparent; color: var(--text); background: rgb(12 16 23 / 0.72);
   border-color: rgb(255 255 255 / 0.12); -webkit-backdrop-filter: blur(24px) saturate(1.3); backdrop-filter: blur(24px) saturate(1.3); }
-html:has(dialog.stage[open]) dialog:is(#song-panel, #shortcuts)::backdrop { background: rgb(4 7 13 / 0.35); }
+html.stage-open dialog:is(#song-panel, #shortcuts)::backdrop { background: rgb(4 7 13 / 0.35); }
 .stage .song-menu[popover] { width: 19rem; padding: 0.4rem; border-radius: 10px; }
 .stage .song-menu [role="menuitem"] { height: 2.75rem; gap: 0.85rem; padding: 0 0.8rem; font-size: var(--fs-lg); border-radius: var(--radius); }
 .stage-title { display: block; max-width: 100%; color: inherit; font: inherit; text-align: left; }

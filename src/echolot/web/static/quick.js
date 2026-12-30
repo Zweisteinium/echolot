@@ -38,7 +38,7 @@
   if (!input) return;
   const scrolled = () => html.classList.toggle("scrolled", scrollY > 24);  // (the bar shrinks to its icon)
   addEventListener("scroll", scrolled, { passive: true });
-  scrolled();
+  requestAnimationFrame(scrolled);  // (at once it would lay out the page while it loads)
 
   let timer = 0, shown = "", active = -1, asking = null;
   const words = () => input.value.trim().replace(/\s+/g, " ");

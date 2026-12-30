@@ -22,6 +22,7 @@ LIKED = 10000
 PLAYED = 200
 COUNTED = 2000  # songs, the most played first
 FRESH, STALE, AWAY = 60, 3600, 30  # s: answers; answers while asked again; no retry after a failed ask
+OLD, GLANCE = 12 * 3600, 0.3  # s: answers when Navidrome takes longer than GLANCE
 UNREAD = 60  # s a file Navidrome lacked is not looked up again
 RETRY, KEEP = 300, 4500  # s: a play is retried this often for this long (Navidrome's hourly scan reads missed files)
 QUEUED = 500
@@ -104,9 +105,9 @@ class Kept:
         if now - when < STALE:
             return value
         if asked is not None and wait > 0:
-            asked.wait(wait)
-        when, value = self.values.get(key, (-STALE, None))
-        return value if time.monotonic() - when < STALE else None
+            asked.wait(wait if value is None or now - when >= OLD else min(wait, GLANCE))
+        when, value = self.values.get(key, (-OLD, None))
+        return value if time.monotonic() - when < OLD else None
 
     def _ask(self, me: navidrome.Listener, tracks: str, yours: str, key: Key, asked: threading.Event) -> None:
         value: Heard | None = None

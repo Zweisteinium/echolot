@@ -302,6 +302,10 @@ def _answer(
     return out
 
 
+def _catalog(con: sqlite3.Connection) -> catalog.Catalog:
+    return catalog.Catalog.from_db(con, theirs=True)
+
+
 def _songs(
     request: Request, con: DB, q: str, own: list[dict[str, Any]], missing: list[dict[str, Any]], states: dict, step: int
 ) -> dict[str, Any]:
@@ -316,7 +320,7 @@ def _songs(
         results = discover.steady(results, discover.rank(first, q, library, keys)[:SHOWN])
     mine = {s["file"]: _own_row(s, q) for s in own}
     theirs, filed = [], []
-    cat, now = catalog.Catalog.from_db(con, theirs=True), db.now()
+    cat, now = cache.get(con, _catalog), db.now()
     for r in results[:SHOWN]:
         wished = states.get(wishes.sid_of(r))  # its state until its file plays
         names = [h.artist for h in r.sources]

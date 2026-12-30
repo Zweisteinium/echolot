@@ -897,7 +897,7 @@
       },
       stage(open, panel = "") {
         const dialog = stage(), show = open ?? !dialog.open;
-        if (show && !dialog.open && media === audio) { dialog.showModal(); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
+        if (show && !dialog.open && media === audio) { dialog.showModal(); document.documentElement.classList.add("stage-open"); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
         else if (!show && dialog.open) dialog.close();
         if (panel && dialog.open) tell("panel", panel);
       },
@@ -1134,6 +1134,7 @@
     });
     stage()?.addEventListener("close", () => {
       view?.stop();
+      document.documentElement.classList.toggle("stage-open", stage().open);  // (a class: html:has() would style the whole page anew at any change in it)
       stage().classList.remove("idle");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (framed && document.activeElement === document.body) frame.contentWindow.focus();  // (its page hears the keys)
@@ -1175,6 +1176,7 @@
         box?.classList.toggle("now", now);
         box?.classList.toggle("playing", now && !s.paused);
       }
+      if (now && el.matches(".row-play") && !el.querySelector(".bars")) el.insertAdjacentHTML("beforeend", '<span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>');
     }
     for (const el of all("[data-player-list]:not([data-player-song])")) {
       el.classList.toggle("now", !!s.song && s.list === el.dataset.playerList);

@@ -191,6 +191,7 @@ _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # kana and Han, n
 _CJK_GAP = re.compile(rf"(?<=[{_CJK}]) (?=[{_CJK}])")
 
 
+@functools.lru_cache(maxsize=1 << 16)  # the search, albums and lists ask for the same names again and again
 def words(s: str | None) -> str:
     """' w1 w2 ' for whole-word 'contains' checks. Apostrophes go, and spaces between Chinese or Japanese
     characters, which are written with or without."""

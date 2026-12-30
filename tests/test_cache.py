@@ -130,3 +130,34 @@ def test_a_jobs_change_shows_at_once(settings: Settings, clock: list[float]) -> 
     finally:
         con.close()
         job.close()
+
+
+def test_a_slow_figure_answers_after_a_pause_and_stays_young(settings: Settings, clock: list[float]) -> None:
+    """The first page after a while does not wait. Its parts are never computed from old ones."""
+    calls = []
+
+    def part(con: sqlite3.Connection) -> int:
+        calls.append("part")
+        clock[0] += 0.5
+        return calls.count("part")
+
+    def whole(con: sqlite3.Connection) -> int:
+        calls.append("whole")
+        return cache.get(con, part) * 10
+
+    con = db.connect(settings.db_path)
+    try:
+        assert cache.get(con, whole) == 10
+        clock[0] += 1000
+        assert cache.get(con, whole) == 10  # at once
+        assert eventually(lambda: cache.get(con, whole) == 20)
+        clock[0] += 600
+        cache.renew_slow()  # no page asks
+        assert calls == ["whole", "part"] * 3 and cache.get(con, whole) == 30
+        clock[0] += cache.OLD + 1
+        assert cache.get(con, whole) == 40
+        clock[0] += cache.KEEP + 1
+        cache.renew_slow()
+        assert not cache._values
+    finally:
+        con.close()

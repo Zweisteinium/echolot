@@ -61,4 +61,5 @@
 {% if user.can('upload') %}{% include "_upload_dialog.html" %}{% endif %}
 {% include "_export_dialog.html" %}
 {% if recordable and user.can('upload') %}{% include "_record.html" %}{% endif %}
+{% if leaves %}<form id="leave-out" method="post" action="/held/choose" hx-post="/held/choose" hx-vals="js:{song: event.submitter.value}" hx-swap="none" hx-on::after-request="if (event.detail.successful) event.detail.requestConfig.triggeringEvent.submitter.closest('tr').remove()">{{ csrf_input }}<input type="hidden" name="key" value="{{ held_key }}"><input type="hidden" name="choice" value="out"></form>{# the rows' buttons send it #}{% endif %}
 {% endblock %}

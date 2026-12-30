@@ -238,8 +238,9 @@ document.addEventListener("keydown", (e) => {
 const SENTENCES = ".hint, .lead, p.muted, div.muted, p.small, dd, dt, .sub, .how-body, .job-about > p";
 const BREAK = /(?<=[.!?…][”"’)]?)\s+(?=[A-Z0-9“"‘(À-Ž])|(?<=\s·)\s+/;
 function sentences() {
+  const found = [];  // (read first, then written: each write between two reads would cost the whole page's layout)
   for (const el of document.querySelectorAll(SENTENCES)) {
-    if (el.querySelector(":scope > .s") || !getComputedStyle(el).display.startsWith("block")) continue;
+    if (!BREAK.test(el.textContent) || el.querySelector(":scope > .s") || !getComputedStyle(el).display.startsWith("block")) continue;
     const parts = [[]];
     for (const node of [...el.childNodes]) {
       if (node.nodeType === Node.TEXT_NODE) {
@@ -249,7 +250,9 @@ function sentences() {
       else if (node.nodeType === Node.ELEMENT_NODE) { parts.length = 0; break; }
     }
     const units = parts.filter((nodes) => nodes.some((n) => n.textContent.trim() || n.nodeType === Node.ELEMENT_NODE));
-    if (units.length < 2) continue;
+    if (units.length > 1) found.push([el, units]);
+  }
+  for (const [el, units] of found) {
     el.replaceChildren(...units.flatMap((nodes, i) => {
       const unit = document.createElement("span");
       unit.className = "s";
@@ -541,6 +544,20 @@ for (const d of document.querySelectorAll("details[data-remember]")) {
     if (d.hasAttribute("data-filtered")) return;
     try { localStorage.setItem(key, d.open ? "open" : "closed"); } catch (e) {}
   });
+}
+
+// Enter again (or held) while a search loads would start the same search again and again
+{
+  let sent = "", timer = 0;
+  const again = () => { clearTimeout(timer); sent = ""; };
+  document.addEventListener("submit", (e) => {
+    const words = e.target.matches('form[action="/search"]') && !e.defaultPrevented ? String(new FormData(e.target).get("q") || "").trim() : "";
+    if (!words) return;
+    if (words === sent) return e.preventDefault();
+    sent = words;
+    timer = setTimeout(again, 10000);
+  });
+  addEventListener("pageshow", again);
 }
 
 // load more rows while the last ones are still two screens away

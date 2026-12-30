@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"{% if user and user.scheme %} data-scheme="{{ user.scheme }}"{% endif %}{% if user and user.accent %} data-accent="{{ user.accent }}"{% endif %}>
+<html lang="en"{% if user and user.scheme %} data-scheme="{{ user.scheme }}"{% endif %}{% if user and user.accent %} data-accent="{{ user.accent }}"{% endif %}{% block root %}{% endblock %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
