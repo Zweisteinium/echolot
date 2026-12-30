@@ -26,6 +26,7 @@ const F_LOW = 36, F_HIGH = 15000;
 const WIDE = 80;                     // columns from 20 Hz to 20 kHz (the Lab theme's spectrum, themes.js)
 const FLOOR = -70, RANGE = 50;
 const TILT = 4.5;                    // dB an octave that highs are raised by (music falls about that much)
+const UNSEEN_MS = 60000;  // out of sight this long, a theme gives the graphics card's memory back
 const BACK_MS = 4000;  // a lost drawing not given back by then gets a new canvas
 // The drawing's quality: 1 is a picture of up to two pixels per point, `least` the lowest. It follows the time a frame
 // takes (part: how much of it the drawing may use, up: below which share it may get better)
@@ -1096,8 +1097,16 @@ export function create(canvas, ears, parts) {
     try { if (!draws) build(); } catch (e) { console.error(e); draws = null; return; }
     last = 0; drawn = false; forget();
     frame = requestAnimationFrame(draw);
+    unseen();
   };
-  const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; };
+  const stop = () => { wanted = false; cancelAnimationFrame(frame); frame = 0; unseen(); };
+  // closed, or the tab in the background: after a while the theme's large pictures go. The next frame makes them again
+  let resting = 0;
+  const unseen = () => {
+    clearTimeout(resting);
+    if (frame && !document.hidden) return;
+    resting = setTimeout(() => { if (draws) { made[theme]?.hide?.(); gl.flush(); } }, UNSEEN_MS);
+  };
   // The browser may drop the WebGL context (driver restart, wake from sleep, too much at once). Usually it gives it
   // back and all is made again, a little smaller. If not, the player swaps in a new canvas (parts.gone)
   let rescue = 0;
@@ -1127,7 +1136,7 @@ export function create(canvas, ears, parts) {
     if (wanted) start();
   });
   return {
-    start, stop,
+    start, stop, unseen,
     song: (info) => feel.song(info),
     looks: () => ["", ...Object.keys(LOOKS)],
     force: (name) => { forced = name in LOOKS ? name : ""; return forced; },  // one piece whatever the song ("": the song's own)

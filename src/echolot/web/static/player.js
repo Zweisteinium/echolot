@@ -777,9 +777,9 @@
         }
       },
       small: (url) => small(url).then((made) => made.src),
-      play(queue, start, title, key) {
+      play(queue, start, title, key) {  // (a copy: the framed page's own songs would keep that whole page in memory)
         const mine = queuedOnes();
-        songs = [...queue]; from = title || ""; list = key || ""; failed = 0;
+        songs = structuredClone(queue); from = title || ""; list = key || ""; failed = 0;
         order = shuffle ? mix(start) : songs.map((_, i) => i);
         at = shuffle ? 0 : start;
         slot(mine);
@@ -1132,6 +1132,7 @@
       stage()?.close();  // (or the page changes unseen under it)
       if (there !== location.href) frame.contentWindow.location.replace(location.href);
     });
+    document.addEventListener("visibilitychange", () => view?.unseen());
     stage()?.addEventListener("close", () => {
       view?.stop();
       document.documentElement.classList.toggle("stage-open", stage().open);  // (a class: html:has() would style the whole page anew at any change in it)
