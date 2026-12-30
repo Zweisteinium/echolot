@@ -86,7 +86,7 @@
   </form>
   {% endif %}
   {% if total %}
-  <table class="rows songs list-songs">
+  <table class="rows songs list-songs{{ ' offered' if offers or links }}">
     <thead><tr><th class="num">#</th><th>Title</th><th class="hide-narrow">Artist</th><th class="num hide-narrow">Length</th><th class="hide-narrow file-cell">File</th>{% if offers or links %}<th class="offers-cell"></th>{% endif %}{% if not local or mine %}<th class="row-action"></th>{% endif %}<th class="quality-cell">Quality</th></tr></thead>
     <tbody id="list-rows">
     {% include "_list_rows.html" %}

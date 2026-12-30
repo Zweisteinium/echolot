@@ -640,7 +640,7 @@ td.file-cell > * { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orie
 @container rows (min-width: 64rem) { td.short { white-space: nowrap; } }
 /* (why a missing song is not there, the badge Missing has: it goes with the file column) */
 /* (offers take about 100 px: under 78rem the file name would show only a few letters) */
-@container rows (max-width: 78rem) { table.list-songs:has(.offers-cell) .file-cell { display: none; } }
+@container rows (max-width: 78rem) { table.list-songs.offered .file-cell { display: none; } }
 @container rows (max-width: 60rem) { table.list-songs :is(.file-cell, .gone-pill) { display: none; } }
 @container rows (max-width: 52rem) {
   table.rows :is(th, td).hide-narrow { display: none; }
@@ -2766,7 +2766,7 @@ html.stage-open dialog:is(#song-panel, #shortcuts)::backdrop { background: rgb(4
 .stage.idle .stage-now .stage-menu { opacity: 0; }
 
 /* ==== a swipe over a song's row queues it (static/songmenu.js) ==== */
-:is(tr, li):has([data-song-menu]) > * { touch-action: pan-y pinch-zoom; }
+tr:has([data-song-menu]) > td, li:has([data-song-menu]) { touch-action: pan-y pinch-zoom; }
 html.swiping main { overflow-x: clip; }
 .swipe-strip { position: fixed; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 0.1rem; overflow: hidden; border-radius: var(--radius-sm);
   color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: var(--fs-xs); font-weight: 600; line-height: 1.2; pointer-events: none; }

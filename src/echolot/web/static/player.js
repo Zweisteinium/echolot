@@ -897,7 +897,7 @@
       },
       stage(open, panel = "") {
         const dialog = stage(), show = open ?? !dialog.open;
-        if (show && !dialog.open && media === audio) { dialog.showModal(); document.documentElement.classList.add("stage-open"); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
+        if (show && !dialog.open && media === audio) { dialog.showModal(); html.classList.add("stage-open"); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
         else if (!show && dialog.open) dialog.close();
         if (panel && dialog.open) tell("panel", panel);
       },
@@ -1135,7 +1135,7 @@
     document.addEventListener("visibilitychange", () => view?.unseen());
     stage()?.addEventListener("close", () => {
       view?.stop();
-      document.documentElement.classList.toggle("stage-open", stage().open);  // (a class: html:has() would style the whole page anew at any change in it)
+      html.classList.toggle("stage-open", stage().open);  // (a class: html:has() would style the whole page anew at any change in it)
       stage().classList.remove("idle");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (framed && document.activeElement === document.body) frame.contentWindow.focus();  // (its page hears the keys)
@@ -1163,14 +1163,19 @@
 
   // ---- this page's line, stage and rows, drawn from the engine's state
   const all = (selector) => document.querySelectorAll(selector);
-  const show = (name, fn) => all(`[data-show="${name}"]`).forEach(fn);
+  const parts = [...all("#playbar, #queue-side, #stage")], inside = (selector) => parts.flatMap((el) => [...el.querySelectorAll(selector)]);  // (a long list under them has a hundred thousand parts to look through)
+  const show = (name, fn) => inside(`[data-show="${name}"]`).forEach(fn);
   const stage = document.getElementById("stage");
   const wide = matchMedia("(min-width: 721px)");
   const others = new Set();
   let drawn = null, wasPaused = true, seeking = false, idle = 0, note = "", noted = 0, word = "";
 
   // rows of the playing song (style.css .row-play, .discover-play)
-  const rows = (s) => {
+  let marked = "";
+  const rows = (s, anew = false) => {
+    const mark = [s.song?.key || s.song?.src, s.list, s.at, s.count, s.paused].join();
+    if (mark === marked && !anew) return;  // (a long list has thousands, and a volume slider tells of each step)
+    marked = mark;
     for (const el of all("[data-player-song], [data-player-src]")) {
       const now = !!s.song && (s.song.key ? el.dataset.playerSong === s.song.key : el.dataset.playerSrc === s.song.src);
       for (const box of [el, el.closest("tr, li")]) {
@@ -1500,7 +1505,7 @@
     if (!above) for (const name of ["echolot:liked", "echolot:liking"]) addEventListener(name, (e) => given.set(e.detail?.song, performance.now()));
     const draw = (s) => {
       const own = !!s?.key && !!P.liked, on = !!s?.liked, away = own && s.liked === null;
-      all('[data-player="like"]').forEach((b) => {
+      inside('[data-player="like"]').forEach((b) => {
         b.hidden = !own;
         b.classList.toggle("away", away);
         b.setAttribute("aria-pressed", String(on));
@@ -1558,13 +1563,13 @@
           el.title = song.kind === "soundcloud" ? "Playing in SoundCloud’s player. Open it on SoundCloud" : `A 30 s preview from ${NAMES[song.source] || song.source}. Open it there`;
         });
         show("source-name", (el) => { el.textContent = song.kind === "soundcloud" ? "SoundCloud" : "Preview"; });
-        all('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song (I)"; });
-        all(".playbar-menu, .stage-menu").forEach((b) => {
+        inside('[data-player="about"]').forEach((b) => { b.title = elsewhere ? `Open it on ${NAMES[song.source] || song.source}` : "About this song (I)"; });
+        inside(".playbar-menu, .stage-menu").forEach((b) => {
           b.hidden = elsewhere;
           Object.assign(b.dataset, { songMenu: song.key || "", title: song.title, artist: by(song) });
           b.setAttribute("aria-label", `More for ${song.title}`);
         });
-        all('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });
+        inside('[data-player="stage"]').forEach((b) => { b.disabled = song.kind === "soundcloud"; });
         P.feel().then((f) => {
           const text = [f.genre, f.bpm ? `${Math.round(f.bpm)} BPM` : "", f.key].filter(Boolean).join(" · ");
           if (drawn === key) show("feel", (el) => { el.textContent = text; el.hidden = !text; });
@@ -1585,7 +1590,7 @@
         el.disabled = !song.key || !opus;
         el.title = !song.key ? "A 30 s preview" : opus ? "Streaming quality" : "This browser plays only the original files";
       });
-      all('[data-rate]').forEach((b) => b.setAttribute("aria-checked", String(b.dataset.rate === chosen())));
+      inside('[data-rate]').forEach((b) => b.setAttribute("aria-checked", String(b.dataset.rate === chosen())));
       show("from", (el) => {  // (each sentence kept whole: style.css .noted)
         el.classList.toggle("noted", !!note);
         if (!note) el.textContent = s.from ? `From ${s.from}` : "";
@@ -1595,17 +1600,17 @@
         el?.classList.toggle("playing", !s.paused);
         el?.classList.toggle("muted-now", s.muted || s.level === 0);
       }
-      all('[data-player="toggle"]').forEach((b) => b.setAttribute("aria-label", s.paused ? "Play" : "Pause"));
-      all('[data-player="mute"]').forEach((b) => { b.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"); b.title = `${s.muted ? "Unmute" : "Mute"} (M)`; });
-      all('[data-player="shuffle"]').forEach((b) => b.setAttribute("aria-pressed", String(s.shuffle)));
-      all('[data-player="repeat"]').forEach((b) => {
+      inside('[data-player="toggle"]').forEach((b) => b.setAttribute("aria-label", s.paused ? "Play" : "Pause"));
+      inside('[data-player="mute"]').forEach((b) => { b.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"); b.title = `${s.muted ? "Unmute" : "Mute"} (M)`; });
+      inside('[data-player="shuffle"]').forEach((b) => b.setAttribute("aria-pressed", String(s.shuffle)));
+      inside('[data-player="repeat"]').forEach((b) => {
         b.dataset.repeat = s.repeat;
         b.setAttribute("aria-pressed", String(!!s.repeat));
         b.title = { all: "Repeat all", one: "Repeat one" }[s.repeat] || "Repeat";
         b.setAttribute("aria-label", b.title);
       });
-      all('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });
-      all('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
+      inside('[data-player="next"]').forEach((b) => { b.disabled = !s.repeat && !P.left(); });
+      inside('[data-player="volume"]').forEach((r) => { r.value = Math.round((s.muted ? 0 : s.level) * 100); r.style.setProperty("--v", `${r.value}%`); });
       rows(s);
       heart.draw(song);
       if (!s.paused && wasPaused) others.forEach((a) => a.pause());
@@ -1615,7 +1620,7 @@
     show("time", (el) => { el.textContent = mmss(s.time); });
     show("length", (el) => { el.textContent = mmss(s.length); });
     show("done", (el) => { el.style.width = `${100 * done}%`; });
-    if (!seeking) all('[data-player="seek"]').forEach((r) => { r.value = Math.round(1000 * done); r.style.setProperty("--v", `${100 * done}%`); r.parentElement.style.setProperty("--v", `${100 * done}%`); });
+    if (!seeking) inside('[data-player="seek"]').forEach((r) => { r.value = Math.round(1000 * done); r.style.setProperty("--v", `${100 * done}%`); r.parentElement.style.setProperty("--v", `${100 * done}%`); });
   };
   const say = (text, ms = 2500) => {  // on the stage's top line, as a toast would be hidden behind the stage
     note = text;
@@ -1690,7 +1695,7 @@
     const hear = (what) => {
       if (!view || what === "heart") return;
       const song = P.state().song, shown = on && stage.open && !!song?.key;
-      if (what !== "time") all('[data-player="lyrics"]').forEach((b) => { b.hidden = !song?.key; b.setAttribute("aria-pressed", String(on)); });
+      if (what !== "time") inside('[data-player="lyrics"]').forEach((b) => { b.hidden = !song?.key; b.setAttribute("aria-pressed", String(on)); });
       if (!shown) { view.hidden = true; name = ""; clearTimeout(soon); return; }
       view.hidden = false;
       if (name !== id(song)) load(song);
@@ -1729,7 +1734,7 @@
   P.on(hear);
   addEventListener("pagehide", () => { if (above) P.off(hear); });
   addEventListener("pageshow", (e) => { if (e.persisted) { P.on(hear); above?.shown(window); paint(); } });
-  document.addEventListener("htmx:afterSwap", () => rows(P.state()));
+  afterAll("htmx:afterSwap", () => rows(P.state(), true));
   above?.shown(window);
   newer(document.body.dataset.build);
   for (const [on, name] of [[document, "htmx:replacedInHistory"], [window, "hashchange"]]) on.addEventListener(name, () => above?.shown(window));  // (keeps the address for reload and copy)
@@ -1947,7 +1952,7 @@
   document.addEventListener("fullscreenchange", () => {
     const on = !!document.fullscreenElement, label = on ? "Leave full screen" : "Fill the screen";
     stage?.classList.toggle("full", on);
-    all('[data-player="full"]').forEach((b) => { b.setAttribute("aria-label", label); b.title = `${label} (F)`; });
+    inside('[data-player="full"]').forEach((b) => { b.setAttribute("aria-label", label); b.title = `${label} (F)`; });
   });
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {

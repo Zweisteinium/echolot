@@ -1,4 +1,14 @@
 // The script of every page, before the player's.
+// htmx tells of every new element by itself, a hundred times for a list's next rows. Here `fn` runs once for them all,
+// before they show
+const afterAll = (name, fn) => {
+  let due = false;
+  document.addEventListener(name, () => {
+    if (due) return;
+    due = true;
+    queueMicrotask(() => { due = false; fn(); });
+  });
+};
 // A cover from elsewhere that does not load: SoundCloud's once more in its small size, else the icon under it shows.
 // Failed addresses are kept, so a morph swap that brings the picture back does not retry
 const coverTried = new Map();
@@ -262,7 +272,7 @@ function sentences() {
   }
 }
 document.addEventListener("DOMContentLoaded", sentences);
-document.addEventListener("htmx:afterSwap", sentences);
+afterAll("htmx:afterSwap", sentences);
 document.addEventListener("DOMContentLoaded", () => {
   Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, el) =>
     !((name === "hidden" || name === "aria-expanded") && (openInfo.has(el.id) || openInfo.has(el.dataset?.info)));
@@ -329,7 +339,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const start = () => { if (!running && document.querySelector(".job-swell")) { running = true; requestAnimationFrame(frame); } };
   document.addEventListener("DOMContentLoaded", start);
-  document.addEventListener("htmx:afterSwap", start);
+  afterAll("htmx:afterSwap", start);
 }
 // the song panel
 document.addEventListener("htmx:afterSwap", (e) => {
@@ -509,7 +519,7 @@ if (volume) {
   mute.addEventListener("click", () => { player.muted = !player.muted; save(); show(); });
   show();
 }
-document.addEventListener("htmx:afterSwap", paint);
+afterAll("htmx:afterSwap", paint);
 document.addEventListener("click", (ev) => {
   const play = ev.target.closest("[data-play]");
   if (play) {
@@ -568,4 +578,4 @@ const near = new IntersectionObserver((seen) => {
     htmx.trigger(target, "near");
   }
 }, { root: document, rootMargin: "0px 0px 200% 0px" });
-document.addEventListener("htmx:load", () => document.querySelectorAll(".more-rows").forEach((row) => near.observe(row)));
+afterAll("htmx:load", () => document.querySelectorAll(".more-rows").forEach((row) => near.observe(row)));
