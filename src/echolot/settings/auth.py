@@ -74,6 +74,11 @@ def users(con: sqlite3.Connection) -> list[sqlite3.Row]:
     return con.execute("SELECT * FROM users ORDER BY name").fetchall()
 
 
+def here_lately(con: sqlite3.Connection, hours: int = 24) -> list[User]:
+    sql = "SELECT * FROM users WHERE NOT disabled AND id IN (SELECT user_id FROM sessions WHERE last_seen > ?)"
+    return [_user(row) for row in con.execute(sql, (db.now(-timedelta(hours=hours)),))]
+
+
 def logged_in(con: sqlite3.Connection, name: str, navidrome_id: str, navidrome_admin: bool) -> User:
     """Adds or renews the account that just logged in, re-enabling it."""
     known = con.execute(

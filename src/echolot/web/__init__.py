@@ -1,6 +1,8 @@
 """The web UI and HTTP API."""
 
+import contextlib
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,6 +33,7 @@ from echolot.web import (
     api,
     artist_songs,
     artists,
+    cache,
     changes,
     combined,
     discography,
@@ -101,6 +104,14 @@ ROUTERS = (
 )
 
 
+def _prepare(settings: Settings) -> None:
+    """The slow figures of who was here lately, so their first page after a start is quick."""
+    with contextlib.closing(db.connect(settings.db_path)) as con:
+        for uid in {stats.scope(user) for user in auth.here_lately(con)}:
+            for figures in (stats.library_lists, stats.overview, stats.albums_to_find, stats.quick_index):
+                cache.get(con, figures, uid)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     locks.setup(settings.data_dir)
@@ -135,6 +146,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         supervisor = Supervisor(settings) if settings.worker else None
         if supervisor:
             supervisor.start()
+        if cache.WARM:
+            threading.Thread(target=_prepare, args=(settings,), daemon=True, name="prepare").start()
         yield
         if supervisor:
             await run_in_threadpool(supervisor.stop)
