@@ -139,6 +139,7 @@ void main() {
   if (uv.y + e.y > 1.0) t = -c.y;
   o = vec4(0.5 * (r - l + t - b), 0.0, 0.0, 1.0);
 }`;
+// two rounds of the water's pressure in one pass (keep: how much of the last frame's to begin with)
 const PRESS = `#version 300 es
 precision highp float;
 uniform sampler2D u_p, u_div;
@@ -146,11 +147,11 @@ uniform vec2 u_size;
 uniform float u_keep;
 out vec4 o;
 void main() {
-  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size;
-  if (u_keep < 1.0) { o = vec4(u_keep * texture(u_p, uv).x, 0.0, 0.0, 1.0); return; }
-  float l = texture(u_p, uv - vec2(e.x, 0)).x, r = texture(u_p, uv + vec2(e.x, 0)).x;
-  float b = texture(u_p, uv - vec2(0, e.y)).x, t = texture(u_p, uv + vec2(0, e.y)).x;
-  o = vec4(0.25 * (l + r + b + t - texture(u_div, uv).x), 0.0, 0.0, 1.0);
+  vec2 uv = gl_FragCoord.xy / u_size, e = 1.0 / u_size, x = vec2(e.x, 0), y = vec2(0, e.y), d = vec2(e.x, -e.y);
+  float far = texture(u_p, uv - 2.0 * x).x + texture(u_p, uv + 2.0 * x).x + texture(u_p, uv - 2.0 * y).x + texture(u_p, uv + 2.0 * y).x;
+  float across = texture(u_p, uv - e).x + texture(u_p, uv + e).x + texture(u_p, uv - d).x + texture(u_p, uv + d).x;
+  float out_ = texture(u_div, uv - x).x + texture(u_div, uv + x).x + texture(u_div, uv - y).x + texture(u_div, uv + y).x + 4.0 * texture(u_div, uv).x;
+  o = vec4((u_keep * (far + 2.0 * across + 4.0 * texture(u_p, uv).x) - out_) / 16.0, 0.0, 0.0, 1.0);
 }`;
 const SETTLE = `#version 300 es
 precision highp float;
@@ -181,9 +182,18 @@ uniform vec2 u_size, u_cell;
 uniform vec3 u_below, u_above;
 uniform float u_flash;
 out vec4 o;
+vec3 crisp(vec2 uv) {  // (Catmull-Rom from five smoothed looks: edges stay clear where the ink is drawn larger than it is kept)
+  vec2 at = uv / u_cell, mid = floor(at - 0.5) + 0.5, f = at - mid;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (1.5 * f - 2.5), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
+  vec2 w = w1 + w2, a = (mid - 1.0) * u_cell, b = (mid + w2 / w) * u_cell, c = (mid + 2.0) * u_cell;
+  vec4 sum = vec4(texture(u_dye, b).rgb, 1.0) * w.x * w.y;
+  sum += vec4(texture(u_dye, vec2(b.x, a.y)).rgb, 1.0) * w.x * w0.y + vec4(texture(u_dye, vec2(b.x, c.y)).rgb, 1.0) * w.x * w3.y;
+  sum += vec4(texture(u_dye, vec2(a.x, b.y)).rgb, 1.0) * w0.x * w.y + vec4(texture(u_dye, vec2(c.x, b.y)).rgb, 1.0) * w3.x * w.y;
+  return max(sum.rgb / sum.a, 0.0);
+}
 void main() {
   vec2 uv = gl_FragCoord.xy / u_size;
-  vec3 c = texture(u_dye, uv).rgb;
+  vec3 c = crisp(uv);
   float l = length(texture(u_dye, uv - vec2(u_cell.x, 0)).rgb), r = length(texture(u_dye, uv + vec2(u_cell.x, 0)).rgb);
   float b = length(texture(u_dye, uv - vec2(0, u_cell.y)).rgb), t = length(texture(u_dye, uv + vec2(0, u_cell.y)).rgb);
   vec3 n = normalize(vec3(r - l, t - b, length(u_cell) * 40.0));
@@ -244,7 +254,7 @@ function fluid(kit) {
       const [sw, sh] = windowed(kit, SIM);
       gl.disable(gl.BLEND);
       vel.size(sw, sh); press.size(sw, sh); div.size(sw, sh); curl.size(sw, sh);
-      dye.size(...windowed(kit, small || f.light ? 512 : 720));
+      dye.size(...windowed(kit, small || f.light ? 512 : f.fine > 0.7 ? 1080 : 720));
       const ax = Math.max(aspect, 1), ay = Math.max(1 / aspect, 1), spot = (x, y) => ({ x: 0.5 + x / ax, y: 0.5 + y / ay });
       const push = (x, y, dx, dy, size) => pushes.push({ ...spot(x, y), size, add: [dx * SIM, dy * SIM, 0] });
       const drip = (x, y, colour, size) => inks.push({ ...spot(x, y), size, add: colour });
@@ -361,9 +371,7 @@ function fluid(kit) {
         run(P.swirl, vel.b, { u_vel: vel.a, u_curl: curl }, (u) => { gl.uniform1f(u.u_curlBy, (3 + 12 * lively * I + 20 * now.drop) * still * (0.5 + 0.5 * speed) * spiral); gl.uniform1f(u.u_dt, step); });  // (spiral: the whirls as strong as asked)
         vel.swap();
         run(P.spread, div, { u_vel: vel.a });
-        run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 0.8));
-        press.swap();
-        for (let i = 0; i < (small || f.light ? 14 : 20); i++) { run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, 1)); press.swap(); }
+        for (let i = 0; i < (small || f.light ? 7 : 10); i++) { run(P.press, press.b, { u_p: press.a, u_div: div }, (u) => gl.uniform1f(u.u_keep, i ? 1 : 0.8)); press.swap(); }
         run(P.settle, vel.b, { u_p: press.a, u_vel: vel.a });
         vel.swap();
         run(P.carry, vel.b, { u_vel: vel.a, u_src: vel.a }, (u) => { gl.uniform2f(u.u_cell, 1 / sw, 1 / sh); gl.uniform1f(u.u_dt, step); gl.uniform1f(u.u_fade, calmWater); });
