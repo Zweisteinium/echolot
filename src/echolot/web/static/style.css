@@ -2081,6 +2081,8 @@ dialog.stage::backdrop { background: #04070d; }
 .stage.idle .stage-ui { pointer-events: none; }
 .stage.idle .stage-top:not(:has(.noted)), .stage.idle .stage-top > :not(.noted), .stage.idle .stage-foot > :not(.stage-now), .stage.idle:not(.keep-title, .telling) .stage-foot { opacity: 0; }
 .stage.no-details .stage-feel { display: none; }
+/* the microphone in place of the song (room.js): what belongs to a song goes */
+.stage:not(.room) .stage-room, .stage.room :is(.stage-foot > :not(.stage-room), .stage-lyrics, [data-player="eq"], [data-player="lyrics"], [data-player="queue"]) { display: none; }
 .stage-top { position: relative; display: grid; grid-template-columns: minmax(auto, 1fr) minmax(0, auto) minmax(auto, 1fr); align-items: center; justify-items: start; gap: 1rem; padding: 0.9rem 1.1rem; }
 /* readable over a festival by day too: a haze behind, letters and icons with a shadow */
 .stage-top::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -2.5rem; pointer-events: none; background: linear-gradient(180deg, rgb(4 7 13 / 0.72), rgb(4 7 13 / 0.4) 55%, rgb(4 7 13 / 0)); }

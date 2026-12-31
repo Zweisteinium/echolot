@@ -312,11 +312,11 @@ const follow = (now, to, dt, rise, fall) => now + (to - now) * (1 - Math.exp(-dt
 const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
 
 function listener(ears, hearing) {
-  const { all, left, right, tape, ctx } = ears, hz = ctx.sampleRate / all.fftSize;
-  const dB = new Float32Array(all.frequencyBinCount), sideL = new Float32Array(left.fftSize), sideR = new Float32Array(right.fftSize);
+  const { sampleRate } = ears.ctx, hz = sampleRate / ears.all.fftSize;
+  const dB = new Float32Array(ears.all.frequencyBinCount), sideL = new Float32Array(ears.left.fftSize), sideR = new Float32Array(ears.right.fftSize);
   let ear = null;
-  try { ear = tape && hearing ? hearing.create(ctx.sampleRate) : null; } catch (e) { console.error(e); }
-  const newest = ear && new Float32Array(tape.fftSize);
+  try { ear = ears.tape && hearing ? hearing.create(sampleRate) : null; } catch (e) { console.error(e); }
+  const newest = ear && new Float32Array(ears.tape.fftSize);
   const from = new Float32Array(COLS), to = new Float32Array(COLS), tilt = new Float32Array(COLS), raw = new Float32Array(COLS);
   for (let c = 0; c < COLS; c++) {
     from[c] = (F_LOW * (F_HIGH / F_LOW) ** (c / COLS)) / hz;
@@ -397,6 +397,7 @@ function listener(ears, hearing) {
     return 0;
   };
   heard.listen = (dt, clock) => {
+    const { all, left, right, tape, ctx } = ears.room || ears;
     if (ear) { tape.getFloatTimeDomainData(newest); ear.listen(newest, ctx.currentTime, clock.time || 0, !clock.paused); }
     all.getFloatFrequencyData(dB);
     left.getFloatTimeDomainData(sideL);

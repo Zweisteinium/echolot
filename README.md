@@ -40,7 +40,8 @@
 ## The visualizer
 
 It hears the beat, the build-up and the drop, and moves with the song. Pick from four looks: Festival, Fountain, Fluid
-and Lab. On a slow device it draws less by itself.
+and Lab. With the microphone on, it follows the room instead: a record player, a band or a party. On a slow device it
+draws less by itself.
 
 <p align="center">
   <a href="https://zweisteinium.github.io/echolot/demo/index.html?looks"><img src="site/img/festival.webp" alt="The Festival look: a stage with lasers and a dancing crowd" width="100%"></a><br>

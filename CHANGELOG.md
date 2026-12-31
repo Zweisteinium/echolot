@@ -18,6 +18,9 @@ Echolot plays your library now. The release candidate for 1.0: everything is in,
   dances in time, holds up signs, carries a unicorn now and then and opens a moshpit for a very hard drop. With
   Bluetooth speakers the picture waits for the sound. Drag it with the mouse to look around the festival and zoom with
   the wheel. Places and stages flow into each other.
+- **The visualizer listens to the room.** Press the microphone button in the visualizer and it follows what your
+  microphone hears. Without a song in the player, V opens it that way. The sound stays on your device, and the browser
+  needs an https address for it.
 - **An equalizer.** Ten bands, presets and your own, and corrections for 6,000 headphones measured by the AutoEq
   project. It is kept per device. iPhones and iPads do not have it.
 - **Home, Library and Search.** Home shows what is new, Library your playlists and every album and song there is,

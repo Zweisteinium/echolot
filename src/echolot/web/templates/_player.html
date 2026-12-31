@@ -89,7 +89,7 @@
     <p class="muted small eq-hint" data-eq="hint"></p>
   </form>
 </div>
-<dialog class="stage" id="stage" tabindex="-1" aria-label="Now playing" data-equalizer="{{ asset('eq.js') }}" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}" data-ear="{{ asset('ear.js') }}" data-themes="{{ asset('themes.js') }}" data-festival="{{ asset('festival.js') }}" data-places="{{ asset('places.js') }}" data-gear="{{ asset('gear.js') }}" data-ships="{{ asset('ships.js') }}" data-beside="{{ asset('beside.js') }}" data-ship="{{ asset('ships.bin') }}" data-pen="{{ asset('marker.woff2') }}">
+<dialog class="stage" id="stage" tabindex="-1" aria-label="Now playing" data-equalizer="{{ asset('eq.js') }}" data-visualizer="{{ asset('visualizer.js') }}" data-feel="{{ asset('feel.js') }}" data-figures="{{ asset('figures.js') }}" data-ear="{{ asset('ear.js') }}" data-room="{{ asset('room.js') }}" data-themes="{{ asset('themes.js') }}" data-festival="{{ asset('festival.js') }}" data-places="{{ asset('places.js') }}" data-gear="{{ asset('gear.js') }}" data-ships="{{ asset('ships.js') }}" data-beside="{{ asset('beside.js') }}" data-ship="{{ asset('ships.bin') }}" data-pen="{{ asset('marker.woff2') }}">
   <canvas class="stage-canvas" aria-hidden="true"></canvas>
   <div class="stage-ui">
     <div class="stage-top">
@@ -99,6 +99,7 @@
         <button type="button" class="icon-button stage-narrow" data-player="lyrics" aria-pressed="false" aria-label="Lyrics" title="Lyrics (Y)" aria-keyshortcuts="Y">{{ icon('lyrics', 20) }}</button>
         <button type="button" class="icon-button stage-narrow" data-player="queue" aria-expanded="false" aria-controls="stage-queue" aria-label="Queue" title="Queue">{{ icon('queue', 20) }}</button>
         <button type="button" class="icon-button" data-player="visual" aria-expanded="false" aria-controls="stage-visual" aria-label="Visualization" title="Visualization (T: next theme, L: next look or place)">{{ icon('palette', 20) }}</button>
+        <button type="button" class="icon-button" data-player="room" aria-pressed="false" aria-label="Microphone" title="Listen to the room with the microphone">{{ icon('mic', 20) }}</button>
         <button type="button" class="icon-button" data-player="eq" data-show="eq-key" aria-expanded="false" aria-controls="stage-eq" aria-label="Equalizer" title="Equalizer (E)" aria-keyshortcuts="E">{{ icon('equalizer', 20) }}</button>
         <button type="button" class="icon-button" data-player="settings" aria-expanded="false" aria-controls="stage-settings" aria-label="Player settings" title="Player settings">{{ icon('tune', 20) }}</button>
         <button type="button" class="icon-button stage-full" data-player="full" aria-label="Fill the screen" title="Fill the screen (F)" aria-keyshortcuts="F"><span class="when-window">{{ icon('fullscreen', 20) }}</span><span class="when-full">{{ icon('fullscreen-exit', 20) }}</span></button>
@@ -159,6 +160,7 @@
     </section>
     <section class="stage-lyrics" data-show="lyrics" aria-label="Lyrics" hidden><div class="stage-lyrics-body"></div></section>
     <div class="stage-foot">
+      <div class="stage-names stage-room"><h2>Listening to the room</h2><p>The sound stays on this device.</p></div>
       <div class="stage-now">
         <div class="stage-cover"><img alt="" data-show="cover" decoding="async" hidden>{{ icon('songs', 28) }}</div>
         <div class="stage-names"><h2><button type="button" class="link-button stage-title" data-player="about" title="About this song (I)"><span data-show="title"></span></button></h2><p><span data-show="artist"></span>{{ source() }}<span class="pill stage-quality" data-show="quality" hidden></span></p><div class="stage-feel" data-show="feel" hidden></div></div>

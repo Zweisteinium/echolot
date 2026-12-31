@@ -158,6 +158,7 @@
       return feels.get(name);
     };
     const show = () => {
+      if (graph?.room) return view?.song({ key: "room", v: graph.room.v, title: "", artist: "", length: 0, saved: {} });
       const s = song();
       const art = s && picture(s), pixels = art ? small(art).then((made) => made.pixels) : null;
       view?.song(s ? { key: s.key || s.src, v: s.v || "", title: s.title, artist: s.artist, length: s.length, cover: art, pixels, saved: feel(s) } : null);
@@ -519,15 +520,23 @@
       if (ended) player.forth();
       else ahead();
     };
+    const listeners = (ctx, from) => {
+      const sides = ctx.createChannelSplitter(2);
+      const both = Object.assign(ctx.createGain(), { channelCount: 2, channelCountMode: "explicit" });  // (a mono song on both sides)
+      const ear = (size) => Object.assign(ctx.createAnalyser(), { fftSize: size, smoothingTimeConstant: 0 });
+      const all = ear(2048), left = ear(1024), right = ear(1024), tape = ear(32768);  // the last 0.7 s of samples for ear.js
+      for (const to of [all, tape, both]) from.connect(to);
+      both.connect(sides);
+      sides.connect(left, 0);
+      sides.connect(right, 1);
+      return { all, left, right, tape };
+    };
     // analysers before the volume, so the visualizer hears the full level
     const tap = () => {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (graph || !Context) return graph;
       const ctx = new Context({ latencyHint: "playback" });
-      const into = ctx.createGain(), gain = ctx.createGain(), sides = ctx.createChannelSplitter(2);
-      const both = Object.assign(ctx.createGain(), { channelCount: 2, channelCountMode: "explicit" });  // (a mono song on both sides)
-      const ear = (size) => Object.assign(ctx.createAnalyser(), { fftSize: size, smoothingTimeConstant: 0 });
-      const all = ear(2048), left = ear(1024), right = ear(1024), tape = ear(32768);  // the last 0.7 s of samples for ear.js
+      const into = ctx.createGain(), gain = ctx.createGain();
       // Bluetooth delays sound some 0.2 s, so the visualizer's ears and clock are delayed too
       const late = ctx.createDelay(1);
       let behind = 0;
@@ -536,15 +545,11 @@
         if (Math.abs(now - behind) > 0.02) late.delayTime.value = behind = now;
       };
       into.connect(late);
-      late.connect(all);
-      late.connect(tape);
-      late.connect(both).connect(sides);
-      sides.connect(left, 0);
-      sides.connect(right, 1);
       into.connect(gain).connect(ctx.destination);
       // currentTime steps by some 40 ms, too coarse for a beat: interpolate with the clock
       let ahead = null;
       const clock = () => {
+        if (graph.room) return graph.room.clock();
         const wall = performance.now() / 1000, time = audio.currentTime || 0, by = time - wall;
         if (audio.paused || audio.seeking || audio.playbackRate !== 1) ahead = null;
         else if (ahead === null || Math.abs(by - ahead) > 0.12 || by > ahead) ahead = by;  // (a step is never early, and a jump is a seek)
@@ -553,7 +558,7 @@
         wait();
         return { time: Math.max((ahead === null ? time : wall + ahead) - behind, 0), paused: audio.paused, level, muted, length };
       };
-      graph = { ctx, into, gain, all, left, right, tape, clock };
+      graph = { ctx, into, gain, ...listeners(ctx, late), clock, room: null };  // (room: the microphone's ears while it is on, room.js)
       loud();
       ctx.addEventListener("statechange", () => { if (ctx.state !== "running" && !audio.paused) ctx.resume().catch(() => {}); });
       return graph;
@@ -691,6 +696,40 @@
       } catch (e) { making = null; console.error(e); }
     };
 
+    // the microphone in place of the song, while the stage is open. Playing a song ends it
+    const DEAF = { NotAllowedError: "The browser blocks the microphone. Allow it for this site, then try again.", NotFoundError: "No microphone was found. Connect one, then try again.",
+      InsecureError: "Browsers only share the microphone with an https address. Open Echolot through one." };
+    let rooms = 0;
+    const leave = () => {
+      rooms += 1;
+      if (!graph?.room) return;
+      graph.room.close();
+      graph.room = null;
+      show();
+      tell();
+    };
+    const enter = async () => {
+      const mine = ++rooms;
+      try {
+        const [{ open }] = await Promise.all([import(stage().dataset.room), listen()]);
+        if (!graph) throw new Error("no audio context");
+        const lost = () => { if (mine === rooms) { leave(); refused("The microphone is gone. Connect it, then try again."); } };
+        const room = await open(listeners, graph.ctx.sampleRate, lost);
+        if (mine !== rooms || !stage().open) return room.close();
+        player.pause();
+        graph.room = Object.assign(room, { v: mine });
+        show();
+        tell();
+      } catch (e) {
+        if (!(e.name in DEAF)) console.error(e);
+        if (mine === rooms) refused(DEAF[e.name] || "The microphone did not start. Try it again.");
+      }
+    };
+    const refused = (why) => {
+      if (!song()) stage().close();  // (nothing else to see)
+      tell(stage().open ? "word" : "error", why);
+    };
+
     let early = null, current = null;
     const warm = (url, now) => {
       const stop = new AbortController(), w = { stop, now };
@@ -758,7 +797,7 @@
     const player = {
       state: () => ({ song: song(), from, list, at, count: songs.length, paused: paused(), time: time(),
         length: (!pending && Number.isFinite(media.duration) && media.duration) || song()?.length || 0, level, muted, shuffle, repeat, framed,
-        staged: !!stage()?.open, ended: !pending && media === audio && (audio.ended || finished) }),
+        staged: !!stage()?.open, room: !!graph?.room, ended: !pending && media === audio && (audio.ended || finished) }),
       next: (n) => order.slice(at + 1, at + 1 + n).map((i) => ({ ...songs[i], index: i })),
       left: () => order.length - at - 1,
       on: (fn) => heard.add(fn),
@@ -900,7 +939,9 @@
         if (show && !dialog.open && media === audio) { dialog.showModal(); html.classList.add("stage-open"); dialog.focus(); draw(); tell(); }  // (not a button in focus: its ring would keep the controls up)
         else if (!show && dialog.open) dialog.close();
         if (panel && dialog.open) tell("panel", panel);
+        if (show && dialog.open && !song()) enter();
       },
+      room() { if (graph?.room) leave(); else if (stage().open) enter(); },
       drawn: () => view?.stats() ?? null,
       feel: () => (song() ? feel(song()) : Promise.resolve({})),
       look(name) {
@@ -950,7 +991,7 @@
     const quiet = () => media === audio && (audio.src === QUIET || !audio.getAttribute("src"));  // (click priming, or no song)
     const over = () => (repeat === "one" ? load(true) : player.forth());
     on("ended", () => { if (!quiet()) over(); });
-    on("playing", () => { if (!quiet()) claim("playing"); failed = 0; finished = false; starving = false; cut = false; flowing = true; build(); clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
+    on("playing", () => { if (graph?.room && !quiet()) leave(); if (!quiet()) claim("playing"); failed = 0; finished = false; starving = false; cut = false; flowing = true; build(); clearTimeout(stall); graph?.ctx.resume().catch(() => {}); ahead(); if (equalizing()) player.equalize(); });
     on("error", () => {
       const s = song();
       if (!s || quiet() || fresh(s)) return;
@@ -1134,6 +1175,7 @@
     });
     document.addEventListener("visibilitychange", () => view?.unseen());
     stage()?.addEventListener("close", () => {
+      leave();
       view?.stop();
       html.classList.toggle("stage-open", stage().open);  // (a class: html:has() would style the whole page anew at any change in it)
       stage().classList.remove("idle");
@@ -1540,6 +1582,13 @@
   const paint = (what = "state") => {
     const s = P.state(), song = s.song;
     html.classList.toggle("has-player", !!song);
+    stage?.classList.toggle("room", !!s.room);
+    inside('[data-player="room"]').forEach((b) => b.setAttribute("aria-pressed", String(!!s.room)));
+    if (what !== "time") show("from", (el) => {  // (each sentence kept whole: style.css .noted)
+      el.classList.toggle("noted", !!note);
+      if (!note) el.textContent = s.from && !s.room ? `From ${s.from}` : "";
+      else el.replaceChildren(...note.split(/(?<=[.!?])\s+/).flatMap((text, i) => (i ? [" ", make("span", "s", text)] : [make("span", "s", text)])));
+    });
     if (!song) { drawn = null; side?.querySelector(".stage-queue-body").replaceChildren(); return rows(s); }
     if (what !== "time") {
       if (drawn !== id(song)) {
@@ -1591,11 +1640,6 @@
         el.title = !song.key ? "A 30 s preview" : opus ? "Streaming quality" : "This browser plays only the original files";
       });
       inside('[data-rate]').forEach((b) => b.setAttribute("aria-checked", String(b.dataset.rate === chosen())));
-      show("from", (el) => {  // (each sentence kept whole: style.css .noted)
-        el.classList.toggle("noted", !!note);
-        if (!note) el.textContent = s.from ? `From ${s.from}` : "";
-        else el.replaceChildren(...note.split(/(?<=[.!?])\s+/).flatMap((text, i) => (i ? [" ", make("span", "s", text)] : [make("span", "s", text)])));
-      });
       for (const el of [document.getElementById("playbar"), stage]) {
         el?.classList.toggle("playing", !s.paused);
         el?.classList.toggle("muted-now", s.muted || s.level === 0);
@@ -1718,9 +1762,10 @@
     return { toggle };
   })();
   let onStage = false;
+  const resting = () => P.state().paused && !P.state().room;
   const hear = (what, detail) => {
     if (stage && !above && stage.open !== onStage && (onStage = stage.open)) wake();
-    if (stage?.classList.contains("idle") && P.state().paused) wake();
+    if (stage?.classList.contains("idle") && resting()) wake();
     if (what === "song") told();
     if (what === "panel") return above ? undefined : open(detail);
     if (what === "chosen") return fill();
@@ -1841,6 +1886,7 @@
     else if (act === "queue-clear") edit(button, () => P.clear());
     else if (act === "stage" || (act === "about" && !wide.matches && !stage?.open)) P.stage();
     else if (act === "about" && song) window.htmx?.ajax("GET", `/song?key=${encodeURIComponent(song.key)}`, { target: "#song-panel-body", swap: "innerHTML" });
+    else if (act === "room") P.room?.();
     else if (act === "full") full();
     else if (act === "rate") retune({ ...setup(), quality: button.dataset.rate });
     else if (act === "lyrics") lyrics.toggle();
@@ -1899,15 +1945,15 @@
     const dialog = !!document.querySelector("dialog[open]:not(.stage)");
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key === "?" && !typing && !dialog) { e.preventDefault(); return document.getElementById("shortcuts")?.showModal(); }
-    if (!P.state().song) return;
+    if (key === "v" && !typing && !e.repeat && !dialog) return P.stage();  // (without a song it listens to the room)
+    if (!P.state().song && !staged) return;
     const busy = !staged && e.target.matches?.("button, a, summary, input, label");
     if (key === " " && !typing && !busy && !dialog) {
       e.preventDefault();
       const other = staged ? null : [...others].find((a) => !a.paused);
       return other ? other.pause() : P.toggle();
     }
-    if (key === "v" && !typing && !e.repeat && !dialog) return P.stage();
-    if (typing || dialog) return;
+    if (typing || dialog || (staged && P.state().room && !["f", "l", "t"].includes(key))) return;  // (the rest is the song's)
     const s = P.state(), slider = e.target.matches?.("input, [role=slider], [role=tab], [role=option], [role=menuitem]");  // (arrow keys belong to the control)
     if ((key === "ArrowLeft" || key === "ArrowRight") && !slider) {
       e.preventDefault();
@@ -1962,7 +2008,7 @@
   const pointing = matchMedia("(hover: hover)");
   const rest = () => {
     const on = (pointing.matches ? ".stage-ui :is(button, input, select):not(.lyric):hover, " : "") + ".stage-ui :focus-visible, .song-menu:popover-open";
-    if (!stage.open || P.state().paused || opened() || !P.drawn() || stage.querySelector(on)) return wake();  // (without a picture they are all there is)
+    if (!stage.open || resting() || opened() || !P.drawn() || stage.querySelector(on)) return wake();  // (without a picture they are all there is)
     stage.classList.add("idle");
   };
   function wake() {
